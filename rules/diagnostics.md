@@ -1,0 +1,97 @@
+# Diagnostics
+
+How Shuriken records what happened in each session, so that every claim about performance and platform behaviour can be checked from a file instead of by eye.
+
+## Context
+
+*Applies to:* the `diag` module, the info panel, error handling, and any code that makes a platform decision
+*Level:* Operational
+*Audience:* Developers and coding agents
+
+## Core Principles
+
+1. *Measured, not assumed:* every problem in the proof of concept was found and confirmed from the session report.
+2. *Stable to compare:* reports from different runs and devices must line up key for key.
+3. *Invisible to the viewer:* diagnostics never cost playback smoothness and never stop the app.
+
+## Rules
+
+### Must Have (Critical)
+
+- *RULE-001:* Every run writes `session-report.txt` and `mpv.log` to `$XDG_DATA_HOME/shuriken/` (default `~/.local/share/shuriken/`), replacing the previous run's files.
+- *RULE-002:* Each report line is `HH:MM:SS UTC  <label>: key=value key=value ...`. Existing keys are never renamed or removed; new information adds new keys.
+- *RULE-003:* At startup the report records: app version, environment (`XDG_SESSION_TYPE`, `XDG_CURRENT_DESKTOP`, `WAYLAND_DISPLAY`, `DISPLAY`, `GAMESCOPE_WAYLAND_DISPLAY`, `FLATPAK_ID`), Gamescope detection and Wayland switch, display type, whether the native display was passed to mpv, screen size, window size before and after fitting, and connected gamepads.
+- *RULE-004:* During playback the report records a line every 15 s and one on stop, with: `codec`, resolution, pixel format, `hwdec`, `fps`, `dropped(vo)`, `dropped(decoder)`, `mistimed`, `delayed`, `cpu` (percent of one core), `ui_ticks/s`, `renders/s`, `avg_render_ms`, last input and gamepad name.
+- *RULE-005:* Every handled error goes to stderr, starting with `Error:`, and to the report.
+- *RULE-006:* Diagnostics never block or stop the app. Writing the report must not run on a path that delays a frame; a failure to write is reported once on stderr and then ignored.
+
+### Should Have (Important)
+
+- *RULE-101:* The info panel shows values from the same measurement as the report, never a separate calculation.
+- *RULE-102:* Debug probes (extra GL reads, per-frame logging) stay behind an environment variable such as `SHURIKEN_PROBE`, off by default.
+- *RULE-103:* Measure CPU from `/proc/self/stat` over windows of at least 0.5 s; a shorter window returns the previous value.
+
+### Could Have (Preferred)
+
+- *RULE-201:* Keep the report plain text, readable without tools. No JSON.
+
+## Patterns & Anti-Patterns
+
+### ✅ Do This
+
+```text
+22:36:09 UTC  auto: codec=H.265 1920x1080 vaapi hwdec=vaapi fps=59.94 dropped(vo)=0 ... | ui_ticks/s=122 renders/s=60.2 avg_render_ms=0.36
+```
+
+### ❌ Don't Do This
+
+```text
+Playback looks fine, decoding OK          <- not comparable, not checkable
+22:36:09 UTC  auto: hw=vaapi drops=0      <- renamed keys break comparison with earlier reports
+```
+
+## Decision Framework
+
+*When rules conflict:*
+1. Playback smoothness wins over more detail in the report.
+2. A stable format wins over a prettier one.
+
+*When facing edge cases:*
+- New subsystem: decide which of its decisions would explain a bad session, and report those at startup.
+- A value that cannot be measured on a platform is written as `unknown`, never left out.
+
+## Exceptions & Waivers
+
+*Valid reasons for exceptions:*
+- Tests may redirect the report with `XDG_DATA_HOME` and assert on its lines.
+
+*Process for exceptions:*
+1. Note any format change in the progress log, with the keys added.
+
+## Quality Gates
+
+- *Automated checks:* tests for the line format and for the CPU meter's 0.5 s window.
+- *Code review focus:* renamed keys; platform decisions with no report line; report writes inside the render path.
+- *Testing requirements:* every device test is judged from the report (see `rules/platform.md`).
+
+## Related Rules
+
+- rules/platform.md - the thresholds the report is checked against
+- rules/rust.md - errors that must reach the report
+
+---
+
+## TL;DR
+
+*Key Principles:*
+- Every session leaves a report that proves what happened.
+- The format stays stable so runs can be compared.
+- Diagnostics never hurt playback.
+
+*Critical Rules:*
+- Must write `session-report.txt` and `mpv.log` every run
+- Must never rename or drop a report key
+- Must log every platform decision and every handled error
+
+*Quick Decision Guide:*
+When in doubt: if it could explain a bad session, put it in the report.

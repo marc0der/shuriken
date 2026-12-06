@@ -1,0 +1,116 @@
+# Platform and Playback Integration
+
+How Shuriken integrates with mpv, Slint, OpenGL, gamepads and Gamescope. Every rule here records a problem found and fixed in the proof of concept; breaking one brings that problem back.
+
+## Context
+
+*Applies to:* `video`, `player`, `platform` and `input`, and any code that runs on the UI thread
+*Level:* Operational
+*Audience:* Developers and coding agents
+
+## Core Principles
+
+1. *The UI thread is sacred:* gamepad, touch and drawing share one thread; anything that blocks it makes the app feel broken.
+2. *Frames stay on the GPU:* zero-copy hardware decoding is the difference between about 13% and 35% CPU on a handheld.
+3. *Native and sharp everywhere:* the app renders at the screen's real resolution, inside Gamescope and out.
+4. *Measure on real hardware:* only the session report from a real GPU decides whether an integration works.
+
+## Rules
+
+### Must Have (Critical)
+
+- *RULE-001:* Never block the UI thread: no file or network I/O, no sleeping and no waiting on mpv in event-loop callbacks, timers or the rendering notifier. *Why:* mpv waiting inside each render cut input handling to about 24 times a second.
+- *RULE-002:* Create the mpv render context with `MPV_RENDER_PARAM_ADVANCED_CONTROL = 1`. Call `mpv_render_context_update` before every render, and render with `MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME = 0`.
+- *RULE-003:* Pass the window's native display (`MPV_RENDER_PARAM_WL_DISPLAY` or `MPV_RENDER_PARAM_X11_DISPLAY`) when creating the render context. *Why:* without it mpv cannot use zero-copy decoding.
+- *RULE-004:* When `GAMESCOPE_WAYLAND_DISPLAY` is set and `WAYLAND_DISPLAY` is not, set `WAYLAND_DISPLAY` to its value before any window is created, unless `SHURIKEN_X11` is set. *Why:* on X11 Slint picks a GLX context, and zero-copy decoding needs EGL.
+- *RULE-005:* After the window exists, size it to the monitor's physical size. Never rely on the fullscreen request alone. *Why:* Gamescope's Wayland server ignores it, and the window is upscaled and blurry.
+- *RULE-006:* Keep Slint on its OpenGL renderer (femtovg on winit). Never enable another renderer or backend as the default. *Why:* the video is drawn into Slint's OpenGL framebuffer.
+- *RULE-007:* Configure mpv with `vo=libmpv`, `hwdec=auto-safe` (overridable with `SHURIKEN_HWDEC`) and `keep-open=yes`. Leave track selection to mpv, which honours the file's default flags.
+- *RULE-008:* Drain mpv's event queue from the event loop at least every 8 ms, with `wait_event(0.0)`, never with a positive timeout.
+
+### Should Have (Important)
+
+- *RULE-101:* Read gamepads directly with gilrs. Keep a keyboard mapping too, so Steam Input keyboard layouts and desktop use still work.
+- *RULE-102:* Record every platform decision in the session report: Gamescope detected, Wayland switch, display type, native display passed, screen and window size, decoding mode.
+- *RULE-103:* Every new platform workaround gets an environment variable that turns it off for comparison (as `SHURIKEN_X11` does), and a report line saying whether it was applied.
+- *RULE-104:* Draw the video only while playing; while browsing, skip the mpv render entirely.
+
+### Could Have (Preferred)
+
+- *RULE-201:* If the report shows mistimed or delayed frames rising above 0, schedule frames by mpv's target time (`MPV_RENDER_PARAM_NEXT_FRAME_INFO`) instead of rendering as soon as a frame arrives.
+
+## Patterns & Anti-Patterns
+
+### ✅ Do This
+
+```rust
+// Before any window exists
+if let Some(wl) = env::var_os("GAMESCOPE_WAYLAND_DISPLAY") {
+    if env::var_os("WAYLAND_DISPLAY").is_none() && env::var_os("SHURIKEN_X11").is_none() {
+        env::set_var("WAYLAND_DISPLAY", wl);
+    }
+}
+```
+
+### ❌ Don't Do This
+
+```rust
+// Blocks the UI thread for up to a frame at a time
+ctx.render(0, w, h, true); // default: waits for the frame's target time
+
+// Scanning a large folder inside a Slint callback
+app.on_action(|_| { let files = scan_videos(&dir); /* ... */ });
+```
+
+## Decision Framework
+
+*When rules conflict:*
+1. UI responsiveness (RULE-001) wins.
+2. Zero-copy decoding wins over simplicity.
+3. A workaround must be measurable and switchable (RULE-103).
+
+*When facing edge cases:*
+- New device or session type: run it, read the report, compare `hwdec`, CPU, `ui_ticks/s` and window size with the reference values below.
+- Results from a machine without a GPU (software rendering) do not count. That environment showed black video in about half of runs, which never happened on real hardware.
+
+## Exceptions & Waivers
+
+*Valid reasons for exceptions:*
+- A device where zero-copy decoding is impossible may use `vaapi-copy`, if the report shows CPU still within budget.
+
+*Process for exceptions:*
+1. Record the device, report excerpt and reason in the progress log.
+2. Keep the switch for the old behaviour (RULE-103).
+
+## Quality Gates
+
+- *Automated checks:* `rg -n "BLOCK_FOR_TARGET_TIME|ADVANCED_CONTROL" src/video*` finds both settings.
+- *Code review focus:* blocking calls on the UI thread; render-context parameters; environment handling before window creation.
+- *Testing requirements:* on a real device, the session report must show, during 1080p playback: `hwdec=vaapi` (not `vaapi-copy`) where supported, 0 dropped frames, `ui_ticks/s` of at least 100, `avg_render_ms` under 2, and the window at the screen's size.
+
+## Related Rules
+
+- rules/architecture.md - module boundaries these rules live inside
+- rules/diagnostics.md - the report used to verify these rules
+
+## References
+
+- [libmpv render API](https://github.com/mpv-player/mpv/blob/master/include/mpv/render.h) - render context, update and render parameters
+- [Kodi Steam Deck development](https://kodi.wiki/view/Steam_Deck_development) - same Gamescope Wayland approach
+
+---
+
+## TL;DR
+
+*Key Principles:*
+- Never block the UI thread.
+- Keep frames on the GPU.
+- Render at the screen's native size.
+
+*Critical Rules:*
+- Must use advanced control with `BLOCK_FOR_TARGET_TIME = 0`
+- Must pass the native display to mpv
+- Must switch to Gamescope's Wayland server and size the window to the screen
+
+*Quick Decision Guide:*
+When in doubt: run it on real hardware and let the session report decide.
