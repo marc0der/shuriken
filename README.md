@@ -1,0 +1,70 @@
+# Shuriken
+
+**A media player for Linux handhelds and TV PCs that you control with a gamepad or touch.**
+
+Point Shuriken at a folder of series and films and start watching. You need no server, no
+account and no add-ons. It runs fullscreen in Steam Gaming Mode as a non-Steam game, and it
+is built for anime first while working with any series.
+
+## Why
+
+Players already exist, but none of them combines three things: a console-style library, local
+files and zero setup.
+
+- **Jellyfin and Plex** need a media server, even when the files are on the handheld's own SSD.
+- **Kodi** offers many options and add-ons but makes few choices for you, and its touch support is weak.
+- **Desktop players** such as VLC and Haruna are built for a mouse and keyboard, not a couch.
+
+Shuriken makes the decisions so you don't have to.
+
+## What it does
+
+- **Finds your library.** It scans a media folder and its subfolders for MKV, MP4, WebM and other common video files.
+- **Plays smoothly.** Video plays fullscreen at the screen's native resolution, with hardware decoding that keeps the CPU and battery cool.
+- **Picks the right tracks.** It uses the audio and subtitle tracks the file marks as default, such as Japanese audio with English subtitles.
+- **Feels at home in Gaming Mode.** It detects Gamescope and fits the window to the screen, so the picture stays sharp.
+- **Handles controllers.** It picks up gamepads when you plug them in or remove them, even mid-episode.
+- **Reports on itself.** Every session writes a plain-text report on decoding, dropped frames, CPU use and responsiveness.
+
+## Controls
+
+| Action | Gamepad | Touch | Keyboard |
+| --- | --- | --- | --- |
+| Move through the list | D-pad or left stick | Scroll | Arrow keys |
+| Jump a page | LB / RB | | |
+| Play the selected file | A | Tap | Enter |
+| Pause or resume | A | Double tap | Space |
+| Seek 10 s / 60 s | Left, right / up, down | | Left, right / up, down |
+| Show the info panel | Y | Tap the video | |
+| Back to the list | B | Back button | Esc |
+| Quit | Start | | q |
+
+## Principles
+
+1. **Opinionated over configurable.** It has one layout, sensible defaults and almost nothing to configure.
+2. **Works out of the box.** Launch it, point it at a folder and watch.
+3. **Controller first, touch equal.** A gamepad reaches every action, and touch works wherever it makes sense.
+4. **Console-grade feel.** Input responds instantly, playback doesn't stutter and the picture is sharp at native resolution.
+5. **Efficient by default.** Hardware decoding keeps CPU use low, because a handheld runs on battery.
+6. **Anime first, not anime only.** The defaults suit anime, but everything works for any series or film.
+7. **Measured, not assumed.** The session report backs every performance claim.
+
+## Built with
+
+- [Rust](https://www.rust-lang.org/) for the application
+- [Slint](https://slint.dev/) for the UI
+- [libmpv](https://mpv.io/) for playback and hardware decoding
+- [gilrs](https://gitlab.com/gilrs-project/gilrs) for gamepads
+
+## Repository guide
+
+| Path | What it holds |
+| --- | --- |
+| [`specs/`](specs/) | What to build, starting with [the steel thread](specs/001-steel-thread.md) |
+| [`rules/`](rules/) | How to build it: architecture, Rust, platform, testing, diagnostics and UI |
+| [`AGENTS.md`](AGENTS.md) | The runbook for coding agents working in this repository |
+
+## Licence
+
+Shuriken's own code is MIT-licensed. Bundled components such as mpv and FFmpeg keep their own
+GPL terms.
