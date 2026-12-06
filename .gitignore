@@ -1,0 +1,49 @@
+# Rust build output (Cargo.lock is committed: rules/rust.md, RULE-007)
+/target/
+**/*.rs.bk
+*.pdb
+
+# Session reports and player logs from local test runs
+/reports/
+session-report.txt
+mpv.log
+
+# Media files: never commit real media (rules/testing.md, RULE-003)
+*.mkv
+*.mp4
+*.m4v
+*.avi
+*.mov
+*.webm
+*.ts
+*.m2ts
+*.wmv
+
+# Nix and direnv
+result
+result-*
+.direnv/
+.envrc.local
+
+# Editors and IDEs
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+*~
+.\#*
+\#*\#
+
+# OS clutter
+.DS_Store
+Thumbs.db
+
+# Local secrets and personal agent settings
+.env
+.env.*
+.claude/settings.local.json
+
+# Profiling output
+perf.data*
+flamegraph.svg
