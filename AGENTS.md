@@ -1,0 +1,42 @@
+# AGENTS.md
+
+The runbook for agents working in this repository: what it holds, how to verify a change, and
+where the rules live. It does not describe how the code works: read the code, `specs/` and the
+rules for that.
+
+## What this is
+
+Shuriken is an opinionated, gamepad- and touch-first media player for Linux handhelds and TV PCs.
+It plays a local folder of videos in Steam Gaming Mode (Gamescope), with no server. It is a Rust
+application with a Slint UI, libmpv for playback and gilrs for gamepads.
+
+What to build is in `specs/`, starting with `specs/001-steel-thread.md`. How to build it is in
+`rules/`.
+
+## Verify
+
+The full verification command:
+
+```bash
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+```
+
+The build needs Rust 1.96 or newer and the libmpv development files.
+
+The suite proves the testable core only. Hardware decoding, Gamescope behaviour and frame timing
+are verified by the owner on a device, from the session report (`rules/platform.md`, Quality
+Gates). Never claim them as verified from a test run.
+
+## Rules
+
+The rules directory is `rules/`. Read every file there before you change anything:
+
+- `rules/architecture.md`: modules, actions, state ownership, the testable core
+- `rules/rust.md`: language conventions, errors, `unsafe`
+- `rules/platform.md`: mpv, Slint, OpenGL and Gamescope integration learnings
+- `rules/testing.md`: what tests cover and what only a device can prove
+- `rules/diagnostics.md`: the session report and its format
+- `rules/ui.md`: controls, focus and layout
+
+Cite a rule as `rules/<file>.md, RULE-NNN`. Must Have rules (001-099) block progress; Should
+Have (101-199) and Could Have (201-299) do not.
