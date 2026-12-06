@@ -26,6 +26,19 @@ Language-level conventions for Shuriken: a single-threaded UI application driven
 - *RULE-005:* Silence a lint only on the item that needs it, with `#[expect(clippy::name, reason = "...")]`. Never at file or crate level.
 - *RULE-006:* Global mutable state is limited to the diagnostic counters, as atomics. No `static mut`.
 - *RULE-007:* Pin the toolchain in `rust-toolchain.toml` (Rust 1.96 or newer, required by Slint's dependencies). Commit `Cargo.lock`.
+- *RULE-008:* Use these crates, each at its latest stable release when first added:
+
+  | Crate | Concern |
+  |---|---|
+  | `slint` | UI, on the femtovg renderer and winit backend |
+  | `libmpv2`, `libmpv2-sys` | Playback; the `-sys` crate for the raw render API |
+  | `gilrs` | Gamepads |
+  | `glow` | OpenGL calls in `video` |
+  | `thiserror` | Module errors |
+  | `anyhow` | `main.rs` only (RULE-004) |
+  | `tempfile` | Test fixtures, as a dev-dependency |
+
+  Any other crate needs a reason under RULE-106.
 
 ### Should Have (Important)
 

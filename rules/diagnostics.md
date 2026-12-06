@@ -10,7 +10,7 @@ How Shuriken records what happened in each session, so that every claim about pe
 
 ## Core Principles
 
-1. *Measured, not assumed:* every problem in the proof of concept was found and confirmed from the session report.
+1. *Measured, not assumed:* problems are found and confirmed from the session report, not by eye.
 2. *Stable to compare:* reports from different runs and devices must line up key for key.
 3. *Invisible to the viewer:* diagnostics never cost playback smoothness and never stop the app.
 

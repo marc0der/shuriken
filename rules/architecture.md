@@ -34,7 +34,7 @@ How Shuriken's code is divided into modules, where application state lives, how 
 - *RULE-003:* Application state lives in one struct owned by `app`. Slint properties are written from that state; never read a Slint property back as the source of truth.
 - *RULE-004:* `app`, `library` and the action mapping in `input` must not import Slint, libmpv, gilrs or OpenGL types. They reach the outside world through small traits (for example a `Player` trait) that the outer modules implement.
 - *RULE-005:* `.slint` files hold layout and presentation only. A Slint callback forwards an action to Rust and does nothing else.
-- *RULE-006:* `unsafe` code and raw mpv or OpenGL FFI appear only in `video` and `player`.
+- *RULE-006:* `unsafe` code and raw mpv or OpenGL FFI appear only in `video` and `player`. One exception: `platform` may call `env::set_var` for the Gamescope Wayland switch (`rules/platform.md`, RULE-004), run as the first statement of `main`, before any thread exists.
 
 ### Should Have (Important)
 

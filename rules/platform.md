@@ -1,6 +1,6 @@
 # Platform and Playback Integration
 
-How Shuriken integrates with mpv, Slint, OpenGL, gamepads and Gamescope. Every rule here records a problem found and fixed in the proof of concept; breaking one brings that problem back.
+How Shuriken integrates with mpv, Slint, OpenGL, gamepads and Gamescope. Every rule here prevents a known problem on real hardware; breaking one brings that problem back.
 
 ## Context
 
@@ -22,7 +22,7 @@ How Shuriken integrates with mpv, Slint, OpenGL, gamepads and Gamescope. Every r
 - *RULE-001:* Never block the UI thread: no file or network I/O, no sleeping and no waiting on mpv in event-loop callbacks, timers or the rendering notifier. *Why:* mpv waiting inside each render cut input handling to about 24 times a second.
 - *RULE-002:* Create the mpv render context with `MPV_RENDER_PARAM_ADVANCED_CONTROL = 1`. Call `mpv_render_context_update` before every render, and render with `MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME = 0`.
 - *RULE-003:* Pass the window's native display (`MPV_RENDER_PARAM_WL_DISPLAY` or `MPV_RENDER_PARAM_X11_DISPLAY`) when creating the render context. *Why:* without it mpv cannot use zero-copy decoding.
-- *RULE-004:* When `GAMESCOPE_WAYLAND_DISPLAY` is set and `WAYLAND_DISPLAY` is not, set `WAYLAND_DISPLAY` to its value before any window is created, unless `SHURIKEN_X11` is set. *Why:* on X11 Slint picks a GLX context, and zero-copy decoding needs EGL.
+- *RULE-004:* When `GAMESCOPE_WAYLAND_DISPLAY` is set and `WAYLAND_DISPLAY` is not, set `WAYLAND_DISPLAY` to its value, unless `SHURIKEN_X11` is set. Do this as the first statement of `main`, before any thread is spawned or window created: `env::set_var` is `unsafe` in Rust 2024 and sound only while the process has one thread (`rules/architecture.md`, RULE-006). *Why:* on X11 Slint picks a GLX context, and zero-copy decoding needs EGL.
 - *RULE-005:* After the window exists, size it to the monitor's physical size. Never rely on the fullscreen request alone. *Why:* Gamescope's Wayland server ignores it, and the window is upscaled and blurry.
 - *RULE-006:* Keep Slint on its OpenGL renderer (femtovg on winit). Never enable another renderer or backend as the default. *Why:* the video is drawn into Slint's OpenGL framebuffer.
 - *RULE-007:* Configure mpv with `vo=libmpv`, `hwdec=auto-safe` (overridable with `SHURIKEN_HWDEC`) and `keep-open=yes`. Leave track selection to mpv, which honours the file's default flags.
@@ -44,10 +44,11 @@ How Shuriken integrates with mpv, Slint, OpenGL, gamepads and Gamescope. Every r
 ### ✅ Do This
 
 ```rust
-// Before any window exists
+// platform: called as the first statement of main
 if let Some(wl) = env::var_os("GAMESCOPE_WAYLAND_DISPLAY") {
     if env::var_os("WAYLAND_DISPLAY").is_none() && env::var_os("SHURIKEN_X11").is_none() {
-        env::set_var("WAYLAND_DISPLAY", wl);
+        // SAFETY: runs first in main, before any other thread exists.
+        unsafe { env::set_var("WAYLAND_DISPLAY", wl) };
     }
 }
 ```
