@@ -47,3 +47,11 @@ Thumbs.db
 # Profiling output
 perf.data*
 flamegraph.svg
+IMPLEMENTATION_PLAN.md
+PROGRESS.md
+.ralph/
+PROMPT_plan.md
+PROMPT_build.md
+PROMPT_review.md
+PROMPT_retro.md
+ralph.yaml
