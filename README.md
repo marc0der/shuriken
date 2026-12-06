@@ -30,13 +30,14 @@ Shuriken makes the decisions so you don't have to.
 
 | Action | Gamepad | Touch | Keyboard |
 | --- | --- | --- | --- |
-| Move through the list | D-pad or left stick | Scroll | Arrow keys |
-| Jump a page | LB / RB | | |
-| Play the selected file | A | Tap | Enter |
-| Pause or resume | A | Double tap | Space |
+| Move through the list | D-pad or left stick | Drag the list | Arrow keys |
+| Jump a page | LB / RB | | Page Up / Page Down |
+| Play the selected file | A | Tap a file | Enter or Space |
+| Pause or resume | A | Double tap the video | Enter or Space |
 | Seek 10 s / 60 s | Left, right / up, down | | Left, right / up, down |
-| Show the info panel | Y | Tap the video | |
-| Back to the list | B | Back button | Esc |
+| Show or hide the info panel | Y | Tap the video | y |
+| Write a snapshot to the report | X | | x |
+| Back to the list | B | Back button | Esc or Backspace |
 | Quit | Start | | q |
 
 ## Principles
@@ -66,5 +67,5 @@ Shuriken makes the decisions so you don't have to.
 
 ## Licence
 
-Shuriken's own code is MIT-licensed. Bundled components such as mpv and FFmpeg keep their own
+Shuriken's own code is released under the [MIT licence](LICENSE). Bundled components such as mpv and FFmpeg keep their own
 GPL terms.
