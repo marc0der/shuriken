@@ -95,7 +95,8 @@ fn list_folder(folder: &Path) -> io::Result<Vec<PathBuf>> {
 }
 
 /// Walks `root` and its subfolders, following links and skipping hidden names, listing each
-/// folder with `read_dir`. A folder that `read_dir` fails on is recorded and skipped.
+/// folder with `read_dir`. A folder that `read_dir` fails on, and a child whose metadata cannot be
+/// read, are recorded and skipped. A child that no longer exists is skipped without a record.
 #[must_use]
 pub fn scan_with<F>(root: &Path, mut read_dir: F) -> Scan
 where
@@ -120,8 +121,16 @@ where
             }
         };
         for child in children.into_iter().filter(|child| !is_hidden(child)) {
-            let Ok(metadata) = fs::metadata(&child) else {
-                continue;
+            let metadata = match fs::metadata(&child) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => {
+                    scan.errors.push(ScanError {
+                        path: child,
+                        reason: error.to_string(),
+                    });
+                    continue;
+                }
             };
             if metadata.is_dir() {
                 folders.push(child);
@@ -611,6 +620,38 @@ mod tests {
             scan.errors[0].reason,
             io::Error::from(io::ErrorKind::PermissionDenied).to_string(),
         );
+    }
+
+    #[test]
+    fn unreadable_child_is_skipped_and_recorded() {
+        let root = tempfile::tempdir().unwrap();
+        create_file(&root.path().join("Movie.mkv"), 0);
+        let movie = root.path().join("Movie.mkv");
+        let ghost = movie.join("Ghost.mkv");
+
+        let scan = scan_with(root.path(), |_| Ok(vec![movie.clone(), ghost.clone()]));
+
+        assert_eq!(
+            video_paths(&scan, root.path()),
+            [PathBuf::from("Movie.mkv")]
+        );
+        assert_eq!(scan.errors.len(), 1);
+        assert_eq!(scan.errors[0].path, ghost);
+        assert_eq!(
+            scan.errors[0].reason,
+            fs::metadata(&ghost).unwrap_err().to_string(),
+        );
+    }
+
+    #[test]
+    fn vanished_child_is_skipped_without_a_record() {
+        let root = tempfile::tempdir().unwrap();
+        let vanished = root.path().join("Vanished.mkv");
+
+        let scan = scan_with(root.path(), |_| Ok(vec![vanished.clone()]));
+
+        assert!(scan.videos.is_empty());
+        assert!(scan.errors.is_empty());
     }
 
     #[test]
