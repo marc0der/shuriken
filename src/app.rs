@@ -304,8 +304,7 @@ impl App {
         let Some(playback) = self.playback.take() else {
             return Vec::new();
         };
-        self.focus = Some(playback.row);
-        vec![Command::Stop]
+        self.return_to_list(playback.row)
     }
 
     fn return_to_list(&mut self, focus: usize) -> Vec<Command> {
@@ -720,6 +719,17 @@ mod tests {
         assert_eq!(app.screen(), Screen::Browse);
         assert_eq!(app.playing(), None);
         assert_eq!(app.focus(), Some(3));
+    }
+
+    #[test]
+    fn back_scrolls_played_row_into_view() {
+        let mut app = browsing(10, 3);
+        let _ = app.handle(Action::Scroll(5));
+        let _ = app.handle(Action::Confirm);
+
+        assert_eq!(app.handle(Action::Back), vec![Command::Stop]);
+        assert_eq!(app.focus(), Some(0));
+        assert_eq!(app.top(), 0);
     }
 
     #[test]
