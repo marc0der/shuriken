@@ -6,6 +6,7 @@ rust-version = "1.96"
 license = "MIT"
 
 [dependencies]
+gilrs = "0.11.2"
 glow = "0.18.0"
 libmpv2 = "7.0.1"
 libmpv2-sys = "4.0.1"
