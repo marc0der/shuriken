@@ -1,0 +1,12 @@
+export struct RowData {
+    name: string,
+    folder: string,
+    size: string,
+    focused: bool,
+}
+
+export component AppWindow inherits Window {
+    in property <[RowData]> rows;
+    in property <string> message;
+    in property <string> error-text;
+}

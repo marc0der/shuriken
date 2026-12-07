@@ -1,4 +1,4 @@
-//! Gamescope detection and the switch to Gamescope's Wayland display.
+//! Gamescope detection, the switch to Gamescope's Wayland display and the Slint backend choice.
 
 use std::env;
 use std::ffi::OsStr;
@@ -45,6 +45,18 @@ pub fn switch_to_gamescope_wayland() -> WaylandSwitch {
         unsafe { env::set_var("WAYLAND_DISPLAY", display) };
     }
     switch
+}
+
+/// Selects Slint's winit backend with its OpenGL renderer (`rules/platform.md`, RULE-006).
+///
+/// # Errors
+///
+/// Returns the `slint::PlatformError` when that backend or renderer cannot start.
+pub fn select_backend() -> Result<(), slint::PlatformError> {
+    slint::BackendSelector::new()
+        .backend_name("winit".to_owned())
+        .renderer_name("femtovg".to_owned())
+        .select()
 }
 
 fn decide_wayland_switch(

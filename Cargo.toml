@@ -6,7 +6,12 @@ rust-version = "1.96"
 license = "MIT"
 
 [dependencies]
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "unstable-winit-030"] }
 thiserror = "2.0.21"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+[build-dependencies]
+# rules/rust.md, RULE-106: compiles ui/*.slint at build time, so no Slint compiler ships in the binary.
+slint-build = "1.19.1"
