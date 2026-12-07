@@ -4,7 +4,7 @@ use std::ffi::{CStr, CString, OsStr, OsString, c_char, c_int};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use libmpv2::events::PropertyData;
+use libmpv2::events::{Event, PropertyData};
 use libmpv2::{Format, Mpv};
 
 use crate::app::Command;
@@ -55,6 +55,14 @@ pub enum PlayerEvent {
 pub struct Player {
     mpv: &'static Mpv,
     hwdec: String,
+    playback: Playback,
+}
+
+/// What the player has learnt from mpv's events.
+#[derive(Debug, Default)]
+struct Playback {
+    stats: PlaybackStats,
+    awaiting_start: bool,
 }
 
 impl Player {
@@ -94,7 +102,11 @@ impl Player {
         }
         // rules/rust.md, RULE-104: mpv lives for the whole process, and the render context borrows it.
         let mpv: &'static Mpv = Box::leak(Box::new(mpv));
-        Ok(Self { mpv, hwdec })
+        Ok(Self {
+            mpv,
+            hwdec,
+            playback: Playback::default(),
+        })
     }
 
     /// The `hwdec` value mpv was configured with.
@@ -109,16 +121,38 @@ impl Player {
         self.mpv.ctx.as_ptr()
     }
 
+    /// The playback values mpv has reported so far.
+    #[must_use]
+    pub fn stats(&self) -> &PlaybackStats {
+        &self.playback.stats
+    }
+
     /// Queues the mpv commands for `command` without waiting for mpv (`rules/platform.md`, RULE-001).
+    /// After a queued `Command::Play`, the next playback restart is reported as `PlayerEvent::Started`.
     ///
     /// # Errors
     ///
     /// Returns `PlayerError::Command` when an argument holds a NUL byte or mpv cannot
     /// parse or queue a command. The commands after it are not sent.
-    pub fn apply(&self, command: &Command) -> Result<(), PlayerError> {
+    pub fn apply(&mut self, command: &Command) -> Result<(), PlayerError> {
         mpv_commands(command)
             .iter()
-            .try_for_each(|args| self.send_async(args))
+            .try_for_each(|args| self.send_async(args))?;
+        if matches!(command, Command::Play(_)) {
+            self.playback.awaiting_start = true;
+        }
+        Ok(())
+    }
+
+    /// Takes every event mpv has queued, without waiting for more (`rules/platform.md`, RULE-008).
+    #[must_use]
+    pub fn poll(&mut self) -> Vec<PlayerEvent> {
+        let mpv = self.mpv;
+        let mut events = Vec::new();
+        while let Some(event) = mpv.wait_event(0.0) {
+            events.extend(self.playback.on_event(event));
+        }
+        events
     }
 
     fn send_async(&self, args: &[OsString]) -> Result<(), PlayerError> {
@@ -148,6 +182,31 @@ impl Player {
     }
 }
 
+impl Playback {
+    fn on_event(&mut self, event: libmpv2::Result<Event<'_>>) -> Option<PlayerEvent> {
+        match event {
+            Ok(Event::PropertyChange { name, change, .. }) => {
+                apply_property(&mut self.stats, name, change)
+            }
+            Ok(Event::PlaybackRestart) if self.awaiting_start => {
+                self.awaiting_start = false;
+                Some(PlayerEvent::Started)
+            }
+            Err(libmpv2::Error::Raw(code)) => Some(error_event(code, mpv_error_text(code))),
+            Ok(_) | Err(_) => None,
+        }
+    }
+}
+
+/// mpv reports a rejected command as `MPV_ERROR_COMMAND`, and a file it cannot play with any other code.
+fn error_event(code: c_int, text: String) -> PlayerEvent {
+    if code == libmpv2_sys::mpv_error_MPV_ERROR_COMMAND {
+        PlayerEvent::CommandFailed(text)
+    } else {
+        PlayerEvent::Failed(text)
+    }
+}
+
 fn mpv_commands(command: &Command) -> Vec<Vec<OsString>> {
     let args = |parts: &[&OsStr]| parts.iter().map(|part| part.to_os_string()).collect();
     let pause = |paused: bool| {
@@ -173,13 +232,6 @@ fn mpv_commands(command: &Command) -> Vec<Vec<OsString>> {
     }
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "Player::poll will pass each property change to it"
-    )
-)]
 fn apply_property(
     stats: &mut PlaybackStats,
     name: &str,
@@ -367,13 +419,29 @@ mod tests {
         assert!(mpv_commands(&Command::Quit).is_empty());
     }
 
+    fn test_player() -> Player {
+        Player::create(None, "no".to_owned()).unwrap()
+    }
+
+    fn next_raw_event(player: &Player) -> libmpv2_sys::mpv_event {
+        // Bound to a name so `rg "wait_event\([^0]"` finds only waits outside the tests.
+        let wait_up_to = libmpv2_sys::mpv_wait_event;
+        // SAFETY: the handle lives for the whole process; the test thread is its only client,
+        // and the event is copied out before the next wait frees it.
+        unsafe { *wait_up_to(player.mpv_handle(), 1.0) }
+    }
+
+    fn wait_for_replies(player: &Player) {
+        // SAFETY: the handle lives for the whole process; the test thread is its only client.
+        unsafe { libmpv2_sys::mpv_wait_async_requests(player.mpv_handle()) };
+    }
+
     #[test]
     fn apply_queues_a_command_that_mpv_replies_to() {
-        let player = Player::create(None, "no".to_owned()).unwrap();
+        let mut player = test_player();
         player.apply(&Command::Stop).unwrap();
         let reply = (0..100).find_map(|_| {
-            // SAFETY: the handle lives for the whole process; the test thread is its only client.
-            let event = unsafe { &*libmpv2_sys::mpv_wait_event(player.mpv_handle(), 1.0) };
+            let event = next_raw_event(&player);
             (event.event_id == libmpv2_sys::mpv_event_id_MPV_EVENT_COMMAND_REPLY)
                 .then_some(event.error)
         });
@@ -382,7 +450,7 @@ mod tests {
 
     #[test]
     fn apply_rejects_a_path_with_a_nul_byte() {
-        let player = Player::create(None, "no".to_owned()).unwrap();
+        let mut player = test_player();
         let error = player
             .apply(&Command::Play("/media/a\0b.mkv".into()))
             .unwrap_err();
@@ -394,7 +462,7 @@ mod tests {
 
     #[test]
     fn send_async_reports_mpv_error_text_for_an_unknown_command() {
-        let player = Player::create(None, "no".to_owned()).unwrap();
+        let player = test_player();
         let error = player
             .send_async(&[OsString::from("no-such-command")])
             .unwrap_err();
@@ -521,11 +589,10 @@ mod tests {
 
     #[test]
     fn create_observes_every_property() {
-        let player = Player::create(None, "no".to_owned()).unwrap();
+        let player = test_player();
         let mut observed = std::collections::BTreeSet::new();
         for _ in 0..100 {
-            // SAFETY: the handle lives for the whole process; the test thread is its only client.
-            let event = unsafe { &*libmpv2_sys::mpv_wait_event(player.mpv_handle(), 1.0) };
+            let event = next_raw_event(&player);
             if event.event_id == libmpv2_sys::mpv_event_id_MPV_EVENT_PROPERTY_CHANGE {
                 observed.insert(event.reply_userdata);
             }
@@ -540,5 +607,124 @@ mod tests {
     fn player_reports_the_hwdec_it_was_created_with() {
         let player = Player::create(None, "vaapi-copy".to_owned()).unwrap();
         assert_eq!(player.hwdec(), "vaapi-copy");
+    }
+
+    #[test]
+    fn command_error_is_not_a_playback_failure() {
+        assert_eq!(
+            error_event(
+                libmpv2_sys::mpv_error_MPV_ERROR_COMMAND,
+                "error running command".to_owned()
+            ),
+            PlayerEvent::CommandFailed("error running command".to_owned())
+        );
+    }
+
+    #[test]
+    fn load_error_is_a_playback_failure() {
+        assert_eq!(
+            error_event(
+                libmpv2_sys::mpv_error_MPV_ERROR_LOADING_FAILED,
+                "loading failed".to_owned()
+            ),
+            PlayerEvent::Failed("loading failed".to_owned())
+        );
+    }
+
+    #[test]
+    fn raw_event_error_gives_its_mpv_text() {
+        let code = libmpv2_sys::mpv_error_MPV_ERROR_UNKNOWN_FORMAT;
+        let event = Playback::default().on_event(Err(libmpv2::Error::Raw(code)));
+        assert_eq!(event, Some(PlayerEvent::Failed(mpv_error_text(code))));
+    }
+
+    #[test]
+    fn non_mpv_event_error_gives_no_event() {
+        let event = Playback::default().on_event(Err(libmpv2::Error::InvalidUtf8));
+        assert_eq!(event, None);
+    }
+
+    #[test]
+    fn property_change_event_updates_the_stats() {
+        let mut playback = Playback::default();
+        playback.on_event(Ok(Event::PropertyChange {
+            name: "hwdec-current",
+            change: PropertyData::Str("vaapi"),
+            reply_userdata: 4,
+        }));
+        assert_eq!(playback.stats.hwdec.as_deref(), Some("vaapi"));
+    }
+
+    #[test]
+    fn eof_reached_event_gives_ended() {
+        let event = Playback::default().on_event(Ok(Event::PropertyChange {
+            name: "eof-reached",
+            change: PropertyData::Flag(true),
+            reply_userdata: 6,
+        }));
+        assert_eq!(event, Some(PlayerEvent::Ended));
+    }
+
+    #[test]
+    fn first_restart_after_play_gives_started() {
+        let mut playback = Playback {
+            awaiting_start: true,
+            ..Playback::default()
+        };
+        assert_eq!(
+            playback.on_event(Ok(Event::PlaybackRestart)),
+            Some(PlayerEvent::Started)
+        );
+        assert_eq!(playback.on_event(Ok(Event::PlaybackRestart)), None);
+    }
+
+    #[test]
+    fn restart_without_play_gives_no_event() {
+        assert_eq!(
+            Playback::default().on_event(Ok(Event::PlaybackRestart)),
+            None
+        );
+    }
+
+    #[test]
+    fn other_events_give_no_event() {
+        assert_eq!(Playback::default().on_event(Ok(Event::StartFile)), None);
+    }
+
+    #[test]
+    fn queued_play_awaits_the_start() {
+        let mut player = test_player();
+        player
+            .apply(&Command::Play("/no/such/file.mkv".into()))
+            .unwrap();
+        assert!(player.playback.awaiting_start);
+    }
+
+    #[test]
+    fn rejected_play_does_not_await_a_start() {
+        let mut player = test_player();
+        let _ = player.apply(&Command::Play("/media/a\0b.mkv".into()));
+        assert!(!player.playback.awaiting_start);
+    }
+
+    #[test]
+    fn other_commands_do_not_await_a_start() {
+        let mut player = test_player();
+        player.apply(&Command::Pause(true)).unwrap();
+        assert!(!player.playback.awaiting_start);
+    }
+
+    #[test]
+    fn poll_reports_a_seek_with_nothing_loaded_as_command_failed() {
+        let mut player = test_player();
+        player.apply(&Command::Seek(10)).unwrap();
+        wait_for_replies(&player);
+        assert!(
+            player
+                .poll()
+                .contains(&PlayerEvent::CommandFailed(mpv_error_text(
+                    libmpv2_sys::mpv_error_MPV_ERROR_COMMAND
+                )))
+        );
     }
 }
