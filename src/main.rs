@@ -16,6 +16,7 @@ use shuriken::input::{self, ListGesture, Source};
 use shuriken::library::Scan;
 use shuriken::player::{Player, PlayerEvent};
 use shuriken::ui::{self, AppWindow};
+use shuriken::video::{self, VideoState};
 use shuriken::{library, platform};
 
 const TICK_INTERVAL: Duration = Duration::from_millis(8);
@@ -182,6 +183,16 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if let Err(error) = video::install(
+        &window,
+        player.mpv_handle(),
+        report.clone(),
+        Rc::new(VideoState::default()),
+    ) {
+        report.error(&format!("video: {error}"));
+        report.flush();
+        return ExitCode::FAILURE;
+    }
     let scan_result = match spawn_scan(media_folder.clone()) {
         Ok(receiver) => receiver,
         Err(error) => {
