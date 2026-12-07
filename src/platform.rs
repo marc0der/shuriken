@@ -1,5 +1,5 @@
-//! Gamescope detection, the switch to Gamescope's Wayland display, the Slint backend choice and
-//! the window's native display.
+//! Gamescope detection, the switch to Gamescope's Wayland display, the Slint backend choice,
+//! the window's native display and its fit to the monitor.
 
 use std::env;
 use std::ffi::{OsStr, c_void};
@@ -128,6 +128,57 @@ pub fn display_fields(kind: DisplayKind, native_passed: bool) -> [(&'static str,
         ("type", kind.as_str()),
         ("native_passed", yes_no(native_passed)),
     ]
+}
+
+/// The monitor size and the window size before `fit_to_monitor` ran, for the `window:` line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fit {
+    pub screen: slint::PhysicalSize,
+    pub before: slint::PhysicalSize,
+    pub fitted: bool,
+}
+
+/// Sizes the window to its monitor's physical size, then requests fullscreen
+/// (`rules/platform.md`, RULE-005). `SHURIKEN_NO_FIT` skips the sizing (RULE-103).
+///
+/// Returns `None`, and changes nothing, while the window has no winit window or no monitor.
+#[must_use]
+pub fn fit_to_monitor(window: &slint::Window) -> Option<Fit> {
+    let screen = window
+        .with_winit_window(|winit_window| {
+            winit_window
+                .current_monitor()
+                .or_else(|| winit_window.available_monitors().next())
+                .map(|monitor| monitor.size())
+        })
+        .flatten()?;
+    let screen = slint::PhysicalSize::new(screen.width, screen.height);
+    let before = window.size();
+    let fitted = !is_set(env::var_os("SHURIKEN_NO_FIT").as_deref());
+    if fitted {
+        window.set_size(screen);
+    }
+    window.set_fullscreen(true);
+    Some(Fit {
+        screen,
+        before,
+        fitted,
+    })
+}
+
+/// The `window:` report line's fields: sizes as `<w>x<h>`, and `fit` as `yes` or `no`.
+#[must_use]
+pub fn size_fields(fit: &Fit, after: slint::PhysicalSize) -> [(&'static str, String); 4] {
+    [
+        ("screen", width_x_height(fit.screen)),
+        ("before", width_x_height(fit.before)),
+        ("after", width_x_height(after)),
+        ("fit", yes_no(fit.fitted).to_owned()),
+    ]
+}
+
+fn width_x_height(size: slint::PhysicalSize) -> String {
+    format!("{}x{}", size.width, size.height)
 }
 
 fn decide_wayland_switch(
@@ -353,6 +404,35 @@ mod tests {
                 ("wayland_switch", "yes"),
                 ("x11_forced", "no"),
             ]
+        );
+    }
+
+    fn fit(fitted: bool) -> Fit {
+        Fit {
+            screen: slint::PhysicalSize::new(2560, 1600),
+            before: slint::PhysicalSize::new(1280, 800),
+            fitted,
+        }
+    }
+
+    #[test]
+    fn size_fields_format_width_x_height() {
+        assert_eq!(
+            size_fields(&fit(true), slint::PhysicalSize::new(2560, 1600)),
+            [
+                ("screen", "2560x1600".to_owned()),
+                ("before", "1280x800".to_owned()),
+                ("after", "2560x1600".to_owned()),
+                ("fit", "yes".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn size_fields_report_a_skipped_fit_as_no() {
+        assert_eq!(
+            size_fields(&fit(false), slint::PhysicalSize::new(1280, 800))[3],
+            ("fit", "no".to_owned())
         );
     }
 }
