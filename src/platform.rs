@@ -11,6 +11,22 @@ pub struct WaylandSwitch {
     pub x11_forced: bool,
 }
 
+impl WaylandSwitch {
+    /// The `platform:` report line's fields, each `yes` or `no`.
+    #[must_use]
+    pub fn report_fields(&self) -> [(&'static str, &'static str); 3] {
+        [
+            ("gamescope", yes_no(self.gamescope)),
+            ("wayland_switch", yes_no(self.applied)),
+            ("x11_forced", yes_no(self.x11_forced)),
+        ]
+    }
+}
+
+fn yes_no(value: bool) -> &'static str {
+    if value { "yes" } else { "no" }
+}
+
 /// Points `WAYLAND_DISPLAY` at Gamescope's Wayland display (`rules/platform.md`, RULE-004).
 ///
 /// Call it as the first statement of `main`, before any thread exists.
@@ -142,6 +158,40 @@ mod tests {
                 applied: true,
                 x11_forced: false,
             }
+        );
+    }
+
+    #[test]
+    fn report_fields_write_each_decision_as_yes_or_no() {
+        let switch = WaylandSwitch {
+            gamescope: true,
+            applied: false,
+            x11_forced: true,
+        };
+        assert_eq!(
+            switch.report_fields(),
+            [
+                ("gamescope", "yes"),
+                ("wayland_switch", "no"),
+                ("x11_forced", "yes"),
+            ]
+        );
+    }
+
+    #[test]
+    fn report_fields_name_the_applied_switch_wayland_switch() {
+        let switch = WaylandSwitch {
+            gamescope: false,
+            applied: true,
+            x11_forced: false,
+        };
+        assert_eq!(
+            switch.report_fields(),
+            [
+                ("gamescope", "no"),
+                ("wayland_switch", "yes"),
+                ("x11_forced", "no"),
+            ]
         );
     }
 }
