@@ -109,6 +109,13 @@ impl Player {
         })
     }
 
+    /// Stops mpv and waits for its threads, for an exit before any render context exists.
+    pub fn shutdown(self) {
+        // SAFETY: `self` is consumed, so no command can follow; without a render context no other
+        // code calls mpv; the leaked `Mpv` is never dropped, so the handle is not freed twice.
+        unsafe { libmpv2_sys::mpv_terminate_destroy(self.mpv_handle()) };
+    }
+
     /// The `hwdec` value mpv was configured with.
     #[must_use]
     pub fn hwdec(&self) -> &str {

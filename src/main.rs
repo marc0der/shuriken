@@ -188,6 +188,14 @@ fn spawn_scan(media_folder: PathBuf) -> io::Result<Receiver<Scan>> {
     Ok(receiver)
 }
 
+/// Reports `text` and stops mpv, so that its threads cannot outlive the exit handlers.
+fn exit_before_render(report: &Report, player: Player, text: &str) -> ExitCode {
+    report.error(text);
+    report.flush();
+    player.shutdown();
+    ExitCode::FAILURE
+}
+
 fn main() -> ExitCode {
     let wayland_switch = platform::switch_to_gamescope_wayland();
     let process_start = Instant::now();
@@ -223,11 +231,7 @@ fn main() -> ExitCode {
     );
     let window = match platform::select_backend().and_then(|()| AppWindow::new()) {
         Ok(window) => window,
-        Err(error) => {
-            report.error(&format!("window: {error}"));
-            report.flush();
-            return ExitCode::FAILURE;
-        }
+        Err(error) => return exit_before_render(&report, player, &format!("window: {error}")),
     };
     let video_state = Rc::new(VideoState::default());
     if let Err(error) = video::install(
@@ -236,16 +240,12 @@ fn main() -> ExitCode {
         report.clone(),
         Rc::clone(&video_state),
     ) {
-        report.error(&format!("video: {error}"));
-        report.flush();
-        return ExitCode::FAILURE;
+        return exit_before_render(&report, player, &format!("video: {error}"));
     }
     let scan_result = match spawn_scan(media_folder.clone()) {
         Ok(receiver) => receiver,
         Err(error) => {
-            report.error(&format!("scan thread: {error}"));
-            report.flush();
-            return ExitCode::FAILURE;
+            return exit_before_render(&report, player, &format!("scan thread: {error}"));
         }
     };
 
