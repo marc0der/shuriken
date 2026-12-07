@@ -4,3 +4,4 @@ pub mod app;
 pub mod diag;
 pub mod input;
 pub mod library;
+pub mod platform;
