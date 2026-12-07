@@ -24,6 +24,7 @@ const MIN_CPU_WINDOW: Duration = Duration::from_millis(500);
 const CPU_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 const UNKNOWN_PERMILLE: u32 = u32::MAX;
 const NANOS_PER_MILLI: f64 = 1_000_000.0;
+const UNKNOWN: &str = "unknown";
 
 const REPORTED_ENV_VARS: [&str; 6] = [
     "XDG_SESSION_TYPE",
@@ -398,6 +399,109 @@ fn rates_from(
     }
 }
 
+/// The latest observed playback values; `None` until mpv reports one.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PlaybackStats {
+    pub codec: Option<String>,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    pub pixfmt: Option<String>,
+    pub hwdec: Option<String>,
+    pub fps: Option<f64>,
+    pub dropped_vo: Option<i64>,
+    pub dropped_decoder: Option<i64>,
+    pub mistimed: Option<i64>,
+    pub delayed: Option<i64>,
+}
+
+/// One measurement for a playback report line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sample {
+    pub stats: PlaybackStats,
+    pub cpu_percent: Option<f64>,
+    pub rates: Rates,
+    pub last_input: String,
+    pub gamepad: String,
+}
+
+/// The FR-19 playback keys in order, then `max_render_ms`, with `unknown` for missing values.
+#[must_use]
+pub fn playback_fields(sample: &Sample) -> Vec<(&'static str, String)> {
+    let stats = &sample.stats;
+    let rates = &sample.rates;
+    vec![
+        ("codec", known(stats.codec.as_deref())),
+        ("resolution", resolution(stats)),
+        ("pixfmt", known(stats.pixfmt.as_deref())),
+        ("hwdec", known(stats.hwdec.as_deref())),
+        ("fps", decimals(stats.fps, 2)),
+        ("dropped(vo)", known(stats.dropped_vo)),
+        ("dropped(decoder)", known(stats.dropped_decoder)),
+        ("mistimed", known(stats.mistimed)),
+        ("delayed", known(stats.delayed)),
+        ("cpu", decimals(sample.cpu_percent, 1)),
+        ("ui_ticks/s", decimals(Some(rates.ui_ticks_per_s), 0)),
+        ("renders/s", decimals(Some(rates.renders_per_s), 1)),
+        ("avg_render_ms", decimals(rates.avg_render_ms, 2)),
+        ("last_input", sample.last_input.clone()),
+        ("gamepad", sample.gamepad.clone()),
+        ("max_render_ms", decimals(rates.max_render_ms, 2)),
+    ]
+}
+
+/// The info panel: one labelled line per FR-15 item, from the same values as the report.
+#[must_use]
+pub fn panel_text(
+    title: &str,
+    display: &str,
+    stats: &PlaybackStats,
+    cpu_percent: Option<f64>,
+    last_input: &str,
+) -> String {
+    [
+        format!("Title: {title}"),
+        format!("Hardware decoding: {}", known(stats.hwdec.as_deref())),
+        format!(
+            "Video format: {} {} {}",
+            known(stats.codec.as_deref()),
+            resolution(stats),
+            known(stats.pixfmt.as_deref())
+        ),
+        format!("Frame rate: {}", with_unit(stats.fps, 2, " fps")),
+        format!(
+            "Dropped frames: {} (vo) {} (decoder)",
+            known(stats.dropped_vo),
+            known(stats.dropped_decoder)
+        ),
+        format!("CPU: {}", with_unit(cpu_percent, 1, "%")),
+        format!("Display: {display}"),
+        format!("Last input: {last_input}"),
+    ]
+    .join("\n")
+}
+
+fn known<T: std::fmt::Display>(value: Option<T>) -> String {
+    value.map_or_else(|| UNKNOWN.to_owned(), |value| value.to_string())
+}
+
+fn decimals(value: Option<f64>, places: usize) -> String {
+    with_unit(value, places, "")
+}
+
+fn with_unit(value: Option<f64>, places: usize, unit: &str) -> String {
+    value.map_or_else(
+        || UNKNOWN.to_owned(),
+        |value| format!("{value:.places$}{unit}"),
+    )
+}
+
+fn resolution(stats: &PlaybackStats) -> String {
+    match (stats.width, stats.height) {
+        (Some(width), Some(height)) => format!("{width}x{height}"),
+        _ => UNKNOWN.to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -728,6 +832,161 @@ mod tests {
         assert_eq!(rates.renders_per_s, 0.0);
         assert_eq!(rates.avg_render_ms, Some(2.0));
         assert_eq!(rates.max_render_ms, Some(3.0));
+    }
+
+    fn measured_stats() -> PlaybackStats {
+        PlaybackStats {
+            codec: Some("hevc".to_owned()),
+            width: Some(1920),
+            height: Some(1080),
+            pixfmt: Some("vaapi".to_owned()),
+            hwdec: Some("vaapi".to_owned()),
+            fps: Some(59.94006),
+            dropped_vo: Some(0),
+            dropped_decoder: Some(2),
+            mistimed: Some(3),
+            delayed: Some(4),
+        }
+    }
+
+    fn measured_sample() -> Sample {
+        Sample {
+            stats: measured_stats(),
+            cpu_percent: Some(12.34),
+            rates: Rates {
+                ui_ticks_per_s: 122.6,
+                renders_per_s: 60.24,
+                avg_render_ms: Some(0.357),
+                max_render_ms: Some(3.251),
+            },
+            last_input: "gamepad:play".to_owned(),
+            gamepad: "Legion Go 2".to_owned(),
+        }
+    }
+
+    fn unmeasured_sample() -> Sample {
+        Sample {
+            stats: PlaybackStats::default(),
+            cpu_percent: None,
+            rates: Rates {
+                ui_ticks_per_s: 0.0,
+                renders_per_s: 0.0,
+                avg_render_ms: None,
+                max_render_ms: None,
+            },
+            last_input: "keyboard:snapshot".to_owned(),
+            gamepad: "none".to_owned(),
+        }
+    }
+
+    #[test]
+    fn playback_fields_use_fr19_keys_then_max_render_ms() {
+        let keys: Vec<&str> = playback_fields(&measured_sample())
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                "codec",
+                "resolution",
+                "pixfmt",
+                "hwdec",
+                "fps",
+                "dropped(vo)",
+                "dropped(decoder)",
+                "mistimed",
+                "delayed",
+                "cpu",
+                "ui_ticks/s",
+                "renders/s",
+                "avg_render_ms",
+                "last_input",
+                "gamepad",
+                "max_render_ms",
+            ]
+        );
+    }
+
+    #[test]
+    fn playback_fields_round_each_measured_value() {
+        let line = format_line(0, "auto", &playback_fields(&measured_sample()));
+        assert_eq!(
+            line,
+            "00:00:00 UTC  auto: codec=hevc resolution=1920x1080 pixfmt=vaapi hwdec=vaapi \
+             fps=59.94 dropped(vo)=0 dropped(decoder)=2 mistimed=3 delayed=4 cpu=12.3 \
+             ui_ticks/s=123 renders/s=60.2 avg_render_ms=0.36 last_input=gamepad:play \
+             gamepad=\"Legion Go 2\" max_render_ms=3.25"
+        );
+    }
+
+    #[test]
+    fn playback_fields_write_unknown_for_every_missing_value() {
+        let line = format_line(0, "stop", &playback_fields(&unmeasured_sample()));
+        assert_eq!(
+            line,
+            "00:00:00 UTC  stop: codec=unknown resolution=unknown pixfmt=unknown \
+             hwdec=unknown fps=unknown dropped(vo)=unknown dropped(decoder)=unknown \
+             mistimed=unknown delayed=unknown cpu=unknown ui_ticks/s=0 renders/s=0.0 \
+             avg_render_ms=unknown last_input=keyboard:snapshot gamepad=none \
+             max_render_ms=unknown"
+        );
+    }
+
+    #[test]
+    fn playback_fields_write_unknown_resolution_without_a_height() {
+        let mut sample = measured_sample();
+        sample.stats.height = None;
+        let fields = playback_fields(&sample);
+        assert_eq!(fields[1], ("resolution", "unknown".to_owned()));
+    }
+
+    #[test]
+    fn panel_text_has_one_labelled_line_per_fr15_item() {
+        let text = panel_text(
+            "Frieren - 10.mkv",
+            "wayland",
+            &measured_stats(),
+            Some(12.34),
+            "touch:toggle_info",
+        );
+        assert_eq!(
+            text.lines().collect::<Vec<_>>(),
+            vec![
+                "Title: Frieren - 10.mkv",
+                "Hardware decoding: vaapi",
+                "Video format: hevc 1920x1080 vaapi",
+                "Frame rate: 59.94 fps",
+                "Dropped frames: 0 (vo) 2 (decoder)",
+                "CPU: 12.3%",
+                "Display: wayland",
+                "Last input: touch:toggle_info",
+            ]
+        );
+    }
+
+    #[test]
+    fn panel_text_writes_unknown_for_missing_values() {
+        let text = panel_text(
+            "clip.mp4",
+            "x11",
+            &PlaybackStats::default(),
+            None,
+            "keyboard:play",
+        );
+        assert_eq!(
+            text.lines().collect::<Vec<_>>(),
+            vec![
+                "Title: clip.mp4",
+                "Hardware decoding: unknown",
+                "Video format: unknown unknown unknown",
+                "Frame rate: unknown",
+                "Dropped frames: unknown (vo) unknown (decoder)",
+                "CPU: unknown",
+                "Display: x11",
+                "Last input: keyboard:play",
+            ]
+        );
     }
 
     #[test]
