@@ -28,6 +28,7 @@ pkgs.mkShell {
   ] ++ runtimeLibs;
 
   packages = with pkgs; [
+    rustup # reads rust-toolchain.toml
     gamescope # nested Gaming Mode tests
     libva-utils # vainfo: check the hardware decoder
   ];
