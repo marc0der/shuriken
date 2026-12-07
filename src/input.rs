@@ -21,6 +21,40 @@ pub fn map_key(text: &str) -> Option<Action> {
     }
 }
 
+/// A gamepad button with an action in the gamepad column of `rules/ui.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PadButton {
+    DPadUp,
+    DPadDown,
+    DPadLeft,
+    DPadRight,
+    South,
+    East,
+    North,
+    West,
+    LeftBumper,
+    RightBumper,
+    Start,
+}
+
+/// Maps a gamepad button to its action, per the gamepad column of `rules/ui.md`.
+#[must_use]
+pub fn map_pad(button: PadButton) -> Action {
+    match button {
+        PadButton::DPadUp => Action::Up,
+        PadButton::DPadDown => Action::Down,
+        PadButton::DPadLeft => Action::Left,
+        PadButton::DPadRight => Action::Right,
+        PadButton::South => Action::Confirm,
+        PadButton::East => Action::Back,
+        PadButton::North => Action::ToggleInfo,
+        PadButton::West => Action::Snapshot,
+        PadButton::LeftBumper => Action::PageUp,
+        PadButton::RightBumper => Action::PageDown,
+        PadButton::Start => Action::Quit,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,5 +128,60 @@ mod tests {
     fn unmapped_key_maps_to_no_action() {
         assert_eq!(map_key("a"), None);
         assert_eq!(map_key(""), None);
+    }
+
+    #[test]
+    fn dpad_up_maps_to_up() {
+        assert_eq!(map_pad(PadButton::DPadUp), Action::Up);
+    }
+
+    #[test]
+    fn dpad_down_maps_to_down() {
+        assert_eq!(map_pad(PadButton::DPadDown), Action::Down);
+    }
+
+    #[test]
+    fn dpad_left_maps_to_left() {
+        assert_eq!(map_pad(PadButton::DPadLeft), Action::Left);
+    }
+
+    #[test]
+    fn dpad_right_maps_to_right() {
+        assert_eq!(map_pad(PadButton::DPadRight), Action::Right);
+    }
+
+    #[test]
+    fn south_maps_to_confirm() {
+        assert_eq!(map_pad(PadButton::South), Action::Confirm);
+    }
+
+    #[test]
+    fn east_maps_to_back() {
+        assert_eq!(map_pad(PadButton::East), Action::Back);
+    }
+
+    #[test]
+    fn north_maps_to_toggle_info() {
+        assert_eq!(map_pad(PadButton::North), Action::ToggleInfo);
+    }
+
+    #[test]
+    fn west_maps_to_snapshot() {
+        assert_eq!(map_pad(PadButton::West), Action::Snapshot);
+    }
+
+    #[test]
+    fn left_bumper_maps_to_page_up() {
+        assert_eq!(map_pad(PadButton::LeftBumper), Action::PageUp);
+    }
+
+    #[test]
+    fn right_bumper_maps_to_page_down() {
+        assert_eq!(map_pad(PadButton::RightBumper), Action::PageDown);
+    }
+
+    #[test]
+    fn start_maps_to_quit() {
+        assert_eq!(map_pad(PadButton::Start), Action::Quit);
     }
 }
