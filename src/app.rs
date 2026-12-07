@@ -793,10 +793,15 @@ mod tests {
     #[test]
     fn quit_returns_quit_command_on_both_screens() {
         let mut app = browsing(3, 3);
+        let _ = app.handle(Action::Down);
         assert_eq!(app.handle(Action::Quit), vec![Command::Quit]);
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.focus(), Some(1));
 
         let _ = app.handle(Action::Confirm);
         assert_eq!(app.handle(Action::Quit), vec![Command::Quit]);
+        assert_eq!(app.screen(), Screen::Playing);
+        assert_eq!(playing_name(&app), Some("1.mkv"));
     }
 
     #[test]
