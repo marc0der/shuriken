@@ -39,7 +39,7 @@ const REPORTED_ENV_VARS: [&str; 6] = [
 
 /// Formats one report line: `HH:MM:SS UTC  <label>: key=value key=value ...`.
 #[must_use]
-pub fn format_line<K: AsRef<str>, V: AsRef<str>>(
+fn format_line<K: AsRef<str>, V: AsRef<str>>(
     unix_secs: u64,
     label: &str,
     fields: &[(K, V)],
@@ -64,7 +64,7 @@ pub fn format_line<K: AsRef<str>, V: AsRef<str>>(
 
 /// The report folder: `$XDG_DATA_HOME/shuriken`, else `$HOME/.local/share/shuriken`.
 #[must_use]
-pub fn data_dir_from(lookup: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+fn data_dir_from(lookup: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let non_empty = |name: &str| lookup(name).filter(|value| !value.is_empty());
     if let Some(data_home) = non_empty("XDG_DATA_HOME") {
         return Some(PathBuf::from(data_home).join("shuriken"));
@@ -253,7 +253,7 @@ impl<E: Write> ReportWriter<E> {
 }
 
 /// The latest CPU sample in tenths of a percent of one core; `u32::MAX` until one exists.
-pub static CPU_PERMILLE: AtomicU32 = AtomicU32::new(UNKNOWN_PERMILLE);
+static CPU_PERMILLE: AtomicU32 = AtomicU32::new(UNKNOWN_PERMILLE);
 
 /// The latest CPU sample as a percent of one core, or `None` before the first one.
 #[must_use]
@@ -304,7 +304,7 @@ fn percent_from_permille(permille: u32) -> Option<f64> {
 
 /// CPU use as a percent of one core, over windows of at least 0.5 s.
 #[derive(Debug)]
-pub struct CpuMeter {
+struct CpuMeter {
     accepted_at: Duration,
     accepted_ticks: u64,
     percent: Option<f64>,
@@ -313,7 +313,7 @@ pub struct CpuMeter {
 impl CpuMeter {
     /// Starts measuring from `ticks` of CPU time at time zero.
     #[must_use]
-    pub fn new(ticks: u64) -> Self {
+    fn new(ticks: u64) -> Self {
         Self {
             accepted_at: Duration::ZERO,
             accepted_ticks: ticks,
@@ -322,7 +322,7 @@ impl CpuMeter {
     }
 
     /// Measures since the last accepted sample, or returns the previous value for a window under 0.5 s.
-    pub fn sample(&mut self, since_start: Duration, ticks: u64) -> Option<f64> {
+    fn sample(&mut self, since_start: Duration, ticks: u64) -> Option<f64> {
         let window = since_start.saturating_sub(self.accepted_at);
         if window < MIN_CPU_WINDOW {
             return self.percent;
@@ -336,13 +336,13 @@ impl CpuMeter {
 }
 
 /// Event-loop timer runs since the last `take_rates`.
-pub static TICKS: AtomicU64 = AtomicU64::new(0);
+static TICKS: AtomicU64 = AtomicU64::new(0);
 /// Rendered frames since the last `take_rates`.
-pub static RENDERS: AtomicU64 = AtomicU64::new(0);
+static RENDERS: AtomicU64 = AtomicU64::new(0);
 /// Total render time in nanoseconds since the last `take_rates`.
-pub static RENDER_NANOS: AtomicU64 = AtomicU64::new(0);
+static RENDER_NANOS: AtomicU64 = AtomicU64::new(0);
 /// Longest render time in nanoseconds since the last `take_rates`.
-pub static MAX_RENDER_NANOS: AtomicU64 = AtomicU64::new(0);
+static MAX_RENDER_NANOS: AtomicU64 = AtomicU64::new(0);
 
 /// Counts one run of the event-loop timer.
 pub fn record_tick() {
