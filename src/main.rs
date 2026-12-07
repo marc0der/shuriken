@@ -3,7 +3,7 @@ use std::env;
 use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -51,6 +51,8 @@ struct Shell {
     next_auto_line: Option<Duration>,
     /// When `info-text` was last written; `None` while the info panel is hidden.
     info_refreshed_at: Option<Duration>,
+    /// The file count of a finished scan whose first frame has not been drawn yet.
+    list_ready_pending: Option<usize>,
     process_start: Instant,
 }
 
@@ -180,8 +182,19 @@ impl Shell {
                 ("errors", scan.errors.len().to_string()),
             ],
         );
+        self.list_ready_pending = Some(scan.videos.len());
         self.app.finish_scan(scan.videos);
         self.sync();
+    }
+
+    /// Writes the `startup` line once, after the first frame that shows the finished scan.
+    fn after_frame(&mut self) {
+        if let Some(files) = self.list_ready_pending.take() {
+            self.report.line(
+                "startup",
+                &startup_fields(self.process_start.elapsed(), files),
+            );
+        }
     }
 
     fn list_press(&mut self, y: f32) {
@@ -279,6 +292,13 @@ impl Shell {
     }
 }
 
+fn startup_fields(list_ready: Duration, files: usize) -> [(&'static str, String); 2] {
+    [
+        ("list_ready_ms", list_ready.as_millis().to_string()),
+        ("files", files.to_string()),
+    ]
+}
+
 fn spawn_scan(media_folder: PathBuf) -> io::Result<Receiver<Scan>> {
     let (sender, receiver) = mpsc::channel();
     thread::Builder::new()
@@ -339,11 +359,25 @@ fn main() -> ExitCode {
         Err(error) => return exit_before_render(&report, player, &format!("window: {error}")),
     };
     let video_state = Rc::new(VideoState::default());
+    let framed_shell: Rc<RefCell<Weak<RefCell<Shell>>>> = Rc::default();
+    let after_frame = {
+        let framed_shell = Rc::clone(&framed_shell);
+        move || {
+            let Some(shell) = framed_shell.borrow().upgrade() else {
+                return;
+            };
+            // A frame drawn while the shell is busy skips the check; the next frame makes it.
+            if let Ok(mut shell) = shell.try_borrow_mut() {
+                shell.after_frame();
+            }
+        }
+    };
     if let Err(error) = video::install(
         &window,
         player.mpv_handle(),
         report.clone(),
         Rc::clone(&video_state),
+        after_frame,
     ) {
         return exit_before_render(&report, player, &format!("video: {error}"));
     }
@@ -369,8 +403,10 @@ fn main() -> ExitCode {
         sampled_at: Duration::ZERO,
         next_auto_line: None,
         info_refreshed_at: None,
+        list_ready_pending: None,
         process_start,
     }));
+    *framed_shell.borrow_mut() = Rc::downgrade(&shell);
     let tick_timer = Timer::default();
     let ticked_shell = Rc::clone(&shell);
     tick_timer.start(TimerMode::Repeated, TICK_INTERVAL, move || {
@@ -416,4 +452,21 @@ fn main() -> ExitCode {
     };
     shell.report.flush();
     exit_code
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_fields_give_whole_milliseconds_then_the_file_count() {
+        let fields = startup_fields(Duration::from_micros(812_999), 500);
+        assert_eq!(
+            fields,
+            [
+                ("list_ready_ms", "812".to_owned()),
+                ("files", "500".to_owned())
+            ]
+        );
+    }
 }

@@ -295,7 +295,8 @@ fn param(type_: mpv_render_param_type, data: *mut c_void) -> mpv_render_param {
 
 /// Creates mpv's render context when Slint sets up its OpenGL context, and writes the `display:`
 /// report line, or an error line when the context cannot be created. Before each frame it draws
-/// mpv's frame under the UI while playing, and on teardown it frees the context.
+/// mpv's frame under the UI while playing, after each frame it calls `after_frame`, and on
+/// teardown it frees the context.
 ///
 /// # Errors
 ///
@@ -305,6 +306,7 @@ pub fn install<C: ComponentHandle + 'static>(
     mpv: *mut mpv_handle,
     report: Report,
     state: Rc<VideoState>,
+    mut after_frame: impl FnMut() + 'static,
 ) -> Result<(), SetRenderingNotifierError> {
     let weak = component.as_weak();
     let mut render_context: Option<RenderContext> = None;
@@ -336,6 +338,7 @@ pub fn install<C: ComponentHandle + 'static>(
                     report.error(&format!("video: {error}"));
                 }
             }
+            RenderingState::AfterRendering => after_frame(),
             RenderingState::RenderingTeardown => {
                 if let Some(context) = render_context.take() {
                     context.free();
