@@ -2,24 +2,31 @@
 
 use std::cell::Cell;
 use std::ffi::{CStr, c_char, c_int, c_void};
+use std::num::NonZeroU32;
 use std::ptr::{self, NonNull};
 use std::rc::Rc;
 use std::sync::Mutex;
+use std::time::Instant;
 
+use glow::HasContext;
 use libmpv2_sys::{
-    MPV_RENDER_API_TYPE_OPENGL, mpv_handle, mpv_opengl_init_params, mpv_render_context,
-    mpv_render_param, mpv_render_param_type,
+    MPV_RENDER_API_TYPE_OPENGL, mpv_handle, mpv_opengl_fbo, mpv_opengl_init_params,
+    mpv_render_context, mpv_render_param, mpv_render_param_type,
     mpv_render_param_type_MPV_RENDER_PARAM_ADVANCED_CONTROL,
     mpv_render_param_type_MPV_RENDER_PARAM_API_TYPE,
-    mpv_render_param_type_MPV_RENDER_PARAM_INVALID,
+    mpv_render_param_type_MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
+    mpv_render_param_type_MPV_RENDER_PARAM_FLIP_Y, mpv_render_param_type_MPV_RENDER_PARAM_INVALID,
+    mpv_render_param_type_MPV_RENDER_PARAM_OPENGL_FBO,
     mpv_render_param_type_MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
     mpv_render_param_type_MPV_RENDER_PARAM_WL_DISPLAY,
     mpv_render_param_type_MPV_RENDER_PARAM_X11_DISPLAY,
 };
-use slint::{ComponentHandle, GraphicsAPI, RenderingState, SetRenderingNotifierError};
+use slint::{
+    ComponentHandle, GraphicsAPI, PhysicalSize, RenderingState, SetRenderingNotifierError,
+};
 use thiserror::Error;
 
-use crate::diag::Report;
+use crate::diag::{self, Report};
 use crate::platform::{self, DisplayKind, NativeDisplay};
 use crate::player::mpv_error_text;
 
@@ -28,12 +35,15 @@ use crate::player::mpv_error_text;
 pub struct VideoState {
     /// The display connection mpv's render context was created with.
     pub display: Cell<DisplayKind>,
+    /// Whether mpv's frames are drawn; while browsing the mpv render is skipped (`rules/platform.md`, RULE-104).
+    pub playing: Cell<bool>,
 }
 
 impl Default for VideoState {
     fn default() -> Self {
         Self {
             display: Cell::new(DisplayKind::Unknown),
+            playing: Cell::new(false),
         }
     }
 }
@@ -46,6 +56,8 @@ enum VideoError {
     NoWindow,
     #[error("mpv cannot create its OpenGL render context: {0}")]
     Create(String),
+    #[error("mpv cannot render a frame: {0}")]
+    Render(String),
 }
 
 type GetProcAddress<'a> = &'a dyn Fn(&CStr) -> *const c_void;
@@ -53,13 +65,11 @@ type RedrawRequest = Box<dyn Fn() + Send + Sync>;
 
 /// The mpv render context, the GL functions it draws with and the target of its update callback.
 struct RenderContext {
-    context: NonNull<mpv_render_context>,
-    #[expect(
-        dead_code,
-        reason = "the frame rendering reads the framebuffer binding with it"
-    )]
+    /// `None` once `free` has released it.
+    context: Option<NonNull<mpv_render_context>>,
     gl: glow::Context,
     redraw_request: Box<RedrawRequest>,
+    render_failure_reported: bool,
 }
 
 impl RenderContext {
@@ -74,35 +84,132 @@ impl RenderContext {
         let gl = unsafe { glow::Context::from_loader_function_cstr(get_proc_address) };
         let context = create_render_context(mpv, get_proc_address, display)?;
         let render_context = Self {
-            context,
+            context: Some(context),
             gl,
             redraw_request: Box::new(redraw_request),
+            render_failure_reported: false,
         };
         let callback_target: *const RedrawRequest = &raw const *render_context.redraw_request;
-        // SAFETY: the context is valid, and `Drop` removes the callback before the box it points to is freed.
+        // SAFETY: the context is valid, and `free` or `Drop` ends the callback before the box it
+        // points to is freed.
         unsafe {
             libmpv2_sys::mpv_render_context_set_update_callback(
-                render_context.context.as_ptr(),
+                context.as_ptr(),
                 Some(on_mpv_update),
                 callback_target.cast_mut().cast(),
             );
         };
         Ok(render_context)
     }
+
+    /// Tells mpv a frame is due and, while `playing`, draws mpv's frame into the bound
+    /// framebuffer under the UI, without waiting for the frame's target time.
+    fn draw_frame(&self, playing: bool, size: PhysicalSize) -> Result<(), VideoError> {
+        let Some(context) = self.context else {
+            return Ok(());
+        };
+        // SAFETY: the context is valid, and the UI thread is mpv's render thread.
+        unsafe { libmpv2_sys::mpv_render_context_update(context.as_ptr()) };
+        if !playing {
+            return Ok(());
+        }
+        // SAFETY: Slint calls `BeforeRendering` with its OpenGL context current.
+        let framebuffer = unsafe { self.gl.get_parameter_i32(glow::FRAMEBUFFER_BINDING) };
+        let mut target = target_fbo(framebuffer, size);
+        let mut flip_y = flip_y(framebuffer);
+        let mut block_for_target_time: c_int = 0;
+        let mut params = frame_params(&mut target, &mut flip_y, &mut block_for_target_time);
+        let started = Instant::now();
+        // SAFETY: the context is valid, the OpenGL context is current, and every pointer in
+        // `params` outlives the call.
+        let result = unsafe {
+            libmpv2_sys::mpv_render_context_render(context.as_ptr(), params.as_mut_ptr())
+        };
+        let render_time = started.elapsed();
+        // SAFETY: the OpenGL context is still current; this restores the framebuffer Slint draws into.
+        unsafe {
+            self.gl
+                .bind_framebuffer(glow::FRAMEBUFFER, native_framebuffer(framebuffer));
+        };
+        if result < 0 {
+            return Err(VideoError::Render(mpv_error_text(result)));
+        }
+        diag::record_render(render_time);
+        Ok(())
+    }
+
+    /// Releases mpv's render context, then the update callback's target.
+    fn free(mut self) {
+        if let Some(context) = self.context.take() {
+            // SAFETY: Slint calls `RenderingTeardown` with its OpenGL context current, and mpv
+            // calls no update callback once the context is freed.
+            unsafe { libmpv2_sys::mpv_render_context_free(context.as_ptr()) };
+        }
+    }
 }
 
 impl Drop for RenderContext {
     fn drop(&mut self) {
+        let Some(context) = self.context else {
+            return;
+        };
         // SAFETY: the context is valid, and mpv calls the update callback under the same lock this
-        // call takes, so no callback reads `redraw_request` once it returns. It touches no OpenGL state.
+        // call takes, so no callback reads `redraw_request` once it returns. It touches no OpenGL
+        // state, so it is sound without a current OpenGL context, unlike `free`.
         unsafe {
             libmpv2_sys::mpv_render_context_set_update_callback(
-                self.context.as_ptr(),
+                context.as_ptr(),
                 None,
                 ptr::null_mut(),
             );
         };
     }
+}
+
+fn target_fbo(framebuffer: i32, size: PhysicalSize) -> mpv_opengl_fbo {
+    mpv_opengl_fbo {
+        fbo: framebuffer,
+        w: c_int::try_from(size.width).unwrap_or(c_int::MAX),
+        h: c_int::try_from(size.height).unwrap_or(c_int::MAX),
+        internal_format: 0,
+    }
+}
+
+/// The default framebuffer is bottom-up, so mpv must flip its frame there.
+fn flip_y(framebuffer: i32) -> c_int {
+    c_int::from(framebuffer == 0)
+}
+
+fn native_framebuffer(framebuffer: i32) -> Option<glow::NativeFramebuffer> {
+    u32::try_from(framebuffer)
+        .ok()
+        .and_then(NonZeroU32::new)
+        .map(glow::NativeFramebuffer)
+}
+
+fn frame_params(
+    target: &mut mpv_opengl_fbo,
+    flip_y: &mut c_int,
+    block_for_target_time: &mut c_int,
+) -> [mpv_render_param; 4] {
+    [
+        param(
+            mpv_render_param_type_MPV_RENDER_PARAM_OPENGL_FBO,
+            (&raw mut *target).cast(),
+        ),
+        param(
+            mpv_render_param_type_MPV_RENDER_PARAM_FLIP_Y,
+            (&raw mut *flip_y).cast(),
+        ),
+        param(
+            mpv_render_param_type_MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
+            (&raw mut *block_for_target_time).cast(),
+        ),
+        param(
+            mpv_render_param_type_MPV_RENDER_PARAM_INVALID,
+            ptr::null_mut(),
+        ),
+    ]
 }
 
 extern "C" fn on_mpv_update(target: *mut c_void) {
@@ -187,7 +294,8 @@ fn param(type_: mpv_render_param_type, data: *mut c_void) -> mpv_render_param {
 }
 
 /// Creates mpv's render context when Slint sets up its OpenGL context, and writes the `display:`
-/// report line, or an error line when the context cannot be created.
+/// report line, or an error line when the context cannot be created. Before each frame it draws
+/// mpv's frame under the UI while playing, and on teardown it frees the context.
 ///
 /// # Errors
 ///
@@ -202,21 +310,38 @@ pub fn install<C: ComponentHandle + 'static>(
     let mut render_context: Option<RenderContext> = None;
     component
         .window()
-        .set_rendering_notifier(move |rendering_state, graphics_api| {
-            if let RenderingState::RenderingSetup = rendering_state {
-                match set_up(&weak, mpv, graphics_api) {
-                    Ok((context, display)) => {
-                        let native_passed = display_param(display).is_some();
-                        state.display.set(display.kind);
-                        report.line(
-                            "display",
-                            &platform::display_fields(display.kind, native_passed),
-                        );
-                        render_context.replace(context);
-                    }
-                    Err(error) => report.error(&format!("video: {error}")),
+        .set_rendering_notifier(move |rendering_state, graphics_api| match rendering_state {
+            RenderingState::RenderingSetup => match set_up(&weak, mpv, graphics_api) {
+                Ok((context, display)) => {
+                    let native_passed = display_param(display).is_some();
+                    state.display.set(display.kind);
+                    report.line(
+                        "display",
+                        &platform::display_fields(display.kind, native_passed),
+                    );
+                    render_context.replace(context);
+                }
+                Err(error) => report.error(&format!("video: {error}")),
+            },
+            RenderingState::BeforeRendering => {
+                let (Some(context), Some(component)) = (render_context.as_mut(), weak.upgrade())
+                else {
+                    return;
+                };
+                let drawn = context.draw_frame(state.playing.get(), component.window().size());
+                if let Err(error) = drawn
+                    && !context.render_failure_reported
+                {
+                    context.render_failure_reported = true;
+                    report.error(&format!("video: {error}"));
                 }
             }
+            RenderingState::RenderingTeardown => {
+                if let Some(context) = render_context.take() {
+                    context.free();
+                }
+            }
+            _ => {}
         })
 }
 
@@ -316,6 +441,56 @@ mod tests {
         // SAFETY: the advanced control parameter points at `advanced_control`, still alive here.
         assert_eq!(unsafe { *params[2].data.cast::<c_int>() }, 1);
         assert!(params[4].data.is_null());
+    }
+
+    #[test]
+    fn frame_params_render_into_the_target_without_blocking_and_end_with_a_terminator() {
+        let mut target = target_fbo(7, PhysicalSize::new(1920, 1200));
+        let mut flip = flip_y(7);
+        let mut block_for_target_time: c_int = 0;
+        let params = frame_params(&mut target, &mut flip, &mut block_for_target_time);
+        let types: Vec<_> = params.iter().map(|param| param.type_).collect();
+        assert_eq!(
+            types,
+            [
+                mpv_render_param_type_MPV_RENDER_PARAM_OPENGL_FBO,
+                mpv_render_param_type_MPV_RENDER_PARAM_FLIP_Y,
+                mpv_render_param_type_MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
+                mpv_render_param_type_MPV_RENDER_PARAM_INVALID,
+            ]
+        );
+        // SAFETY: the FBO parameter points at `target`, still alive here.
+        let passed_target = unsafe { &*params[0].data.cast::<mpv_opengl_fbo>() };
+        assert_eq!(
+            (passed_target.fbo, passed_target.w, passed_target.h),
+            (7, 1920, 1200)
+        );
+        // SAFETY: the flip parameter points at `flip`, still alive here.
+        assert_eq!(unsafe { *params[1].data.cast::<c_int>() }, 0);
+        // SAFETY: the block parameter points at `block_for_target_time`, still alive here.
+        assert_eq!(unsafe { *params[2].data.cast::<c_int>() }, 0);
+        assert!(params[3].data.is_null());
+    }
+
+    #[test]
+    fn only_the_default_framebuffer_is_flipped() {
+        assert_eq!(flip_y(0), 1);
+        assert_eq!(flip_y(3), 0);
+    }
+
+    #[test]
+    fn target_fbo_takes_the_window_size() {
+        let target = target_fbo(0, PhysicalSize::new(1280, 800));
+        assert_eq!((target.fbo, target.w, target.h), (0, 1280, 800));
+    }
+
+    #[test]
+    fn framebuffer_zero_rebinds_the_default_framebuffer() {
+        assert_eq!(native_framebuffer(0), None);
+        assert_eq!(
+            native_framebuffer(4),
+            Some(glow::NativeFramebuffer(NonZeroU32::new(4).unwrap()))
+        );
     }
 
     #[test]
