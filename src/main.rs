@@ -14,12 +14,22 @@ use shuriken::app::{Action, App, Command, Screen};
 use shuriken::diag::{self, Report};
 use shuriken::input::{self, ListGesture, Source};
 use shuriken::library::Scan;
+use shuriken::platform::Fit;
 use shuriken::player::{Player, PlayerEvent};
 use shuriken::ui::{self, AppWindow};
 use shuriken::video::{self, VideoState};
 use shuriken::{library, platform};
 
 const TICK_INTERVAL: Duration = Duration::from_millis(8);
+const WINDOW_REPORT_DELAY: Duration = Duration::from_millis(500);
+
+/// Where the window stands in being sized to its monitor and reported.
+#[derive(Debug, Clone, Copy)]
+enum WindowFit {
+    Pending,
+    Fitted { fit: Fit, at: Instant },
+    Reported,
+}
 
 /// The state the UI thread owns, driven by the event-loop timer.
 struct Shell {
@@ -30,17 +40,45 @@ struct Shell {
     scan_result: Receiver<Scan>,
     list_gesture: ListGesture,
     video: Rc<VideoState>,
+    window_fit: WindowFit,
     process_start: Instant,
 }
 
 impl Shell {
     fn tick(&mut self) {
         diag::record_tick();
+        self.fit_window();
         if let Ok(scan) = self.scan_result.try_recv() {
             self.finish_scan(scan);
         }
         for event in self.player.poll() {
             self.on_player_event(event);
+        }
+    }
+
+    fn fit_window(&mut self) {
+        if matches!(self.window_fit, WindowFit::Reported) {
+            return;
+        }
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        match self.window_fit {
+            WindowFit::Pending => {
+                if let Some(fit) = platform::fit_to_monitor(window.window()) {
+                    self.window_fit = WindowFit::Fitted {
+                        fit,
+                        at: Instant::now(),
+                    };
+                }
+            }
+            WindowFit::Fitted { fit, at } if at.elapsed() >= WINDOW_REPORT_DELAY => {
+                let after = window.window().size();
+                self.report
+                    .line("window", &platform::size_fields(&fit, after));
+                self.window_fit = WindowFit::Reported;
+            }
+            WindowFit::Fitted { .. } | WindowFit::Reported => {}
         }
     }
 
@@ -214,6 +252,7 @@ fn main() -> ExitCode {
         scan_result,
         list_gesture: ListGesture::default(),
         video: video_state,
+        window_fit: WindowFit::Pending,
         process_start,
     }));
     let tick_timer = Timer::default();
