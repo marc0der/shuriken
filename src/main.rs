@@ -23,6 +23,8 @@ use shuriken::{library, platform};
 
 const TICK_INTERVAL: Duration = Duration::from_millis(8);
 const WINDOW_REPORT_DELAY: Duration = Duration::from_millis(500);
+const AUTO_LINE_INTERVAL: Duration = Duration::from_secs(15);
+const NO_INPUT: &str = "none";
 
 /// Where the window stands in being sized to its monitor and reported.
 #[derive(Debug, Clone, Copy)]
@@ -43,6 +45,9 @@ struct Shell {
     pads: Pads,
     video: Rc<VideoState>,
     window_fit: WindowFit,
+    last_input: String,
+    sampled_at: Duration,
+    next_auto_line: Option<Duration>,
     process_start: Instant,
 }
 
@@ -59,6 +64,56 @@ impl Shell {
         for action in self.pads.poll(self.process_start.elapsed()) {
             self.dispatch(action, Source::Gamepad);
         }
+        self.write_due_auto_line();
+    }
+
+    fn write_due_auto_line(&mut self) {
+        let Some(due) = self.next_auto_line else {
+            return;
+        };
+        if self.process_start.elapsed() >= due {
+            self.write_playback_line("auto");
+            self.next_auto_line = Some(due + AUTO_LINE_INTERVAL);
+        }
+    }
+
+    /// Measures playback since the previous sample, which starts a new rates window.
+    fn sample(&mut self) -> diag::Sample {
+        let now = self.process_start.elapsed();
+        let rates = diag::take_rates(now.saturating_sub(self.sampled_at));
+        self.sampled_at = now;
+        diag::Sample {
+            stats: self.player.stats().clone(),
+            cpu_percent: diag::cpu_percent(),
+            rates,
+            last_input: self.last_input.clone(),
+            gamepad: self.pads.active_name().to_owned(),
+        }
+    }
+
+    fn write_playback_line(&mut self, label: &str) {
+        let sample = self.sample();
+        self.report.line(label, &diag::playback_fields(&sample));
+    }
+
+    fn is_playing(&self) -> bool {
+        self.app.screen() == Screen::Playing
+    }
+
+    fn follow_playback(&mut self, was_playing: bool) {
+        match (was_playing, self.is_playing()) {
+            (false, true) => {
+                self.sample();
+                self.next_auto_line = Some(self.sampled_at + AUTO_LINE_INTERVAL);
+            }
+            (true, false) => self.write_stop_line(),
+            _ => {}
+        }
+    }
+
+    fn write_stop_line(&mut self) {
+        self.write_playback_line("stop");
+        self.next_auto_line = None;
     }
 
     fn fit_window(&mut self) {
@@ -88,6 +143,7 @@ impl Shell {
     }
 
     fn on_player_event(&mut self, event: PlayerEvent) {
+        let was_playing = self.is_playing();
         let commands = match event {
             PlayerEvent::Ended => self.app.playback_ended(),
             PlayerEvent::Failed(reason) => {
@@ -105,6 +161,7 @@ impl Shell {
             PlayerEvent::Started => return,
         };
         self.apply(&commands);
+        self.follow_playback(was_playing);
         self.sync();
     }
 
@@ -150,9 +207,12 @@ impl Shell {
         self.sync();
     }
 
-    fn dispatch(&mut self, action: Action, _source: Source) {
+    fn dispatch(&mut self, action: Action, source: Source) {
+        self.last_input = format!("{}:{}", source.as_str(), action.name());
+        let was_playing = self.is_playing();
         let commands = self.app.handle(action);
         self.apply(&commands);
+        self.follow_playback(was_playing);
         self.sync();
     }
 
@@ -161,16 +221,23 @@ impl Shell {
             if let Err(error) = self.player.apply(command) {
                 self.report.error(&error.to_string());
             }
-            if *command == Command::Quit
-                && let Err(error) = slint::quit_event_loop()
-            {
-                self.report.error(&format!("quit: {error}"));
+            match command {
+                Command::Snapshot => self.write_playback_line("snapshot"),
+                Command::Quit => {
+                    if self.is_playing() {
+                        self.write_stop_line();
+                    }
+                    if let Err(error) = slint::quit_event_loop() {
+                        self.report.error(&format!("quit: {error}"));
+                    }
+                }
+                _ => {}
             }
         }
     }
 
     fn sync(&self) {
-        self.video.playing.set(self.app.screen() == Screen::Playing);
+        self.video.playing.set(self.is_playing());
         if let Some(window) = self.window.upgrade() {
             ui::sync(&window, &self.app);
         }
@@ -212,6 +279,9 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if let Err(error) = diag::spawn_cpu_sampler() {
+        report.error(&format!("cpu sampler: {error}"));
+    }
     let mpv_log = data_dir.map(|folder| folder.join(diag::MPV_LOG_FILE));
     let player = match Player::new(mpv_log.as_deref()) {
         Ok(player) => player,
@@ -260,6 +330,9 @@ fn main() -> ExitCode {
         pads,
         video: video_state,
         window_fit: WindowFit::Pending,
+        last_input: NO_INPUT.to_owned(),
+        sampled_at: Duration::ZERO,
+        next_auto_line: None,
         process_start,
     }));
     let tick_timer = Timer::default();
