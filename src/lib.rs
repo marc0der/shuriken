@@ -1,0 +1,1 @@
+//! Shuriken: a gamepad- and touch-first media player for Linux handhelds and TV PCs.
