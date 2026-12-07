@@ -1,0 +1,147 @@
+//! Gamescope detection and the switch to Gamescope's Wayland display.
+
+use std::env;
+use std::ffi::OsStr;
+
+/// What `switch_to_gamescope_wayland` found and did, for the session report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WaylandSwitch {
+    pub gamescope: bool,
+    pub applied: bool,
+    pub x11_forced: bool,
+}
+
+/// Points `WAYLAND_DISPLAY` at Gamescope's Wayland display (`rules/platform.md`, RULE-004).
+///
+/// Call it as the first statement of `main`, before any thread exists.
+#[must_use]
+pub fn switch_to_gamescope_wayland() -> WaylandSwitch {
+    let gamescope_display = env::var_os("GAMESCOPE_WAYLAND_DISPLAY");
+    let switch = decide_wayland_switch(
+        gamescope_display.as_deref(),
+        env::var_os("WAYLAND_DISPLAY").as_deref(),
+        env::var_os("SHURIKEN_X11").as_deref(),
+    );
+    if switch.applied
+        && let Some(display) = gamescope_display
+    {
+        // SAFETY: `main` calls this first, while the process has one thread, so nothing reads the environment concurrently.
+        unsafe { env::set_var("WAYLAND_DISPLAY", display) };
+    }
+    switch
+}
+
+fn decide_wayland_switch(
+    gamescope_wayland_display: Option<&OsStr>,
+    wayland_display: Option<&OsStr>,
+    shuriken_x11: Option<&OsStr>,
+) -> WaylandSwitch {
+    let gamescope = is_set(gamescope_wayland_display);
+    let x11_forced = is_set(shuriken_x11);
+    WaylandSwitch {
+        gamescope,
+        applied: gamescope && !is_set(wayland_display) && !x11_forced,
+        x11_forced,
+    }
+}
+
+fn is_set(value: Option<&OsStr>) -> bool {
+    value.is_some_and(|value| !value.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decide(
+        gamescope_wayland_display: Option<&str>,
+        wayland_display: Option<&str>,
+        shuriken_x11: Option<&str>,
+    ) -> WaylandSwitch {
+        decide_wayland_switch(
+            gamescope_wayland_display.map(OsStr::new),
+            wayland_display.map(OsStr::new),
+            shuriken_x11.map(OsStr::new),
+        )
+    }
+
+    #[test]
+    fn without_gamescope_nothing_is_switched() {
+        assert_eq!(
+            decide(None, None, None),
+            WaylandSwitch {
+                gamescope: false,
+                applied: false,
+                x11_forced: false,
+            }
+        );
+    }
+
+    #[test]
+    fn gamescope_without_wayland_display_applies_the_switch() {
+        assert_eq!(
+            decide(Some("gamescope-0"), None, None),
+            WaylandSwitch {
+                gamescope: true,
+                applied: true,
+                x11_forced: false,
+            }
+        );
+    }
+
+    #[test]
+    fn existing_wayland_display_is_kept() {
+        assert_eq!(
+            decide(Some("gamescope-0"), Some("wayland-1"), None),
+            WaylandSwitch {
+                gamescope: true,
+                applied: false,
+                x11_forced: false,
+            }
+        );
+    }
+
+    #[test]
+    fn shuriken_x11_prevents_the_switch() {
+        assert_eq!(
+            decide(Some("gamescope-0"), None, Some("1")),
+            WaylandSwitch {
+                gamescope: true,
+                applied: false,
+                x11_forced: true,
+            }
+        );
+    }
+
+    #[test]
+    fn shuriken_x11_is_reported_without_gamescope() {
+        assert_eq!(
+            decide(None, None, Some("1")),
+            WaylandSwitch {
+                gamescope: false,
+                applied: false,
+                x11_forced: true,
+            }
+        );
+    }
+
+    #[test]
+    fn empty_values_count_as_unset() {
+        assert_eq!(
+            decide(Some(""), None, None),
+            WaylandSwitch {
+                gamescope: false,
+                applied: false,
+                x11_forced: false,
+            }
+        );
+        assert_eq!(
+            decide(Some("gamescope-0"), Some(""), Some("")),
+            WaylandSwitch {
+                gamescope: true,
+                applied: true,
+                x11_forced: false,
+            }
+        );
+    }
+}
