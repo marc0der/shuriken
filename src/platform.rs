@@ -1,7 +1,12 @@
-//! Gamescope detection, the switch to Gamescope's Wayland display and the Slint backend choice.
+//! Gamescope detection, the switch to Gamescope's Wayland display, the Slint backend choice and
+//! the window's native display.
 
 use std::env;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, c_void};
+use std::ptr::NonNull;
+
+use slint::winit_030::WinitWindowAccessor;
+use slint::winit_030::winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
 /// What `switch_to_gamescope_wayland` found and did, for the session report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +64,72 @@ pub fn select_backend() -> Result<(), slint::PlatformError> {
         .select()
 }
 
+/// The display server connection behind the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DisplayKind {
+    Wayland,
+    X11,
+    Unknown,
+}
+
+impl DisplayKind {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Wayland => "wayland",
+            Self::X11 => "x11",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+/// The window's display connection: a `wl_display` for Wayland, an Xlib `Display` for X11.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NativeDisplay {
+    pub kind: DisplayKind,
+    pub pointer: Option<NonNull<c_void>>,
+}
+
+/// Reads the native display of the window's winit window, for mpv (`rules/platform.md`, RULE-003).
+#[must_use]
+pub fn native_display(window: &slint::Window) -> NativeDisplay {
+    let raw = window
+        .with_winit_window(|winit_window| {
+            winit_window
+                .display_handle()
+                .ok()
+                .map(|handle| handle.as_raw())
+        })
+        .flatten();
+    native_display_from(raw)
+}
+
+fn native_display_from(raw: Option<RawDisplayHandle>) -> NativeDisplay {
+    match raw {
+        Some(RawDisplayHandle::Wayland(handle)) => NativeDisplay {
+            kind: DisplayKind::Wayland,
+            pointer: Some(handle.display),
+        },
+        Some(RawDisplayHandle::Xlib(handle)) => NativeDisplay {
+            kind: DisplayKind::X11,
+            pointer: handle.display,
+        },
+        _ => NativeDisplay {
+            kind: DisplayKind::Unknown,
+            pointer: None,
+        },
+    }
+}
+
+/// The `display:` report line's fields (`rules/platform.md`, RULE-102).
+#[must_use]
+pub fn display_fields(kind: DisplayKind, native_passed: bool) -> [(&'static str, &'static str); 2] {
+    [
+        ("type", kind.as_str()),
+        ("native_passed", yes_no(native_passed)),
+    ]
+}
+
 fn decide_wayland_switch(
     gamescope_wayland_display: Option<&OsStr>,
     wayland_display: Option<&OsStr>,
@@ -80,6 +151,9 @@ fn is_set(value: Option<&OsStr>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slint::winit_030::winit::raw_window_handle::{
+        WaylandDisplayHandle, XcbDisplayHandle, XlibDisplayHandle,
+    };
 
     fn decide(
         gamescope_wayland_display: Option<&str>,
@@ -187,6 +261,81 @@ mod tests {
                 ("wayland_switch", "no"),
                 ("x11_forced", "yes"),
             ]
+        );
+    }
+
+    fn some_pointer() -> NonNull<c_void> {
+        NonNull::<u8>::dangling().cast()
+    }
+
+    #[test]
+    fn wayland_handle_gives_its_wl_display() {
+        let raw = RawDisplayHandle::Wayland(WaylandDisplayHandle::new(some_pointer()));
+        assert_eq!(
+            native_display_from(Some(raw)),
+            NativeDisplay {
+                kind: DisplayKind::Wayland,
+                pointer: Some(some_pointer()),
+            }
+        );
+    }
+
+    #[test]
+    fn xlib_handle_gives_its_display() {
+        let raw = RawDisplayHandle::Xlib(XlibDisplayHandle::new(Some(some_pointer()), 0));
+        assert_eq!(
+            native_display_from(Some(raw)),
+            NativeDisplay {
+                kind: DisplayKind::X11,
+                pointer: Some(some_pointer()),
+            }
+        );
+    }
+
+    #[test]
+    fn xlib_handle_without_display_gives_no_pointer() {
+        let raw = RawDisplayHandle::Xlib(XlibDisplayHandle::new(None, 0));
+        assert_eq!(
+            native_display_from(Some(raw)),
+            NativeDisplay {
+                kind: DisplayKind::X11,
+                pointer: None,
+            }
+        );
+    }
+
+    #[test]
+    fn other_handles_and_no_window_give_unknown() {
+        let unknown = NativeDisplay {
+            kind: DisplayKind::Unknown,
+            pointer: None,
+        };
+        let xcb = RawDisplayHandle::Xcb(XcbDisplayHandle::new(Some(some_pointer()), 0));
+        assert_eq!(native_display_from(Some(xcb)), unknown);
+        assert_eq!(native_display_from(None), unknown);
+    }
+
+    #[test]
+    fn display_fields_report_wayland_passed() {
+        assert_eq!(
+            display_fields(DisplayKind::Wayland, true),
+            [("type", "wayland"), ("native_passed", "yes")]
+        );
+    }
+
+    #[test]
+    fn display_fields_report_x11_not_passed() {
+        assert_eq!(
+            display_fields(DisplayKind::X11, false),
+            [("type", "x11"), ("native_passed", "no")]
+        );
+    }
+
+    #[test]
+    fn display_fields_report_unknown_not_passed() {
+        assert_eq!(
+            display_fields(DisplayKind::Unknown, false),
+            [("type", "unknown"), ("native_passed", "no")]
         );
     }
 
