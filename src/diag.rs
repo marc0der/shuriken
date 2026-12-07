@@ -26,6 +26,7 @@ const CPU_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 const UNKNOWN_PERMILLE: u32 = u32::MAX;
 const NANOS_PER_MILLI: f64 = 1_000_000.0;
 const UNKNOWN: &str = "unknown";
+const AUTO_LINE_INTERVAL: Duration = Duration::from_secs(15);
 
 const REPORTED_ENV_VARS: [&str; 6] = [
     "XDG_SESSION_TYPE",
@@ -423,6 +424,38 @@ pub struct Sample {
     pub rates: Rates,
     pub last_input: String,
     pub gamepad: String,
+}
+
+/// When the next playback `auto` line is due; empty while nothing plays.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlaybackLines {
+    next_auto: Option<Duration>,
+}
+
+impl PlaybackLines {
+    /// Schedules the first `auto` line 15 s after `now`.
+    pub fn start(&mut self, now: Duration) {
+        self.next_auto = Some(now + AUTO_LINE_INTERVAL);
+    }
+
+    /// Whether an `auto` line is due at `now`; each `true` moves the next one 15 s on.
+    #[must_use]
+    pub fn auto_due(&mut self, now: Duration) -> bool {
+        let Some(due) = self.next_auto else {
+            return false;
+        };
+        if now < due {
+            return false;
+        }
+        self.next_auto = Some(due + AUTO_LINE_INTERVAL);
+        true
+    }
+
+    /// Clears the schedule; `true` when one existed, so a `stop` line is due.
+    #[must_use]
+    pub fn stop(&mut self) -> bool {
+        self.next_auto.take().is_some()
+    }
 }
 
 /// The FR-19 playback keys in order, then `max_render_ms`, with `unknown` for missing values.
@@ -1014,5 +1047,49 @@ mod tests {
                 max_render_ms: None,
             }
         );
+    }
+
+    fn started_at(seconds: u64) -> PlaybackLines {
+        let mut lines = PlaybackLines::default();
+        lines.start(Duration::from_secs(seconds));
+        lines
+    }
+
+    #[test]
+    fn auto_lines_fall_due_15_s_and_30_s_after_start() {
+        let mut lines = started_at(2);
+        assert!(!lines.auto_due(Duration::from_millis(16_999)));
+        assert!(lines.auto_due(Duration::from_secs(17)));
+        assert!(!lines.auto_due(Duration::from_secs(17)));
+        assert!(!lines.auto_due(Duration::from_millis(31_999)));
+        assert!(lines.auto_due(Duration::from_secs(32)));
+        assert!(!lines.auto_due(Duration::from_secs(32)));
+    }
+
+    #[test]
+    fn a_late_check_keeps_the_15_s_steps_from_start() {
+        let mut lines = started_at(0);
+        assert!(lines.auto_due(Duration::from_secs(20)));
+        assert!(!lines.auto_due(Duration::from_millis(29_999)));
+        assert!(lines.auto_due(Duration::from_secs(30)));
+    }
+
+    #[test]
+    fn no_auto_line_is_due_before_start_or_after_stop() {
+        let mut lines = PlaybackLines::default();
+        assert!(!lines.auto_due(Duration::from_secs(60)));
+        lines.start(Duration::ZERO);
+        assert!(lines.stop());
+        assert!(!lines.auto_due(Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn stop_is_due_once_per_start() {
+        let mut lines = started_at(0);
+        assert!(lines.stop());
+        assert!(!lines.stop());
+        assert!(!PlaybackLines::default().stop());
+        lines.start(Duration::from_secs(40));
+        assert!(lines.stop());
     }
 }
