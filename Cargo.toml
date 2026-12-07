@@ -19,3 +19,9 @@ tempfile = "3.27.0"
 [build-dependencies]
 # rules/rust.md, RULE-106: compiles ui/*.slint at build time, so no Slint compiler ships in the binary.
 slint-build = "1.19.1"
+
+# Slint's femtovg renderer picks GLX on X11, which forces mpv to copy decoded frames through the CPU.
+# The fork prefers EGL so mpv can use VA-API zero-copy. Drop this once a Slint release carries the change.
+[patch.crates-io]
+slint = { git = "https://github.com/marc0der/slint", branch = "femtovg-prefer-egl-1.19.1" }
+slint-build = { git = "https://github.com/marc0der/slint", branch = "femtovg-prefer-egl-1.19.1" }
