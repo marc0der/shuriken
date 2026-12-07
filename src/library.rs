@@ -603,7 +603,11 @@ mod tests {
         let locked = root.path().join("Locked");
 
         let scan = scan_with(root.path(), |folder| {
-            if folder == locked {
+            if folder == root.path() {
+                Ok(["Open", "Locked", "Movie.mkv"]
+                    .map(|name| folder.join(name))
+                    .to_vec())
+            } else if folder == locked {
                 Err(io::ErrorKind::PermissionDenied.into())
             } else {
                 list_folder(folder)
