@@ -122,7 +122,7 @@ impl RenderContext {
         let framebuffer = unsafe { self.gl.get_parameter_i32(glow::FRAMEBUFFER_BINDING) };
         let mut target = target_fbo(framebuffer, size);
         let mut flip_y = flip_y(framebuffer);
-        let mut block_for_target_time: c_int = 0;
+        let mut block_for_target_time = c_int::default();
         let mut params = frame_params(&mut target, &mut flip_y, &mut block_for_target_time);
         let started = Instant::now();
         // SAFETY: the context is valid, the OpenGL context is current, and every pointer in
@@ -239,6 +239,7 @@ fn frame_params(
     flip_y: &mut c_int,
     block_for_target_time: &mut c_int,
 ) -> [mpv_render_param; 4] {
+    *block_for_target_time = 0;
     [
         param(
             mpv_render_param_type_MPV_RENDER_PARAM_OPENGL_FBO,
@@ -284,7 +285,7 @@ fn create_render_context(
         get_proc_address: Some(resolve_gl_name),
         get_proc_address_ctx: (&raw const get_proc_address).cast_mut().cast(),
     };
-    let mut advanced_control: c_int = 1;
+    let mut advanced_control = c_int::default();
     let mut params = render_params(&mut init_params, &mut advanced_control, display);
     let mut context: *mut mpv_render_context = ptr::null_mut();
     // SAFETY: `mpv` is the process-long mpv handle, and every pointer in `params` outlives the call.
@@ -302,6 +303,7 @@ fn render_params(
     advanced_control: &mut c_int,
     display: NativeDisplay,
 ) -> Vec<mpv_render_param> {
+    *advanced_control = 1;
     let mut params = vec![
         param(
             mpv_render_param_type_MPV_RENDER_PARAM_API_TYPE,
@@ -476,7 +478,7 @@ mod tests {
             get_proc_address: Some(resolve_gl_name),
             get_proc_address_ctx: ptr::null_mut(),
         };
-        let mut advanced_control: c_int = 1;
+        let mut advanced_control: c_int = 0;
         let params = render_params(
             &mut init_params,
             &mut advanced_control,
@@ -505,7 +507,7 @@ mod tests {
     fn frame_params_render_into_the_target_without_blocking_and_end_with_a_terminator() {
         let mut target = target_fbo(7, PhysicalSize::new(1920, 1200));
         let mut flip = flip_y(7);
-        let mut block_for_target_time: c_int = 0;
+        let mut block_for_target_time: c_int = 1;
         let params = frame_params(&mut target, &mut flip, &mut block_for_target_time);
         let types: Vec<_> = params.iter().map(|param| param.type_).collect();
         assert_eq!(
