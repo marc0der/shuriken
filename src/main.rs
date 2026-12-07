@@ -1,18 +1,50 @@
+use std::cell::RefCell;
 use std::env;
 use std::process::ExitCode;
-use std::time::Instant;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
+use slint::{ComponentHandle, Timer, TimerMode};
+
+use shuriken::app::App;
 use shuriken::diag::{self, Report};
+use shuriken::ui::{self, AppWindow};
 use shuriken::{library, platform};
+
+const TICK_INTERVAL: Duration = Duration::from_millis(8);
+
+/// The state the UI thread owns, driven by the event-loop timer.
+struct Shell {
+    app: App,
+    report: Report,
+    window: slint::Weak<AppWindow>,
+    #[expect(
+        dead_code,
+        reason = "the startup line's list_ready_ms will measure from it"
+    )]
+    process_start: Instant,
+}
+
+impl Shell {
+    fn tick(&mut self) {
+        diag::record_tick();
+    }
+
+    fn sync(&self) {
+        if let Some(window) = self.window.upgrade() {
+            ui::sync(&window, &self.app);
+        }
+    }
+}
 
 fn main() -> ExitCode {
     let wayland_switch = platform::switch_to_gamescope_wayland();
-    let _process_start = Instant::now();
+    let process_start = Instant::now();
     let report = Report::create(diag::data_dir().as_deref());
     report.line("app", &[("version", env!("CARGO_PKG_VERSION"))]);
     report.line("env", &diag::env_fields(|name| env::var_os(name)));
     report.line("platform", &wayland_switch.report_fields());
-    let _media_folder = match library::media_folder(env::args_os()) {
+    let media_folder = match library::media_folder(env::args_os()) {
         Ok(folder) => folder,
         Err(error) => {
             report.error(&error.to_string());
@@ -20,6 +52,37 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    report.flush();
-    ExitCode::SUCCESS
+    let window = match platform::select_backend().and_then(|()| AppWindow::new()) {
+        Ok(window) => window,
+        Err(error) => {
+            report.error(&format!("window: {error}"));
+            report.flush();
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let shell = Rc::new(RefCell::new(Shell {
+        app: App::new(&media_folder),
+        report,
+        window: window.as_weak(),
+        process_start,
+    }));
+    let tick_timer = Timer::default();
+    let ticked_shell = Rc::clone(&shell);
+    tick_timer.start(TimerMode::Repeated, TICK_INTERVAL, move || {
+        ticked_shell.borrow_mut().tick();
+    });
+
+    shell.borrow().sync();
+    let event_loop = window.show().and_then(|()| slint::run_event_loop());
+    let shell = shell.borrow();
+    let exit_code = match event_loop {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            shell.report.error(&format!("event loop: {error}"));
+            ExitCode::FAILURE
+        }
+    };
+    shell.report.flush();
+    exit_code
 }
