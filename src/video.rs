@@ -20,6 +20,7 @@ use libmpv2_sys::{
     mpv_render_param_type_MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
     mpv_render_param_type_MPV_RENDER_PARAM_WL_DISPLAY,
     mpv_render_param_type_MPV_RENDER_PARAM_X11_DISPLAY,
+    mpv_render_update_flag_MPV_RENDER_UPDATE_FRAME,
 };
 use slint::{
     ComponentHandle, GraphicsAPI, PhysicalSize, RenderingState, SetRenderingNotifierError,
@@ -37,6 +38,8 @@ pub struct VideoState {
     pub display: Cell<DisplayKind>,
     /// Whether mpv's frames are drawn; while browsing the mpv render is skipped (`rules/platform.md`, RULE-104).
     pub playing: Cell<bool>,
+    /// Whether the next new video frame is read back for the `first_frame` probe (`rules/diagnostics.md`, RULE-102).
+    pub probe_armed: Cell<bool>,
 }
 
 impl Default for VideoState {
@@ -44,6 +47,7 @@ impl Default for VideoState {
         Self {
             display: Cell::new(DisplayKind::Unknown),
             playing: Cell::new(false),
+            probe_armed: Cell::new(false),
         }
     }
 }
@@ -103,15 +107,16 @@ impl RenderContext {
     }
 
     /// Tells mpv a frame is due and, while `playing`, draws mpv's frame into the bound
-    /// framebuffer under the UI, without waiting for the frame's target time.
-    fn draw_frame(&self, playing: bool, size: PhysicalSize) -> Result<(), VideoError> {
+    /// framebuffer under the UI, without waiting for the frame's target time. Returns whether
+    /// the frame drawn is a new video frame.
+    fn draw_frame(&self, playing: bool, size: PhysicalSize) -> Result<bool, VideoError> {
         let Some(context) = self.context else {
-            return Ok(());
+            return Ok(false);
         };
         // SAFETY: the context is valid, and the UI thread is mpv's render thread.
-        unsafe { libmpv2_sys::mpv_render_context_update(context.as_ptr()) };
+        let update_flags = unsafe { libmpv2_sys::mpv_render_context_update(context.as_ptr()) };
         if !playing {
-            return Ok(());
+            return Ok(false);
         }
         // SAFETY: Slint calls `BeforeRendering` with its OpenGL context current.
         let framebuffer = unsafe { self.gl.get_parameter_i32(glow::FRAMEBUFFER_BINDING) };
@@ -135,7 +140,33 @@ impl RenderContext {
             return Err(VideoError::Render(mpv_error_text(result)));
         }
         diag::record_render(render_time);
-        Ok(())
+        Ok(has_new_frame(update_flags))
+    }
+
+    /// Reads the whole bound framebuffer back and tells whether it is black.
+    fn framebuffer_is_black(&self, size: PhysicalSize) -> bool {
+        let width = i32::try_from(size.width).unwrap_or(i32::MAX);
+        let height = i32::try_from(size.height).unwrap_or(i32::MAX);
+        let byte_count = usize::try_from(size.width)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(usize::try_from(size.height).unwrap_or(usize::MAX))
+            .saturating_mul(4);
+        let mut pixels = vec![0_u8; byte_count];
+        // SAFETY: the OpenGL context is current with the framebuffer mpv drew into bound, and
+        // `pixels` holds `width * height` RGBA pixels, which a pack alignment of 4 leaves unpadded.
+        unsafe {
+            self.gl.pixel_store_i32(glow::PACK_ALIGNMENT, 4);
+            self.gl.read_pixels(
+                0,
+                0,
+                width,
+                height,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelPackData::Slice(Some(&mut pixels)),
+            );
+        };
+        is_black(&pixels)
     }
 
     /// Releases mpv's render context, then the update callback's target.
@@ -164,6 +195,22 @@ impl Drop for RenderContext {
             );
         };
     }
+}
+
+fn has_new_frame(update_flags: u64) -> bool {
+    update_flags & u64::from(mpv_render_update_flag_MPV_RENDER_UPDATE_FRAME) != 0
+}
+
+/// Whether no RGBA pixel has a red, green or blue value above 16 (`specs/001-steel-thread.md`, Decisions).
+fn is_black(rgba: &[u8]) -> bool {
+    let (pixels, _) = rgba.as_chunks::<4>();
+    pixels
+        .iter()
+        .all(|[red, green, blue, _]| [red, green, blue].iter().all(|&&channel| channel <= 16))
+}
+
+fn first_frame_fields(black: bool) -> [(&'static str, &'static str); 1] {
+    [("black", platform::yes_no(black))]
 }
 
 fn target_fbo(framebuffer: i32, size: PhysicalSize) -> mpv_opengl_fbo {
@@ -295,7 +342,8 @@ fn param(type_: mpv_render_param_type, data: *mut c_void) -> mpv_render_param {
 
 /// Creates mpv's render context when Slint sets up its OpenGL context, and writes the `display:`
 /// report line, or an error line when the context cannot be created. Before each frame it draws
-/// mpv's frame under the UI while playing, after each frame it calls `after_frame`, and on
+/// mpv's frame under the UI while playing, writes the `first_frame` line for the first new video
+/// frame after `VideoState::probe_armed` is set, after each frame it calls `after_frame`, and on
 /// teardown it frees the context.
 ///
 /// # Errors
@@ -330,12 +378,19 @@ pub fn install<C: ComponentHandle + 'static>(
                 else {
                     return;
                 };
-                let drawn = context.draw_frame(state.playing.get(), component.window().size());
-                if let Err(error) = drawn
-                    && !context.render_failure_reported
-                {
-                    context.render_failure_reported = true;
-                    report.error(&format!("video: {error}"));
+                let size = component.window().size();
+                match context.draw_frame(state.playing.get(), size) {
+                    Ok(true) if state.probe_armed.get() => {
+                        let black = context.framebuffer_is_black(size);
+                        report.line("first_frame", &first_frame_fields(black));
+                        state.probe_armed.set(false);
+                    }
+                    Ok(_) => {}
+                    Err(error) if !context.render_failure_reported => {
+                        context.render_failure_reported = true;
+                        report.error(&format!("video: {error}"));
+                    }
+                    Err(_) => {}
                 }
             }
             RenderingState::AfterRendering => after_frame(),
@@ -473,6 +528,42 @@ mod tests {
         // SAFETY: the block parameter points at `block_for_target_time`, still alive here.
         assert_eq!(unsafe { *params[2].data.cast::<c_int>() }, 0);
         assert!(params[3].data.is_null());
+    }
+
+    #[test]
+    fn all_zero_pixels_count_as_black() {
+        assert!(is_black(&[0, 0, 0, 255, 0, 0, 0, 255]));
+    }
+
+    #[test]
+    fn dark_grey_counts_as_black() {
+        assert!(is_black(&[16, 16, 16, 255, 8, 12, 16, 255]));
+    }
+
+    #[test]
+    fn one_channel_above_16_is_not_black() {
+        assert!(!is_black(&[0, 0, 0, 255, 0, 0, 17, 255]));
+        assert!(!is_black(&[0, 17, 0, 255]));
+        assert!(!is_black(&[200, 40, 90, 255]));
+    }
+
+    #[test]
+    fn alpha_does_not_make_a_frame_coloured() {
+        assert!(is_black(&[0, 0, 0, 0, 16, 16, 16, 0]));
+    }
+
+    #[test]
+    fn only_the_frame_update_flag_marks_a_new_frame() {
+        assert!(has_new_frame(1));
+        assert!(has_new_frame(3));
+        assert!(!has_new_frame(0));
+        assert!(!has_new_frame(2));
+    }
+
+    #[test]
+    fn first_frame_fields_say_yes_or_no() {
+        assert_eq!(first_frame_fields(true), [("black", "yes")]);
+        assert_eq!(first_frame_fields(false), [("black", "no")]);
     }
 
     #[test]
