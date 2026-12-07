@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Timer, TimerMode};
 
-use shuriken::app::App;
+use shuriken::app::{Action, App, Command};
 use shuriken::diag::{self, Report};
+use shuriken::input::{self, Source};
 use shuriken::library::Scan;
 use shuriken::ui::{self, AppWindow};
 use shuriken::{library, platform};
@@ -52,6 +53,22 @@ impl Shell {
         );
         self.app.finish_scan(scan.videos);
         self.sync();
+    }
+
+    fn dispatch(&mut self, action: Action, _source: Source) {
+        let commands = self.app.handle(action);
+        self.apply(&commands);
+        self.sync();
+    }
+
+    fn apply(&self, commands: &[Command]) {
+        for command in commands {
+            if *command == Command::Quit
+                && let Err(error) = slint::quit_event_loop()
+            {
+                self.report.error(&format!("quit: {error}"));
+            }
+        }
     }
 
     fn sync(&self) {
@@ -115,6 +132,13 @@ fn main() -> ExitCode {
     let ticked_shell = Rc::clone(&shell);
     tick_timer.start(TimerMode::Repeated, TICK_INTERVAL, move || {
         ticked_shell.borrow_mut().tick();
+    });
+
+    let keyed_shell = Rc::clone(&shell);
+    window.on_key(move |text| {
+        if let Some(action) = input::map_key(&text) {
+            keyed_shell.borrow_mut().dispatch(action, Source::Keyboard);
+        }
     });
 
     shell.borrow().sync();
