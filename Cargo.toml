@@ -6,6 +6,8 @@ rust-version = "1.96"
 license = "MIT"
 
 [dependencies]
+libmpv2 = "7.0.1"
+libmpv2-sys = "4.0.1"
 slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "unstable-winit-030"] }
 thiserror = "2.0.21"
 
