@@ -23,7 +23,7 @@ The first `enter` sets up the box and takes a few minutes. Every later command r
 ## 2. Install the build packages
 
 ```console
-⬢ sudo dnf install -y gcc git pkgconf-pkg-config mpv-devel systemd-devel fontconfig-devel libxkbcommon-devel mesa-dri-drivers libva-utils
+⬢ sudo dnf install -y gcc git pkgconf-pkg-config mpv-devel systemd-devel fontconfig-devel libxkbcommon-devel libxkbcommon-x11 mesa-dri-drivers libva-utils
 ```
 
 | Package | Why |
@@ -35,18 +35,20 @@ The first `enter` sets up the box and takes a few minutes. Every later command r
 | `systemd-devel` | libudev, which gilrs uses to find gamepads |
 | `fontconfig-devel` | Font lookup for Slint's text |
 | `libxkbcommon-devel` | Keyboard handling for winit |
+| `libxkbcommon-x11` | Keyboard handling on X11; without it Shuriken panics on start in Gaming Mode |
 | `mesa-dri-drivers` | The OpenGL driver that draws the window and the video |
 | `libva-utils` | `vainfo`, to check the hardware decoder |
 
 ## 3. Enable the full codecs from RPM Fusion
 
 Fedora's own FFmpeg and Mesa VA-API driver leave out H.264 and HEVC. RPM Fusion's builds include
-them, and hardware decoding (`hwdec=vaapi`) needs both:
+them, and hardware decoding (`hwdec=vaapi`) needs both. Keep Fedora's `ffmpeg-free` (mpv-devel
+depends on it) and add RPM Fusion's codec library and driver alongside it; swapping `ffmpeg-free`
+for `ffmpeg` did not work in the box:
 
 ```console
 ⬢ sudo dnf install -y https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm
-⬢ sudo dnf swap -y ffmpeg-free ffmpeg --allowerasing
-⬢ sudo dnf install -y --allowerasing mesa-va-drivers-freeworld
+⬢ sudo dnf install -y --allowerasing mesa-va-drivers-freeworld libavcodec-freeworld
 ⬢ vainfo
 ```
 
@@ -72,19 +74,50 @@ falls back to software decoding.
 
 ## 5. Add it to Steam as a non-Steam game
 
-Steam on the host starts the binary in the box through `distrobox enter`. Run `echo $HOME` and
-use what it prints in place of `/var/home/<user>` below.
+Steam on the host starts the binary in the box through a small launch script. The script logs the
+launch, runs Shuriken on X11, and stops the box when Shuriken exits. Save it on the host as
+`~/bin/shuriken-launch.sh` and make it executable (`chmod +x`):
+
+```bash
+#!/bin/bash
+# Log everything Steam would otherwise throw away
+exec > "$HOME/shuriken-launch.log" 2>&1
+echo "== launched $(date)"
+echo "== open-file limits (soft, hard)"
+ulimit -Sn; ulimit -Hn
+echo "== starting distrobox"
+distrobox enter shuriken -- env SHURIKEN_X11=1 "$HOME/src/shuriken/target/release/shuriken" "$HOME/Videos"
+status=$?
+echo "== exit code $status"
+# Stop the box so Steam sees the game end, and so the next launch starts it with Gaming Mode's limits
+echo "== stopping distrobox"
+podman stop shuriken
+exit $status
+```
+
+Then add it to Steam. Run `echo $HOME` and use what it prints in place of `/var/home/<user>`.
 
 1. In Steam, choose **Games › Add a Non-Steam Game to My Library**, then **Browse**, and pick
-   `/usr/bin/distrobox`.
+   `/var/home/<user>/bin/shuriken-launch.sh`.
 2. Open the new entry's **Properties** and name it `Shuriken`.
-3. Set **Launch Options** to the box, the binary and the media folder:
+3. Switch to Gaming Mode and start Shuriken from the library. Start on the controller quits.
 
-   ```text
-   enter shuriken -- /var/home/<user>/src/shuriken/target/release/shuriken /var/home/<user>/Videos
-   ```
+Why the script does what it does:
 
-4. Switch to Gaming Mode and start Shuriken from the library. Start on the controller quits.
+- **`SHURIKEN_X11=1`.** Gaming Mode shows Shuriken's window only when it connects over X11; as a
+  Wayland client it runs but stays invisible. Zero-copy decoding on X11 needs an EGL context, which
+  Shuriken gets from its Slint fork (see [Slint fork](#slint-fork)).
+- **`podman stop shuriken`.** Without it the box keeps running after Shuriken quits, so Steam's
+  spinner never ends. It also fixes a launch failure: Gaming Mode's hard open-file limit
+  (`RLIMIT_NOFILE`) is 524288, Desktop Mode's and SSH's is 1048576, and distrobox starts the box
+  with the limits of whoever starts it first. A box started from Desktop Mode or SSH then cannot
+  be entered from Gaming Mode (`crun: setrlimit RLIMIT_NOFILE: Operation not permitted`, exit
+  126). Passing `--additional-flags --ulimit` to distrobox does not help. If a launch fails like
+  this, run `podman stop shuriken` once on the host.
+- **The log.** Steam throws away a non-Steam game's output; `~/shuriken-launch.log` keeps it.
+
+After building or testing from Desktop Mode or SSH, run `podman stop shuriken` before switching to
+Gaming Mode, for the same reason.
 
 ## 6. Read the session report
 
@@ -96,19 +129,43 @@ Check these lines against `rules/platform.md`, Quality Gates, and the NFR target
 
 - `env:` gives `GAMESCOPE_WAYLAND_DISPLAY` a value, not `unset`, so `distrobox enter` passed
   Gaming Mode's environment into the box, and `platform:` says `gamescope=yes`.
-- `display:` says `type=wayland native_passed=yes`.
+- `display:` says `type=x11 native_passed=yes` (the launch script sets `SHURIKEN_X11=1`).
 - `window:` has `after` equal to `screen`.
 - `auto:` and `stop:` lines say `hwdec=vaapi`, with the dropped-frame, CPU and render values
   within their targets.
 
 ## 7. Run the first-frame probe
 
-For NFR-7, add `env SHURIKEN_PROBE=1` in front of the binary in the launch options:
+For NFR-7, add `SHURIKEN_PROBE=1` to the `env` in the launch script:
 
-```text
-enter shuriken -- env SHURIKEN_PROBE=1 /var/home/<user>/src/shuriken/target/release/shuriken /var/home/<user>/Videos
+```bash
+distrobox enter shuriken -- env SHURIKEN_X11=1 SHURIKEN_PROBE=1 "$HOME/src/shuriken/target/release/shuriken" "$HOME/Videos"
 ```
 
 Each playback then writes a `first_frame: black=yes` or `black=no` line. The probe reads back a
 frame from the GPU, so remove the option again for performance runs. Because each launch replaces
 the report, copy `session-report.txt` after each of the 20 launches.
+
+## Slint fork
+
+Slint 1.19.1's FemtoVG renderer creates its OpenGL context with GLX on X11 and falls back to EGL
+only if GLX fails. mpv needs EGL to take decoded frames straight from the GPU (dma-buf interop);
+with GLX it copies every frame through the CPU (`hwdec=vaapi-copy`). `Cargo.toml` therefore takes
+Slint from [marc0der/slint](https://github.com/marc0der/slint), branch
+`femtovg-prefer-egl-1.19.1`: tag `v1.19.1` plus one commit that makes FemtoVG prefer EGL, as
+Slint's Skia renderer already does. Drop the `[patch.crates-io]` entry once a Slint release
+carries the change.
+
+Measured with the same 1080p HEVC clip at 59.94 fps, X11 in nested gamescope on the development
+machine (Intel GPU):
+
+| Build | `hwdec` | `cpu` | `avg_render_ms` |
+| --- | --- | --- | --- |
+| Slint 1.19.1 | `vaapi-copy` | 61-67 | 2.9-3.2 |
+| Slint fork | `vaapi` | 19-22 | 0.7-1.1 |
+
+On the Legion Go 2 in Gaming Mode, with the fork and the launch script, a 1080p H.264 clip at
+23.98 fps played with `hwdec=vaapi`, 4-7% CPU, 0 dropped frames and 0.5 ms per frame.
+
+Slint's Skia renderer is not an alternative: it always uses EGL, but during playback it failed
+with `flush failed` on UI redraws and cost more than FemtoVG (`rules/platform.md`, RULE-006).
