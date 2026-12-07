@@ -5,6 +5,9 @@ use std::time::Duration;
 
 use crate::library::{Video, format_size};
 
+/// A second tap on the video within this time of the first is a double tap.
+const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(300);
+
 /// What the user asked for, independent of the gamepad, keyboard or touch that asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -88,6 +91,8 @@ struct Playback {
     row: usize,
     paused: bool,
     info_visible: bool,
+    /// The time of a tap on the video that a second tap can still turn into a double tap.
+    pending_tap: Option<Duration>,
 }
 
 /// The single owner of application state.
@@ -219,6 +224,7 @@ impl App {
                 }
             }
             (Screen::Playing, Action::Back) => return self.stop_playback(),
+            (Screen::Playing, Action::TapVideo(at)) => return self.tap_video(at),
             _ => {}
         }
         Vec::new()
@@ -233,6 +239,7 @@ impl App {
             row,
             paused: false,
             info_visible: false,
+            pending_tap: None,
         });
         vec![Command::Play(path)]
     }
@@ -243,6 +250,20 @@ impl App {
         };
         playback.paused = !playback.paused;
         vec![Command::Pause(playback.paused)]
+    }
+
+    fn tap_video(&mut self, at: Duration) -> Vec<Command> {
+        let Some(playback) = &mut self.playback else {
+            return Vec::new();
+        };
+        playback.info_visible = !playback.info_visible;
+        match playback.pending_tap.take() {
+            Some(first) if at.saturating_sub(first) <= DOUBLE_TAP_WINDOW => self.toggle_pause(),
+            _ => {
+                playback.pending_tap = Some(at);
+                Vec::new()
+            }
+        }
     }
 
     fn stop_playback(&mut self) -> Vec<Command> {
@@ -928,6 +949,80 @@ mod tests {
         assert_eq!(app.handle(Action::DragEnded), Vec::new());
         assert_eq!(app.focus(), Some(0));
         assert_eq!(app.screen(), Screen::Playing);
+    }
+
+    fn tap_video_at(app: &mut App, millis: u64) -> Vec<Command> {
+        app.handle(Action::TapVideo(Duration::from_millis(millis)))
+    }
+
+    #[test]
+    fn tap_video_toggles_info_panel() {
+        let mut app = playing_row(3, 0);
+
+        assert_eq!(tap_video_at(&mut app, 1_000), Vec::new());
+        assert!(app.info_visible());
+        assert!(!app.paused());
+    }
+
+    #[test]
+    fn double_tap_restores_panel_and_toggles_pause() {
+        let mut app = playing_row(3, 0);
+
+        let _ = tap_video_at(&mut app, 1_000);
+        assert_eq!(tap_video_at(&mut app, 1_300), vec![Command::Pause(true)]);
+        assert!(!app.info_visible());
+        assert!(app.paused());
+
+        let _ = tap_video_at(&mut app, 2_000);
+        assert_eq!(tap_video_at(&mut app, 2_100), vec![Command::Pause(false)]);
+        assert!(!app.info_visible());
+        assert!(!app.paused());
+        assert_eq!(app.screen(), Screen::Playing);
+    }
+
+    #[test]
+    fn tap_after_300_ms_toggles_panel_again() {
+        let mut app = playing_row(3, 0);
+
+        let _ = tap_video_at(&mut app, 1_000);
+        assert_eq!(tap_video_at(&mut app, 1_301), Vec::new());
+        assert!(!app.info_visible());
+        assert!(!app.paused());
+    }
+
+    #[test]
+    fn tap_after_double_tap_starts_a_new_tap() {
+        let mut app = playing_row(3, 0);
+        let _ = tap_video_at(&mut app, 1_000);
+        let _ = tap_video_at(&mut app, 1_100);
+
+        assert_eq!(tap_video_at(&mut app, 1_200), Vec::new());
+        assert!(app.info_visible());
+        assert!(app.paused());
+    }
+
+    #[test]
+    fn tap_video_in_list_has_no_effect() {
+        let mut app = browsing(3, 3);
+        let _ = focus_after(&mut app, &[Action::Down]);
+
+        assert_eq!(tap_video_at(&mut app, 1_000), Vec::new());
+        assert_eq!(tap_video_at(&mut app, 1_100), Vec::new());
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.focus(), Some(1));
+        assert!(!app.info_visible());
+    }
+
+    #[test]
+    fn pending_tap_is_cleared_when_playback_starts() {
+        let mut app = playing_row(3, 0);
+        let _ = tap_video_at(&mut app, 1_000);
+        let _ = app.handle(Action::Back);
+        let _ = app.handle(Action::Confirm);
+
+        assert_eq!(tap_video_at(&mut app, 1_100), Vec::new());
+        assert!(app.info_visible());
+        assert!(!app.paused());
     }
 
     #[test]
