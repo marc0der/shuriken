@@ -24,6 +24,7 @@ use shuriken::{library, platform};
 const TICK_INTERVAL: Duration = Duration::from_millis(8);
 const WINDOW_REPORT_DELAY: Duration = Duration::from_millis(500);
 const AUTO_LINE_INTERVAL: Duration = Duration::from_secs(15);
+const INFO_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 const NO_INPUT: &str = "none";
 
 /// Where the window stands in being sized to its monitor and reported.
@@ -48,6 +49,8 @@ struct Shell {
     last_input: String,
     sampled_at: Duration,
     next_auto_line: Option<Duration>,
+    /// When `info-text` was last written; `None` while the info panel is hidden.
+    info_refreshed_at: Option<Duration>,
     process_start: Instant,
 }
 
@@ -65,6 +68,7 @@ impl Shell {
             self.dispatch(action, Source::Gamepad);
         }
         self.write_due_auto_line();
+        self.refresh_info_panel();
     }
 
     fn write_due_auto_line(&mut self) {
@@ -236,11 +240,42 @@ impl Shell {
         }
     }
 
-    fn sync(&self) {
+    fn sync(&mut self) {
         self.video.playing.set(self.is_playing());
         if let Some(window) = self.window.upgrade() {
             ui::sync(&window, &self.app);
         }
+        self.refresh_info_panel();
+    }
+
+    /// Writes `info-text` when the panel appears and then every second while it stays visible.
+    fn refresh_info_panel(&mut self) {
+        if !self.app.info_visible() {
+            self.info_refreshed_at = None;
+            return;
+        }
+        let now = self.process_start.elapsed();
+        let due = self
+            .info_refreshed_at
+            .is_none_or(|at| now.saturating_sub(at) >= INFO_REFRESH_INTERVAL);
+        if !due {
+            return;
+        }
+        self.info_refreshed_at = Some(now);
+        if let Some(window) = self.window.upgrade() {
+            window.set_info_text(self.info_text().into());
+        }
+    }
+
+    fn info_text(&self) -> String {
+        let title = self.app.playing().map_or("", |video| video.name.as_str());
+        diag::panel_text(
+            title,
+            self.video.display.get().as_str(),
+            self.player.stats(),
+            diag::cpu_percent(),
+            &self.last_input,
+        )
     }
 }
 
@@ -333,6 +368,7 @@ fn main() -> ExitCode {
         last_input: NO_INPUT.to_owned(),
         sampled_at: Duration::ZERO,
         next_auto_line: None,
+        info_refreshed_at: None,
         process_start,
     }));
     let tick_timer = Timer::default();
