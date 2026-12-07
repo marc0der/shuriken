@@ -78,7 +78,7 @@ pub fn data_dir() -> Option<PathBuf> {
     data_dir_from(|name| env::var_os(name))
 }
 
-/// The environment variables the startup line records, each `unset` when missing.
+/// The environment variables the `env:` line records, each `unset` when missing.
 #[must_use]
 pub fn env_fields(lookup: impl Fn(&str) -> Option<OsString>) -> Vec<(&'static str, String)> {
     REPORTED_ENV_VARS

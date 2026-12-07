@@ -106,7 +106,7 @@ impl RenderContext {
         Ok(render_context)
     }
 
-    /// Tells mpv a frame is due and, while `playing`, draws mpv's frame into the bound
+    /// First fetches mpv's update flags, then, while `playing`, draws mpv's frame into the bound
     /// framebuffer under the UI, without waiting for the frame's target time. Returns whether
     /// the frame drawn is a new video frame.
     fn draw_frame(&self, playing: bool, size: PhysicalSize) -> Result<bool, VideoError> {
