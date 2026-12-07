@@ -69,7 +69,8 @@ pub fn scan(root: &Path) -> Scan {
     })
 }
 
-/// Walks `root` and its subfolders, following links, listing each folder with `read_dir`.
+/// Walks `root` and its subfolders, following links and skipping hidden names, listing each
+/// folder with `read_dir`.
 #[must_use]
 pub fn scan_with<F>(root: &Path, mut read_dir: F) -> Scan
 where
@@ -86,7 +87,7 @@ where
         let Ok(children) = read_dir(&folder) else {
             continue;
         };
-        for child in children {
+        for child in children.into_iter().filter(|child| !is_hidden(child)) {
             let Ok(metadata) = fs::metadata(&child) else {
                 continue;
             };
@@ -99,6 +100,11 @@ where
     }
     scan.videos.sort_by(|a, b| compare_paths(&a.path, &b.path));
     scan
+}
+
+fn is_hidden(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.as_encoded_bytes().starts_with(b"."))
 }
 
 #[must_use]
@@ -412,6 +418,93 @@ mod tests {
             video_paths(&scan, root.path()),
             [PathBuf::from("Listed.mkv")]
         );
+    }
+
+    #[test]
+    fn scan_descends_through_nested_folders() {
+        let root = tempfile::tempdir().unwrap();
+        create_file(&root.path().join("Show/Season 1/Disc 2/Episode.mkv"), 0);
+
+        let scan = scan(root.path());
+
+        assert_eq!(
+            video_paths(&scan, root.path()),
+            [PathBuf::from("Show/Season 1/Disc 2/Episode.mkv")],
+        );
+    }
+
+    #[test]
+    fn scan_keeps_videos_with_mixed_case_extensions() {
+        let root = tempfile::tempdir().unwrap();
+        create_file(&root.path().join("A.MKV"), 0);
+        create_file(&root.path().join("B.Mp4"), 0);
+        create_file(&root.path().join("C.m2TS"), 0);
+
+        let scan = scan(root.path());
+
+        assert_eq!(
+            video_paths(&scan, root.path()),
+            ["A.MKV", "B.Mp4", "C.m2TS"].map(PathBuf::from),
+        );
+    }
+
+    #[test]
+    fn scan_leaves_out_non_video_files() {
+        let root = tempfile::tempdir().unwrap();
+        create_file(&root.path().join("Movie.mkv"), 0);
+        create_file(&root.path().join("notes.txt"), 0);
+        create_file(&root.path().join("Movie.mkv.part"), 0);
+        create_file(&root.path().join("Extras/poster.jpg"), 0);
+
+        let scan = scan(root.path());
+
+        assert_eq!(
+            video_paths(&scan, root.path()),
+            [PathBuf::from("Movie.mkv")]
+        );
+    }
+
+    #[test]
+    fn empty_folder_scans_to_no_videos_and_no_errors() {
+        let root = tempfile::tempdir().unwrap();
+
+        let scan = scan(root.path());
+
+        assert!(scan.videos.is_empty());
+        assert!(scan.errors.is_empty());
+    }
+
+    #[test]
+    fn hidden_files_and_folders_are_skipped() {
+        let root = tempfile::tempdir().unwrap();
+        create_file(&root.path().join("Movie.mkv"), 0);
+        create_file(&root.path().join(".Hidden.mkv"), 0);
+        create_file(&root.path().join(".trash/Deleted.mkv"), 0);
+        create_file(&root.path().join("Show/.Sample.mkv"), 0);
+
+        let scan = scan(root.path());
+
+        assert_eq!(
+            video_paths(&scan, root.path()),
+            [PathBuf::from("Movie.mkv")]
+        );
+    }
+
+    #[test]
+    fn link_loop_is_visited_once() {
+        let root = tempfile::tempdir().unwrap();
+        create_file(&root.path().join("Show/Episode.mkv"), 0);
+        std::os::unix::fs::symlink(root.path(), root.path().join("Show/Back to root")).unwrap();
+        std::os::unix::fs::symlink(root.path().join("Show"), root.path().join("Show/Again"))
+            .unwrap();
+
+        let scan = scan(root.path());
+
+        assert_eq!(
+            video_paths(&scan, root.path()),
+            [PathBuf::from("Show/Episode.mkv")],
+        );
+        assert!(scan.errors.is_empty());
     }
 
     #[test]
