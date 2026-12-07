@@ -21,8 +21,8 @@ The full verification command:
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
-The build needs Rust 1.96 or newer and the libmpv and fontconfig development files, which
-`shell.nix` provides (`nix-shell --run "<command>"`).
+The build needs Rust 1.96 or newer, `pkg-config`, and the libmpv, fontconfig and libudev
+development files, which `shell.nix` provides (`nix-shell --run "<command>"`).
 
 The suite proves the testable core only. Hardware decoding, Gamescope behaviour and frame timing
 are verified by the owner on a device, from the session report (`rules/platform.md`, Quality
