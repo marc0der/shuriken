@@ -11,6 +11,8 @@ use crate::app::Command;
 use crate::diag::PlaybackStats;
 
 const DEFAULT_HWDEC: &str = "auto-safe";
+const VIDEO_OUTPUT: &str = "libmpv";
+const KEEP_OPEN: &str = "yes";
 
 /// The observed mpv properties; each one's index is its observation id.
 const PROPERTIES: [(&str, Format); 11] = [
@@ -87,8 +89,8 @@ impl Player {
             })
             .transpose()?;
         let mpv = Mpv::with_initializer(|init| {
-            init.set_option("vo", "libmpv")?;
-            init.set_option("keep-open", "yes")?;
+            init.set_option("vo", VIDEO_OUTPUT)?;
+            init.set_option("keep-open", KEEP_OPEN)?;
             init.set_option("hwdec", hwdec.as_str())?;
             if let Some(log_file) = log_file {
                 init.set_option("log-file", log_file)?;
@@ -120,6 +122,16 @@ impl Player {
     #[must_use]
     pub fn hwdec(&self) -> &str {
         &self.hwdec
+    }
+
+    /// The `vo`, `hwdec` and `keep_open` fields of the report's `player:` line, as mpv was configured.
+    #[must_use]
+    pub fn report_fields(&self) -> [(&'static str, &str); 3] {
+        [
+            ("vo", VIDEO_OUTPUT),
+            ("hwdec", self.hwdec()),
+            ("keep_open", KEEP_OPEN),
+        ]
     }
 
     /// The raw handle, for creating the render context in `video`.
@@ -640,6 +652,15 @@ mod tests {
         let vo: String = player.mpv.get_property("vo").unwrap();
         assert_eq!(keep_open, "yes");
         assert_eq!(vo, "libmpv");
+    }
+
+    #[test]
+    fn report_fields_give_vo_hwdec_and_keep_open() {
+        let player = test_player();
+        assert_eq!(
+            player.report_fields(),
+            [("vo", "libmpv"), ("hwdec", "no"), ("keep_open", "yes")]
+        );
     }
 
     #[test]
