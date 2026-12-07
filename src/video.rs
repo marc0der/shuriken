@@ -62,6 +62,8 @@ enum VideoError {
     Create(String),
     #[error("mpv cannot render a frame: {0}")]
     Render(String),
+    #[error("EGL cannot set the swap interval to 0")]
+    SwapInterval,
 }
 
 type GetProcAddress<'a> = &'a dyn Fn(&CStr) -> *const c_void;
@@ -366,10 +368,18 @@ pub fn install<C: ComponentHandle + 'static>(
             RenderingState::RenderingSetup => match set_up(&weak, mpv, graphics_api) {
                 Ok((context, display)) => {
                     let native_passed = display_param(display).is_some();
+                    let vsync_off = platform::wants_vsync_off(display.kind)
+                        && match turn_off_vsync(graphics_api) {
+                            Ok(applied) => applied,
+                            Err(error) => {
+                                report.error(&format!("video: {error}"));
+                                false
+                            }
+                        };
                     state.display.set(display.kind);
                     report.line(
                         "display",
-                        &platform::display_fields(display.kind, native_passed),
+                        &platform::display_fields(display.kind, native_passed, vsync_off),
                     );
                     render_context.replace(context);
                 }
@@ -403,6 +413,43 @@ pub fn install<C: ComponentHandle + 'static>(
             }
             _ => {}
         })
+}
+
+type EglGetCurrentDisplay = unsafe extern "C" fn() -> *mut c_void;
+type EglSwapInterval = unsafe extern "C" fn(*mut c_void, i32) -> u32;
+
+/// Sets the swap interval of Slint's current EGL surface to 0 (`rules/platform.md`, RULE-009).
+/// Returns `Ok(false)` when Slint's OpenGL context is not EGL, for example GLX.
+fn turn_off_vsync(graphics_api: &GraphicsAPI<'_>) -> Result<bool, VideoError> {
+    let GraphicsAPI::NativeOpenGL { get_proc_address } = graphics_api else {
+        return Ok(false);
+    };
+    // GLX and EGL loaders both return null for an EGL name they do not serve: GLX stubs only
+    // names starting with `gl`.
+    let current_display = get_proc_address(c"eglGetCurrentDisplay");
+    let swap_interval = get_proc_address(c"eglSwapInterval");
+    if current_display.is_null() || swap_interval.is_null() {
+        return Ok(false);
+    }
+    // SAFETY: both pointers are non-null EGL entry points resolved under their EGL names, so
+    // they have these C signatures (EGL 1.4, sections 3.1 and 3.10.3).
+    let (current_display, swap_interval) = unsafe {
+        (
+            std::mem::transmute::<*const c_void, EglGetCurrentDisplay>(current_display),
+            std::mem::transmute::<*const c_void, EglSwapInterval>(swap_interval),
+        )
+    };
+    // SAFETY: Slint calls `RenderingSetup` on the UI thread with its OpenGL context current.
+    let display = unsafe { current_display() };
+    if display.is_null() {
+        return Ok(false);
+    }
+    // SAFETY: `display` is the current EGL display, and the interval applies to the surface
+    // bound to the current context, which is Slint's window surface.
+    if unsafe { swap_interval(display, 0) } == 0 {
+        return Err(VideoError::SwapInterval);
+    }
+    Ok(true)
 }
 
 fn set_up<C: ComponentHandle + 'static>(

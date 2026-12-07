@@ -123,11 +123,27 @@ fn native_display_from(raw: Option<RawDisplayHandle>) -> NativeDisplay {
 
 /// The `display:` report line's fields (`rules/platform.md`, RULE-102).
 #[must_use]
-pub fn display_fields(kind: DisplayKind, native_passed: bool) -> [(&'static str, &'static str); 2] {
+pub fn display_fields(
+    kind: DisplayKind,
+    native_passed: bool,
+    vsync_off: bool,
+) -> [(&'static str, &'static str); 3] {
     [
         ("type", kind.as_str()),
         ("native_passed", yes_no(native_passed)),
+        ("vsync_off", yes_no(vsync_off)),
     ]
+}
+
+/// Whether to turn the window's swap interval off (`rules/platform.md`, RULE-009): on X11,
+/// unless `SHURIKEN_VSYNC` keeps it (RULE-103).
+#[must_use]
+pub fn wants_vsync_off(kind: DisplayKind) -> bool {
+    decide_vsync_off(kind, env::var_os("SHURIKEN_VSYNC").as_deref())
+}
+
+fn decide_vsync_off(kind: DisplayKind, shuriken_vsync: Option<&OsStr>) -> bool {
+    kind == DisplayKind::X11 && !is_set(shuriken_vsync)
 }
 
 /// The monitor size and the window size before `fit_to_monitor` ran, for the `window:` line.
@@ -369,25 +385,50 @@ mod tests {
     #[test]
     fn display_fields_report_wayland_passed() {
         assert_eq!(
-            display_fields(DisplayKind::Wayland, true),
-            [("type", "wayland"), ("native_passed", "yes")]
+            display_fields(DisplayKind::Wayland, true, false),
+            [
+                ("type", "wayland"),
+                ("native_passed", "yes"),
+                ("vsync_off", "no")
+            ]
         );
     }
 
     #[test]
     fn display_fields_report_x11_not_passed() {
         assert_eq!(
-            display_fields(DisplayKind::X11, false),
-            [("type", "x11"), ("native_passed", "no")]
+            display_fields(DisplayKind::X11, false, true),
+            [
+                ("type", "x11"),
+                ("native_passed", "no"),
+                ("vsync_off", "yes")
+            ]
         );
     }
 
     #[test]
     fn display_fields_report_unknown_not_passed() {
         assert_eq!(
-            display_fields(DisplayKind::Unknown, false),
-            [("type", "unknown"), ("native_passed", "no")]
+            display_fields(DisplayKind::Unknown, false, false),
+            [
+                ("type", "unknown"),
+                ("native_passed", "no"),
+                ("vsync_off", "no")
+            ]
         );
+    }
+
+    #[test]
+    fn vsync_is_turned_off_on_x11_only() {
+        assert!(decide_vsync_off(DisplayKind::X11, None));
+        assert!(!decide_vsync_off(DisplayKind::Wayland, None));
+        assert!(!decide_vsync_off(DisplayKind::Unknown, None));
+    }
+
+    #[test]
+    fn shuriken_vsync_keeps_vsync_on_x11() {
+        assert!(!decide_vsync_off(DisplayKind::X11, Some(OsStr::new("1"))));
+        assert!(decide_vsync_off(DisplayKind::X11, Some(OsStr::new(""))));
     }
 
     #[test]
