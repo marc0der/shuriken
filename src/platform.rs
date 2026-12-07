@@ -418,11 +418,11 @@ mod tests {
     #[test]
     fn size_fields_format_width_x_height() {
         assert_eq!(
-            size_fields(&fit(true), slint::PhysicalSize::new(2560, 1600)),
+            size_fields(&fit(true), slint::PhysicalSize::new(1412, 1719)),
             [
                 ("screen", "2560x1600".to_owned()),
                 ("before", "1280x800".to_owned()),
-                ("after", "2560x1600".to_owned()),
+                ("after", "1412x1719".to_owned()),
                 ("fit", "yes".to_owned()),
             ]
         );
