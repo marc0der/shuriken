@@ -2,7 +2,7 @@
 
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::app::{App, Row};
+use crate::app::{App, Row, Screen};
 
 slint::include_modules!();
 
@@ -17,12 +17,16 @@ impl From<Row> for RowData {
     }
 }
 
-/// Writes the list rows, the list message and the error banner text from `app` into `window`.
+/// Writes the list rows, the list message, the error banner text and the playback layer's
+/// visibility from `app` into `window`.
 pub fn sync(window: &AppWindow, app: &App) {
     let rows: Vec<RowData> = app.visible_rows().into_iter().map(RowData::from).collect();
     window.set_rows(ModelRc::new(VecModel::from(rows)));
     window.set_message(SharedString::from(app.message().unwrap_or_default()));
     window.set_error_text(SharedString::from(app.error().unwrap_or_default()));
+    window.set_playing(app.screen() == Screen::Playing);
+    window.set_info_visible(app.info_visible());
+    window.set_back_visible(app.back_visible());
 }
 
 #[cfg(test)]
