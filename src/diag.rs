@@ -5,9 +5,10 @@ use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use thiserror::Error;
 
@@ -16,6 +17,12 @@ const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
 const REPORT_FILE: &str = "session-report.txt";
 const MPV_LOG_FILE: &str = "mpv.log";
 const FLUSH_TIMEOUT: Duration = Duration::from_millis(500);
+
+const PROC_SELF_STAT: &str = "/proc/self/stat";
+const CLOCK_TICKS_PER_SECOND: f64 = 100.0;
+const MIN_CPU_WINDOW: Duration = Duration::from_millis(500);
+const CPU_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
+const UNKNOWN_PERMILLE: u32 = u32::MAX;
 
 const REPORTED_ENV_VARS: [&str; 6] = [
     "XDG_SESSION_TYPE",
@@ -238,6 +245,89 @@ impl<E: Write> ReportWriter<E> {
             self.failure_reported = true;
             let _ = writeln!(self.stderr, "Error: {failure}");
         }
+    }
+}
+
+/// The latest CPU sample in tenths of a percent of one core; `u32::MAX` until one exists.
+pub static CPU_PERMILLE: AtomicU32 = AtomicU32::new(UNKNOWN_PERMILLE);
+
+/// The latest CPU sample as a percent of one core, or `None` before the first one.
+#[must_use]
+pub fn cpu_percent() -> Option<f64> {
+    percent_from_permille(CPU_PERMILLE.load(Ordering::Relaxed))
+}
+
+/// Starts the `cpu` thread, which updates `CPU_PERMILLE` every second.
+pub fn spawn_cpu_sampler() -> io::Result<()> {
+    let start = Instant::now();
+    let mut meter = CpuMeter::new(read_cpu_ticks().unwrap_or(0));
+    thread::Builder::new()
+        .name("cpu".to_owned())
+        .spawn(move || {
+            loop {
+                thread::sleep(CPU_SAMPLE_INTERVAL);
+                let percent =
+                    read_cpu_ticks().and_then(|ticks| meter.sample(start.elapsed(), ticks));
+                let permille = percent.map_or(UNKNOWN_PERMILLE, permille_from_percent);
+                CPU_PERMILLE.store(permille, Ordering::Relaxed);
+            }
+        })
+        .map(drop)
+}
+
+fn read_cpu_ticks() -> Option<u64> {
+    parse_cpu_ticks(&fs::read_to_string(PROC_SELF_STAT).ok()?)
+}
+
+/// Sums `utime` and `stime`, fields 14 and 15 of `/proc/self/stat`.
+fn parse_cpu_ticks(stat: &str) -> Option<u64> {
+    let (_, after_command) = stat.rsplit_once(')')?;
+    let mut fields_from_state = after_command.split_whitespace().skip(11);
+    let utime: u64 = fields_from_state.next()?.parse().ok()?;
+    let stime: u64 = fields_from_state.next()?.parse().ok()?;
+    Some(utime + stime)
+}
+
+fn permille_from_percent(percent: f64) -> u32 {
+    (percent * 10.0)
+        .round()
+        .min(f64::from(UNKNOWN_PERMILLE - 1)) as u32
+}
+
+fn percent_from_permille(permille: u32) -> Option<f64> {
+    (permille != UNKNOWN_PERMILLE).then(|| f64::from(permille) / 10.0)
+}
+
+/// CPU use as a percent of one core, over windows of at least 0.5 s.
+#[derive(Debug)]
+pub struct CpuMeter {
+    accepted_at: Duration,
+    accepted_ticks: u64,
+    percent: Option<f64>,
+}
+
+impl CpuMeter {
+    /// Starts measuring from `ticks` of CPU time at time zero.
+    #[must_use]
+    pub fn new(ticks: u64) -> Self {
+        Self {
+            accepted_at: Duration::ZERO,
+            accepted_ticks: ticks,
+            percent: None,
+        }
+    }
+
+    /// Measures since the last accepted sample, or returns the previous value for a window under 0.5 s.
+    pub fn sample(&mut self, since_start: Duration, ticks: u64) -> Option<f64> {
+        let window = since_start.saturating_sub(self.accepted_at);
+        if window < MIN_CPU_WINDOW {
+            return self.percent;
+        }
+        let busy_ticks = ticks.saturating_sub(self.accepted_ticks) as f64;
+        self.percent = Some(busy_ticks * 100.0 / (CLOCK_TICKS_PER_SECOND * window.as_secs_f64()));
+        self.accepted_at = since_start;
+        self.accepted_ticks = ticks;
+        self.percent
     }
 }
 
@@ -486,5 +576,53 @@ mod tests {
                 report_path.display()
             )
         );
+    }
+
+    #[test]
+    fn cpu_ticks_sum_utime_and_stime_after_a_command_name_with_spaces_and_parens() {
+        let stat = "4242 (my (odd) player) S 1 2 3 4 5 6 7 8 9 10 250 50 70 80 20 0";
+        assert_eq!(parse_cpu_ticks(stat), Some(300));
+    }
+
+    #[test]
+    fn cpu_ticks_are_none_when_stat_is_cut_short() {
+        assert_eq!(
+            parse_cpu_ticks("4242 (shuriken) S 1 2 3 4 5 6 7 8 9 10 250"),
+            None
+        );
+    }
+
+    #[test]
+    fn cpu_ticks_are_read_from_this_process_stat() {
+        assert!(read_cpu_ticks().is_some());
+    }
+
+    #[test]
+    fn cpu_window_shorter_than_half_second_returns_previous_value() {
+        let mut meter = CpuMeter::new(100);
+        assert_eq!(meter.sample(Duration::from_millis(400), 140), None);
+        assert_eq!(meter.sample(Duration::from_millis(500), 150), Some(100.0));
+        assert_eq!(meter.sample(Duration::from_millis(900), 200), Some(100.0));
+    }
+
+    #[test]
+    fn cpu_window_of_half_second_measures_percent_of_one_core() {
+        let mut meter = CpuMeter::new(1000);
+        assert_eq!(meter.sample(Duration::from_millis(500), 1010), Some(20.0));
+    }
+
+    #[test]
+    fn cpu_window_starts_at_the_last_accepted_sample() {
+        let mut meter = CpuMeter::new(100);
+        meter.sample(Duration::from_millis(500), 150);
+        meter.sample(Duration::from_millis(900), 200);
+        assert_eq!(meter.sample(Duration::from_millis(1000), 210), Some(120.0));
+    }
+
+    #[test]
+    fn cpu_permille_holds_tenths_of_a_percent_and_max_as_unknown() {
+        assert_eq!(permille_from_percent(12.34), 123);
+        assert_eq!(percent_from_permille(123), Some(12.3));
+        assert_eq!(percent_from_permille(UNKNOWN_PERMILLE), None);
     }
 }
