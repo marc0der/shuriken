@@ -4,11 +4,28 @@ use std::ffi::{CStr, CString, OsStr, OsString, c_char, c_int};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use libmpv2::Mpv;
+use libmpv2::events::PropertyData;
+use libmpv2::{Format, Mpv};
 
 use crate::app::Command;
+use crate::diag::PlaybackStats;
 
 const DEFAULT_HWDEC: &str = "auto-safe";
+
+/// The observed mpv properties; each one's index is its observation id.
+const PROPERTIES: [(&str, Format); 11] = [
+    ("video-format", Format::String),
+    ("video-params/w", Format::Int64),
+    ("video-params/h", Format::Int64),
+    ("video-params/pixelformat", Format::String),
+    ("hwdec-current", Format::String),
+    ("container-fps", Format::Double),
+    ("eof-reached", Format::Flag),
+    ("frame-drop-count", Format::Int64),
+    ("decoder-frame-drop-count", Format::Int64),
+    ("mistimed-frame-count", Format::Int64),
+    ("vo-delayed-frame-count", Format::Int64),
+];
 
 /// Why mpv could not be created or could not take a command.
 #[derive(Debug, thiserror::Error)]
@@ -21,6 +38,19 @@ pub enum PlayerError {
     Command { command: String, reason: String },
 }
 
+/// What happened in mpv that the rest of the app must act on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlayerEvent {
+    /// The file played to its end.
+    Ended,
+    /// The file failed to load or play, with mpv's reason.
+    Failed(String),
+    /// mpv rejected a command, with its reason; playback continues.
+    CommandFailed(String),
+    /// The file shows its first frame.
+    Started,
+}
+
 /// The process's single mpv instance (`rules/platform.md`, RULE-007).
 pub struct Player {
     mpv: &'static Mpv,
@@ -28,12 +58,14 @@ pub struct Player {
 }
 
 impl Player {
-    /// Creates mpv with `vo=libmpv`, `keep-open=yes` and the `hwdec` from `SHURIKEN_HWDEC`.
+    /// Creates mpv with `vo=libmpv`, `keep-open=yes` and the `hwdec` from `SHURIKEN_HWDEC`,
+    /// observing the playback properties.
     ///
     /// # Errors
     ///
     /// Returns `PlayerError::LogPath` for a log path that is not UTF-8, and
-    /// `PlayerError::Create` when mpv rejects an option or fails to initialise.
+    /// `PlayerError::Create` when mpv rejects an option, fails to initialise or cannot
+    /// observe a property.
     pub fn new(log_file: Option<&Path>) -> Result<Self, PlayerError> {
         let hwdec = hwdec_option(std::env::var("SHURIKEN_HWDEC").ok().as_deref());
         Self::create(log_file, hwdec)
@@ -56,6 +88,10 @@ impl Player {
             Ok(())
         })
         .map_err(|error| PlayerError::Create(describe(&error)))?;
+        for (id, (name, format)) in (0u64..).zip(PROPERTIES) {
+            mpv.observe_property(name, format, id)
+                .map_err(|error| PlayerError::Create(describe(&error)))?;
+        }
         // rules/rust.md, RULE-104: mpv lives for the whole process, and the render context borrows it.
         let mpv: &'static Mpv = Box::leak(Box::new(mpv));
         Ok(Self { mpv, hwdec })
@@ -134,6 +170,58 @@ fn mpv_commands(command: &Command) -> Vec<Vec<OsString>> {
         ])],
         Command::Stop => vec![args(&["stop".as_ref()])],
         Command::Snapshot | Command::Quit => Vec::new(),
+    }
+}
+
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "Player::poll will pass each property change to it"
+    )
+)]
+fn apply_property(
+    stats: &mut PlaybackStats,
+    name: &str,
+    data: PropertyData<'_>,
+) -> Option<PlayerEvent> {
+    match name {
+        "video-format" => stats.codec = text(data),
+        "video-params/w" => stats.width = integer(data),
+        "video-params/h" => stats.height = integer(data),
+        "video-params/pixelformat" => stats.pixfmt = text(data),
+        "hwdec-current" => stats.hwdec = text(data),
+        "container-fps" => stats.fps = float(data),
+        "eof-reached" => {
+            return matches!(data, PropertyData::Flag(true)).then_some(PlayerEvent::Ended);
+        }
+        "frame-drop-count" => stats.dropped_vo = integer(data),
+        "decoder-frame-drop-count" => stats.dropped_decoder = integer(data),
+        "mistimed-frame-count" => stats.mistimed = integer(data),
+        "vo-delayed-frame-count" => stats.delayed = integer(data),
+        _ => {}
+    }
+    None
+}
+
+fn text(data: PropertyData<'_>) -> Option<String> {
+    match data {
+        PropertyData::Str(value) | PropertyData::OsdStr(value) => Some(value.to_owned()),
+        _ => None,
+    }
+}
+
+fn integer(data: PropertyData<'_>) -> Option<i64> {
+    match data {
+        PropertyData::Int64(value) => Some(value),
+        _ => None,
+    }
+}
+
+fn float(data: PropertyData<'_>) -> Option<f64> {
+    match data {
+        PropertyData::Double(value) => Some(value),
+        _ => None,
     }
 }
 
@@ -283,7 +371,7 @@ mod tests {
     fn apply_queues_a_command_that_mpv_replies_to() {
         let player = Player::create(None, "no".to_owned()).unwrap();
         player.apply(&Command::Stop).unwrap();
-        let reply = (0..10).find_map(|_| {
+        let reply = (0..100).find_map(|_| {
             // SAFETY: the handle lives for the whole process; the test thread is its only client.
             let event = unsafe { &*libmpv2_sys::mpv_wait_event(player.mpv_handle(), 1.0) };
             (event.event_id == libmpv2_sys::mpv_event_id_MPV_EVENT_COMMAND_REPLY)
@@ -317,6 +405,135 @@ mod tests {
                 mpv_error_text(libmpv2_sys::mpv_error_MPV_ERROR_INVALID_PARAMETER)
             )
         );
+    }
+
+    fn applied(name: &str, data: PropertyData<'_>) -> (PlaybackStats, Option<PlayerEvent>) {
+        let mut stats = PlaybackStats::default();
+        let event = apply_property(&mut stats, name, data);
+        (stats, event)
+    }
+
+    #[test]
+    fn apply_property_sets_codec() {
+        let (stats, _) = applied("video-format", PropertyData::Str("hevc"));
+        assert_eq!(stats.codec.as_deref(), Some("hevc"));
+    }
+
+    #[test]
+    fn apply_property_sets_width() {
+        let (stats, _) = applied("video-params/w", PropertyData::Int64(1920));
+        assert_eq!(stats.width, Some(1920));
+    }
+
+    #[test]
+    fn apply_property_sets_height() {
+        let (stats, _) = applied("video-params/h", PropertyData::Int64(1080));
+        assert_eq!(stats.height, Some(1080));
+    }
+
+    #[test]
+    fn apply_property_sets_pixfmt() {
+        let (stats, _) = applied("video-params/pixelformat", PropertyData::Str("vaapi"));
+        assert_eq!(stats.pixfmt.as_deref(), Some("vaapi"));
+    }
+
+    #[test]
+    fn apply_property_sets_hwdec() {
+        let (stats, _) = applied("hwdec-current", PropertyData::Str("vaapi"));
+        assert_eq!(stats.hwdec.as_deref(), Some("vaapi"));
+    }
+
+    #[test]
+    fn apply_property_sets_fps() {
+        let (stats, _) = applied("container-fps", PropertyData::Double(59.94));
+        assert_eq!(stats.fps, Some(59.94));
+    }
+
+    #[test]
+    fn apply_property_sets_dropped_vo_from_frame_drop_count() {
+        let (stats, _) = applied("frame-drop-count", PropertyData::Int64(3));
+        assert_eq!(stats.dropped_vo, Some(3));
+    }
+
+    #[test]
+    fn apply_property_sets_dropped_decoder_from_decoder_frame_drop_count() {
+        let (stats, _) = applied("decoder-frame-drop-count", PropertyData::Int64(4));
+        assert_eq!(stats.dropped_decoder, Some(4));
+    }
+
+    #[test]
+    fn apply_property_sets_mistimed() {
+        let (stats, _) = applied("mistimed-frame-count", PropertyData::Int64(5));
+        assert_eq!(stats.mistimed, Some(5));
+    }
+
+    #[test]
+    fn apply_property_sets_delayed() {
+        let (stats, _) = applied("vo-delayed-frame-count", PropertyData::Int64(6));
+        assert_eq!(stats.delayed, Some(6));
+    }
+
+    #[test]
+    fn stat_changes_give_no_event() {
+        let (_, event) = applied("hwdec-current", PropertyData::Str("vaapi"));
+        assert_eq!(event, None);
+    }
+
+    #[test]
+    fn unavailable_property_clears_its_value() {
+        let mut stats = PlaybackStats {
+            hwdec: Some("vaapi".to_owned()),
+            ..PlaybackStats::default()
+        };
+        apply_property(&mut stats, "hwdec-current", PropertyData::None);
+        assert_eq!(stats.hwdec, None);
+    }
+
+    #[test]
+    fn eof_reached_true_gives_ended() {
+        let (stats, event) = applied("eof-reached", PropertyData::Flag(true));
+        assert_eq!(event, Some(PlayerEvent::Ended));
+        assert_eq!(stats, PlaybackStats::default());
+    }
+
+    #[test]
+    fn eof_reached_false_gives_no_event() {
+        let (_, event) = applied("eof-reached", PropertyData::Flag(false));
+        assert_eq!(event, None);
+    }
+
+    #[test]
+    fn every_observed_stat_property_changes_the_stats() {
+        for (name, format) in PROPERTIES
+            .into_iter()
+            .filter(|(name, _)| *name != "eof-reached")
+        {
+            let data = match format {
+                Format::String => PropertyData::Str("x"),
+                Format::Int64 => PropertyData::Int64(1),
+                Format::Double => PropertyData::Double(1.0),
+                other => panic!("{name} has no test value for {other:?}"),
+            };
+            let (stats, _) = applied(name, data);
+            assert_ne!(stats, PlaybackStats::default(), "{name} changed nothing");
+        }
+    }
+
+    #[test]
+    fn create_observes_every_property() {
+        let player = Player::create(None, "no".to_owned()).unwrap();
+        let mut observed = std::collections::BTreeSet::new();
+        for _ in 0..100 {
+            // SAFETY: the handle lives for the whole process; the test thread is its only client.
+            let event = unsafe { &*libmpv2_sys::mpv_wait_event(player.mpv_handle(), 1.0) };
+            if event.event_id == libmpv2_sys::mpv_event_id_MPV_EVENT_PROPERTY_CHANGE {
+                observed.insert(event.reply_userdata);
+            }
+            if observed.len() == PROPERTIES.len() {
+                break;
+            }
+        }
+        assert_eq!(observed, (0..PROPERTIES.len() as u64).collect());
     }
 
     #[test]
