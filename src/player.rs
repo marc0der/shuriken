@@ -613,6 +613,36 @@ mod tests {
     }
 
     #[test]
+    fn observed_properties_are_the_stats_and_eof_reached() {
+        let names: Vec<&str> = PROPERTIES.iter().map(|(name, _)| *name).collect();
+        assert_eq!(
+            names,
+            [
+                "video-format",
+                "video-params/w",
+                "video-params/h",
+                "video-params/pixelformat",
+                "hwdec-current",
+                "container-fps",
+                "eof-reached",
+                "frame-drop-count",
+                "decoder-frame-drop-count",
+                "mistimed-frame-count",
+                "vo-delayed-frame-count",
+            ]
+        );
+    }
+
+    #[test]
+    fn player_sets_keep_open_and_libmpv_output() {
+        let player = test_player();
+        let keep_open: String = player.mpv.get_property("keep-open").unwrap();
+        let vo: String = player.mpv.get_property("vo").unwrap();
+        assert_eq!(keep_open, "yes");
+        assert_eq!(vo, "libmpv");
+    }
+
+    #[test]
     fn player_reports_the_hwdec_it_was_created_with() {
         let player = Player::create(None, "vaapi-copy".to_owned()).unwrap();
         assert_eq!(player.hwdec(), "vaapi-copy");
