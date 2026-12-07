@@ -360,14 +360,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    report.line(
-        "player",
-        &[
-            ("vo", "libmpv"),
-            ("hwdec", player.hwdec()),
-            ("keep_open", "yes"),
-        ],
-    );
+    report.line("player", &player.report_fields());
     let window = match platform::select_backend().and_then(|()| AppWindow::new()) {
         Ok(window) => window,
         Err(error) => return exit_before_render(&report, player, &format!("window: {error}")),
