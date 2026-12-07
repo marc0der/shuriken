@@ -4,6 +4,25 @@ use std::time::Duration;
 
 use crate::app::Action;
 
+/// The kind of device an action came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Keyboard,
+    Gamepad,
+    Touch,
+}
+
+impl Source {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Keyboard => "keyboard",
+            Self::Gamepad => "gamepad",
+            Self::Touch => "touch",
+        }
+    }
+}
+
 /// Maps the text of a Slint key event to its action, per the keyboard column of `rules/ui.md`.
 #[must_use]
 pub fn map_key(text: &str) -> Option<Action> {
@@ -342,6 +361,13 @@ mod tests {
         let mut stick = StickRepeat::default();
         assert_eq!(stick.update(1.0, at(0)), Some(Action::MoveUp));
         assert_eq!(moves_between(&mut stick, 1.0, 1000, 1200), vec![1000, 1110]);
+    }
+
+    #[test]
+    fn sources_have_lowercase_names() {
+        assert_eq!(Source::Keyboard.as_str(), "keyboard");
+        assert_eq!(Source::Gamepad.as_str(), "gamepad");
+        assert_eq!(Source::Touch.as_str(), "touch");
     }
 
     #[test]
