@@ -249,6 +249,7 @@ fn main() -> ExitCode {
         }
     };
 
+    let pads = Pads::new(report.clone());
     let shell = Rc::new(RefCell::new(Shell {
         app: App::new(&media_folder),
         report,
@@ -256,7 +257,7 @@ fn main() -> ExitCode {
         window: window.as_weak(),
         scan_result,
         list_gesture: ListGesture::default(),
-        pads: Pads::new(),
+        pads,
         video: video_state,
         window_fit: WindowFit::Pending,
         process_start,

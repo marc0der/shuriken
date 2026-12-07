@@ -5,29 +5,52 @@ use std::time::Duration;
 use gilrs::{Axis, Button, Event, EventType, GamepadId, Gilrs};
 
 use crate::app::Action;
+use crate::diag::Report;
 use crate::input::{PadButton, StickRepeat, map_pad};
+
+const NO_GAMEPAD: &str = "none";
+const UNKNOWN_NAME: &str = "unknown";
 
 /// The connected gamepads, read with gilrs on the UI thread.
 #[derive(Debug)]
 pub struct Pads {
     gilrs: Option<Gilrs>,
-    active: Option<GamepadId>,
+    roster: Roster<GamepadId>,
     stick: StickRepeat,
+    report: Report,
 }
 
 impl Pads {
-    /// Opens gilrs. On a platform gilrs does not support, it keeps gilrs's dummy context; after
-    /// any other error it reads no gamepads, so touch and keyboard still work.
+    /// Opens gilrs and reports the gamepads already connected. On a platform gilrs does not
+    /// support, it keeps gilrs's dummy context; after any other error it reads no gamepads, so
+    /// touch and keyboard still work. Both errors go to the report.
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(report: Report) -> Self {
         let gilrs = match Gilrs::new() {
-            Ok(gilrs) | Err(gilrs::Error::NotImplemented(gilrs)) => Some(gilrs),
-            Err(_) => None,
+            Ok(gilrs) => Some(gilrs),
+            Err(error) => {
+                report.error(&format!("gamepad: {error}"));
+                match error {
+                    gilrs::Error::NotImplemented(gilrs) => Some(gilrs),
+                    _ => None,
+                }
+            }
         };
+        let mut roster = Roster::default();
+        let present: Vec<_> = gilrs
+            .iter()
+            .flat_map(Gilrs::gamepads)
+            .map(|(id, gamepad)| (id, gamepad.name().to_owned()))
+            .collect();
+        report.line("gamepads", &[("count", present.len().to_string())]);
+        for (id, name) in present {
+            report.line("gamepad", &roster.present(id, name));
+        }
         Self {
             gilrs,
-            active: None,
+            roster,
             stick: StickRepeat::default(),
+            report,
         }
     }
 
@@ -41,35 +64,107 @@ impl Pads {
         let mut actions = Vec::new();
         while let Some(Event { id, event, .. }) = gilrs.next_event() {
             match event {
+                EventType::Connected => {
+                    let name = gilrs.connected_gamepad(id).map_or_else(
+                        || UNKNOWN_NAME.to_owned(),
+                        |gamepad| gamepad.name().to_owned(),
+                    );
+                    self.report
+                        .line("gamepad", &self.roster.connected(id, name));
+                }
                 EventType::Disconnected => {
-                    if self.active == Some(id) {
-                        self.active = None;
-                    }
+                    self.report.line("gamepad", &self.roster.removed(id));
                 }
                 EventType::ButtonPressed(button, _) => {
-                    self.active = Some(id);
+                    self.roster.used(id);
                     actions.extend(pad_button(button).map(map_pad));
                 }
-                EventType::Connected
-                | EventType::ButtonRepeated(..)
+                EventType::ButtonRepeated(..)
                 | EventType::ButtonReleased(..)
                 | EventType::ButtonChanged(..)
-                | EventType::AxisChanged(..) => self.active = Some(id),
+                | EventType::AxisChanged(..) => self.roster.used(id),
                 _ => {}
             }
         }
         let stick_y = self
-            .active
+            .roster
+            .active()
             .and_then(|id| gilrs.connected_gamepad(id))
             .map_or(0.0, |gamepad| gamepad.value(Axis::LeftStickY));
         actions.extend(self.stick.update(stick_y, now));
         actions
     }
+
+    /// The name of the last connected or used gamepad, or `none`.
+    #[must_use]
+    pub fn active_name(&self) -> &str {
+        self.roster.active_pad_name()
+    }
 }
 
-impl Default for Pads {
+/// The names of the connected gamepads and which one was connected or used last.
+#[derive(Debug)]
+struct Roster<Id> {
+    names: Vec<(Id, String)>,
+    active: Option<Id>,
+}
+
+impl<Id> Default for Roster<Id> {
     fn default() -> Self {
-        Self::new()
+        Self {
+            names: Vec::new(),
+            active: None,
+        }
+    }
+}
+
+impl<Id: Copy + PartialEq> Roster<Id> {
+    /// Records a gamepad found at startup and returns its `gamepad:` line fields.
+    fn present(&mut self, id: Id, name: String) -> [(&'static str, String); 2] {
+        self.add(id, name, "present")
+    }
+
+    /// Records a gamepad connected while running and returns its `gamepad:` line fields.
+    fn connected(&mut self, id: Id, name: String) -> [(&'static str, String); 2] {
+        self.add(id, name, "connected")
+    }
+
+    fn add(&mut self, id: Id, name: String, event: &str) -> [(&'static str, String); 2] {
+        self.names.retain(|(known, _)| *known != id);
+        self.names.push((id, name.clone()));
+        self.active = Some(id);
+        [("event", event.to_owned()), ("name", name)]
+    }
+
+    /// Forgets a removed gamepad and returns its `gamepad:` line fields.
+    fn removed(&mut self, id: Id) -> [(&'static str, String); 2] {
+        if self.active == Some(id) {
+            self.active = None;
+        }
+        let name = self
+            .names
+            .iter()
+            .position(|(known, _)| *known == id)
+            .map_or_else(|| UNKNOWN_NAME.to_owned(), |at| self.names.remove(at).1);
+        [("event", "removed".to_owned()), ("name", name)]
+    }
+
+    fn used(&mut self, id: Id) {
+        self.active = Some(id);
+    }
+
+    fn active(&self) -> Option<Id> {
+        self.active
+    }
+
+    fn active_pad_name(&self) -> &str {
+        let Some(active) = self.active else {
+            return NO_GAMEPAD;
+        };
+        self.names
+            .iter()
+            .find(|(known, _)| *known == active)
+            .map_or(UNKNOWN_NAME, |(_, name)| name)
     }
 }
 
@@ -103,6 +198,104 @@ fn pad_button(button: Button) -> Option<PadButton> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fields(event: &str, name: &str) -> [(&'static str, String); 2] {
+        [("event", event.to_owned()), ("name", name.to_owned())]
+    }
+
+    #[test]
+    fn a_gamepad_found_at_startup_gives_a_present_line_with_its_name() {
+        let mut roster = Roster::default();
+        assert_eq!(
+            roster.present(0, "Xbox Controller".to_owned()),
+            fields("present", "Xbox Controller")
+        );
+    }
+
+    #[test]
+    fn a_gamepad_connected_while_running_gives_a_connected_line_with_its_name() {
+        let mut roster = Roster::default();
+        assert_eq!(
+            roster.connected(0, "Legion Go".to_owned()),
+            fields("connected", "Legion Go")
+        );
+    }
+
+    #[test]
+    fn a_removed_gamepad_gives_a_removed_line_with_its_recorded_name() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad A".to_owned());
+        let _ = roster.connected(1, "Pad B".to_owned());
+        assert_eq!(roster.removed(0), fields("removed", "Pad A"));
+        assert_eq!(roster.removed(1), fields("removed", "Pad B"));
+    }
+
+    #[test]
+    fn removing_a_gamepad_never_recorded_names_it_unknown() {
+        let mut roster = Roster::<usize>::default();
+        assert_eq!(roster.removed(3), fields("removed", "unknown"));
+    }
+
+    #[test]
+    fn a_reconnected_gamepad_is_removed_under_its_new_name() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Old Name".to_owned());
+        let _ = roster.connected(0, "New Name".to_owned());
+        assert_eq!(roster.removed(0), fields("removed", "New Name"));
+        assert_eq!(roster.removed(0), fields("removed", "unknown"));
+    }
+
+    #[test]
+    fn the_active_name_is_none_without_a_gamepad() {
+        let roster = Roster::<usize>::default();
+        assert_eq!(roster.active_pad_name(), "none");
+        assert_eq!(roster.active(), None);
+    }
+
+    #[test]
+    fn the_active_name_is_the_last_connected_gamepad() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad A".to_owned());
+        let _ = roster.connected(1, "Pad B".to_owned());
+        assert_eq!(roster.active_pad_name(), "Pad B");
+        assert_eq!(roster.active(), Some(1));
+    }
+
+    #[test]
+    fn the_active_name_is_the_last_used_gamepad() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad A".to_owned());
+        let _ = roster.connected(1, "Pad B".to_owned());
+        roster.used(0);
+        assert_eq!(roster.active_pad_name(), "Pad A");
+        assert_eq!(roster.active(), Some(0));
+    }
+
+    #[test]
+    fn removing_the_active_gamepad_leaves_no_active_gamepad() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad A".to_owned());
+        let _ = roster.connected(1, "Pad B".to_owned());
+        let _ = roster.removed(1);
+        assert_eq!(roster.active_pad_name(), "none");
+        assert_eq!(roster.active(), None);
+    }
+
+    #[test]
+    fn removing_another_gamepad_keeps_the_active_one() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad A".to_owned());
+        let _ = roster.connected(1, "Pad B".to_owned());
+        let _ = roster.removed(0);
+        assert_eq!(roster.active_pad_name(), "Pad B");
+    }
+
+    #[test]
+    fn the_active_name_is_unknown_for_a_used_gamepad_never_recorded() {
+        let mut roster = Roster::default();
+        roster.used(2);
+        assert_eq!(roster.active_pad_name(), "unknown");
+    }
 
     #[test]
     fn dpad_buttons_map_to_dpad_pad_buttons() {
