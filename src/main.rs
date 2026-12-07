@@ -24,7 +24,6 @@ use shuriken::{library, platform};
 
 const TICK_INTERVAL: Duration = Duration::from_millis(8);
 const WINDOW_REPORT_DELAY: Duration = Duration::from_millis(500);
-const AUTO_LINE_INTERVAL: Duration = Duration::from_secs(15);
 const INFO_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 const NO_INPUT: &str = "none";
 const PROBE_VARIABLE: &str = "SHURIKEN_PROBE";
@@ -50,7 +49,7 @@ struct Shell {
     window_fit: WindowFit,
     last_input: String,
     sampled_at: Duration,
-    next_auto_line: Option<Duration>,
+    playback_lines: diag::PlaybackLines,
     /// When `info-text` was last written; `None` while the info panel is hidden.
     info_refreshed_at: Option<Duration>,
     /// The file count of a finished scan whose first frame has not been drawn yet.
@@ -78,12 +77,8 @@ impl Shell {
     }
 
     fn write_due_auto_line(&mut self) {
-        let Some(due) = self.next_auto_line else {
-            return;
-        };
-        if self.process_start.elapsed() >= due {
+        if self.playback_lines.auto_due(self.process_start.elapsed()) {
             self.write_playback_line("auto");
-            self.next_auto_line = Some(due + AUTO_LINE_INTERVAL);
         }
     }
 
@@ -114,7 +109,7 @@ impl Shell {
         match (was_playing, self.is_playing()) {
             (false, true) => {
                 self.sample();
-                self.next_auto_line = Some(self.sampled_at + AUTO_LINE_INTERVAL);
+                self.playback_lines.start(self.sampled_at);
             }
             (true, false) => self.write_stop_line(),
             _ => {}
@@ -122,15 +117,14 @@ impl Shell {
     }
 
     fn write_stop_line(&mut self) {
-        self.write_playback_line("stop");
-        self.next_auto_line = None;
+        if self.playback_lines.stop() {
+            self.write_playback_line("stop");
+        }
     }
 
     /// Writes the `stop` line for playback the closed window cut short, then flushes the report.
     fn finish_session(&mut self) {
-        if self.next_auto_line.is_some() {
-            self.write_stop_line();
-        }
+        self.write_stop_line();
         self.report.flush();
     }
 
@@ -258,9 +252,7 @@ impl Shell {
             match command {
                 Command::Snapshot => self.write_playback_line("snapshot"),
                 Command::Quit => {
-                    if self.is_playing() {
-                        self.write_stop_line();
-                    }
+                    self.write_stop_line();
                     if let Err(error) = slint::quit_event_loop() {
                         self.report.error(&format!("quit: {error}"));
                     }
@@ -423,7 +415,7 @@ fn main() -> ExitCode {
         window_fit: WindowFit::Pending,
         last_input: NO_INPUT.to_owned(),
         sampled_at: Duration::ZERO,
-        next_auto_line: None,
+        playback_lines: diag::PlaybackLines::default(),
         info_refreshed_at: None,
         list_ready_pending: None,
         probe_enabled,
