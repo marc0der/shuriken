@@ -11,6 +11,8 @@ export component AppWindow inherits Window {
     in property <string> error-text;
     out property <length> row-height: max(48px, root.height / 10);
 
+    callback key(string);
+
     property <length> primary-font-size: max(24px, root.height * 0.03);
     property <length> secondary-font-size: max(16px, root.height * 0.02);
     property <length> side-padding: max(16px, root.width * 0.02);
@@ -18,6 +20,15 @@ export component AppWindow inherits Window {
 
     title: "Shuriken";
     background: black;
+    forward-focus: keys;
+
+    // First child, so it sits under every touch area and never takes their presses.
+    keys := FocusScope {
+        key-pressed(event) => {
+            root.key(event.text);
+            accept
+        }
+    }
 
     list := Rectangle {
         x: 0px;

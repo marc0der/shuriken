@@ -27,7 +27,29 @@ pub fn sync(window: &AppWindow, app: &App) {
 
 #[cfg(test)]
 mod tests {
+    use slint::platform::Key;
+
     use super::*;
+    use crate::app::Action;
+    use crate::input::map_key;
+
+    fn mapped(key: Key) -> Option<Action> {
+        map_key(&char::from(key).to_string())
+    }
+
+    #[test]
+    fn slint_keys_map_to_their_keyboard_actions() {
+        assert_eq!(mapped(Key::UpArrow), Some(Action::Up));
+        assert_eq!(mapped(Key::DownArrow), Some(Action::Down));
+        assert_eq!(mapped(Key::LeftArrow), Some(Action::Left));
+        assert_eq!(mapped(Key::RightArrow), Some(Action::Right));
+        assert_eq!(mapped(Key::PageUp), Some(Action::PageUp));
+        assert_eq!(mapped(Key::PageDown), Some(Action::PageDown));
+        assert_eq!(mapped(Key::Return), Some(Action::Confirm));
+        assert_eq!(mapped(Key::Space), Some(Action::Confirm));
+        assert_eq!(mapped(Key::Escape), Some(Action::Back));
+        assert_eq!(mapped(Key::Backspace), Some(Action::Back));
+    }
 
     #[test]
     fn row_data_keeps_every_row_field() {
