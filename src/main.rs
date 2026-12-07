@@ -12,6 +12,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 
 use shuriken::app::{Action, App, Command, Screen};
 use shuriken::diag::{self, Report};
+use shuriken::input::gamepad::Pads;
 use shuriken::input::{self, ListGesture, Source};
 use shuriken::library::Scan;
 use shuriken::platform::Fit;
@@ -39,6 +40,7 @@ struct Shell {
     window: slint::Weak<AppWindow>,
     scan_result: Receiver<Scan>,
     list_gesture: ListGesture,
+    pads: Pads,
     video: Rc<VideoState>,
     window_fit: WindowFit,
     process_start: Instant,
@@ -53,6 +55,9 @@ impl Shell {
         }
         for event in self.player.poll() {
             self.on_player_event(event);
+        }
+        for action in self.pads.poll(self.process_start.elapsed()) {
+            self.dispatch(action, Source::Gamepad);
         }
     }
 
@@ -251,6 +256,7 @@ fn main() -> ExitCode {
         window: window.as_weak(),
         scan_result,
         list_gesture: ListGesture::default(),
+        pads: Pads::new(),
         video: video_state,
         window_fit: WindowFit::Pending,
         process_start,
