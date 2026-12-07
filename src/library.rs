@@ -62,15 +62,17 @@ pub struct ScanError {
 
 #[must_use]
 pub fn scan(root: &Path) -> Scan {
-    scan_with(root, |folder| {
-        fs::read_dir(folder)?
-            .map(|entry| entry.map(|entry| entry.path()))
-            .collect()
-    })
+    scan_with(root, list_folder)
+}
+
+fn list_folder(folder: &Path) -> io::Result<Vec<PathBuf>> {
+    fs::read_dir(folder)?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect()
 }
 
 /// Walks `root` and its subfolders, following links and skipping hidden names, listing each
-/// folder with `read_dir`.
+/// folder with `read_dir`. A folder that `read_dir` fails on is recorded and skipped.
 #[must_use]
 pub fn scan_with<F>(root: &Path, mut read_dir: F) -> Scan
 where
@@ -84,8 +86,15 @@ where
         if !visited.insert(real_folder) {
             continue;
         }
-        let Ok(children) = read_dir(&folder) else {
-            continue;
+        let children = match read_dir(&folder) {
+            Ok(children) => children,
+            Err(error) => {
+                scan.errors.push(ScanError {
+                    path: folder,
+                    reason: error.to_string(),
+                });
+                continue;
+            }
         };
         for child in children.into_iter().filter(|child| !is_hidden(child)) {
             let Ok(metadata) = fs::metadata(&child) else {
@@ -505,6 +514,34 @@ mod tests {
             [PathBuf::from("Show/Episode.mkv")],
         );
         assert!(scan.errors.is_empty());
+    }
+
+    #[test]
+    fn unreadable_subfolder_is_skipped_and_recorded() {
+        let root = tempfile::tempdir().unwrap();
+        create_file(&root.path().join("Locked/Secret.mkv"), 0);
+        create_file(&root.path().join("Open/Episode.mkv"), 0);
+        create_file(&root.path().join("Movie.mkv"), 0);
+        let locked = root.path().join("Locked");
+
+        let scan = scan_with(root.path(), |folder| {
+            if folder == locked {
+                Err(io::ErrorKind::PermissionDenied.into())
+            } else {
+                list_folder(folder)
+            }
+        });
+
+        assert_eq!(
+            video_paths(&scan, root.path()),
+            ["Movie.mkv", "Open/Episode.mkv"].map(PathBuf::from),
+        );
+        assert_eq!(scan.errors.len(), 1);
+        assert_eq!(scan.errors[0].path, locked);
+        assert_eq!(
+            scan.errors[0].reason,
+            io::Error::from(io::ErrorKind::PermissionDenied).to_string(),
+        );
     }
 
     #[test]
