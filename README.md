@@ -1,10 +1,6 @@
 # Shuriken
 
-**A media player for Linux handhelds and TV PCs that you control with a gamepad or touch.**
-
-Point Shuriken at a folder of series and films and start watching. You need no server, no
-account and no add-ons. It runs fullscreen in Steam Gaming Mode as a non-Steam game, and it
-is built for anime first while working with any series.
+**Shuriken is a lightning-fast, gamepad-first media player for Linux handhelds and TV PCs, forged in Rust.** Throw it at a folder of anime and start watching: no server, no account, no add-ons. It runs fullscreen in Steam Gaming Mode, decodes on the GPU to spare your battery, and stays razor-sharp at native resolution.
 
 ## Why
 
