@@ -2,6 +2,7 @@
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::iter::Peekable;
@@ -58,6 +59,28 @@ pub struct Scan {
 pub struct ScanError {
     pub path: PathBuf,
     pub reason: String,
+}
+
+/// Why the media folder argument cannot be used.
+#[derive(Debug, thiserror::Error)]
+pub enum FolderError {
+    #[error("usage: shuriken <media-folder>")]
+    Missing,
+    #[error("{}: {source}", path.display())]
+    Unreadable { path: PathBuf, source: io::Error },
+}
+
+/// The media folder: the first argument after the program name, checked with `read_dir`.
+pub fn media_folder(args: impl IntoIterator<Item = OsString>) -> Result<PathBuf, FolderError> {
+    let path = args
+        .into_iter()
+        .nth(1)
+        .map(PathBuf::from)
+        .ok_or(FolderError::Missing)?;
+    match fs::read_dir(&path) {
+        Ok(_) => Ok(path),
+        Err(source) => Err(FolderError::Unreadable { path, source }),
+    }
 }
 
 #[must_use]
@@ -209,6 +232,52 @@ pub fn format_size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn args(values: &[&str]) -> Vec<OsString> {
+        values.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn missing_argument_gives_usage_error() {
+        let error = media_folder(args(&["shuriken"])).unwrap_err();
+        assert!(matches!(error, FolderError::Missing));
+        assert_eq!(error.to_string(), "usage: shuriken <media-folder>");
+    }
+
+    #[test]
+    fn missing_folder_gives_path_and_reason() {
+        let root = tempfile::tempdir().unwrap();
+        let missing = root.path().join("absent");
+        let error = media_folder(args(&["shuriken", missing.to_str().unwrap()])).unwrap_err();
+        let FolderError::Unreadable { path, source } = &error else {
+            panic!("expected Unreadable, got {error:?}");
+        };
+        assert_eq!(path, &missing);
+        assert_eq!(source.kind(), io::ErrorKind::NotFound);
+        assert_eq!(
+            error.to_string(),
+            format!("{}: {source}", missing.display())
+        );
+    }
+
+    #[test]
+    fn file_argument_is_unreadable_as_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("Movie.mkv");
+        fs::write(&file, b"").unwrap();
+        let error = media_folder(args(&["shuriken", file.to_str().unwrap()])).unwrap_err();
+        assert!(matches!(error, FolderError::Unreadable { path, .. } if path == file));
+    }
+
+    #[test]
+    fn readable_folder_is_returned_and_later_arguments_ignored() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().to_str().unwrap();
+        assert_eq!(
+            media_folder(args(&["shuriken", folder, "extra"])).unwrap(),
+            root.path()
+        );
+    }
 
     #[test]
     fn extension_match_ignores_case() {
