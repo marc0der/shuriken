@@ -40,7 +40,7 @@ How Shuriken records what happened in each session, so that every claim about pe
 ### ✅ Do This
 
 ```text
-22:36:09 UTC  auto: codec=H.265 1920x1080 vaapi hwdec=vaapi fps=59.94 dropped(vo)=0 ... | ui_ticks/s=122 renders/s=60.2 avg_render_ms=0.36
+22:36:09 UTC  auto: codec=H.265 resolution=1920x1080 pixfmt=vaapi hwdec=vaapi fps=59.94 dropped(vo)=0 ... ui_ticks/s=122 renders/s=60.2 avg_render_ms=0.36
 ```
 
 ### ❌ Don't Do This
