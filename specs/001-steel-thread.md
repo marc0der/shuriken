@@ -133,3 +133,42 @@ Each target is met on a real device and checked from the session report
 
 - Every NFR target above is met, on the desktop and inside Gamescope.
 - The user flow works end to end with a gamepad and with a keyboard. With touch, steps 2 to 5 work, except seeking.
+
+## Decisions
+
+Planning settled these open points. Each one states the assumption it rests on.
+
+- **Error lines.** Every handled error prints `Error: <text>` to stderr and writes an `error` line to the
+  report with one key, `message`, holding `<text>`. This keeps the `key=value` form of
+  `rules/diagnostics.md`, RULE-002. Without an argument, `<text>` is `usage: shuriken <media-folder>`. For
+  a missing or unreadable folder, it is `<path>: <reason>`. Both cases exit with status 1 before any
+  window opens.
+- **Playback line keys.** The 15 s lines (label `auto`), the stop line (label `stop`) and the Snapshot
+  line (label `snapshot`) carry the FR-19 keys in FR-19 order, then `max_render_ms`. Assumption: "exactly
+  these keys" in FR-19 fixes the key names, and NFR-4 adds one key.
+- **List scrolling.** The core owns the scroll position as the index of the first visible row, and a
+  drag scrolls the list by whole rows. A row is on screen when it is fully visible. When a drag ends with
+  the focused row not fully visible, the focus moves to the middle fully visible row. Assumption: Slint's
+  `Flickable` reports no drag end, so the core recognises taps and drags from pointer positions.
+- **List messages.** An empty scan shows `No videos were found in <folder>`. A file that fails to play
+  shows `Could not play <name>: <reason>` with the list, until the next playback starts.
+- **Scan hand-over.** The scan thread sends its result over a channel, and the 8 ms event-loop timer
+  takes it on its next tick. The result reaches the UI thread through the Slint event loop
+  (`rules/architecture.md`, RULE-103), on the same path as gamepad and mpv events.
+- **mpv calls on the UI thread.** With `MPV_RENDER_PARAM_ADVANCED_CONTROL`, the UI thread is mpv's render
+  thread, and it must never wait for the mpv core (libmpv `render.h`, section Threading). It calls only
+  the functions that `render.h` marks safe on a render thread: asynchronous commands,
+  `mpv_observe_property` and `mpv_wait_event` with a zero timeout. Playback values come from observed
+  properties, never from `mpv_get_property`.
+- **Failed commands.** A player command that mpv rejects, such as a seek while the file still loads,
+  writes an `error` line, and playback continues. Only a file that fails to load or play returns to the
+  list with an error message. Assumption: mpv reports a failed command with `MPV_ERROR_COMMAND` and a
+  failed file with another error code, while libmpv2 returns both as `Error::Raw`.
+- **CPU value.** A background thread samples `/proc/self/stat` every second, so no file is read on the UI
+  thread. Report lines and the info panel show the latest sample, so `cpu` covers the last second, not
+  the whole 15 s.
+- **First-frame probe.** With `SHURIKEN_PROBE=1`, Shuriken reads back the whole first frame that mpv
+  renders after its `playback-restart` event for a file. The frame is black when no pixel has a red,
+  green or blue value above 16.
+- **Window fit switch.** `SHURIKEN_NO_FIT` turns off sizing the window to the monitor, and the `window`
+  report line says `fit=yes` or `fit=no` (`rules/platform.md`, RULE-103).
