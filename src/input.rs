@@ -1,5 +1,7 @@
 //! Keyboard, gamepad and touch events to the shared `Action`.
 
+use std::time::Duration;
+
 use crate::app::Action;
 
 /// Maps the text of a Slint key event to its action, per the keyboard column of `rules/ui.md`.
@@ -55,9 +57,147 @@ pub fn map_pad(button: PadButton) -> Action {
     }
 }
 
+const STICK_DEAD_ZONE: f32 = 0.5;
+const STICK_REPEAT_DELAY: Duration = Duration::from_millis(350);
+const STICK_REPEAT_INTERVAL: Duration = Duration::from_millis(110);
+
+/// Turns the left stick's Y value into row moves with auto-repeat, per `rules/ui.md`, RULE-102.
+#[derive(Debug, Default)]
+pub struct StickRepeat {
+    held: Option<HeldDirection>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct HeldDirection {
+    action: Action,
+    next_repeat: Duration,
+}
+
+impl StickRepeat {
+    /// Takes the stick's Y value (up is positive) at `now`, a time since a fixed start, and
+    /// returns the row move due at that time.
+    #[must_use]
+    pub fn update(&mut self, y: f32, now: Duration) -> Option<Action> {
+        let Some(action) = stick_direction(y) else {
+            self.held = None;
+            return None;
+        };
+        match self.held {
+            Some(held) if held.action == action => {
+                if now < held.next_repeat {
+                    return None;
+                }
+                let next_repeat = held.next_repeat + STICK_REPEAT_INTERVAL;
+                self.held = Some(HeldDirection {
+                    action,
+                    next_repeat: if next_repeat > now {
+                        next_repeat
+                    } else {
+                        now + STICK_REPEAT_INTERVAL
+                    },
+                });
+            }
+            _ => {
+                self.held = Some(HeldDirection {
+                    action,
+                    next_repeat: now + STICK_REPEAT_DELAY,
+                });
+            }
+        }
+        Some(action)
+    }
+}
+
+fn stick_direction(y: f32) -> Option<Action> {
+    if y >= STICK_DEAD_ZONE {
+        Some(Action::MoveUp)
+    } else if y <= -STICK_DEAD_ZONE {
+        Some(Action::MoveDown)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn at(millis: u64) -> Duration {
+        Duration::from_millis(millis)
+    }
+
+    fn moves_between(stick: &mut StickRepeat, y: f32, from: u64, to: u64) -> Vec<u64> {
+        (from..=to)
+            .filter(|&millis| stick.update(y, at(millis)).is_some())
+            .collect()
+    }
+
+    #[test]
+    fn stick_up_moves_up_at_once() {
+        let mut stick = StickRepeat::default();
+        assert_eq!(stick.update(1.0, at(1000)), Some(Action::MoveUp));
+    }
+
+    #[test]
+    fn stick_down_moves_down_at_once() {
+        let mut stick = StickRepeat::default();
+        assert_eq!(stick.update(-1.0, at(1000)), Some(Action::MoveDown));
+    }
+
+    #[test]
+    fn stick_at_half_travel_leaves_the_dead_zone() {
+        let mut stick = StickRepeat::default();
+        assert_eq!(stick.update(0.5, at(0)), Some(Action::MoveUp));
+        let mut stick = StickRepeat::default();
+        assert_eq!(stick.update(-0.5, at(0)), Some(Action::MoveDown));
+    }
+
+    #[test]
+    fn stick_inside_dead_zone_does_not_move() {
+        let mut stick = StickRepeat::default();
+        assert_eq!(moves_between(&mut stick, 0.49, 0, 1000), Vec::<u64>::new());
+        assert_eq!(moves_between(&mut stick, -0.49, 0, 1000), Vec::<u64>::new());
+    }
+
+    #[test]
+    fn stick_repeats_after_350_ms_then_every_110_ms() {
+        let mut stick = StickRepeat::default();
+        assert_eq!(
+            moves_between(&mut stick, 1.0, 1000, 1700),
+            vec![1000, 1350, 1460, 1570, 1680]
+        );
+    }
+
+    #[test]
+    fn stick_repeat_keeps_the_held_direction() {
+        let mut stick = StickRepeat::default();
+        assert_eq!(stick.update(-1.0, at(0)), Some(Action::MoveDown));
+        assert_eq!(stick.update(-1.0, at(350)), Some(Action::MoveDown));
+        assert_eq!(stick.update(-1.0, at(460)), Some(Action::MoveDown));
+    }
+
+    #[test]
+    fn stick_released_into_dead_zone_restarts_the_delay() {
+        let mut stick = StickRepeat::default();
+        assert_eq!(stick.update(1.0, at(0)), Some(Action::MoveUp));
+        assert_eq!(stick.update(0.0, at(100)), None);
+        assert_eq!(moves_between(&mut stick, 1.0, 200, 600), vec![200, 550]);
+    }
+
+    #[test]
+    fn stick_direction_change_moves_at_once_and_restarts_the_delay() {
+        let mut stick = StickRepeat::default();
+        assert_eq!(stick.update(1.0, at(0)), Some(Action::MoveUp));
+        assert_eq!(stick.update(-1.0, at(100)), Some(Action::MoveDown));
+        assert_eq!(moves_between(&mut stick, -1.0, 101, 500), vec![450]);
+    }
+
+    #[test]
+    fn stick_repeat_skips_repeats_missed_during_a_stall() {
+        let mut stick = StickRepeat::default();
+        assert_eq!(stick.update(1.0, at(0)), Some(Action::MoveUp));
+        assert_eq!(moves_between(&mut stick, 1.0, 1000, 1200), vec![1000, 1110]);
+    }
 
     #[test]
     fn up_arrow_maps_to_up() {
