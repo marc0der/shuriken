@@ -109,7 +109,8 @@ impl Pads {
         actions
     }
 
-    /// The name of the last connected or used gamepad, or `none`.
+    /// The name of the last connected or used gamepad, `unknown` when it has no recorded name,
+    /// or `none` when there is no such gamepad.
     #[must_use]
     pub fn active_name(&self) -> &str {
         self.roster.active_pad_name()
