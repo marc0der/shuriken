@@ -7,3 +7,4 @@ pub mod library;
 pub mod platform;
 pub mod player;
 pub mod ui;
+pub mod video;
