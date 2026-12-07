@@ -98,7 +98,7 @@ fn list_folder(folder: &Path) -> io::Result<Vec<PathBuf>> {
 /// folder with `read_dir`. A folder that `read_dir` fails on, and a child whose metadata cannot be
 /// read, are recorded and skipped. A child that no longer exists is skipped without a record.
 #[must_use]
-pub fn scan_with<F>(root: &Path, mut read_dir: F) -> Scan
+fn scan_with<F>(root: &Path, mut read_dir: F) -> Scan
 where
     F: FnMut(&Path) -> io::Result<Vec<PathBuf>>,
 {
@@ -149,7 +149,7 @@ fn is_hidden(path: &Path) -> bool {
 }
 
 #[must_use]
-pub fn is_video(path: &Path) -> bool {
+fn is_video(path: &Path) -> bool {
     path.extension().is_some_and(|extension| {
         VIDEO_EXTENSIONS
             .iter()
@@ -159,7 +159,7 @@ pub fn is_video(path: &Path) -> bool {
 
 /// Orders paths folder by folder, comparing each pair of components with `natural_cmp`.
 #[must_use]
-pub fn compare_paths(a: &Path, b: &Path) -> Ordering {
+fn compare_paths(a: &Path, b: &Path) -> Ordering {
     let mut a = a.components();
     let mut b = b.components();
     loop {
