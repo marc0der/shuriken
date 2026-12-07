@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::env;
+use std::ffi::OsStr;
 use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -26,6 +27,7 @@ const WINDOW_REPORT_DELAY: Duration = Duration::from_millis(500);
 const AUTO_LINE_INTERVAL: Duration = Duration::from_secs(15);
 const INFO_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 const NO_INPUT: &str = "none";
+const PROBE_VARIABLE: &str = "SHURIKEN_PROBE";
 
 /// Where the window stands in being sized to its monitor and reported.
 #[derive(Debug, Clone, Copy)]
@@ -53,6 +55,8 @@ struct Shell {
     info_refreshed_at: Option<Duration>,
     /// The file count of a finished scan whose first frame has not been drawn yet.
     list_ready_pending: Option<usize>,
+    /// Whether `SHURIKEN_PROBE=1` turned on the first-frame probe.
+    probe_enabled: bool,
     process_start: Instant,
 }
 
@@ -164,7 +168,12 @@ impl Shell {
                 self.report.error(&reason);
                 return;
             }
-            PlayerEvent::Started => return,
+            PlayerEvent::Started => {
+                if self.probe_enabled {
+                    self.video.probe_armed.set(true);
+                }
+                return;
+            }
         };
         self.apply(&commands);
         self.follow_playback(was_playing);
@@ -292,6 +301,10 @@ impl Shell {
     }
 }
 
+fn probe_enabled(value: Option<&OsStr>) -> bool {
+    value.is_some_and(|value| value == "1")
+}
+
 fn startup_fields(list_ready: Duration, files: usize) -> [(&'static str, String); 2] {
     [
         ("list_ready_ms", list_ready.as_millis().to_string()),
@@ -320,6 +333,7 @@ fn exit_before_render(report: &Report, player: Player, text: &str) -> ExitCode {
 
 fn main() -> ExitCode {
     let wayland_switch = platform::switch_to_gamescope_wayland();
+    let probe_enabled = probe_enabled(env::var_os(PROBE_VARIABLE).as_deref());
     let process_start = Instant::now();
     let data_dir = diag::data_dir();
     let report = Report::create(data_dir.as_deref());
@@ -404,6 +418,7 @@ fn main() -> ExitCode {
         next_auto_line: None,
         info_refreshed_at: None,
         list_ready_pending: None,
+        probe_enabled,
         process_start,
     }));
     *framed_shell.borrow_mut() = Rc::downgrade(&shell);
@@ -468,5 +483,14 @@ mod tests {
                 ("files", "500".to_owned())
             ]
         );
+    }
+
+    #[test]
+    fn only_the_value_1_enables_the_probe() {
+        assert!(probe_enabled(Some(OsStr::new("1"))));
+        assert!(!probe_enabled(None));
+        assert!(!probe_enabled(Some(OsStr::new(""))));
+        assert!(!probe_enabled(Some(OsStr::new("0"))));
+        assert!(!probe_enabled(Some(OsStr::new("yes"))));
     }
 }
