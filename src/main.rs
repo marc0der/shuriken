@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Timer, TimerMode};
 
-use shuriken::app::{Action, App, Command};
+use shuriken::app::{Action, App, Command, Screen};
 use shuriken::diag::{self, Report};
 use shuriken::input::{self, ListGesture, Source};
 use shuriken::library::Scan;
@@ -29,10 +29,7 @@ struct Shell {
     window: slint::Weak<AppWindow>,
     scan_result: Receiver<Scan>,
     list_gesture: ListGesture,
-    #[expect(
-        dead_code,
-        reason = "the startup line's list_ready_ms will measure from it"
-    )]
+    video: Rc<VideoState>,
     process_start: Instant,
 }
 
@@ -99,6 +96,11 @@ impl Shell {
         }
     }
 
+    fn tap_video(&mut self) {
+        let at = self.process_start.elapsed();
+        self.dispatch(Action::TapVideo(at), Source::Touch);
+    }
+
     fn set_page_rows(&mut self, page_rows: i32) {
         self.app
             .set_page_rows(usize::try_from(page_rows).unwrap_or(0));
@@ -125,6 +127,7 @@ impl Shell {
     }
 
     fn sync(&self) {
+        self.video.playing.set(self.app.screen() == Screen::Playing);
         if let Some(window) = self.window.upgrade() {
             ui::sync(&window, &self.app);
         }
@@ -183,11 +186,12 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let video_state = Rc::new(VideoState::default());
     if let Err(error) = video::install(
         &window,
         player.mpv_handle(),
         report.clone(),
-        Rc::new(VideoState::default()),
+        Rc::clone(&video_state),
     ) {
         report.error(&format!("video: {error}"));
         report.flush();
@@ -209,6 +213,7 @@ fn main() -> ExitCode {
         window: window.as_weak(),
         scan_result,
         list_gesture: ListGesture::default(),
+        video: video_state,
         process_start,
     }));
     let tick_timer = Timer::default();
@@ -230,6 +235,14 @@ fn main() -> ExitCode {
     window.on_list_move(move |y| moved_shell.borrow_mut().list_move(y));
     let released_shell = Rc::clone(&shell);
     window.on_list_release(move |_y| released_shell.borrow_mut().list_release());
+    let tapped_shell = Rc::clone(&shell);
+    window.on_tap_video(move || tapped_shell.borrow_mut().tap_video());
+    let back_shell = Rc::clone(&shell);
+    window.on_back_clicked(move || {
+        back_shell
+            .borrow_mut()
+            .dispatch(Action::Back, Source::Touch);
+    });
     let resized_shell = Rc::clone(&shell);
     window.on_page_rows_changed(move |page_rows| {
         resized_shell.borrow_mut().set_page_rows(page_rows);

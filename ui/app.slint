@@ -9,6 +9,10 @@ export component AppWindow inherits Window {
     in property <[RowData]> rows;
     in property <string> message;
     in property <string> error-text;
+    in property <bool> playing;
+    in property <bool> info-visible;
+    in property <string> info-text;
+    in property <bool> back-visible;
     out property <length> row-height: max(48px, root.height / 10);
     out property <int> page-rows: floor(list.height / root.row-height);
 
@@ -17,6 +21,8 @@ export component AppWindow inherits Window {
     callback list-move(float);
     callback list-release(float);
     callback page-rows-changed(int);
+    callback tap-video();
+    callback back-clicked();
 
     changed page-rows => {
         root.page-rows-changed(root.page-rows);
@@ -44,6 +50,7 @@ export component AppWindow inherits Window {
         y: 0px;
         width: root.width;
         height: root.height - root.banner-height;
+        visible: !root.playing;
         clip: true;
 
         for row[index] in root.rows: Rectangle {
@@ -129,6 +136,59 @@ export component AppWindow inherits Window {
             font-size: root.secondary-font-size;
             vertical-alignment: center;
             overflow: elide;
+        }
+    }
+
+    if root.playing: TouchArea {
+        width: root.width;
+        height: root.height;
+
+        clicked => {
+            root.tap-video();
+        }
+    }
+
+    if root.playing && root.info-visible: Rectangle {
+        x: root.width - self.width - root.side-padding;
+        y: root.side-padding;
+        width: root.width * 0.4;
+        height: info-layout.preferred-height;
+        background: #000000c0;
+        border-radius: root.side-padding / 2;
+
+        info-layout := VerticalLayout {
+            padding: root.side-padding;
+
+            Text {
+                text: root.info-text;
+                color: white;
+                font-size: root.secondary-font-size;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // Declared after the video's touch area, so a tap on the button never reaches the video.
+    if root.playing && root.back-visible: Rectangle {
+        x: root.side-padding;
+        y: root.side-padding;
+        width: max(48px, root.row-height * 2);
+        height: max(48px, root.row-height);
+        background: #1f5fbf;
+        border-radius: root.side-padding / 2;
+
+        Text {
+            text: "Back";
+            color: white;
+            font-size: root.primary-font-size;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        TouchArea {
+            clicked => {
+                root.back-clicked();
+            }
         }
     }
 }
