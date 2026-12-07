@@ -126,6 +126,14 @@ impl Shell {
         self.next_auto_line = None;
     }
 
+    /// Writes the `stop` line for playback the closed window cut short, then flushes the report.
+    fn finish_session(&mut self) {
+        if self.next_auto_line.is_some() {
+            self.write_stop_line();
+        }
+        self.report.flush();
+    }
+
     fn fit_window(&mut self) {
         if matches!(self.window_fit, WindowFit::Reported) {
             return;
@@ -457,7 +465,7 @@ fn main() -> ExitCode {
     // A `changed` handler fires only on a later change, so seed the size the window starts with.
     shell.borrow_mut().set_page_rows(window.get_page_rows());
     let event_loop = window.show().and_then(|()| slint::run_event_loop());
-    let shell = shell.borrow();
+    let mut shell = shell.borrow_mut();
     let exit_code = match event_loop {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -465,7 +473,7 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     };
-    shell.report.flush();
+    shell.finish_session();
     exit_code
 }
 
