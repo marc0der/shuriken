@@ -135,6 +135,7 @@ impl App {
     pub fn set_page_rows(&mut self, page_rows: usize) {
         self.page_rows = page_rows.max(1);
         self.scroll_focus_into_view();
+        self.top = self.top.min(self.last_top());
     }
 
     #[must_use]
@@ -324,8 +325,10 @@ impl App {
     }
 
     fn scroll(&mut self, rows: i32) {
-        let last_top = self.row_count().saturating_sub(self.page_rows);
-        self.top = self.top.saturating_add_signed(rows as isize).min(last_top);
+        self.top = self
+            .top
+            .saturating_add_signed(rows as isize)
+            .min(self.last_top());
     }
 
     fn focus_middle_row_if_offscreen(&mut self) {
@@ -363,6 +366,11 @@ impl App {
 
     fn row_count(&self) -> usize {
         self.videos.as_ref().map_or(0, Vec::len)
+    }
+
+    /// The `top` that shows the last row at the bottom of a full page.
+    fn last_top(&self) -> usize {
+        self.row_count().saturating_sub(self.page_rows)
     }
 
     /// The text shown in place of the list, if any.
@@ -545,6 +553,19 @@ mod tests {
 
         assert_eq!(app.top(), 4);
         assert_eq!(app.focus(), Some(5));
+    }
+
+    #[test]
+    fn page_growth_keeps_the_last_page_full() {
+        let mut app = browsing(10, 9);
+        let _ = focus_after(&mut app, &[Action::PageDown, Action::PageDown]);
+        assert_eq!(app.focus(), Some(9));
+
+        app.set_page_rows(8);
+        assert_eq!(app.top(), 2);
+        app.set_page_rows(9);
+
+        assert_eq!(app.top(), 1);
     }
 
     #[test]
