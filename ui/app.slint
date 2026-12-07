@@ -10,8 +10,17 @@ export component AppWindow inherits Window {
     in property <string> message;
     in property <string> error-text;
     out property <length> row-height: max(48px, root.height / 10);
+    out property <int> page-rows: floor(list.height / root.row-height);
 
     callback key(string);
+    callback list-press(float);
+    callback list-move(float);
+    callback list-release(float);
+    callback page-rows-changed(int);
+
+    changed page-rows => {
+        root.page-rows-changed(root.page-rows);
+    }
 
     property <length> primary-font-size: max(24px, root.height * 0.03);
     property <length> secondary-font-size: max(16px, root.height * 0.02);
@@ -85,6 +94,22 @@ export component AppWindow inherits Window {
             horizontal-alignment: center;
             vertical-alignment: center;
             wrap: word-wrap;
+        }
+
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    root.list-press(self.mouse-y / root.row-height);
+                } else if event.kind == PointerEventKind.up {
+                    root.list-release(self.mouse-y / root.row-height);
+                }
+            }
+            moved => {
+                root.list-move(self.mouse-y / root.row-height);
+            }
         }
     }
 

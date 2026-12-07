@@ -12,7 +12,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 
 use shuriken::app::{Action, App, Command};
 use shuriken::diag::{self, Report};
-use shuriken::input::{self, Source};
+use shuriken::input::{self, ListGesture, Source};
 use shuriken::library::Scan;
 use shuriken::ui::{self, AppWindow};
 use shuriken::{library, platform};
@@ -25,6 +25,7 @@ struct Shell {
     report: Report,
     window: slint::Weak<AppWindow>,
     scan_result: Receiver<Scan>,
+    list_gesture: ListGesture,
     #[expect(
         dead_code,
         reason = "the startup line's list_ready_ms will measure from it"
@@ -52,6 +53,28 @@ impl Shell {
             ],
         );
         self.app.finish_scan(scan.videos);
+        self.sync();
+    }
+
+    fn list_press(&mut self, y: f32) {
+        self.list_gesture.press(y);
+    }
+
+    fn list_move(&mut self, y: f32) {
+        if let Some(action) = self.list_gesture.moved(y) {
+            self.dispatch(action, Source::Touch);
+        }
+    }
+
+    fn list_release(&mut self) {
+        if let Some(action) = self.list_gesture.release() {
+            self.dispatch(action, Source::Touch);
+        }
+    }
+
+    fn set_page_rows(&mut self, page_rows: i32) {
+        self.app
+            .set_page_rows(usize::try_from(page_rows).unwrap_or(0));
         self.sync();
     }
 
@@ -126,6 +149,7 @@ fn main() -> ExitCode {
         report,
         window: window.as_weak(),
         scan_result,
+        list_gesture: ListGesture::default(),
         process_start,
     }));
     let tick_timer = Timer::default();
@@ -141,7 +165,19 @@ fn main() -> ExitCode {
         }
     });
 
-    shell.borrow().sync();
+    let pressed_shell = Rc::clone(&shell);
+    window.on_list_press(move |y| pressed_shell.borrow_mut().list_press(y));
+    let moved_shell = Rc::clone(&shell);
+    window.on_list_move(move |y| moved_shell.borrow_mut().list_move(y));
+    let released_shell = Rc::clone(&shell);
+    window.on_list_release(move |_y| released_shell.borrow_mut().list_release());
+    let resized_shell = Rc::clone(&shell);
+    window.on_page_rows_changed(move |page_rows| {
+        resized_shell.borrow_mut().set_page_rows(page_rows);
+    });
+
+    // A `changed` handler fires only on a later change, so seed the size the window starts with.
+    shell.borrow_mut().set_page_rows(window.get_page_rows());
     let event_loop = window.show().and_then(|()| slint::run_event_loop());
     let shell = shell.borrow();
     let exit_code = match event_loop {
