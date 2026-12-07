@@ -9,4 +9,90 @@ export component AppWindow inherits Window {
     in property <[RowData]> rows;
     in property <string> message;
     in property <string> error-text;
+    out property <length> row-height: max(48px, root.height / 10);
+
+    property <length> primary-font-size: max(24px, root.height * 0.03);
+    property <length> secondary-font-size: max(16px, root.height * 0.02);
+    property <length> side-padding: max(16px, root.width * 0.02);
+    property <length> banner-height: root.error-text != "" ? root.row-height : 0px;
+
+    title: "Shuriken";
+    background: black;
+
+    list := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height - root.banner-height;
+        clip: true;
+
+        for row[index] in root.rows: Rectangle {
+            x: 0px;
+            y: index * root.row-height;
+            width: parent.width;
+            height: root.row-height;
+            background: row.focused ? #1f5fbf : transparent;
+
+            VerticalLayout {
+                alignment: center;
+                padding-left: root.side-padding;
+                padding-right: root.side-padding;
+
+                Text {
+                    text: row.name;
+                    color: white;
+                    font-size: root.primary-font-size;
+                    overflow: elide;
+                }
+
+                HorizontalLayout {
+                    spacing: root.side-padding;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: row.folder;
+                        color: #c8c8c8;
+                        font-size: root.secondary-font-size;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        horizontal-stretch: 0;
+                        text: row.size;
+                        color: #c8c8c8;
+                        font-size: root.secondary-font-size;
+                    }
+                }
+            }
+        }
+
+        Text {
+            width: parent.width - 2 * root.side-padding;
+            text: root.message;
+            color: white;
+            font-size: root.primary-font-size;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    if root.error-text != "": Rectangle {
+        x: 0px;
+        y: root.height - root.banner-height;
+        width: root.width;
+        height: root.banner-height;
+        background: #b00020;
+
+        Text {
+            x: root.side-padding;
+            width: parent.width - 2 * root.side-padding;
+            height: parent.height;
+            text: root.error-text;
+            color: white;
+            font-size: root.secondary-font-size;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
 }
