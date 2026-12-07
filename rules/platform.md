@@ -22,16 +22,17 @@ How Shuriken integrates with mpv, Slint, OpenGL, gamepads and Gamescope. Every r
 - *RULE-001:* Never block the UI thread: no file or network I/O, no sleeping and no waiting on mpv in event-loop callbacks, timers or the rendering notifier. *Why:* mpv waiting inside each render cut input handling to about 24 times a second.
 - *RULE-002:* Create the mpv render context with `MPV_RENDER_PARAM_ADVANCED_CONTROL = 1`. Call `mpv_render_context_update` before every render, and render with `MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME = 0`.
 - *RULE-003:* Pass the window's native display (`MPV_RENDER_PARAM_WL_DISPLAY` or `MPV_RENDER_PARAM_X11_DISPLAY`) when creating the render context. *Why:* without it mpv cannot use zero-copy decoding.
-- *RULE-004:* When `GAMESCOPE_WAYLAND_DISPLAY` is set and `WAYLAND_DISPLAY` is not, set `WAYLAND_DISPLAY` to its value, unless `SHURIKEN_X11` is set. Do this as the first statement of `main`, before any thread is spawned or window created: `env::set_var` is `unsafe` in Rust 2024 and sound only while the process has one thread (`rules/architecture.md`, RULE-006). *Why:* on X11 Slint picks a GLX context, and zero-copy decoding needs EGL.
+- *RULE-004:* When `GAMESCOPE_WAYLAND_DISPLAY` is set and `WAYLAND_DISPLAY` is not, set `WAYLAND_DISPLAY` to its value, unless `SHURIKEN_X11` is set. Do this as the first statement of `main`, before any thread is spawned or window created: `env::set_var` is `unsafe` in Rust 2024 and sound only while the process has one thread (`rules/architecture.md`, RULE-006). *Why:* Wayland is the default inside Gamescope. `SHURIKEN_X11` keeps X11, which Steam Gaming Mode on the Legion Go 2 needs to show the window; Slint (from the fork in `Cargo.toml`) prefers EGL on X11 too, so zero-copy decoding works on both. Without the fork, X11 gets GLX and falls back to `vaapi-copy`.
 - *RULE-005:* After the window exists, size it to the monitor's physical size. Never rely on the fullscreen request alone. *Why:* Gamescope's Wayland server ignores it, and the window is upscaled and blurry.
 - *RULE-006:* Keep Slint on its OpenGL renderer (femtovg on winit). Never enable another renderer or backend as the default. *Why:* the video is drawn into Slint's OpenGL framebuffer.
 - *RULE-007:* Configure mpv with `vo=libmpv`, `hwdec=auto-safe` (overridable with `SHURIKEN_HWDEC`) and `keep-open=yes`. Leave track selection to mpv, which honours the file's default flags.
 - *RULE-008:* Drain mpv's event queue from the event loop at least every 8 ms, with `wait_event(0.0)`, never with a positive timeout.
+- *RULE-009:* On X11 with an EGL context, set the swap interval to 0 when the rendering context is set up (`SHURIKEN_VSYNC` keeps Slint's interval of 1). *Why:* Slint asks for vsync, and Mesa's EGL swap on X11 then waits for the vertical blank on the UI thread, which held `ui_ticks/s` at 60 (RULE-001).
 
 ### Should Have (Important)
 
 - *RULE-101:* Read gamepads directly with gilrs. Keep a keyboard mapping too, so Steam Input keyboard layouts and desktop use still work.
-- *RULE-102:* Record every platform decision in the session report: Gamescope detected, Wayland switch, display type, native display passed, screen and window size, decoding mode.
+- *RULE-102:* Record every platform decision in the session report: Gamescope detected, Wayland switch, display type, native display passed, swap interval turned off, screen and window size, decoding mode.
 - *RULE-103:* Every new platform workaround gets an environment variable that turns it off for comparison (as `SHURIKEN_X11` does), and a report line saying whether it was applied.
 - *RULE-104:* Draw the video only while playing; while browsing, skip the mpv render entirely.
 

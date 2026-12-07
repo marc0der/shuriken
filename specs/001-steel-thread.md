@@ -172,3 +172,12 @@ Planning settled these open points. Each one states the assumption it rests on.
   green or blue value above 16.
 - **Window fit switch.** `SHURIKEN_NO_FIT` turns off sizing the window to the monitor, and the `window`
   report line says `fit=yes` or `fit=no` (`rules/platform.md`, RULE-103).
+- **X11 swap interval.** On X11, Slint's EGL context swaps with an interval of 1, so every swap
+  waits for the vertical blank on the UI thread, and `ui_ticks/s` falls to the refresh rate (60 in
+  nested Gamescope on the development machine, 7 Dec 2026). When the window's display is X11 and
+  its OpenGL context is EGL, Shuriken sets the swap interval to 0 once, when the rendering context
+  is set up (`rules/platform.md`, RULE-009). `SHURIKEN_VSYNC` keeps Slint's interval, and the
+  `display` report line says `vsync_off=yes` or `vsync_off=no` (`rules/platform.md`, RULE-103).
+  Assumption: Slint draws only when mpv or the UI asks for a frame, so `renders/s` stays at the
+  video's frame rate, and Gamescope composites the window, so no tearing shows unless Gamescope's
+  own tearing option is on.
