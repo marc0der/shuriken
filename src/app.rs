@@ -205,6 +205,10 @@ impl App {
                     return self.start_playback(row);
                 }
             }
+            (Screen::Playing, Action::Up) => return vec![Command::Seek(60)],
+            (Screen::Playing, Action::Down) => return vec![Command::Seek(-60)],
+            (Screen::Playing, Action::Left) => return vec![Command::Seek(-10)],
+            (Screen::Playing, Action::Right) => return vec![Command::Seek(10)],
             (Screen::Playing, Action::Confirm) => return self.toggle_pause(),
             (Screen::Playing, Action::ToggleInfo) => {
                 if let Some(playback) = &mut self.playback {
@@ -674,6 +678,89 @@ mod tests {
 
         let _ = app.handle(Action::Confirm);
         assert_eq!(app.handle(Action::Quit), vec![Command::Quit]);
+    }
+
+    #[test]
+    fn up_while_playing_seeks_60_forward() {
+        let mut app = playing_row(3, 1);
+
+        assert_eq!(app.handle(Action::Up), vec![Command::Seek(60)]);
+        assert_eq!(app.screen(), Screen::Playing);
+    }
+
+    #[test]
+    fn down_while_playing_seeks_60_back() {
+        let mut app = playing_row(3, 1);
+
+        assert_eq!(app.handle(Action::Down), vec![Command::Seek(-60)]);
+        assert_eq!(app.screen(), Screen::Playing);
+    }
+
+    #[test]
+    fn left_while_playing_seeks_10_back() {
+        let mut app = playing_row(3, 1);
+
+        assert_eq!(app.handle(Action::Left), vec![Command::Seek(-10)]);
+        assert_eq!(app.screen(), Screen::Playing);
+    }
+
+    #[test]
+    fn right_while_playing_seeks_10_forward() {
+        let mut app = playing_row(3, 1);
+
+        assert_eq!(app.handle(Action::Right), vec![Command::Seek(10)]);
+        assert_eq!(app.screen(), Screen::Playing);
+    }
+
+    #[test]
+    fn seeking_keeps_the_played_row_and_pause_state() {
+        let mut app = playing_row(3, 1);
+        let _ = app.handle(Action::Confirm);
+
+        for action in [Action::Up, Action::Down, Action::Left, Action::Right] {
+            let _ = app.handle(action);
+        }
+
+        assert_eq!(playing_name(&app), Some("1.mkv"));
+        assert!(app.paused());
+    }
+
+    #[test]
+    fn stick_and_page_moves_while_playing_have_no_effect() {
+        let mut app = playing_row(10, 1);
+
+        for action in [
+            Action::MoveUp,
+            Action::MoveDown,
+            Action::PageUp,
+            Action::PageDown,
+        ] {
+            assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+            assert_eq!(app.screen(), Screen::Playing, "{action:?}");
+            assert_eq!(playing_name(&app), Some("1.mkv"), "{action:?}");
+            assert_eq!(app.focus(), Some(1), "{action:?}");
+            assert_eq!(app.top(), 0, "{action:?}");
+        }
+    }
+
+    #[test]
+    fn left_in_list_has_no_effect() {
+        let mut app = browsing(3, 3);
+        let _ = focus_after(&mut app, &[Action::Down]);
+
+        assert_eq!(app.handle(Action::Left), Vec::new());
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.focus(), Some(1));
+    }
+
+    #[test]
+    fn right_in_list_has_no_effect() {
+        let mut app = browsing(3, 3);
+        let _ = focus_after(&mut app, &[Action::Down]);
+
+        assert_eq!(app.handle(Action::Right), Vec::new());
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.focus(), Some(1));
     }
 
     #[test]
