@@ -205,6 +205,9 @@ impl App {
                     return self.start_playback(row);
                 }
             }
+            (Screen::Browse, Action::TapRow(offset)) => return self.tap_row(offset),
+            (Screen::Browse, Action::Scroll(rows)) => self.scroll(rows),
+            (Screen::Browse, Action::DragEnded) => self.focus_middle_row_if_offscreen(),
             (Screen::Playing, Action::Up) => return vec![Command::Seek(60)],
             (Screen::Playing, Action::Down) => return vec![Command::Seek(-60)],
             (Screen::Playing, Action::Left) => return vec![Command::Seek(-10)],
@@ -248,6 +251,30 @@ impl App {
         };
         self.focus = Some(playback.row);
         vec![Command::Stop]
+    }
+
+    fn tap_row(&mut self, offset: usize) -> Vec<Command> {
+        let row = self.top + offset;
+        if row >= self.row_count() {
+            return Vec::new();
+        }
+        self.focus = Some(row);
+        self.scroll_focus_into_view();
+        self.start_playback(row)
+    }
+
+    fn scroll(&mut self, rows: i32) {
+        let last_top = self.row_count().saturating_sub(self.page_rows);
+        self.top = self.top.saturating_add_signed(rows as isize).min(last_top);
+    }
+
+    fn focus_middle_row_if_offscreen(&mut self) {
+        let Some(focus) = self.focus else { return };
+        if (self.top..self.top + self.page_rows).contains(&focus) {
+            return;
+        }
+        let last_row = self.row_count().saturating_sub(1);
+        self.focus = Some((self.top + (self.page_rows - 1) / 2).min(last_row));
     }
 
     fn move_focus_up(&mut self, rows: usize) {
@@ -761,6 +788,146 @@ mod tests {
         assert_eq!(app.handle(Action::Right), Vec::new());
         assert_eq!(app.screen(), Screen::Browse);
         assert_eq!(app.focus(), Some(1));
+    }
+
+    #[test]
+    fn tap_row_plays_the_tapped_row() {
+        let mut app = browsing(10, 3);
+        let _ = app.handle(Action::Scroll(2));
+
+        let commands = app.handle(Action::TapRow(1));
+
+        assert_eq!(commands, vec![Command::Play(PathBuf::from("/media/3.mkv"))]);
+        assert_eq!(app.screen(), Screen::Playing);
+        assert_eq!(playing_name(&app), Some("3.mkv"));
+        assert_eq!(app.focus(), Some(3));
+    }
+
+    #[test]
+    fn tap_on_partly_visible_row_scrolls_it_into_view() {
+        let mut app = browsing(10, 3);
+
+        let _ = app.handle(Action::TapRow(3));
+
+        assert_eq!(app.focus(), Some(3));
+        assert_eq!(app.top(), 1);
+    }
+
+    #[test]
+    fn tap_below_last_row_has_no_effect() {
+        let mut app = browsing(2, 3);
+
+        assert_eq!(app.handle(Action::TapRow(2)), Vec::new());
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.focus(), Some(0));
+    }
+
+    #[test]
+    fn list_touch_while_scanning_has_no_effect() {
+        let mut app = App::new(Path::new("/media"));
+
+        for action in [Action::TapRow(0), Action::Scroll(1), Action::DragEnded] {
+            assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+            assert_eq!(app.screen(), Screen::Browse, "{action:?}");
+            assert_eq!(app.focus(), None, "{action:?}");
+            assert_eq!(app.top(), 0, "{action:?}");
+        }
+    }
+
+    #[test]
+    fn tap_row_while_playing_has_no_effect() {
+        let mut app = playing_row(5, 1);
+
+        assert_eq!(app.handle(Action::TapRow(3)), Vec::new());
+        assert_eq!(app.screen(), Screen::Playing);
+        assert_eq!(playing_name(&app), Some("1.mkv"));
+        assert_eq!(app.focus(), Some(1));
+    }
+
+    #[test]
+    fn scroll_keeps_focus() {
+        let mut app = browsing(10, 3);
+
+        assert_eq!(focus_after(&mut app, &[Action::Scroll(2)]), Some(0));
+        assert_eq!(app.top(), 2);
+
+        assert_eq!(focus_after(&mut app, &[Action::Scroll(-1)]), Some(0));
+        assert_eq!(app.top(), 1);
+    }
+
+    #[test]
+    fn scroll_stops_at_first_and_last_page() {
+        let mut app = browsing(10, 3);
+
+        let _ = focus_after(&mut app, &[Action::Scroll(-5)]);
+        assert_eq!(app.top(), 0);
+
+        let _ = focus_after(&mut app, &[Action::Scroll(100)]);
+        assert_eq!(app.top(), 7);
+    }
+
+    #[test]
+    fn scroll_with_fewer_rows_than_a_page_stays_at_top() {
+        let mut app = browsing(2, 3);
+
+        let _ = focus_after(&mut app, &[Action::Scroll(1)]);
+
+        assert_eq!(app.top(), 0);
+    }
+
+    #[test]
+    fn scroll_while_playing_has_no_effect() {
+        let mut app = playing_row(10, 1);
+
+        assert_eq!(app.handle(Action::Scroll(3)), Vec::new());
+        assert_eq!(app.top(), 0);
+        assert_eq!(app.screen(), Screen::Playing);
+    }
+
+    #[test]
+    fn drag_end_moves_offscreen_focus_to_middle_row() {
+        let mut app = browsing(20, 5);
+
+        assert_eq!(
+            focus_after(&mut app, &[Action::Scroll(6), Action::DragEnded]),
+            Some(8),
+        );
+        assert_eq!(app.top(), 6);
+    }
+
+    #[test]
+    fn drag_end_moves_partly_visible_focus_to_middle_row() {
+        let mut app = browsing(20, 4);
+        let _ = focus_after(&mut app, &[Action::PageDown]);
+        assert_eq!(app.top(), 1);
+
+        assert_eq!(
+            focus_after(&mut app, &[Action::Scroll(-1), Action::DragEnded]),
+            Some(1),
+        );
+        assert_eq!(app.top(), 0);
+    }
+
+    #[test]
+    fn drag_end_keeps_visible_focus() {
+        let mut app = browsing(20, 5);
+        let _ = focus_after(&mut app, &[Action::Down, Action::Down]);
+
+        assert_eq!(
+            focus_after(&mut app, &[Action::Scroll(2), Action::DragEnded]),
+            Some(2),
+        );
+    }
+
+    #[test]
+    fn drag_end_while_playing_has_no_effect() {
+        let mut app = browsing(10, 3);
+        let _ = app.handle(Action::Scroll(5));
+        let _ = app.handle(Action::Confirm);
+
+        assert_eq!(app.handle(Action::DragEnded), Vec::new());
+        assert_eq!(app.focus(), Some(0));
+        assert_eq!(app.screen(), Screen::Playing);
     }
 
     #[test]
