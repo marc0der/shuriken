@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -23,6 +23,7 @@ const CLOCK_TICKS_PER_SECOND: f64 = 100.0;
 const MIN_CPU_WINDOW: Duration = Duration::from_millis(500);
 const CPU_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 const UNKNOWN_PERMILLE: u32 = u32::MAX;
+const NANOS_PER_MILLI: f64 = 1_000_000.0;
 
 const REPORTED_ENV_VARS: [&str; 6] = [
     "XDG_SESSION_TYPE",
@@ -331,6 +332,72 @@ impl CpuMeter {
     }
 }
 
+/// Event-loop timer runs since the last `take_rates`.
+pub static TICKS: AtomicU64 = AtomicU64::new(0);
+/// Rendered frames since the last `take_rates`.
+pub static RENDERS: AtomicU64 = AtomicU64::new(0);
+/// Total render time in nanoseconds since the last `take_rates`.
+pub static RENDER_NANOS: AtomicU64 = AtomicU64::new(0);
+/// Longest render time in nanoseconds since the last `take_rates`.
+pub static MAX_RENDER_NANOS: AtomicU64 = AtomicU64::new(0);
+
+/// Counts one run of the event-loop timer.
+pub fn record_tick() {
+    TICKS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Counts one rendered frame and the time it took.
+pub fn record_render(duration: Duration) {
+    let nanos = u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX);
+    RENDER_NANOS.fetch_add(nanos, Ordering::Relaxed);
+    MAX_RENDER_NANOS.fetch_max(nanos, Ordering::Relaxed);
+    RENDERS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// UI tick and render rates over one window; render times are `None` without renders.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rates {
+    pub ui_ticks_per_s: f64,
+    pub renders_per_s: f64,
+    pub avg_render_ms: Option<f64>,
+    pub max_render_ms: Option<f64>,
+}
+
+/// The rates over `window` since the last call, resetting every counter to zero.
+#[must_use]
+pub fn take_rates(window: Duration) -> Rates {
+    rates_from(
+        TICKS.swap(0, Ordering::Relaxed),
+        RENDERS.swap(0, Ordering::Relaxed),
+        RENDER_NANOS.swap(0, Ordering::Relaxed),
+        MAX_RENDER_NANOS.swap(0, Ordering::Relaxed),
+        window,
+    )
+}
+
+fn rates_from(
+    ticks: u64,
+    renders: u64,
+    render_nanos: u64,
+    max_render_nanos: u64,
+    window: Duration,
+) -> Rates {
+    let per_second = |count: u64| {
+        if window.is_zero() {
+            0.0
+        } else {
+            count as f64 / window.as_secs_f64()
+        }
+    };
+    let has_renders = renders > 0;
+    Rates {
+        ui_ticks_per_s: per_second(ticks),
+        renders_per_s: per_second(renders),
+        avg_render_ms: has_renders.then(|| render_nanos as f64 / renders as f64 / NANOS_PER_MILLI),
+        max_render_ms: has_renders.then(|| max_render_nanos as f64 / NANOS_PER_MILLI),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -624,5 +691,68 @@ mod tests {
         assert_eq!(permille_from_percent(12.34), 123);
         assert_eq!(percent_from_permille(123), Some(12.3));
         assert_eq!(percent_from_permille(UNKNOWN_PERMILLE), None);
+    }
+
+    #[test]
+    fn rates_from_averages_render_time() {
+        let rates = rates_from(250, 120, 60_000_000, 3_250_000, Duration::from_secs(2));
+        assert_eq!(
+            rates,
+            Rates {
+                ui_ticks_per_s: 125.0,
+                renders_per_s: 60.0,
+                avg_render_ms: Some(0.5),
+                max_render_ms: Some(3.25),
+            }
+        );
+    }
+
+    #[test]
+    fn rates_from_window_without_renders_has_no_render_times() {
+        let rates = rates_from(100, 0, 0, 0, Duration::from_secs(1));
+        assert_eq!(
+            rates,
+            Rates {
+                ui_ticks_per_s: 100.0,
+                renders_per_s: 0.0,
+                avg_render_ms: None,
+                max_render_ms: None,
+            }
+        );
+    }
+
+    #[test]
+    fn rates_from_zero_length_window_has_zero_rates() {
+        let rates = rates_from(5, 2, 4_000_000, 3_000_000, Duration::ZERO);
+        assert_eq!(rates.ui_ticks_per_s, 0.0);
+        assert_eq!(rates.renders_per_s, 0.0);
+        assert_eq!(rates.avg_render_ms, Some(2.0));
+        assert_eq!(rates.max_render_ms, Some(3.0));
+    }
+
+    #[test]
+    fn take_rates_reads_recorded_counts_then_resets_them() {
+        record_tick();
+        record_tick();
+        record_render(Duration::from_millis(3));
+        record_render(Duration::from_millis(1));
+        assert_eq!(
+            take_rates(Duration::from_secs(1)),
+            Rates {
+                ui_ticks_per_s: 2.0,
+                renders_per_s: 2.0,
+                avg_render_ms: Some(2.0),
+                max_render_ms: Some(3.0),
+            }
+        );
+        assert_eq!(
+            take_rates(Duration::from_secs(1)),
+            Rates {
+                ui_ticks_per_s: 0.0,
+                renders_per_s: 0.0,
+                avg_render_ms: None,
+                max_render_ms: None,
+            }
+        );
     }
 }
