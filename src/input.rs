@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use crate::app::Action;
 
+pub mod gamepad;
+
 /// The kind of device an action came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
