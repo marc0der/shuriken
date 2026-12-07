@@ -291,7 +291,9 @@ fn describe(error: &libmpv2::Error) -> String {
     }
 }
 
-fn mpv_error_text(code: c_int) -> String {
+/// The text mpv gives for an error code.
+#[must_use]
+pub fn mpv_error_text(code: c_int) -> String {
     // SAFETY: mpv_error_string returns a pointer to a static NUL-terminated string for any code.
     let text = unsafe { CStr::from_ptr(libmpv2_sys::mpv_error_string(code)) };
     text.to_string_lossy().into_owned()
