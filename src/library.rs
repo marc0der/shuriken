@@ -1,6 +1,9 @@
 //! Finding video files in the media folder and ordering them for the list.
 
 use std::cmp::Ordering;
+use std::collections::HashSet;
+use std::fs;
+use std::io;
 use std::iter::Peekable;
 use std::path::{Path, PathBuf};
 use std::str::Chars;
@@ -41,6 +44,61 @@ impl Video {
             size,
         }
     }
+}
+
+/// The media folder's videos in natural path order, and the folders the scan could not read.
+#[derive(Debug, Default)]
+pub struct Scan {
+    pub videos: Vec<Video>,
+    pub errors: Vec<ScanError>,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{}: {reason}", path.display())]
+pub struct ScanError {
+    pub path: PathBuf,
+    pub reason: String,
+}
+
+#[must_use]
+pub fn scan(root: &Path) -> Scan {
+    scan_with(root, |folder| {
+        fs::read_dir(folder)?
+            .map(|entry| entry.map(|entry| entry.path()))
+            .collect()
+    })
+}
+
+/// Walks `root` and its subfolders, following links, listing each folder with `read_dir`.
+#[must_use]
+pub fn scan_with<F>(root: &Path, mut read_dir: F) -> Scan
+where
+    F: FnMut(&Path) -> io::Result<Vec<PathBuf>>,
+{
+    let mut scan = Scan::default();
+    let mut visited = HashSet::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let real_folder = fs::canonicalize(&folder).unwrap_or_else(|_| folder.clone());
+        if !visited.insert(real_folder) {
+            continue;
+        }
+        let Ok(children) = read_dir(&folder) else {
+            continue;
+        };
+        for child in children {
+            let Ok(metadata) = fs::metadata(&child) else {
+                continue;
+            };
+            if metadata.is_dir() {
+                folders.push(child);
+            } else if metadata.is_file() && is_video(&child) {
+                scan.videos.push(Video::new(root, child, metadata.len()));
+            }
+        }
+    }
+    scan.videos.sort_by(|a, b| compare_paths(&a.path, &b.path));
+    scan
 }
 
 #[must_use]
@@ -266,5 +324,105 @@ mod tests {
     #[test]
     fn sizes_above_terabytes_stay_in_terabytes() {
         assert_eq!(format_size(2048 * 1024_u64.pow(4)), "2048.0 TB");
+    }
+
+    fn create_file(path: &Path, size: usize) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, vec![0; size]).unwrap();
+    }
+
+    fn video_paths(scan: &Scan, root: &Path) -> Vec<PathBuf> {
+        scan.videos
+            .iter()
+            .map(|video| video.path.strip_prefix(root).unwrap().to_path_buf())
+            .collect()
+    }
+
+    #[test]
+    fn scan_finds_videos_in_subfolders_in_natural_order() {
+        let root = tempfile::tempdir().unwrap();
+        create_file(&root.path().join("Show/Show - 10.mkv"), 0);
+        create_file(&root.path().join("Show/Show - 9.mkv"), 0);
+        create_file(&root.path().join("Movie.mp4"), 0);
+        create_file(&root.path().join("Show/cover.jpg"), 0);
+
+        let scan = scan(root.path());
+
+        assert_eq!(
+            video_paths(&scan, root.path()),
+            ["Movie.mp4", "Show/Show - 9.mkv", "Show/Show - 10.mkv"].map(PathBuf::from),
+        );
+    }
+
+    #[test]
+    fn scanned_video_has_its_size_and_relative_folder() {
+        let root = tempfile::tempdir().unwrap();
+        create_file(&root.path().join("Show/Season 1/Episode.mkv"), 3);
+
+        let scan = scan(root.path());
+
+        assert_eq!(scan.videos.len(), 1);
+        assert_eq!(scan.videos[0].folder, "Show/Season 1");
+        assert_eq!(scan.videos[0].size, 3);
+    }
+
+    #[test]
+    fn scan_follows_a_linked_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        create_file(&elsewhere.path().join("Movie.mkv"), 0);
+        std::os::unix::fs::symlink(elsewhere.path(), root.path().join("Linked")).unwrap();
+
+        let scan = scan(root.path());
+
+        assert_eq!(
+            video_paths(&scan, root.path()),
+            [PathBuf::from("Linked/Movie.mkv")],
+        );
+    }
+
+    #[test]
+    fn folder_reached_through_two_links_is_scanned_once() {
+        let root = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        create_file(&elsewhere.path().join("Movie.mkv"), 0);
+        std::os::unix::fs::symlink(elsewhere.path(), root.path().join("First")).unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), root.path().join("Second")).unwrap();
+
+        let scan = scan(root.path());
+
+        assert_eq!(scan.videos.len(), 1);
+    }
+
+    #[test]
+    fn scan_with_lists_folders_through_the_given_read_dir() {
+        let root = tempfile::tempdir().unwrap();
+        create_file(&root.path().join("Listed.mkv"), 0);
+        create_file(&root.path().join("Unlisted.mkv"), 0);
+        let listed = root.path().join("Listed.mkv");
+        let mut folders_read = Vec::new();
+
+        let scan = scan_with(root.path(), |folder| {
+            folders_read.push(folder.to_path_buf());
+            Ok(vec![listed.clone()])
+        });
+
+        assert_eq!(folders_read, [root.path().to_path_buf()]);
+        assert_eq!(
+            video_paths(&scan, root.path()),
+            [PathBuf::from("Listed.mkv")]
+        );
+    }
+
+    #[test]
+    fn scan_error_shows_path_and_reason() {
+        let error = ScanError {
+            path: PathBuf::from("/media/Locked"),
+            reason: "Permission denied (os error 13)".to_owned(),
+        };
+        assert_eq!(
+            error.to_string(),
+            "/media/Locked: Permission denied (os error 13)",
+        );
     }
 }
