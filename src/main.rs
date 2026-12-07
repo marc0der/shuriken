@@ -1,13 +1,18 @@
 use std::cell::RefCell;
 use std::env;
+use std::io;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use shuriken::app::App;
 use shuriken::diag::{self, Report};
+use shuriken::library::Scan;
 use shuriken::ui::{self, AppWindow};
 use shuriken::{library, platform};
 
@@ -18,6 +23,7 @@ struct Shell {
     app: App,
     report: Report,
     window: slint::Weak<AppWindow>,
+    scan_result: Receiver<Scan>,
     #[expect(
         dead_code,
         reason = "the startup line's list_ready_ms will measure from it"
@@ -28,6 +34,24 @@ struct Shell {
 impl Shell {
     fn tick(&mut self) {
         diag::record_tick();
+        if let Ok(scan) = self.scan_result.try_recv() {
+            self.finish_scan(scan);
+        }
+    }
+
+    fn finish_scan(&mut self, scan: Scan) {
+        for error in &scan.errors {
+            self.report.error(&error.to_string());
+        }
+        self.report.line(
+            "scan",
+            &[
+                ("files", scan.videos.len().to_string()),
+                ("errors", scan.errors.len().to_string()),
+            ],
+        );
+        self.app.finish_scan(scan.videos);
+        self.sync();
     }
 
     fn sync(&self) {
@@ -35,6 +59,17 @@ impl Shell {
             ui::sync(&window, &self.app);
         }
     }
+}
+
+fn spawn_scan(media_folder: PathBuf) -> io::Result<Receiver<Scan>> {
+    let (sender, receiver) = mpsc::channel();
+    thread::Builder::new()
+        .name("scan".to_owned())
+        .spawn(move || {
+            // The receiver is gone only when the UI has already exited.
+            let _ = sender.send(library::scan(&media_folder));
+        })?;
+    Ok(receiver)
 }
 
 fn main() -> ExitCode {
@@ -60,11 +95,20 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let scan_result = match spawn_scan(media_folder.clone()) {
+        Ok(receiver) => receiver,
+        Err(error) => {
+            report.error(&format!("scan thread: {error}"));
+            report.flush();
+            return ExitCode::FAILURE;
+        }
+    };
 
     let shell = Rc::new(RefCell::new(Shell {
         app: App::new(&media_folder),
         report,
         window: window.as_weak(),
+        scan_result,
         process_start,
     }));
     let tick_timer = Timer::default();
