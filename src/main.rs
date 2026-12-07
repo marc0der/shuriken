@@ -14,6 +14,7 @@ use shuriken::app::{Action, App, Command};
 use shuriken::diag::{self, Report};
 use shuriken::input::{self, ListGesture, Source};
 use shuriken::library::Scan;
+use shuriken::player::{Player, PlayerEvent};
 use shuriken::ui::{self, AppWindow};
 use shuriken::{library, platform};
 
@@ -23,6 +24,7 @@ const TICK_INTERVAL: Duration = Duration::from_millis(8);
 struct Shell {
     app: App,
     report: Report,
+    player: Player,
     window: slint::Weak<AppWindow>,
     scan_result: Receiver<Scan>,
     list_gesture: ListGesture,
@@ -39,6 +41,30 @@ impl Shell {
         if let Ok(scan) = self.scan_result.try_recv() {
             self.finish_scan(scan);
         }
+        for event in self.player.poll() {
+            self.on_player_event(event);
+        }
+    }
+
+    fn on_player_event(&mut self, event: PlayerEvent) {
+        let commands = match event {
+            PlayerEvent::Ended => self.app.playback_ended(),
+            PlayerEvent::Failed(reason) => {
+                let text = match self.app.playing() {
+                    Some(video) => format!("{}: {reason}", video.path.display()),
+                    None => reason.clone(),
+                };
+                self.report.error(&text);
+                self.app.playback_failed(&reason)
+            }
+            PlayerEvent::CommandFailed(reason) => {
+                self.report.error(&reason);
+                return;
+            }
+            PlayerEvent::Started => return,
+        };
+        self.apply(&commands);
+        self.sync();
     }
 
     fn finish_scan(&mut self, scan: Scan) {
@@ -84,8 +110,11 @@ impl Shell {
         self.sync();
     }
 
-    fn apply(&self, commands: &[Command]) {
+    fn apply(&mut self, commands: &[Command]) {
         for command in commands {
+            if let Err(error) = self.player.apply(command) {
+                self.report.error(&error.to_string());
+            }
             if *command == Command::Quit
                 && let Err(error) = slint::quit_event_loop()
             {
@@ -115,7 +144,8 @@ fn spawn_scan(media_folder: PathBuf) -> io::Result<Receiver<Scan>> {
 fn main() -> ExitCode {
     let wayland_switch = platform::switch_to_gamescope_wayland();
     let process_start = Instant::now();
-    let report = Report::create(diag::data_dir().as_deref());
+    let data_dir = diag::data_dir();
+    let report = Report::create(data_dir.as_deref());
     report.line("app", &[("version", env!("CARGO_PKG_VERSION"))]);
     report.line("env", &diag::env_fields(|name| env::var_os(name)));
     report.line("platform", &wayland_switch.report_fields());
@@ -127,6 +157,23 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let mpv_log = data_dir.map(|folder| folder.join(diag::MPV_LOG_FILE));
+    let player = match Player::new(mpv_log.as_deref()) {
+        Ok(player) => player,
+        Err(error) => {
+            report.error(&format!("player: {error}"));
+            report.flush();
+            return ExitCode::FAILURE;
+        }
+    };
+    report.line(
+        "player",
+        &[
+            ("vo", "libmpv"),
+            ("hwdec", player.hwdec()),
+            ("keep_open", "yes"),
+        ],
+    );
     let window = match platform::select_backend().and_then(|()| AppWindow::new()) {
         Ok(window) => window,
         Err(error) => {
@@ -147,6 +194,7 @@ fn main() -> ExitCode {
     let shell = Rc::new(RefCell::new(Shell {
         app: App::new(&media_folder),
         report,
+        player,
         window: window.as_weak(),
         scan_result,
         list_gesture: ListGesture::default(),

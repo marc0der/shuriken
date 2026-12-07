@@ -15,7 +15,8 @@ use thiserror::Error;
 const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
 
 const REPORT_FILE: &str = "session-report.txt";
-const MPV_LOG_FILE: &str = "mpv.log";
+/// The player log beside the session report.
+pub const MPV_LOG_FILE: &str = "mpv.log";
 const FLUSH_TIMEOUT: Duration = Duration::from_millis(500);
 
 const PROC_SELF_STAT: &str = "/proc/self/stat";
