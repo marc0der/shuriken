@@ -108,6 +108,8 @@ pub struct App {
     page_rows: usize,
     /// `None` in `Screen::Browse`.
     playback: Option<Playback>,
+    /// Why the last playback failed, shown with the list until the next playback starts.
+    error: Option<String>,
 }
 
 impl App {
@@ -120,6 +122,7 @@ impl App {
             top: 0,
             page_rows: 1,
             playback: None,
+            error: None,
         }
     }
 
@@ -197,6 +200,36 @@ impl App {
     }
 
     #[must_use]
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    /// The played file reached its end: focus the next row in the list.
+    #[must_use]
+    pub fn playback_ended(&mut self) -> Vec<Command> {
+        let Some(playback) = self.playback.take() else {
+            return Vec::new();
+        };
+        let last_row = self.row_count().saturating_sub(1);
+        self.return_to_list((playback.row + 1).min(last_row))
+    }
+
+    /// The played file could not be loaded or played: keep its row focused and show why.
+    #[must_use]
+    pub fn playback_failed(&mut self, reason: &str) -> Vec<Command> {
+        let Some(playback) = self.playback.take() else {
+            return Vec::new();
+        };
+        let name = self
+            .videos
+            .as_ref()
+            .and_then(|videos| videos.get(playback.row))
+            .map_or("", |video| video.name.as_str());
+        self.error = Some(format!("Could not play {name}: {reason}"));
+        self.return_to_list(playback.row)
+    }
+
+    #[must_use]
     pub fn handle(&mut self, action: Action) -> Vec<Command> {
         match (self.screen(), action) {
             (_, Action::Snapshot) => return vec![Command::Snapshot],
@@ -235,6 +268,7 @@ impl App {
             return Vec::new();
         };
         let path = video.path.clone();
+        self.error = None;
         self.playback = Some(Playback {
             row,
             paused: false,
@@ -271,6 +305,12 @@ impl App {
             return Vec::new();
         };
         self.focus = Some(playback.row);
+        vec![Command::Stop]
+    }
+
+    fn return_to_list(&mut self, focus: usize) -> Vec<Command> {
+        self.focus = Some(focus);
+        self.scroll_focus_into_view();
         vec![Command::Stop]
     }
 
@@ -1023,6 +1063,97 @@ mod tests {
         assert_eq!(tap_video_at(&mut app, 1_100), Vec::new());
         assert!(app.info_visible());
         assert!(!app.paused());
+    }
+
+    #[test]
+    fn end_of_file_focuses_next_row() {
+        let mut app = playing_row(5, 1);
+
+        assert_eq!(app.playback_ended(), vec![Command::Stop]);
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.playing(), None);
+        assert_eq!(app.focus(), Some(2));
+        assert_eq!(app.error(), None);
+    }
+
+    #[test]
+    fn end_of_last_file_keeps_focus_on_it() {
+        let mut app = playing_row(3, 2);
+
+        assert_eq!(app.playback_ended(), vec![Command::Stop]);
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.focus(), Some(2));
+    }
+
+    #[test]
+    fn end_of_file_scrolls_next_row_into_view() {
+        let mut app = playing_row(5, 2);
+        assert_eq!(app.top(), 0);
+
+        let _ = app.playback_ended();
+
+        assert_eq!(app.focus(), Some(3));
+        assert_eq!(app.top(), 1);
+    }
+
+    #[test]
+    fn failed_file_shows_error_in_list() {
+        let mut app = playing_row(5, 1);
+
+        assert_eq!(
+            app.playback_failed("unsupported codec"),
+            vec![Command::Stop]
+        );
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.playing(), None);
+        assert_eq!(app.focus(), Some(1));
+        assert_eq!(app.error(), Some("Could not play 1.mkv: unsupported codec"));
+    }
+
+    #[test]
+    fn failed_file_scrolls_played_row_into_view() {
+        let mut app = browsing(10, 3);
+        let _ = app.handle(Action::Scroll(5));
+        let _ = app.handle(Action::Confirm);
+
+        let _ = app.playback_failed("unsupported codec");
+
+        assert_eq!(app.focus(), Some(0));
+        assert_eq!(app.top(), 0);
+    }
+
+    #[test]
+    fn error_stays_in_list_until_next_playback_starts() {
+        let mut app = playing_row(5, 1);
+        let _ = app.playback_failed("unsupported codec");
+
+        let _ = app.handle(Action::Down);
+        assert_eq!(app.error(), Some("Could not play 1.mkv: unsupported codec"));
+
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(app.screen(), Screen::Playing);
+        assert_eq!(app.error(), None);
+    }
+
+    #[test]
+    fn playback_ended_in_list_has_no_effect() {
+        let mut app = browsing(5, 3);
+        let _ = focus_after(&mut app, &[Action::Down]);
+
+        assert_eq!(app.playback_ended(), Vec::new());
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.focus(), Some(1));
+    }
+
+    #[test]
+    fn playback_failed_in_list_has_no_effect() {
+        let mut app = browsing(5, 3);
+        let _ = focus_after(&mut app, &[Action::Down]);
+
+        assert_eq!(app.playback_failed("unsupported codec"), Vec::new());
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.focus(), Some(1));
+        assert_eq!(app.error(), None);
     }
 
     #[test]
