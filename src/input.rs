@@ -78,6 +78,29 @@ pub fn map_pad(button: PadButton) -> Action {
     }
 }
 
+/// Whether a gamepad's vendor and product ids appear in `ignore_list`, the comma-separated
+/// `0xVVVV/0xPPPP` entries of `SDL_GAMECONTROLLER_IGNORE_DEVICES`.
+#[must_use]
+pub fn ignored_pad(vendor: u16, product: u16, ignore_list: &str) -> bool {
+    ignore_list
+        .split(',')
+        .filter_map(parse_pad_ids)
+        .any(|ids| ids == (vendor, product))
+}
+
+fn parse_pad_ids(entry: &str) -> Option<(u16, u16)> {
+    let (vendor, product) = entry.split_once('/')?;
+    Some((parse_hex_id(vendor)?, parse_hex_id(product)?))
+}
+
+fn parse_hex_id(text: &str) -> Option<u16> {
+    let text = text.trim();
+    let digits = text
+        .strip_prefix("0x")
+        .or_else(|| text.strip_prefix("0X"))?;
+    u16::from_str_radix(digits, 16).ok()
+}
+
 const STICK_DEAD_ZONE: f32 = 0.5;
 const STICK_REPEAT_DELAY: Duration = Duration::from_millis(350);
 const STICK_REPEAT_INTERVAL: Duration = Duration::from_millis(110);
@@ -363,6 +386,36 @@ mod tests {
         let mut stick = StickRepeat::default();
         assert_eq!(stick.update(1.0, at(0)), Some(Action::MoveUp));
         assert_eq!(moves_between(&mut stick, 1.0, 1000, 1200), vec![1000, 1110]);
+    }
+
+    #[test]
+    fn a_listed_pad_is_ignored() {
+        assert!(ignored_pad(0x17ef, 0x6182, "0x17ef/0x6182"));
+    }
+
+    #[test]
+    fn an_unlisted_pad_is_not_ignored() {
+        assert!(!ignored_pad(0x28de, 0x11ff, "0x17ef/0x6182"));
+        assert!(!ignored_pad(0x17ef, 0x11ff, "0x17ef/0x6182"));
+        assert!(!ignored_pad(0x28de, 0x6182, "0x17ef/0x6182"));
+    }
+
+    #[test]
+    fn an_empty_list_ignores_no_pad() {
+        assert!(!ignored_pad(0x17ef, 0x6182, ""));
+    }
+
+    #[test]
+    fn every_entry_of_a_list_of_two_is_ignored() {
+        let list = "0x045e/0x028e,0x17ef/0x6182,";
+        assert!(ignored_pad(0x045e, 0x028e, list));
+        assert!(ignored_pad(0x17ef, 0x6182, list));
+        assert!(!ignored_pad(0x045e, 0x6182, list));
+    }
+
+    #[test]
+    fn list_entries_match_ignoring_case() {
+        assert!(ignored_pad(0x17ef, 0x618a, "0X17EF/0x618A"));
     }
 
     #[test]
