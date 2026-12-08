@@ -114,6 +114,19 @@ fn read_track(props: &impl TrackProps, prefix: &str) -> Option<Track> {
     })
 }
 
+/// The language a tag names in the info panel: `Japanese` or `English` for an FR-1 tag, otherwise
+/// the tag as written.
+#[must_use]
+pub fn language_name(tag: &str) -> String {
+    if is_japanese_tag(tag) {
+        "Japanese".to_owned()
+    } else if is_english_tag(tag) {
+        "English".to_owned()
+    } else {
+        tag.to_owned()
+    }
+}
+
 type Step = fn(&Track) -> bool;
 
 /// The FR-4 steps, in order.
@@ -1072,5 +1085,20 @@ mod tests {
             ..sub(Some("eng"), false)
         };
         assert!(!is_english_sub(&audio));
+    }
+
+    #[test]
+    fn language_name_of_a_japanese_tag_is_japanese() {
+        assert_eq!(language_name("ja-JP"), "Japanese");
+    }
+
+    #[test]
+    fn language_name_of_an_english_tag_is_english() {
+        assert_eq!(language_name("EN"), "English");
+    }
+
+    #[test]
+    fn language_name_of_another_tag_is_the_tag_as_written() {
+        assert_eq!(language_name("Fre"), "Fre");
     }
 }
