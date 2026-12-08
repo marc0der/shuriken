@@ -301,6 +301,7 @@ impl Shell {
             self.player.stats(),
             diag::cpu_percent(),
             &self.last_input,
+            self.player.tracks(),
         )
     }
 }

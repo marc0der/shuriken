@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use thiserror::Error;
 
-use crate::tracks::{Track, TracksPlaying};
+use crate::tracks::{self, Track, TracksPlaying};
 
 const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
 
@@ -30,6 +30,8 @@ const NANOS_PER_MILLI: f64 = 1_000_000.0;
 const UNKNOWN: &str = "unknown";
 const NOT_PLAYING_ID: &str = "no";
 const NOT_PLAYING: &str = "none";
+const NO_TRACK_ROW: &str = "None";
+const ROW_PART_SEPARATOR: &str = " · ";
 const AUTO_LINE_INTERVAL: Duration = Duration::from_secs(15);
 
 const REPORTED_ENV_VARS: [&str; 6] = [
@@ -525,7 +527,8 @@ fn of_playing<'a, T: std::fmt::Display>(
     track.map_or_else(|| NOT_PLAYING.to_owned(), |track| known(value(track)))
 }
 
-/// The info panel: one labelled line per FR-15 item, from the same values as the report.
+/// The info panel: one labelled line per 001 FR-15 item and per 002 FR-11 row, from the same
+/// values as the report; `tracks` is `None` before the file's tracks are known.
 #[must_use]
 pub fn panel_text(
     title: &str,
@@ -533,6 +536,7 @@ pub fn panel_text(
     stats: &PlaybackStats,
     cpu_percent: Option<f64>,
     last_input: &str,
+    tracks: Option<&TracksPlaying>,
 ) -> String {
     [
         format!("Title: {title}"),
@@ -544,6 +548,8 @@ pub fn panel_text(
             known(stats.pixfmt.as_deref())
         ),
         format!("Frame rate: {}", with_unit(stats.fps, 2, " fps")),
+        format!("Audio: {}", audio_row(tracks)),
+        format!("Subtitles: {}", subtitles_row(tracks)),
         format!(
             "Dropped frames: {} (vo) {} (decoder)",
             known(stats.dropped_vo),
@@ -554,6 +560,64 @@ pub fn panel_text(
         format!("Last input: {last_input}"),
     ]
     .join("\n")
+}
+
+fn audio_row(tracks: Option<&TracksPlaying>) -> String {
+    track_row(
+        tracks,
+        |playing| playing.audio.as_ref(),
+        |track| {
+            vec![
+                track.lang.as_deref().map(tracks::language_name),
+                track.codec.as_deref().map(str::to_uppercase),
+                track.channels.map(channel_layout),
+            ]
+        },
+    )
+}
+
+fn subtitles_row(tracks: Option<&TracksPlaying>) -> String {
+    track_row(
+        tracks,
+        |playing| playing.sub.as_ref(),
+        |track| {
+            vec![
+                track.lang.as_deref().map(tracks::language_name),
+                track.title.clone(),
+            ]
+        },
+    )
+}
+
+/// The known `parts` of the playing track of one kind, `None` when that kind does not play, and
+/// `unknown` when the tracks or every part are unknown.
+fn track_row(
+    tracks: Option<&TracksPlaying>,
+    of_kind: impl Fn(&TracksPlaying) -> Option<&Track>,
+    parts: impl Fn(&Track) -> Vec<Option<String>>,
+) -> String {
+    let Some(playing) = tracks else {
+        return UNKNOWN.to_owned();
+    };
+    let Some(track) = of_kind(playing) else {
+        return NO_TRACK_ROW.to_owned();
+    };
+    let known_parts: Vec<String> = parts(track).into_iter().flatten().collect();
+    if known_parts.is_empty() {
+        UNKNOWN.to_owned()
+    } else {
+        known_parts.join(ROW_PART_SEPARATOR)
+    }
+}
+
+fn channel_layout(channels: i64) -> String {
+    match channels {
+        1 => "1.0".to_owned(),
+        2 => "2.0".to_owned(),
+        6 => "5.1".to_owned(),
+        8 => "7.1".to_owned(),
+        other => format!("{other} ch"),
+    }
 }
 
 fn known<T: std::fmt::Display>(value: Option<T>) -> String {
@@ -1019,13 +1083,14 @@ mod tests {
     }
 
     #[test]
-    fn panel_text_has_one_labelled_line_per_fr15_item() {
+    fn panel_text_has_one_labelled_line_per_fr15_item_and_track_kind() {
         let text = panel_text(
             "Frieren - 10.mkv",
             "wayland",
             &measured_stats(),
             Some(12.34),
             "touch:toggle_info",
+            Some(&japanese_example()),
         );
         assert_eq!(
             text.lines().collect::<Vec<_>>(),
@@ -1034,6 +1099,8 @@ mod tests {
                 "Hardware decoding: vaapi",
                 "Video format: hevc 1920x1080 vaapi",
                 "Frame rate: 59.94 fps",
+                "Audio: Japanese · FLAC · 2.0",
+                "Subtitles: English · Full Subtitles",
                 "Dropped frames: 0 (vo) 2 (decoder)",
                 "CPU: 12.3%",
                 "Display: wayland",
@@ -1050,6 +1117,7 @@ mod tests {
             &PlaybackStats::default(),
             None,
             "keyboard:play",
+            None,
         );
         assert_eq!(
             text.lines().collect::<Vec<_>>(),
@@ -1058,6 +1126,8 @@ mod tests {
                 "Hardware decoding: unknown",
                 "Video format: unknown unknown unknown",
                 "Frame rate: unknown",
+                "Audio: unknown",
+                "Subtitles: unknown",
                 "Dropped frames: unknown (vo) unknown (decoder)",
                 "CPU: unknown",
                 "Display: x11",
@@ -1156,9 +1226,8 @@ mod tests {
         line.split_once("  ").unwrap().1.to_owned()
     }
 
-    #[test]
-    fn tracks_fields_match_the_japanese_example() {
-        let playing = TracksPlaying {
+    fn japanese_example() -> TracksPlaying {
+        TracksPlaying {
             rule: Rule::Japanese,
             audio: Some(Track {
                 codec: Some("flac".to_owned()),
@@ -1169,9 +1238,13 @@ mod tests {
                 title: Some("Full Subtitles".to_owned()),
                 ..playing_track(3, TrackKind::Sub, "eng")
             }),
-        };
+        }
+    }
+
+    #[test]
+    fn tracks_fields_match_the_japanese_example() {
         assert_eq!(
-            tracks_line_after_the_time(&playing),
+            tracks_line_after_the_time(&japanese_example()),
             "tracks: rule=japanese audio=2 audio_lang=jpn audio_codec=flac audio_channels=2 \
              sub=3 sub_lang=eng sub_title=\"Full Subtitles\" sub_external=no"
         );
@@ -1230,5 +1303,71 @@ mod tests {
             "tracks: rule=japanese audio=4 audio_lang=unknown audio_codec=unknown \
              audio_channels=unknown sub=5 sub_lang=unknown sub_title=unknown sub_external=no"
         );
+    }
+
+    fn panel_line(tracks: &TracksPlaying, label: &str) -> String {
+        let text = panel_text(
+            "clip.mkv",
+            "x11",
+            &PlaybackStats::default(),
+            None,
+            "keyboard:play",
+            Some(tracks),
+        );
+        let prefix = format!("{label}: ");
+        text.lines()
+            .find_map(|line| line.strip_prefix(&prefix))
+            .unwrap()
+            .to_owned()
+    }
+
+    #[test]
+    fn panel_rows_write_none_for_a_kind_that_does_not_play() {
+        let playing = TracksPlaying {
+            rule: Rule::Defaults,
+            audio: None,
+            sub: None,
+        };
+        assert_eq!(panel_line(&playing, "Audio"), "None");
+        assert_eq!(panel_line(&playing, "Subtitles"), "None");
+    }
+
+    #[test]
+    fn panel_rows_leave_unknown_values_out() {
+        let playing = TracksPlaying {
+            rule: Rule::Defaults,
+            audio: Some(Track {
+                lang: None,
+                codec: Some("eac3".to_owned()),
+                channels: Some(6),
+                ..playing_track(1, TrackKind::Audio, "eng")
+            }),
+            sub: Some(playing_track(2, TrackKind::Sub, "fre")),
+        };
+        assert_eq!(panel_line(&playing, "Audio"), "EAC3 · 5.1");
+        assert_eq!(panel_line(&playing, "Subtitles"), "fre");
+    }
+
+    #[test]
+    fn panel_rows_write_unknown_for_a_playing_track_with_no_known_value() {
+        let playing = TracksPlaying {
+            rule: Rule::Defaults,
+            audio: Some(Track {
+                lang: None,
+                ..playing_track(1, TrackKind::Audio, "eng")
+            }),
+            sub: Some(Track {
+                lang: None,
+                ..playing_track(2, TrackKind::Sub, "eng")
+            }),
+        };
+        assert_eq!(panel_line(&playing, "Audio"), "unknown");
+        assert_eq!(panel_line(&playing, "Subtitles"), "unknown");
+    }
+
+    #[test]
+    fn channel_layout_names_1_2_6_and_8_channels_and_counts_the_rest() {
+        let layouts: Vec<String> = [1, 2, 6, 8, 3].into_iter().map(channel_layout).collect();
+        assert_eq!(layouts, ["1.0", "2.0", "5.1", "7.1", "3 ch"]);
     }
 }
