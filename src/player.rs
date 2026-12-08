@@ -111,7 +111,19 @@ impl TrackProps for MpvTrackProps {
     }
 
     fn flag(&self, name: &str) -> Option<bool> {
-        self.0.get_property(name).ok()
+        let name = CString::new(name).ok()?;
+        let mut value: c_int = 0;
+        // SAFETY: the handle lives for the whole process, the name is NUL-terminated, and for
+        // `MPV_FORMAT_FLAG` mpv writes exactly one `int` to `value`.
+        let result = unsafe {
+            libmpv2_sys::mpv_get_property(
+                self.0.ctx.as_ptr(),
+                name.as_ptr(),
+                libmpv2_sys::mpv_format_MPV_FORMAT_FLAG,
+                (&raw mut value).cast(),
+            )
+        };
+        (result >= 0).then_some(value != 0)
     }
 }
 
@@ -1108,6 +1120,14 @@ mod tests {
     fn mpv_track_props_read_the_track_list_count() {
         let player = test_player();
         assert_eq!(MpvTrackProps(player.mpv).int("track-list/count"), Some(0));
+    }
+
+    #[test]
+    fn mpv_track_props_read_a_flag() {
+        let player = test_player();
+        assert_eq!(MpvTrackProps(player.mpv).flag("pause"), Some(false));
+        player.mpv.set_property("pause", true).unwrap();
+        assert_eq!(MpvTrackProps(player.mpv).flag("pause"), Some(true));
     }
 
     #[test]
