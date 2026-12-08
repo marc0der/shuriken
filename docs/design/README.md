@@ -1,6 +1,6 @@
 # Design reference
 
-Mockups of Shuriken's interface at the 1280×800 reference size (Legion Go 2), set in Inter from
+Mockups of Shuriken's interface at the 1280×800 reference size (Steam Deck), set in Inter from
 `ui/fonts/`. They show what `specs/004-browse-screen.md` and `specs/005-playback-overlays.md`
 describe, with the labels of `specs/003-library-grouping.md`, and what `rules/design.md` governs.
 
