@@ -97,8 +97,9 @@ Made in the same change as the implementation, so the documents never disagree w
   videos at the root and inside a series, a season nested several levels deep, and natural order
   of series, seasons and episodes.
 - FR-4 has a test for each form, for bracketed groups, years, resolutions and a five-digit run, and
-  a property test that a number from 0 to 9999 (outside 1900 to 2099 for the ` - ` form) written
-  into each form is read back (`rules/testing.md`, RULE-201).
+  a test that writes every number from 0 to 9999 (outside 1900 to 2099 for the ` - ` form) into
+  each form and reads it back; the loop covers every case, so no new crate is needed
+  (`rules/rust.md`, RULE-106).
 - FR-5 and FR-6 have tests, including `1 episode` and a file without a number.
 - FR-7 has a test with a fixed name whose index is known, and a test that the index is below 8.
 - FR-8 has a test through `App` that a finished scan yields the grouped library, and every row of
