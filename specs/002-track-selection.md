@@ -99,7 +99,7 @@ accepted (see Decisions).
 | The file fails to load before its tracks are known | No `tracks` line. The failure is handled as in 001. |
 | mpv rejects choosing a track | An `error` line in the report, as for any rejected command in 001, and playback continues. |
 | A track's codec or channel count is not reported | The track fails the steps that need that value. The report writes `unknown`. |
-| Another file is played, or playback stopped, while mpv is still loading or reporting the previous file | The previous file gets no `tracks` line and no panel rows, and the new file still gets its own. This holds when Confirm is pressed twice in quick succession. |
+| Back is pressed within about one frame of a file finishing loading (known limitation) | The session report can get one extra `tracks` line that describes the stopped player, or, if another file is started in the same frame, the previous file's tracks under the new file until the new file's own `tracks` line follows. Playback and the chosen tracks are not affected. Accepted: the race needs a press inside one event-loop tick, and a fix that ties `file-loaded` to mpv's reply to the latest `loadfile` or `stop` is not worth its complexity now. |
 
 ## Non-functional requirements
 
@@ -135,8 +135,6 @@ so the documents never disagree with the code on `main`:
 - Every row of Worked examples is a test.
 - The `tracks` line format is tested for both rules, including `no`, `none` and `unknown` values.
 - The info panel rows are tested from the same values as the `tracks` line.
-- A `file-loaded` drained before mpv's reply to the latest play or stop describes no tracks. Two
-  plays sent back to back to real mpv still give the second file's tracks.
 
 **On a device** (verified by the owner from the session report and by ear)
 
@@ -178,18 +176,6 @@ so the documents never disagree with the code on `main`:
 - **The `tracks` line after `file-loaded`.** When mpv reports `file-loaded`, the worker reads
   `current-tracks/audio` and `current-tracks/sub`, so the line describes the tracks mpv actually
   selected, under either rule. Assumption: mpv has selected the tracks when it sends `file-loaded`.
-- **A `file-loaded` belongs to the latest play only after mpv's reply.** A `file-loaded` of the
-  previous file can still be queued when the next play or stop is sent. Shuriken sends the
-  `loadfile` of each play, and the `stop` of each stop, with mpv's `reply_userdata` set to a number
-  that grows with each play or stop, and describes the tracks after `file-loaded` only once mpv has
-  replied to the latest of these. mpv replies to every queued command exactly once, even when it
-  merges two `loadfile replace` commands into one file. Counting `start-file` events does not work:
-  mpv emits one `start-file` for two plays sent back to back, so the count drifts for the rest of the
-  session. The `set pause no` sent before a `loadfile` is not tagged, because its reply can come
-  before mpv takes the `loadfile`. Assumption, to be confirmed by a probe on real mpv before it is
-  built: mpv always delivers the reply to a `loadfile` before the `file-loaded` of the file it
-  plays, because it completes the command before it starts the next file. If the probe shows
-  otherwise, this decision must be revisited before any code changes.
 - **Info panel forms.** The Audio and Subtitles rows follow the Frame rate row. A language tag that
   FR-1 calls Japanese or English shows as `Japanese` or `English`; any other tag shows as written.
   The codec shows in upper case. The channel count shows as a layout: 1 is `1.0`, 2 is `2.0`, 6 is
