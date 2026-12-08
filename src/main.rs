@@ -176,6 +176,10 @@ impl Shell {
                 }
                 return;
             }
+            PlayerEvent::Tracks(playing) => {
+                self.report.line("tracks", &diag::tracks_fields(&playing));
+                return;
+            }
         };
         self.apply(&commands);
         self.follow_playback(was_playing);
