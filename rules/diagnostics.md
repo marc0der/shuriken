@@ -24,6 +24,7 @@ How Shuriken records what happened in each session, so that every claim about pe
 - *RULE-004:* During playback the report records a line every 15 s and one on stop, with: `codec`, resolution, pixel format, `hwdec`, `fps`, `dropped(vo)`, `dropped(decoder)`, `mistimed`, `delayed`, `cpu` (percent of one core), `ui_ticks/s`, `renders/s`, `avg_render_ms`, last input and gamepad name.
 - *RULE-005:* Every handled error goes to stderr, starting with `Error:`, and to the report.
 - *RULE-006:* Diagnostics never block or stop the app. Writing the report must not run on a path that delays a frame; a failure to write is reported once on stderr and then ignored.
+- *RULE-007:* When a file's tracks are known, the report records one `tracks` line: the rule that chose them (`japanese` or `defaults`) and the audio and subtitle tracks playing, with every key present on every line (`specs/002-track-selection.md`, FR-9 and FR-10).
 
 ### Should Have (Important)
 

@@ -31,7 +31,8 @@ builds on it.
 - Posters, metadata, series grouping or episode parsing: the list shows files only.
 - Choosing a folder from inside the app, or remembering it between runs.
 - Watch progress, resume or "continue watching".
-- Choosing audio or subtitle tracks: the file's default tracks are used.
+- Choosing audio or subtitle tracks: the file's default tracks are used. Replaced by
+  `specs/002-track-selection.md`.
 - Settings of any kind.
 - Packaging for Bazzite or SteamOS.
 
@@ -57,7 +58,7 @@ builds on it.
 | FR-7 | Browse | Start playback of the focused file, or of a tapped file. |
 | FR-8 | Playback | Play fullscreen at the screen's native resolution, with hardware decoding where the device supports it. |
 | FR-9 | Playback | Pause and resume; seek 10 s back or forward; seek 60 s back or forward. |
-| FR-10 | Playback | Use the audio and subtitle tracks the file marks as default. |
+| FR-10 | Playback | Use the audio and subtitle tracks the file marks as default. Replaced by `specs/002-track-selection.md`. |
 | FR-11 | Playback | The on-screen Back button shows only while playback is paused. |
 | FR-12 | Playback | Back stops playback and returns to the list, with the played file still focused. |
 | FR-13 | Playback | When a file ends, playback stops and the list returns with the next file focused. After the last file, the focus stays on it. |
