@@ -72,6 +72,7 @@ mod tests {
     use super::*;
     use crate::app::Action;
     use crate::input::map_key;
+    use crate::shows;
 
     fn mapped(key: Key) -> Option<Action> {
         map_key(&char::from(key).to_string())
@@ -170,5 +171,16 @@ mod tests {
         assert_eq!(data.folder, "Season 1");
         assert_eq!(data.size, "1.2 GB");
         assert!(data.focused);
+    }
+
+    #[test]
+    fn series_tint_count_matches_theme() {
+        let theme = include_str!("../ui/theme.slint");
+        let tints_line = theme
+            .lines()
+            .find(|line| line.contains("series-tints:"))
+            .expect("theme.slint declares series-tints");
+
+        assert_eq!(tints_line.matches('#').count(), shows::TINT_COUNT);
     }
 }
