@@ -280,14 +280,7 @@ impl Player {
         let mpv = self.mpv;
         let mut events = Vec::new();
         while let Some(event) = mpv.wait_event(0.0) {
-            if let Some(job) = event
-                .as_ref()
-                .ok()
-                .and_then(|event| track_job(event, self.load))
-            {
-                events.extend(self.send_track_job(job));
-            }
-            events.extend(self.playback.on_event(event));
+            events.extend(self.on_mpv_event(event));
         }
         for reply in self.track_replies.try_iter() {
             if let TrackReply::Playing(load, playing) = &reply {
@@ -298,6 +291,19 @@ impl Player {
             }
             events.push(PlayerEvent::from(reply));
         }
+        events
+    }
+
+    fn on_mpv_event(&mut self, event: libmpv2::Result<Event<'_>>) -> Vec<PlayerEvent> {
+        let mut events = Vec::new();
+        if let Some(job) = event
+            .as_ref()
+            .ok()
+            .and_then(|event| track_job(event, self.load))
+        {
+            events.extend(self.send_track_job(job));
+        }
+        events.extend(self.playback.on_event(event));
         events
     }
 
