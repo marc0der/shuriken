@@ -1,0 +1,93 @@
+// Design tokens: the only source of colours, sizes, radii and motion in the UI.
+// rules/design.md says how to use them. Values match the mockups at the 1280×800 reference.
+
+import "fonts/Inter-Regular.ttf";
+import "fonts/Inter-Medium.ttf";
+import "fonts/Inter-SemiBold.ttf";
+import "fonts/Inter-Bold.ttf";
+import "fonts/Inter-ExtraBold.ttf";
+
+export global Theme {
+    // Written by AppWindow from its own height. Everything below scales from it.
+    in-out property <length> window-height: 800px;
+
+    // 1.0 at 800 px tall, 1.35 at 1080, 1.5 at 1200. Never below 1, so rules/ui.md, RULE-101 holds.
+    out property <float> scale: max(1.0, root.window-height / 800px);
+
+    // Colour. Dark only (rules/ui.md, RULE-104); the UI is monochrome and colour comes from content.
+    out property <color> background: #0a0a0c;
+    out property <color> surface: #1c1c20;
+    out property <color> surface-raised: #2a2a30;
+    out property <color> overlay: #141418c7; // 78 %: drawn over video, never blurred
+    out property <color> overlay-chip: #ffffff24; // 14 % white, on overlay
+    out property <color> text: #f5f5f7;
+    out property <color> text-secondary: #a1a1a8; // on background and surfaces
+    out property <color> text-on-overlay: #c7c7cc; // secondary text on overlay
+    out property <color> text-on-tile: #f5f5f7bf; // secondary text on a series tile
+    out property <color> focus-fill: #f5f5f7;
+    out property <color> focus-ink: #0a0a0c;
+    out property <color> focus-ink-secondary: #55555c;
+    out property <color> track: #ffffff40; // scrubber rail
+    out property <color> divider: #ffffff1f;
+    out property <color> error: #b3261e;
+    out property <color> shadow: #00000099;
+
+    // Series tiles get one of these by a stable index from the core (specs/004-look-and-feel.md).
+    out property <[color]> series-tints: [#3a2452, #1e3350, #1c3f37, #4a2a1c, #4a1e2e, #2e3340, #3b3a1e, #1e3a45];
+
+    // Type: Inter only. Size, weight and tracking per role.
+    out property <string> font-family: "Inter";
+    out property <length> display-size: 44px * root.scale; // series title
+    out property <int> display-weight: 800;
+    out property <length> display-tracking: -1.1px * root.scale;
+    out property <length> title-size: 32px * root.scale; // OSD title
+    out property <int> title-weight: 800;
+    out property <length> title-tracking: -0.64px * root.scale;
+    out property <length> headline-size: 24px * root.scale; // tile and card titles
+    out property <int> headline-weight: 700;
+    out property <length> control-size: 20px * root.scale; // pills, wordmark
+    out property <int> control-weight: 600;
+    out property <length> body-size: 18px * root.scale; // series meta line, back button
+    out property <length> caption-size: 16px * root.scale; // meta, hints, info rows
+    out property <int> caption-weight: 400;
+    out property <int> caption-strong-weight: 600;
+
+    // Spacing.
+    out property <length> page-x: 64px * root.scale;
+    out property <length> page-y: 32px * root.scale;
+    out property <length> overlay-inset: 40px * root.scale; // overlays sit this far from the edges
+    out property <length> section-gap: 32px * root.scale;
+    out property <length> tile-gap: 24px * root.scale; // series tiles and episode cards
+    out property <length> pill-gap: 8px * root.scale;
+    out property <length> hint-gap: 28px * root.scale;
+    out property <length> card-padding-x: 20px * root.scale;
+    out property <length> card-padding-y: 18px * root.scale;
+    out property <length> panel-padding-x: 32px * root.scale;
+    out property <length> panel-padding-y: 26px * root.scale;
+
+    // Shape.
+    out property <length> tile-radius: 20px * root.scale;
+    out property <length> card-radius: 18px * root.scale;
+    out property <length> panel-radius: 28px * root.scale;
+    out property <length> chip-radius: 16px * root.scale;
+
+    // Fixed sizes.
+    out property <int> tiles-per-row: 6;
+    out property <float> tile-aspect: 1.5; // height / width, a 2:3 poster, ready for artwork
+    out property <int> episode-columns: 4;
+    out property <length> card-height: 140px * root.scale;
+    out property <length> pill-height: 44px * root.scale;
+    out property <length> chip-height: 32px * root.scale;
+    out property <length> glyph-size: 30px * root.scale; // controller button in a hint
+    out property <length> back-height: 48px * root.scale;
+    out property <length> rail-height: 6px * root.scale;
+    out property <length> knob-size: 20px * root.scale;
+    out property <length> paused-glyph-size: 96px * root.scale;
+
+    // Focus: one look everywhere (rules/design.md, RULE-003).
+    out property <float> focus-scale: 1.06;
+    out property <length> focus-ring: 3px * root.scale; // series tiles only
+    out property <length> focus-shadow-blur: 44px * root.scale;
+    out property <length> focus-shadow-y: 22px * root.scale;
+    out property <duration> focus-duration: 120ms; // rules/ui.md, RULE-201
+}
