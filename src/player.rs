@@ -697,13 +697,13 @@ mod tests {
     fn next_raw_event(player: &Player) -> libmpv2_sys::mpv_event {
         // Bound to a name so `rg "wait_event\([^0]"` finds only waits outside the tests.
         let wait_up_to = libmpv2_sys::mpv_wait_event;
-        // SAFETY: the handle lives for the whole process; the test thread is its only client,
-        // and the event is copied out before the next wait frees it.
+        // SAFETY: the handle lives for the whole process; only the test thread waits for events
+        // on it, and the event is copied out before the next wait frees it.
         unsafe { *wait_up_to(player.mpv_handle(), 1.0) }
     }
 
     fn wait_for_replies(player: &Player) {
-        // SAFETY: the handle lives for the whole process; the test thread is its only client.
+        // SAFETY: the handle lives for the whole process.
         unsafe { libmpv2_sys::mpv_wait_async_requests(player.mpv_handle()) };
     }
 
