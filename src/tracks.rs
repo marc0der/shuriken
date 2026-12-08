@@ -45,6 +45,47 @@ pub enum Choice {
     Defaults,
 }
 
+/// Reads mpv properties by name, such as `track-list/0/lang`, giving `None` for a missing one.
+pub trait TrackProps {
+    fn text(&self, name: &str) -> Option<String>;
+    fn int(&self, name: &str) -> Option<i64>;
+    fn flag(&self, name: &str) -> Option<bool>;
+}
+
+/// Reads the audio and subtitle tracks of `track-list`, in the file's order.
+#[must_use]
+pub fn read_track_list(props: &impl TrackProps) -> Vec<Track> {
+    let count = props.int("track-list/count").unwrap_or(0);
+    (0..count)
+        .filter_map(|index| read_track(props, &format!("track-list/{index}")))
+        .collect()
+}
+
+/// Reads the track whose properties sit under `prefix`, or `None` for a video track or a track
+/// without an id.
+fn read_track(props: &impl TrackProps, prefix: &str) -> Option<Track> {
+    let text = |key: &str| props.text(&format!("{prefix}/{key}"));
+    let int = |key: &str| props.int(&format!("{prefix}/{key}"));
+    let flag = |key: &str| props.flag(&format!("{prefix}/{key}")).unwrap_or(false);
+    let kind = match text("type")?.as_str() {
+        "audio" => TrackKind::Audio,
+        "sub" => TrackKind::Sub,
+        _ => return None,
+    };
+    Some(Track {
+        id: int("id")?,
+        kind,
+        lang: text("lang"),
+        title: text("title"),
+        codec: text("codec"),
+        channels: int("demux-channel-count"),
+        default: flag("default"),
+        forced: flag("forced"),
+        external: flag("external"),
+        hearing_impaired: flag("hearing-impaired"),
+    })
+}
+
 type Step = fn(&Track) -> bool;
 
 /// The FR-4 steps, in order.
@@ -166,6 +207,176 @@ fn is_english_sub(track: &Track) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
+
+    enum Prop {
+        Text(&'static str),
+        Int(i64),
+        Flag(bool),
+    }
+
+    impl TrackProps for HashMap<String, Prop> {
+        fn text(&self, name: &str) -> Option<String> {
+            match self.get(name)? {
+                Prop::Text(value) => Some((*value).to_owned()),
+                _ => None,
+            }
+        }
+
+        fn int(&self, name: &str) -> Option<i64> {
+            match self.get(name)? {
+                Prop::Int(value) => Some(*value),
+                _ => None,
+            }
+        }
+
+        fn flag(&self, name: &str) -> Option<bool> {
+            match self.get(name)? {
+                Prop::Flag(value) => Some(*value),
+                _ => None,
+            }
+        }
+    }
+
+    fn props(entries: Vec<(&str, Prop)>) -> HashMap<String, Prop> {
+        entries
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect()
+    }
+
+    #[test]
+    fn read_track_reads_every_field_of_an_audio_track() {
+        let props = props(vec![
+            ("track-list/0/type", Prop::Text("audio")),
+            ("track-list/0/id", Prop::Int(2)),
+            ("track-list/0/lang", Prop::Text("jpn")),
+            ("track-list/0/title", Prop::Text("Stereo")),
+            ("track-list/0/codec", Prop::Text("flac")),
+            ("track-list/0/demux-channel-count", Prop::Int(2)),
+            ("track-list/0/default", Prop::Flag(true)),
+            ("track-list/0/forced", Prop::Flag(false)),
+            ("track-list/0/external", Prop::Flag(true)),
+            ("track-list/0/hearing-impaired", Prop::Flag(false)),
+        ]);
+        let expected = Track {
+            id: 2,
+            kind: TrackKind::Audio,
+            lang: Some("jpn".to_owned()),
+            title: Some("Stereo".to_owned()),
+            codec: Some("flac".to_owned()),
+            channels: Some(2),
+            default: true,
+            forced: false,
+            external: true,
+            hearing_impaired: false,
+        };
+        assert_eq!(read_track(&props, "track-list/0"), Some(expected));
+    }
+
+    #[test]
+    fn read_track_reads_a_sub_track() {
+        let props = props(vec![
+            ("current-tracks/sub/type", Prop::Text("sub")),
+            ("current-tracks/sub/id", Prop::Int(3)),
+            ("current-tracks/sub/external", Prop::Flag(true)),
+        ]);
+        let expected = external(track(3, TrackKind::Sub, None));
+        assert_eq!(read_track(&props, "current-tracks/sub"), Some(expected));
+    }
+
+    #[test]
+    fn read_track_reads_a_missing_flag_as_false() {
+        let props = props(vec![
+            ("track-list/0/type", Prop::Text("sub")),
+            ("track-list/0/id", Prop::Int(1)),
+            ("track-list/0/forced", Prop::Flag(true)),
+        ]);
+        let read = read_track(&props, "track-list/0").unwrap();
+        assert!(read.forced);
+        assert!(!read.default);
+        assert!(!read.external);
+        assert!(!read.hearing_impaired);
+    }
+
+    #[test]
+    fn read_track_reads_missing_details_as_unknown() {
+        let props = props(vec![
+            ("track-list/0/type", Prop::Text("audio")),
+            ("track-list/0/id", Prop::Int(1)),
+        ]);
+        assert_eq!(
+            read_track(&props, "track-list/0"),
+            Some(track(1, TrackKind::Audio, None))
+        );
+    }
+
+    #[test]
+    fn read_track_gives_none_without_an_id() {
+        let props = props(vec![("track-list/0/type", Prop::Text("audio"))]);
+        assert_eq!(read_track(&props, "track-list/0"), None);
+    }
+
+    #[test]
+    fn read_track_gives_none_without_a_type() {
+        let props = props(vec![("track-list/0/id", Prop::Int(1))]);
+        assert_eq!(read_track(&props, "track-list/0"), None);
+    }
+
+    #[test]
+    fn read_track_list_skips_video_tracks() {
+        let props = props(vec![
+            ("track-list/count", Prop::Int(3)),
+            ("track-list/0/type", Prop::Text("video")),
+            ("track-list/0/id", Prop::Int(1)),
+            ("track-list/1/type", Prop::Text("audio")),
+            ("track-list/1/id", Prop::Int(1)),
+            ("track-list/2/type", Prop::Text("sub")),
+            ("track-list/2/id", Prop::Int(1)),
+        ]);
+        let kinds: Vec<TrackKind> = read_track_list(&props)
+            .iter()
+            .map(|track| track.kind)
+            .collect();
+        assert_eq!(kinds, vec![TrackKind::Audio, TrackKind::Sub]);
+    }
+
+    #[test]
+    fn read_track_list_keeps_the_file_order() {
+        let props = props(vec![
+            ("track-list/count", Prop::Int(2)),
+            ("track-list/0/type", Prop::Text("audio")),
+            ("track-list/0/id", Prop::Int(2)),
+            ("track-list/1/type", Prop::Text("audio")),
+            ("track-list/1/id", Prop::Int(1)),
+        ]);
+        let ids: Vec<i64> = read_track_list(&props)
+            .iter()
+            .map(|track| track.id)
+            .collect();
+        assert_eq!(ids, vec![2, 1]);
+    }
+
+    #[test]
+    fn read_track_list_reads_only_count_tracks() {
+        let props = props(vec![
+            ("track-list/count", Prop::Int(1)),
+            ("track-list/0/type", Prop::Text("audio")),
+            ("track-list/0/id", Prop::Int(1)),
+            ("track-list/1/type", Prop::Text("audio")),
+            ("track-list/1/id", Prop::Int(2)),
+        ]);
+        assert_eq!(read_track_list(&props).len(), 1);
+    }
+
+    #[test]
+    fn read_track_list_is_empty_without_a_count() {
+        let props = props(vec![
+            ("track-list/0/type", Prop::Text("audio")),
+            ("track-list/0/id", Prop::Int(1)),
+        ]);
+        assert!(read_track_list(&props).is_empty());
+    }
 
     fn track(id: i64, kind: TrackKind, lang: Option<&str>) -> Track {
         Track {
