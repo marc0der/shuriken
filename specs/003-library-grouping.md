@@ -119,3 +119,6 @@ Made in the same change as the implementation, so the documents never disagree w
 - **Labels in the core.** Titles and meta lines are text the UI shows, but deciding them is logic,
   so they are built and tested in the core (`rules/design.md`, Quality Gates), and the UI only
   places them.
+- **Only files have extensions.** In FR-3's episode order, only the file name loses its
+  extension. A folder name such as `Vol.1` is compared whole, so `Vol.1` and `Vol.2` stay apart.
+  Assumption: a dot in a folder name is part of the name, not an extension.
