@@ -103,7 +103,14 @@ Rectangle {
 
 ## Quality Gates
 
-- *Automated checks:* `rg -n "#[0-9a-fA-F]{3,8}\b" ui --glob '*.slint' --glob '!theme.slint'` and `rg -n "\b([2-9]|[1-9][0-9]+)(\.[0-9]+)?px\b" ui --glob '*.slint' --glob '!theme.slint'` both return nothing.
+- *Automated checks:* these three commands return nothing. The first ignores `//` comment lines, where colour names appear in prose.
+
+  ```bash
+  rg -nP '#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsva?)\s*\(|\b(?:white|black|red|green|blue|gr[ae]y|yellow|orange|purple|pink|cyan|magenta)\b' ui --glob '*.slint' --glob '!theme.slint' | grep -vP '^\S+:\d+:\s*//'
+  rg -nP '(?<![\w.#-])(?!(?:0|1)px\b)\d+(?:\.\d+)?(?:px|phx|rem|pt|mm|cm|in)\b' ui --glob '*.slint' --glob '!theme.slint'
+  rg -nP '(?<![\w.#-])\d+(?:\.\d+)?m?s\b|font-weight\s*:\s*\d' ui --glob '*.slint' --glob '!theme.slint'
+  ```
+
 - *Code review focus:* literals outside `theme.slint`; a focus look that differs from RULE-003; blur, gradients or images over video; text that can overflow.
 - *Testing requirements:* the look is checked on a device at 1280×800, 1920×1080 and 1920×1200 against `docs/design/`. Display data prepared by the core (labels, tint index, episode numbers) is unit-tested like any other core logic.
 
