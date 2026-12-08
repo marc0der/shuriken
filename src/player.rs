@@ -576,6 +576,8 @@ pub fn mpv_error_text(code: c_int) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
 
     #[test]
     fn hwdec_option_defaults_to_auto_safe() {
@@ -1158,6 +1160,130 @@ mod tests {
             Rule::Japanese
         );
         assert_eq!(rule_of(Choice::Defaults), Rule::Defaults);
+    }
+
+    #[derive(Debug, Default)]
+    struct FakeTrackMpv {
+        texts: HashMap<String, String>,
+        ints: HashMap<String, i64>,
+        rejected_property: Option<&'static str>,
+        set: RefCell<Vec<(String, String)>>,
+        continued: RefCell<Vec<u64>>,
+    }
+
+    impl FakeTrackMpv {
+        fn japanese() -> Self {
+            let texts = [
+                ("track-list/0/type", "audio"),
+                ("track-list/0/lang", "jpn"),
+                ("track-list/1/type", "sub"),
+                ("track-list/1/lang", "eng"),
+            ];
+            let ints = [
+                ("track-list/count", 2),
+                ("track-list/0/id", 2),
+                ("track-list/1/id", 3),
+            ];
+            FakeTrackMpv {
+                texts: texts
+                    .into_iter()
+                    .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                    .collect(),
+                ints: ints
+                    .into_iter()
+                    .map(|(name, value)| (name.to_owned(), value))
+                    .collect(),
+                ..FakeTrackMpv::default()
+            }
+        }
+    }
+
+    impl TrackProps for FakeTrackMpv {
+        fn text(&self, name: &str) -> Option<String> {
+            self.texts.get(name).cloned()
+        }
+
+        fn int(&self, name: &str) -> Option<i64> {
+            self.ints.get(name).copied()
+        }
+
+        fn flag(&self, _name: &str) -> Option<bool> {
+            None
+        }
+    }
+
+    impl TrackMpv for FakeTrackMpv {
+        fn set(&self, name: &str, value: &str) -> Result<(), String> {
+            if self.rejected_property == Some(name) {
+                return Err("invalid value".to_owned());
+            }
+            self.set
+                .borrow_mut()
+                .push((name.to_owned(), value.to_owned()));
+            Ok(())
+        }
+
+        fn continue_hook(&self, id: u64) -> Result<(), String> {
+            self.continued.borrow_mut().push(id);
+            Ok(())
+        }
+    }
+
+    fn pairs(entries: [(&str, &str); 2]) -> Vec<(String, String)> {
+        entries
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn choose_on_japanese_tracks_sets_their_ids_and_continues_once() {
+        let mpv = FakeTrackMpv::japanese();
+        let replies = run_track_job(&mpv, &mut Rule::Defaults, TrackJob::Choose(42));
+        assert_eq!(replies, Vec::new());
+        assert_eq!(*mpv.set.borrow(), pairs([("aid", "2"), ("sid", "3")]));
+        assert_eq!(*mpv.continued.borrow(), vec![42]);
+    }
+
+    #[test]
+    fn choose_on_no_tracks_sets_aid_and_sid_to_auto() {
+        let mpv = FakeTrackMpv::default();
+        let _ = run_track_job(&mpv, &mut Rule::Japanese, TrackJob::Choose(42));
+        assert_eq!(*mpv.set.borrow(), pairs([("aid", "auto"), ("sid", "auto")]));
+    }
+
+    #[test]
+    fn rejected_set_gives_rejected_and_still_continues_the_hook() {
+        let mpv = FakeTrackMpv {
+            rejected_property: Some("sid"),
+            ..FakeTrackMpv::japanese()
+        };
+        let replies = run_track_job(&mpv, &mut Rule::Defaults, TrackJob::Choose(42));
+        assert_eq!(
+            replies,
+            vec![TrackReply::Rejected(
+                "mpv rejected `set sid 3`: invalid value".to_owned()
+            )]
+        );
+        assert_eq!(*mpv.continued.borrow(), vec![42]);
+    }
+
+    #[test]
+    fn tracks_thread_describes_under_the_rule_of_the_last_choose() {
+        let (jobs, replies) = spawn_tracks_thread(FakeTrackMpv::japanese()).unwrap();
+        jobs.send(TrackJob::Choose(42)).unwrap();
+        jobs.send(TrackJob::Describe(5)).unwrap();
+        assert_eq!(
+            replies.recv_timeout(std::time::Duration::from_secs(10)),
+            Ok(TrackReply::Playing(
+                5,
+                TracksPlaying {
+                    rule: Rule::Japanese,
+                    audio: None,
+                    sub: None,
+                }
+            ))
+        );
     }
 
     fn playing_japanese() -> TracksPlaying {
