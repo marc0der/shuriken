@@ -187,7 +187,15 @@ impl Player {
         }
         // rules/rust.md, RULE-104: mpv lives for the whole process, and the render context borrows it.
         let mpv: &'static Mpv = Box::leak(Box::new(mpv));
-        let (track_jobs, track_replies) = spawn_tracks_thread(mpv)?;
+        let (track_jobs, track_replies) = match spawn_tracks_thread(mpv) {
+            Ok(channels) => channels,
+            Err(error) => {
+                // SAFETY: the `tracks` thread did not start and no `Player` exists, so no other
+                // code calls mpv; the leaked `Mpv` is never dropped, so the handle is not freed twice.
+                unsafe { libmpv2_sys::mpv_terminate_destroy(mpv.ctx.as_ptr()) };
+                return Err(error);
+            }
+        };
         Ok(Self {
             mpv,
             hwdec,
