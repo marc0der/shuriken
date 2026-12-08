@@ -20,6 +20,10 @@ pub struct Shows {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Series {
     pub name: String,
+    /// `<s> seasons · <e> episodes`, or only the episode count with a single season.
+    pub meta: String,
+    /// `<s> seasons`, or only the episode count with a single season.
+    pub short_meta: String,
     pub seasons: Vec<Season>,
 }
 
@@ -54,6 +58,8 @@ pub fn group(root: &Path, videos: &[Video]) -> Shows {
         let series = *series_at.entry(place.series_key).or_insert_with(|| {
             shows.series.push(Series {
                 name: place.series_name,
+                meta: String::new(),
+                short_meta: String::new(),
                 seasons: Vec::new(),
             });
             shows.series.len() - 1
@@ -78,7 +84,31 @@ pub fn group(root: &Path, videos: &[Video]) -> Shows {
         });
     }
     sort(&mut shows, videos, &episode_keys);
+    for series in &mut shows.series {
+        label(series);
+    }
     shows
+}
+
+fn label(series: &mut Series) {
+    let episode_count: usize = series
+        .seasons
+        .iter()
+        .map(|season| season.episodes.len())
+        .sum();
+    let episodes = match episode_count {
+        1 => "1 episode".to_owned(),
+        count => format!("{count} episodes"),
+    };
+    let season_count = series.seasons.len();
+    (series.meta, series.short_meta) = if season_count > 1 {
+        (
+            format!("{season_count} seasons · {episodes}"),
+            format!("{season_count} seasons"),
+        )
+    } else {
+        (episodes.clone(), episodes)
+    };
 }
 
 /// Sorts series and seasons by name, the `Episodes` season first, and each season's episodes by
@@ -494,5 +524,39 @@ mod tests {
                 ("Episode 123", Some("EP 123"))
             ]
         );
+    }
+
+    #[test]
+    fn one_episode_is_singular() {
+        let shows = grouped(&["/media/Movie.mkv"]);
+
+        assert_eq!(shows.series[0].meta, "1 episode");
+        assert_eq!(shows.series[0].short_meta, "1 episode");
+    }
+
+    #[test]
+    fn single_season_meta_counts_its_episodes() {
+        let shows = grouped(&[
+            "/media/Show/Season 1/a.mkv",
+            "/media/Show/Season 1/b.mkv",
+            "/media/Show/Season 1/c.mkv",
+        ]);
+
+        assert_eq!(shows.series[0].meta, "3 episodes");
+        assert_eq!(shows.series[0].short_meta, "3 episodes");
+    }
+
+    #[test]
+    fn seasons_lead_the_meta_line() {
+        let shows = grouped(&[
+            "/media/Show/Season 1/a.mkv",
+            "/media/Show/Season 1/b.mkv",
+            "/media/Show/Season 2/c.mkv",
+            "/media/Show/Season 2/d.mkv",
+            "/media/Show/Season 2/e.mkv",
+        ]);
+
+        assert_eq!(shows.series[0].meta, "2 seasons · 5 episodes");
+        assert_eq!(shows.series[0].short_meta, "2 seasons");
     }
 }
