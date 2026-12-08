@@ -12,6 +12,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use thiserror::Error;
 
+use crate::tracks::{Track, TracksPlaying};
+
 const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
 
 const REPORT_FILE: &str = "session-report.txt";
@@ -26,6 +28,8 @@ const CPU_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 const UNKNOWN_PERMILLE: u32 = u32::MAX;
 const NANOS_PER_MILLI: f64 = 1_000_000.0;
 const UNKNOWN: &str = "unknown";
+const NOT_PLAYING_ID: &str = "no";
+const NOT_PLAYING: &str = "none";
 const AUTO_LINE_INTERVAL: Duration = Duration::from_secs(15);
 
 const REPORTED_ENV_VARS: [&str; 6] = [
@@ -483,6 +487,44 @@ pub fn playback_fields(sample: &Sample) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// The FR-9 `tracks` keys in order; a kind that does not play gives `no`, then `none`.
+#[must_use]
+pub fn tracks_fields(playing: &TracksPlaying) -> Vec<(&'static str, String)> {
+    let audio = playing.audio.as_ref();
+    let sub = playing.sub.as_ref();
+    vec![
+        ("rule", playing.rule.as_str().to_owned()),
+        ("audio", playing_id(audio)),
+        (
+            "audio_lang",
+            of_playing(audio, |track| track.lang.as_deref()),
+        ),
+        (
+            "audio_codec",
+            of_playing(audio, |track| track.codec.as_deref()),
+        ),
+        ("audio_channels", of_playing(audio, |track| track.channels)),
+        ("sub", playing_id(sub)),
+        ("sub_lang", of_playing(sub, |track| track.lang.as_deref())),
+        ("sub_title", of_playing(sub, |track| track.title.as_deref())),
+        (
+            "sub_external",
+            of_playing(sub, |track| Some(if track.external { "yes" } else { "no" })),
+        ),
+    ]
+}
+
+fn playing_id(track: Option<&Track>) -> String {
+    track.map_or_else(|| NOT_PLAYING_ID.to_owned(), |track| track.id.to_string())
+}
+
+fn of_playing<'a, T: std::fmt::Display>(
+    track: Option<&'a Track>,
+    value: impl Fn(&'a Track) -> Option<T>,
+) -> String {
+    track.map_or_else(|| NOT_PLAYING.to_owned(), |track| known(value(track)))
+}
+
 /// The info panel: one labelled line per FR-15 item, from the same values as the report.
 #[must_use]
 pub fn panel_text(
@@ -539,6 +581,7 @@ fn resolution(stats: &PlaybackStats) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tracks::{Rule, TrackKind};
     use std::sync::{Arc, Mutex};
 
     #[derive(Debug, Clone, Default)]
@@ -1091,5 +1134,101 @@ mod tests {
         assert!(!PlaybackLines::default().stop());
         lines.start(Duration::from_secs(40));
         assert!(lines.stop());
+    }
+
+    fn playing_track(id: i64, kind: TrackKind, lang: &str) -> Track {
+        Track {
+            id,
+            kind,
+            lang: Some(lang.to_owned()),
+            title: None,
+            codec: None,
+            channels: None,
+            default: false,
+            forced: false,
+            external: false,
+            hearing_impaired: false,
+        }
+    }
+
+    fn tracks_line_after_the_time(playing: &TracksPlaying) -> String {
+        let line = format_line(0, "tracks", &tracks_fields(playing));
+        line.split_once("  ").unwrap().1.to_owned()
+    }
+
+    #[test]
+    fn tracks_fields_match_the_japanese_example() {
+        let playing = TracksPlaying {
+            rule: Rule::Japanese,
+            audio: Some(Track {
+                codec: Some("flac".to_owned()),
+                channels: Some(2),
+                ..playing_track(2, TrackKind::Audio, "jpn")
+            }),
+            sub: Some(Track {
+                title: Some("Full Subtitles".to_owned()),
+                ..playing_track(3, TrackKind::Sub, "eng")
+            }),
+        };
+        assert_eq!(
+            tracks_line_after_the_time(&playing),
+            "tracks: rule=japanese audio=2 audio_lang=jpn audio_codec=flac audio_channels=2 \
+             sub=3 sub_lang=eng sub_title=\"Full Subtitles\" sub_external=no"
+        );
+    }
+
+    #[test]
+    fn tracks_fields_match_the_defaults_example() {
+        let playing = TracksPlaying {
+            rule: Rule::Defaults,
+            audio: Some(Track {
+                codec: Some("eac3".to_owned()),
+                channels: Some(6),
+                ..playing_track(1, TrackKind::Audio, "eng")
+            }),
+            sub: None,
+        };
+        assert_eq!(
+            tracks_line_after_the_time(&playing),
+            "tracks: rule=defaults audio=1 audio_lang=eng audio_codec=eac3 audio_channels=6 \
+             sub=no sub_lang=none sub_title=none sub_external=none"
+        );
+    }
+
+    #[test]
+    fn tracks_fields_write_no_and_none_when_no_audio_plays() {
+        let playing = TracksPlaying {
+            rule: Rule::Defaults,
+            audio: None,
+            sub: Some(Track {
+                external: true,
+                ..playing_track(1, TrackKind::Sub, "eng")
+            }),
+        };
+        assert_eq!(
+            tracks_line_after_the_time(&playing),
+            "tracks: rule=defaults audio=no audio_lang=none audio_codec=none \
+             audio_channels=none sub=1 sub_lang=eng sub_title=unknown sub_external=yes"
+        );
+    }
+
+    #[test]
+    fn tracks_fields_write_unknown_for_missing_values_of_a_playing_track() {
+        let playing = TracksPlaying {
+            rule: Rule::Japanese,
+            audio: Some(Track {
+                lang: None,
+                ..playing_track(4, TrackKind::Audio, "jpn")
+            }),
+            sub: Some(Track {
+                lang: None,
+                ..playing_track(5, TrackKind::Sub, "eng")
+            }),
+        };
+        assert_eq!(
+            tracks_line_after_the_time(&playing),
+            "tracks: rule=japanese audio=4 audio_lang=unknown audio_codec=unknown \
+             audio_channels=unknown sub=5 sub_lang=unknown sub_title=unknown sub_external=no"
+        );
     }
 }
