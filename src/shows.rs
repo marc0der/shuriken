@@ -191,6 +191,7 @@ fn compare_episode_keys(a: &[String], b: &[String]) -> Ordering {
 
 /// Where a video belongs. Keys tell series and seasons apart by path, never by name; the
 /// `Episodes` season has no key of its own. The episode key orders the video in its season.
+#[derive(Debug)]
 struct Place {
     series_key: PathBuf,
     series_name: String,
