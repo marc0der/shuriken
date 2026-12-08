@@ -341,6 +341,20 @@ mod tests {
     }
 
     #[test]
+    fn read_track_reads_the_hearing_impaired_flag() {
+        let props = props(vec![
+            ("track-list/0/type", Prop::Text("sub")),
+            ("track-list/0/id", Prop::Int(1)),
+            ("track-list/0/hearing-impaired", Prop::Flag(true)),
+        ]);
+        let read = read_track(&props, "track-list/0").unwrap();
+        assert!(read.hearing_impaired);
+        assert!(!read.default);
+        assert!(!read.forced);
+        assert!(!read.external);
+    }
+
+    #[test]
     fn read_track_reads_missing_details_as_unknown() {
         let props = props(vec![
             ("track-list/0/type", Prop::Text("audio")),
@@ -1038,6 +1052,21 @@ mod tests {
     #[test]
     fn tag_starting_with_ja_but_no_hyphen_is_not_japanese() {
         assert!(!is_japanese_tag("jav"));
+    }
+
+    #[test]
+    fn tag_starting_with_en_but_no_hyphen_is_not_english() {
+        assert!(!is_english_tag("enm"));
+    }
+
+    #[test]
+    fn upper_case_ja_region_tag_is_japanese() {
+        assert!(is_japanese_tag("JA-JP"));
+    }
+
+    #[test]
+    fn upper_case_en_region_tag_is_english() {
+        assert!(is_english_tag("EN-US"));
     }
 
     #[test]
