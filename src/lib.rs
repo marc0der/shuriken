@@ -6,6 +6,7 @@ pub mod input;
 pub mod library;
 pub mod platform;
 pub mod player;
+pub mod shows;
 pub mod tracks;
 pub mod ui;
 pub mod video;
