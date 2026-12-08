@@ -51,9 +51,9 @@ pub enum PlayerError {
 pub enum PlayerEvent {
     /// The file played to its end.
     Ended,
-    /// The file failed to load or play, with mpv's reason.
+    /// The file failed to load or play, with the reason.
     Failed(String),
-    /// mpv rejected a command, with its reason; playback continues.
+    /// mpv rejected a command, or a track job could not run, with its reason; playback continues.
     CommandFailed(String),
     /// The file shows its first frame.
     Started,
@@ -335,11 +335,11 @@ impl Player {
     }
 
     fn send_track_job(&self, job: TrackJob) -> Option<PlayerEvent> {
-        let stopped = "the tracks thread has stopped; the file cannot start";
-        self.track_jobs
-            .send(job)
-            .err()
-            .map(|_| PlayerEvent::CommandFailed(stopped.to_owned()))
+        let stopped = "the tracks thread has stopped";
+        self.track_jobs.send(job).err().map(|_| match job {
+            TrackJob::Choose(_) => PlayerEvent::Failed(format!("{stopped}; the file cannot start")),
+            TrackJob::Describe(_) => PlayerEvent::CommandFailed(stopped.to_owned()),
+        })
     }
 
     fn send_async(&self, args: &[OsString]) -> Result<(), PlayerError> {
@@ -1394,13 +1394,25 @@ mod tests {
     }
 
     #[test]
-    fn send_track_job_reports_a_stopped_tracks_thread_as_command_failed() {
+    fn send_track_job_reports_a_stopped_tracks_thread_as_failed() {
         let (player, jobs) = player_with_job_channel();
         drop(jobs);
         assert_eq!(
             player.send_track_job(TrackJob::Choose(1)),
-            Some(PlayerEvent::CommandFailed(
+            Some(PlayerEvent::Failed(
                 "the tracks thread has stopped; the file cannot start".to_owned()
+            ))
+        );
+    }
+
+    #[test]
+    fn send_track_job_reports_a_describe_to_a_stopped_tracks_thread_as_command_failed() {
+        let (player, jobs) = player_with_job_channel();
+        drop(jobs);
+        assert_eq!(
+            player.send_track_job(TrackJob::Describe(1)),
+            Some(PlayerEvent::CommandFailed(
+                "the tracks thread has stopped".to_owned()
             ))
         );
     }
