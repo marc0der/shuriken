@@ -3,16 +3,22 @@
 use std::ffi::{CStr, CString, OsStr, OsString, c_char, c_int};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+use std::sync::mpsc::{self, Receiver, Sender};
 
 use libmpv2::events::{Event, PropertyData};
 use libmpv2::{Format, Mpv};
 
 use crate::app::Command;
 use crate::diag::PlaybackStats;
+use crate::tracks::{self, TrackProps};
 
 const DEFAULT_HWDEC: &str = "auto-safe";
 const VIDEO_OUTPUT: &str = "libmpv";
 const KEEP_OPEN: &str = "yes";
+
+/// The `reply_userdata` of the `on_preloaded` hook's events.
+const PRELOADED_HOOK: u64 = 1;
+const PRELOADED_HOOK_NAME: &CStr = c"on_preloaded";
 
 /// The observed mpv properties; each one's index is its observation id.
 const PROPERTIES: [(&str, Format); 11] = [
@@ -58,6 +64,47 @@ pub struct Player {
     mpv: &'static Mpv,
     hwdec: String,
     playback: Playback,
+    track_jobs: Sender<TrackJob>,
+    track_replies: Receiver<TrackReply>,
+}
+
+/// Work for the `tracks` thread, which may wait for the mpv core (`rules/platform.md`, RULE-001).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TrackJob {
+    /// Choose the tracks of the opened file, then continue the `on_preloaded` hook with this id.
+    Choose(u64),
+}
+
+/// What the `tracks` thread hands back to the UI thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TrackReply {
+    /// mpv rejected a track selection, with the `PlayerError::Command` text.
+    Rejected(String),
+}
+
+impl From<TrackReply> for PlayerEvent {
+    fn from(reply: TrackReply) -> Self {
+        match reply {
+            TrackReply::Rejected(reason) => PlayerEvent::CommandFailed(reason),
+        }
+    }
+}
+
+/// Reads track properties from mpv with synchronous calls, so only the `tracks` thread uses it.
+struct MpvTrackProps(&'static Mpv);
+
+impl TrackProps for MpvTrackProps {
+    fn text(&self, name: &str) -> Option<String> {
+        self.0.get_property(name).ok()
+    }
+
+    fn int(&self, name: &str) -> Option<i64> {
+        self.0.get_property(name).ok()
+    }
+
+    fn flag(&self, name: &str) -> Option<bool> {
+        self.0.get_property(name).ok()
+    }
 }
 
 /// What the player has learnt from mpv's events.
@@ -69,13 +116,13 @@ struct Playback {
 
 impl Player {
     /// Creates mpv with `vo=libmpv`, `keep-open=yes` and the `hwdec` from `SHURIKEN_HWDEC`,
-    /// observing the playback properties.
+    /// observing the playback properties and choosing each file's tracks at `on_preloaded`.
     ///
     /// # Errors
     ///
     /// Returns `PlayerError::LogPath` for a log path that is not UTF-8, and
-    /// `PlayerError::Create` when mpv rejects an option, fails to initialise or cannot
-    /// observe a property.
+    /// `PlayerError::Create` when mpv rejects an option, fails to initialise, cannot
+    /// observe a property or add the hook, or the `tracks` thread cannot start.
     pub fn new(log_file: Option<&Path>) -> Result<Self, PlayerError> {
         let hwdec = hwdec_option(std::env::var("SHURIKEN_HWDEC").ok().as_deref());
         Self::create(log_file, hwdec)
@@ -102,19 +149,36 @@ impl Player {
             mpv.observe_property(name, format, id)
                 .map_err(|error| PlayerError::Create(describe(&error)))?;
         }
+        // SAFETY: the handle is valid until `mpv` is dropped, and the name is a NUL-terminated
+        // string that mpv copies before it returns.
+        let result = unsafe {
+            libmpv2_sys::mpv_hook_add(
+                mpv.ctx.as_ptr(),
+                PRELOADED_HOOK,
+                PRELOADED_HOOK_NAME.as_ptr(),
+                0,
+            )
+        };
+        if result < 0 {
+            return Err(PlayerError::Create(mpv_error_text(result)));
+        }
         // rules/rust.md, RULE-104: mpv lives for the whole process, and the render context borrows it.
         let mpv: &'static Mpv = Box::leak(Box::new(mpv));
+        let (track_jobs, track_replies) = spawn_tracks_thread(mpv)?;
         Ok(Self {
             mpv,
             hwdec,
             playback: Playback::default(),
+            track_jobs,
+            track_replies,
         })
     }
 
     /// Stops mpv and waits for its threads, for an exit before any render context exists.
     pub fn shutdown(self) {
         // SAFETY: `self` is consumed, so no command can follow; without a render context no other
-        // code calls mpv; the leaked `Mpv` is never dropped, so the handle is not freed twice.
+        // code calls mpv, and the `tracks` thread has no job before the first `poll`; the leaked
+        // `Mpv` is never dropped, so the handle is not freed twice.
         unsafe { libmpv2_sys::mpv_terminate_destroy(self.mpv_handle()) };
     }
 
@@ -163,15 +227,28 @@ impl Player {
         Ok(())
     }
 
-    /// Takes every event mpv has queued, without waiting for more (`rules/platform.md`, RULE-008).
+    /// Takes every event mpv has queued, without waiting for more (`rules/platform.md`, RULE-008),
+    /// hands track work to the `tracks` thread and takes its replies.
     #[must_use]
     pub fn poll(&mut self) -> Vec<PlayerEvent> {
         let mpv = self.mpv;
         let mut events = Vec::new();
         while let Some(event) = mpv.wait_event(0.0) {
+            if let Some(job) = event.as_ref().ok().and_then(track_job) {
+                events.extend(self.send_track_job(job));
+            }
             events.extend(self.playback.on_event(event));
         }
+        events.extend(self.track_replies.try_iter().map(PlayerEvent::from));
         events
+    }
+
+    fn send_track_job(&self, job: TrackJob) -> Option<PlayerEvent> {
+        let stopped = "the tracks thread has stopped; the file cannot start";
+        self.track_jobs
+            .send(job)
+            .err()
+            .map(|_| PlayerEvent::CommandFailed(stopped.to_owned()))
     }
 
     fn send_async(&self, args: &[OsString]) -> Result<(), PlayerError> {
@@ -199,6 +276,80 @@ impl Player {
         }
         Ok(())
     }
+}
+
+/// Starts the `tracks` thread, which runs each `TrackJob` until the `Player` drops its sender.
+fn spawn_tracks_thread(
+    mpv: &'static Mpv,
+) -> Result<(Sender<TrackJob>, Receiver<TrackReply>), PlayerError> {
+    let (job_sender, jobs) = mpsc::channel();
+    let (replies, reply_receiver) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("tracks".to_owned())
+        .spawn(move || {
+            for job in jobs {
+                for reply in run_track_job(mpv, job) {
+                    if replies.send(reply).is_err() {
+                        return;
+                    }
+                }
+            }
+        })
+        .map_err(|error| PlayerError::Create(format!("tracks thread: {error}")))?;
+    Ok((job_sender, reply_receiver))
+}
+
+/// Runs `job` with calls that wait for the mpv core, so only the `tracks` thread calls it.
+fn run_track_job(mpv: &'static Mpv, job: TrackJob) -> Vec<TrackReply> {
+    match job {
+        TrackJob::Choose(hook_id) => {
+            let choice = tracks::choose(&tracks::read_track_list(&MpvTrackProps(mpv)));
+            let mut replies = set_properties(mpv, &tracks::selection(&choice));
+            // SAFETY: the handle lives for the whole process and registered the hook, and each
+            // `Choose` carries the id of one `on_preloaded` event, continued only here.
+            let result = unsafe { libmpv2_sys::mpv_hook_continue(mpv.ctx.as_ptr(), hook_id) };
+            if result < 0 {
+                replies.push(rejected("continue on_preloaded", mpv_error_text(result)));
+            }
+            replies
+        }
+    }
+}
+
+/// Sets each property, giving a `TrackReply::Rejected` for each one mpv rejects.
+fn set_properties(mpv: &Mpv, pairs: &[(&str, String)]) -> Vec<TrackReply> {
+    pairs
+        .iter()
+        .filter_map(|(name, value)| {
+            let error = mpv.set_property(name, value.as_str()).err()?;
+            Some(rejected(&format!("set {name} {value}"), describe(&error)))
+        })
+        .collect()
+}
+
+fn rejected(command: &str, reason: String) -> TrackReply {
+    let error = PlayerError::Command {
+        command: command.to_owned(),
+        reason,
+    };
+    TrackReply::Rejected(error.to_string())
+}
+
+/// The track work an mpv event asks for: `Choose` for the `on_preloaded` hook.
+fn track_job(event: &Event<'_>) -> Option<TrackJob> {
+    let Event::Deprecated(raw) = event else {
+        return None;
+    };
+    if raw.event_id != libmpv2_sys::mpv_event_id_MPV_EVENT_HOOK
+        || raw.reply_userdata != PRELOADED_HOOK
+        || raw.data.is_null()
+    {
+        return None;
+    }
+    // SAFETY: the data of an `MPV_EVENT_HOOK` event is an `mpv_event_hook`, which mpv keeps
+    // valid until the next wait for an event.
+    let hook = unsafe { &*raw.data.cast::<libmpv2_sys::mpv_event_hook>() };
+    Some(TrackJob::Choose(hook.id))
 }
 
 impl Playback {
@@ -772,6 +923,139 @@ mod tests {
         let mut player = test_player();
         player.apply(&Command::Pause(true)).unwrap();
         assert!(!player.playback.awaiting_start);
+    }
+
+    fn hook_event(reply_userdata: u64, hook: &mut libmpv2_sys::mpv_event_hook) -> Event<'static> {
+        Event::Deprecated(libmpv2_sys::mpv_event {
+            event_id: libmpv2_sys::mpv_event_id_MPV_EVENT_HOOK,
+            error: 0,
+            reply_userdata,
+            data: std::ptr::from_mut(hook).cast(),
+        })
+    }
+
+    fn preloaded_hook(id: u64) -> libmpv2_sys::mpv_event_hook {
+        libmpv2_sys::mpv_event_hook {
+            name: PRELOADED_HOOK_NAME.as_ptr(),
+            id,
+        }
+    }
+
+    #[test]
+    fn preloaded_hook_event_gives_choose() {
+        let mut hook = preloaded_hook(42);
+        assert_eq!(
+            track_job(&hook_event(PRELOADED_HOOK, &mut hook)),
+            Some(TrackJob::Choose(42))
+        );
+    }
+
+    #[test]
+    fn hook_event_of_another_hook_gives_no_job() {
+        let mut hook = preloaded_hook(42);
+        assert_eq!(track_job(&hook_event(PRELOADED_HOOK + 1, &mut hook)), None);
+    }
+
+    #[test]
+    fn hook_event_without_data_gives_no_job() {
+        let event = Event::Deprecated(libmpv2_sys::mpv_event {
+            event_id: libmpv2_sys::mpv_event_id_MPV_EVENT_HOOK,
+            error: 0,
+            reply_userdata: PRELOADED_HOOK,
+            data: std::ptr::null_mut(),
+        });
+        assert_eq!(track_job(&event), None);
+    }
+
+    #[test]
+    fn non_hook_event_gives_no_job() {
+        assert_eq!(track_job(&Event::StartFile), None);
+    }
+
+    #[test]
+    fn mpv_track_props_read_the_track_list_count() {
+        let player = test_player();
+        assert_eq!(MpvTrackProps(player.mpv).int("track-list/count"), Some(0));
+    }
+
+    #[test]
+    fn mpv_track_props_read_a_missing_property_as_none() {
+        let player = test_player();
+        assert_eq!(MpvTrackProps(player.mpv).text("track-list/0/lang"), None);
+    }
+
+    #[test]
+    fn set_properties_accepts_the_defaults_selection() {
+        let player = test_player();
+        let replies = set_properties(player.mpv, &tracks::selection(&tracks::Choice::Defaults));
+        assert_eq!(replies, Vec::new());
+    }
+
+    #[test]
+    fn set_properties_rejects_a_bad_value_with_the_command_text() {
+        let player = test_player();
+        let replies = set_properties(player.mpv, &[("aid", "bogus".to_owned())]);
+        assert_eq!(
+            replies,
+            vec![TrackReply::Rejected(format!(
+                "mpv rejected `set aid bogus`: {}",
+                mpv_error_text(libmpv2_sys::mpv_error_MPV_ERROR_PROPERTY_FORMAT)
+            ))]
+        );
+    }
+
+    #[test]
+    fn poll_reports_a_rejected_track_choice_as_command_failed() {
+        let mut player = test_player();
+        let (replies, track_replies) = mpsc::channel();
+        player.track_replies = track_replies;
+        replies
+            .send(TrackReply::Rejected("mpv rejected `set sid 3`".to_owned()))
+            .unwrap();
+        assert!(player.poll().contains(&PlayerEvent::CommandFailed(
+            "mpv rejected `set sid 3`".to_owned()
+        )));
+    }
+
+    #[test]
+    fn send_track_job_reports_a_stopped_tracks_thread_as_command_failed() {
+        let mut player = test_player();
+        let (track_jobs, jobs) = mpsc::channel();
+        drop(jobs);
+        player.track_jobs = track_jobs;
+        assert_eq!(
+            player.send_track_job(TrackJob::Choose(1)),
+            Some(PlayerEvent::CommandFailed(
+                "the tracks thread has stopped; the file cannot start".to_owned()
+            ))
+        );
+    }
+
+    fn next_event_of(
+        player: &Player,
+        event_id: libmpv2_sys::mpv_event_id,
+    ) -> libmpv2_sys::mpv_event {
+        (0..100)
+            .map(|_| next_raw_event(player))
+            .find(|event| event.event_id == event_id)
+            .unwrap()
+    }
+
+    #[test]
+    fn tracks_thread_continues_the_preloaded_hook_of_a_played_file() {
+        let mut player = test_player();
+        player.mpv.set_property("ao", "null").unwrap();
+        player
+            .apply(&Command::Play("av://lavfi:anullsrc".into()))
+            .unwrap();
+        let hook = next_event_of(&player, libmpv2_sys::mpv_event_id_MPV_EVENT_HOOK);
+        let job = track_job(&Event::Deprecated(hook)).unwrap();
+        assert_eq!(player.send_track_job(job), None);
+        next_event_of(
+            &player,
+            libmpv2_sys::mpv_event_id_MPV_EVENT_PLAYBACK_RESTART,
+        );
+        assert_eq!(player.mpv.get_property::<String>("aid").unwrap(), "1");
     }
 
     #[test]
