@@ -1,12 +1,12 @@
 ---
-id: "005"
+id: "004"
 title: "Browse Screen"
 status: draft
 created: 2026-12-08
 amends: ["001"]
 ---
 
-# 005: Browse Screen
+# 004: Browse Screen
 
 Dec 8, 2026 · @Marco Vermeulen
 
@@ -14,7 +14,7 @@ Dec 8, 2026 · @Marco Vermeulen
 
 The flat file list becomes Shuriken's real browse screen: a dark, Apple TV-like page where you
 pick a series, a season and an episode on one screen. It shows the grouped library of
-`specs/004-library-grouping.md`, which must be implemented first.
+`specs/003-library-grouping.md`, which must be implemented first.
 
 The look follows `rules/design.md` and the tokens in `ui/theme.slint`. `docs/design/browse-series.png`
 and `docs/design/browse-episodes.png` show the screen; where a picture and this spec disagree,
@@ -36,7 +36,7 @@ of its Controls by screen table. Playback, and the controls during playback, are
 
 **Out of scope**
 
-- The OSD and the info panel (`specs/006-playback-overlays.md`).
+- The OSD and the info panel (`specs/005-playback-overlays.md`).
 - Artwork, watch progress, sorting options and search.
 - Any animation beyond focus changes and the scroll that keeps the focus in view
   (`rules/design.md`, RULE-201).
@@ -49,15 +49,15 @@ Top to bottom, inside `Theme.page-x` and `Theme.page-y`:
    role. On the right, in caption: the media folder, with the home folder shown as `~`, then
    ` · <n> series`.
 2. **Series row:** one tile per series, `tiles-per-row` across, in a row that scrolls sideways.
-   A tile is 2:3, filled with the series' tint (004 FR-7), with its name (headline, at most three
-   lines, then elided) above its short meta (004 FR-6, caption) at the bottom left
+   A tile is 2:3, filled with the series' tint (003 FR-7), with its name (headline, at most three
+   lines, then elided) above its short meta (003 FR-6, caption) at the bottom left
    (`rules/design.md`, RULE-102).
-3. **Selected series:** its name in display, then its meta line (004 FR-6) in body.
+3. **Selected series:** its name in display, then its meta line (003 FR-6) in body.
 4. **Season pills:** one pill per season, in season order, shown only when the series has more
    than one season.
 5. **Episode grid:** `episode-columns` cards across, `card-height` tall, scrolling vertically. A
-   card holds its overline top left (004 FR-5, caption strong), and its title (headline, at most
-   two lines, then elided) above its meta line (004 FR-6, caption) at the bottom left. The focused
+   card holds its overline top left (003 FR-5, caption strong), and its title (headline, at most
+   two lines, then elided) above its meta line (003 FR-6, caption) at the bottom left. The focused
    card also shows a play icon top right.
 6. **Hint bar:** along the bottom (`rules/design.md`, RULE-104). While the grid has focus, the
    focused episode's position in its season (`5 of 28`) shows at the bottom left.
@@ -137,7 +137,7 @@ Made in the same change as the implementation:
   browse screen, exactly one item has visible focus", and RULE-002's rows "Move (list)" and
   "Page (list)" become "Move (browse)" and "Page (browse)".
 - **`rules/design.md`:** narrow the `ui/app.slint` waiver to the playback overlays, or remove it if
-  `specs/006-playback-overlays.md` is already implemented.
+  `specs/005-playback-overlays.md` is already implemented.
 
 ## Acceptance criteria
 
