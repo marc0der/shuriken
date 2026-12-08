@@ -40,7 +40,7 @@ How Shuriken's interface behaves for gamepad, touch and keyboard users on handhe
 
 ### Should Have (Important)
 
-- *RULE-101:* Primary text is at least 24 px and secondary text at least 16 px at 1280×800; touch targets are at least 48 px in both directions.
+- *RULE-101:* Primary text (the display, title and headline roles of `rules/design.md`, RULE-005) is at least 24 px and secondary text (body and caption) at least 16 px at 1280×800; touch targets are at least 48 px in both directions.
 - *RULE-102:* Left-stick auto-repeat: first move at once, repeat after 350 ms, then every 110 ms. Dead zone: half of the stick's travel.
 - *RULE-103:* No interaction depends on mouse hover.
 - *RULE-104:* Dark theme only, with high contrast between text and background.
