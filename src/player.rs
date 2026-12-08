@@ -1052,6 +1052,40 @@ mod tests {
     }
 
     #[test]
+    fn raw_event_of_another_id_gives_no_job() {
+        let mut hook = preloaded_hook(42);
+        let event = Event::Deprecated(libmpv2_sys::mpv_event {
+            event_id: libmpv2_sys::mpv_event_id_MPV_EVENT_START_FILE,
+            error: 0,
+            reply_userdata: PRELOADED_HOOK,
+            data: std::ptr::from_mut(&mut hook).cast(),
+        });
+        assert_eq!(track_job(&event, 0), None);
+    }
+
+    fn player_with_job_channel() -> (Player, Receiver<TrackJob>) {
+        let mut player = test_player();
+        let (track_jobs, jobs) = mpsc::channel();
+        player.track_jobs = track_jobs;
+        (player, jobs)
+    }
+
+    #[test]
+    fn hook_event_sends_choose_to_the_tracks_thread() {
+        let (mut player, jobs) = player_with_job_channel();
+        let mut hook = preloaded_hook(42);
+        let _ = player.on_mpv_event(Ok(hook_event(PRELOADED_HOOK, &mut hook)));
+        assert_eq!(jobs.try_recv(), Ok(TrackJob::Choose(42)));
+    }
+
+    #[test]
+    fn file_loaded_event_sends_describe_to_the_tracks_thread() {
+        let (mut player, jobs) = player_with_job_channel();
+        let _ = player.on_mpv_event(Ok(Event::FileLoaded));
+        assert_eq!(jobs.try_recv(), Ok(TrackJob::Describe(player.load)));
+    }
+
+    #[test]
     fn non_hook_event_gives_no_job() {
         assert_eq!(track_job(&Event::StartFile, 0), None);
     }
@@ -1227,10 +1261,8 @@ mod tests {
 
     #[test]
     fn send_track_job_reports_a_stopped_tracks_thread_as_command_failed() {
-        let mut player = test_player();
-        let (track_jobs, jobs) = mpsc::channel();
+        let (player, jobs) = player_with_job_channel();
         drop(jobs);
-        player.track_jobs = track_jobs;
         assert_eq!(
             player.send_track_job(TrackJob::Choose(1)),
             Some(PlayerEvent::CommandFailed(
