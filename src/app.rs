@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::library::{Video, format_size};
+use crate::shows::{self, EpisodeAt, Shows};
 
 /// A second tap on the video within this time of the first is a double tap.
 const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(300);
@@ -101,6 +102,8 @@ pub struct App {
     folder: PathBuf,
     /// `None` until the background scan hands over its result.
     videos: Option<Vec<Video>>,
+    /// The same videos grouped into series; `None` until the scan finishes.
+    shows: Option<Shows>,
     focus: Option<usize>,
     /// The index of the first visible row.
     top: usize,
@@ -118,6 +121,7 @@ impl App {
         Self {
             folder: folder.to_path_buf(),
             videos: None,
+            shows: None,
             focus: None,
             top: 0,
             page_rows: 1,
@@ -129,7 +133,13 @@ impl App {
     pub fn finish_scan(&mut self, videos: Vec<Video>) {
         self.focus = if videos.is_empty() { None } else { Some(0) };
         self.top = 0;
+        self.shows = Some(shows::group(&self.folder, &videos));
         self.videos = Some(videos);
+    }
+
+    #[must_use]
+    pub fn shows(&self) -> Option<&Shows> {
+        self.shows.as_ref()
     }
 
     pub fn set_page_rows(&mut self, page_rows: usize) {
@@ -161,6 +171,12 @@ impl App {
     pub fn playing(&self) -> Option<&Video> {
         let row = self.playback.as_ref()?.row;
         self.videos.as_ref()?.get(row)
+    }
+
+    #[must_use]
+    pub fn playing_episode(&self) -> Option<EpisodeAt> {
+        let row = self.playback.as_ref()?.row;
+        self.shows.as_ref()?.locate(row)
     }
 
     #[must_use]
@@ -1222,6 +1238,123 @@ mod tests {
             Some("No videos were found in /media"),
         );
         assert_eq!(app.focus(), None);
+    }
+
+    #[test]
+    fn scanning_has_no_shows() {
+        let app = App::new(Path::new("/media"));
+
+        assert_eq!(app.shows(), None);
+    }
+
+    #[test]
+    fn empty_scan_has_no_series() {
+        let mut app = App::new(Path::new("/media"));
+
+        app.finish_scan(Vec::new());
+
+        assert_eq!(app.shows(), Some(&Shows::default()));
+    }
+
+    fn sized_video(path: &str, size: u64) -> Video {
+        Video::new(Path::new("/media"), PathBuf::from(path), size)
+    }
+
+    /// An episode's title, overline, meta line and video index.
+    type EpisodeLabels<'a> = (&'a str, Option<&'a str>, &'a str, usize);
+
+    #[test]
+    fn finished_scan_groups_the_videos() {
+        let mut app = App::new(Path::new("/media"));
+
+        app.finish_scan(vec![
+            sized_video("/media/Gantz/Season 2/Gantz - 01.mkv", 1536),
+            sized_video("/media/a.mkv", 512),
+            sized_video("/media/Gantz/Season 1/Gantz S01E02.mkv", 2048),
+            sized_video("/media/Gantz/Special.mkv", 0),
+        ]);
+
+        let shows = app.shows().unwrap();
+        let series: Vec<(&str, &str, &str, usize)> = shows
+            .series
+            .iter()
+            .map(|series| {
+                (
+                    series.name.as_str(),
+                    series.meta.as_str(),
+                    series.short_meta.as_str(),
+                    series.tint,
+                )
+            })
+            .collect();
+        let gantz_episodes: Vec<(&str, Vec<EpisodeLabels>)> = shows.series[1]
+            .seasons
+            .iter()
+            .map(|season| {
+                let episodes = season
+                    .episodes
+                    .iter()
+                    .map(|episode| {
+                        (
+                            episode.title.as_str(),
+                            episode.overline.as_deref(),
+                            episode.meta.as_str(),
+                            episode.video,
+                        )
+                    })
+                    .collect();
+                (season.name.as_str(), episodes)
+            })
+            .collect();
+
+        assert_eq!(
+            series,
+            [
+                ("a", "1 episode", "1 episode", 4),
+                ("Gantz", "3 seasons · 3 episodes", "3 seasons", 7),
+            ]
+        );
+        assert_eq!(
+            gantz_episodes,
+            [
+                ("Episodes", vec![("Special", None, "0 B", 3)]),
+                ("Season 1", vec![("Episode 2", Some("EP 02"), "2.0 KB", 2)]),
+                ("Season 2", vec![("Episode 1", Some("EP 01"), "1.5 KB", 0)]),
+            ]
+        );
+    }
+
+    #[test]
+    fn playing_episode_locates_the_played_video() {
+        let paths = [
+            "/media/Show/Season 2/a.mkv",
+            "/media/Movie.mkv",
+            "/media/Show/Season 1/b.mkv",
+        ];
+        let mut app = App::new(Path::new("/media"));
+        app.finish_scan(paths.iter().map(|path| sized_video(path, 0)).collect());
+        app.set_page_rows(3);
+        let at = |series, season, episode| EpisodeAt {
+            series,
+            season,
+            episode,
+        };
+        let expected = [at(1, 1, 0), at(0, 0, 0), at(1, 0, 0)];
+
+        assert_eq!(app.playing_episode(), None);
+        for (row, expected) in expected.into_iter().enumerate() {
+            let commands = app.handle(Action::Confirm);
+
+            assert_eq!(commands, vec![Command::Play(PathBuf::from(paths[row]))]);
+            assert_eq!(app.playing_episode(), Some(expected), "row {row}");
+            let episode = &app.shows().unwrap().series[expected.series].seasons[expected.season]
+                .episodes[expected.episode];
+            assert_eq!(episode.video, row);
+
+            let _ = app.handle(Action::Back);
+            assert_eq!(app.playing_episode(), None);
+            let _ = app.handle(Action::Down);
+        }
     }
 
     #[test]
