@@ -45,9 +45,21 @@ pub enum Choice {
     Defaults,
 }
 
+type Step = fn(&Track) -> bool;
+
+/// The FR-4 steps, in order.
+const AUDIO_STEPS: [Step; 5] = [
+    is_not_commentary,
+    is_stereo,
+    is_flac,
+    is_aac,
+    is_marked_default,
+];
+
 #[must_use]
 pub fn choose(tracks: &[Track]) -> Choice {
-    let audio = tracks.iter().find(|track| is_japanese_audio(track));
+    let japanese_audio = tracks.iter().filter(|track| is_japanese_audio(track));
+    let audio = narrow(japanese_audio.collect(), &AUDIO_STEPS);
     let sub = tracks.iter().find(|track| is_english_sub(track));
     match (audio, sub) {
         (Some(audio), Some(sub)) => Choice::Japanese {
@@ -56,6 +68,58 @@ pub fn choose(tracks: &[Track]) -> Choice {
         },
         _ => Choice::Defaults,
     }
+}
+
+/// Keeps the candidates that pass each step in turn, skipping a step none pass, and returns the
+/// first one left in the file's order.
+fn narrow<'a>(candidates: Vec<&'a Track>, steps: &[Step]) -> Option<&'a Track> {
+    let mut remaining = candidates;
+    for step in steps {
+        let passing: Vec<&Track> = remaining
+            .iter()
+            .copied()
+            .filter(|track| step(track))
+            .collect();
+        if !passing.is_empty() {
+            remaining = passing;
+        }
+    }
+    remaining.first().copied()
+}
+
+fn title_has_word(track: &Track, word: &str) -> bool {
+    track.title.as_deref().is_some_and(|title| {
+        title
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|title_word| title_word.eq_ignore_ascii_case(word))
+    })
+}
+
+fn codec_is(track: &Track, codec: &str) -> bool {
+    track
+        .codec
+        .as_deref()
+        .is_some_and(|track_codec| track_codec.eq_ignore_ascii_case(codec))
+}
+
+fn is_not_commentary(track: &Track) -> bool {
+    !title_has_word(track, "commentary")
+}
+
+fn is_stereo(track: &Track) -> bool {
+    track.channels.is_some_and(|channels| channels <= 2)
+}
+
+fn is_flac(track: &Track) -> bool {
+    codec_is(track, "flac")
+}
+
+fn is_aac(track: &Track) -> bool {
+    codec_is(track, "aac")
+}
+
+fn is_marked_default(track: &Track) -> bool {
+    track.default
 }
 
 fn is_japanese_audio(track: &Track) -> bool {
@@ -104,6 +168,206 @@ mod tests {
             external,
             ..track(1, TrackKind::Sub, lang)
         }
+    }
+
+    fn japanese_audio(id: i64) -> Track {
+        track(id, TrackKind::Audio, Some("jpn"))
+    }
+
+    fn titled(title: &str, track: Track) -> Track {
+        Track {
+            title: Some(title.to_owned()),
+            ..track
+        }
+    }
+
+    fn with_channels(channels: i64, track: Track) -> Track {
+        Track {
+            channels: Some(channels),
+            ..track
+        }
+    }
+
+    fn with_codec(codec: &str, track: Track) -> Track {
+        Track {
+            codec: Some(codec.to_owned()),
+            ..track
+        }
+    }
+
+    fn marked_default(track: Track) -> Track {
+        Track {
+            default: true,
+            ..track
+        }
+    }
+
+    fn chosen_audio(audio: &[Track]) -> i64 {
+        let mut tracks = audio.to_vec();
+        tracks.push(track(1, TrackKind::Sub, Some("eng")));
+        match choose(&tracks) {
+            Choice::Japanese { audio, .. } => audio,
+            Choice::Defaults => panic!("expected the Japanese rule"),
+        }
+    }
+
+    #[test]
+    fn audio_not_commentary_step_drops_a_commentary_track() {
+        let audio = [
+            titled("Japanese (Commentary)", japanese_audio(1)),
+            japanese_audio(2),
+        ];
+        assert_eq!(chosen_audio(&audio), 2);
+    }
+
+    #[test]
+    fn audio_not_commentary_step_is_skipped_when_every_track_is_commentary() {
+        let audio = [
+            titled("Commentary", with_channels(6, japanese_audio(1))),
+            titled("Staff Commentary", with_channels(2, japanese_audio(2))),
+        ];
+        assert_eq!(chosen_audio(&audio), 2);
+    }
+
+    #[test]
+    fn audio_title_commentary_in_upper_case_is_commentary() {
+        let audio = [titled("COMMENTARY", japanese_audio(1)), japanese_audio(2)];
+        assert_eq!(chosen_audio(&audio), 2);
+    }
+
+    #[test]
+    fn audio_with_no_title_passes_the_commentary_step() {
+        let audio = [
+            with_channels(6, japanese_audio(1)),
+            titled("Commentary", with_channels(2, japanese_audio(2))),
+        ];
+        assert_eq!(chosen_audio(&audio), 1);
+    }
+
+    #[test]
+    fn audio_title_containing_commentary_inside_a_word_is_not_commentary() {
+        let audio = [
+            titled("Noncommentary", with_channels(2, japanese_audio(1))),
+            with_channels(6, japanese_audio(2)),
+        ];
+        assert_eq!(chosen_audio(&audio), 1);
+    }
+
+    #[test]
+    fn audio_stereo_step_prefers_two_channels_or_fewer() {
+        let audio = [
+            with_channels(6, japanese_audio(1)),
+            with_channels(2, japanese_audio(2)),
+        ];
+        assert_eq!(chosen_audio(&audio), 2);
+    }
+
+    #[test]
+    fn audio_stereo_step_keeps_mono() {
+        let audio = [
+            with_channels(6, japanese_audio(1)),
+            with_channels(1, japanese_audio(2)),
+        ];
+        assert_eq!(chosen_audio(&audio), 2);
+    }
+
+    #[test]
+    fn audio_stereo_step_is_skipped_when_no_track_is_stereo() {
+        let audio = [
+            with_channels(6, japanese_audio(1)),
+            with_codec("flac", with_channels(8, japanese_audio(2))),
+        ];
+        assert_eq!(chosen_audio(&audio), 2);
+    }
+
+    #[test]
+    fn audio_stereo_step_fails_an_unknown_channel_count() {
+        let audio = [japanese_audio(1), with_channels(2, japanese_audio(2))];
+        assert_eq!(chosen_audio(&audio), 2);
+    }
+
+    #[test]
+    fn audio_stereo_step_comes_before_the_codec_steps() {
+        let audio = [
+            with_codec("flac", with_channels(6, japanese_audio(1))),
+            with_codec("aac", with_channels(2, japanese_audio(2))),
+        ];
+        assert_eq!(chosen_audio(&audio), 2);
+    }
+
+    #[test]
+    fn audio_flac_step_prefers_flac_over_aac() {
+        let audio = [
+            with_codec("aac", japanese_audio(1)),
+            with_codec("flac", japanese_audio(2)),
+        ];
+        assert_eq!(chosen_audio(&audio), 2);
+    }
+
+    #[test]
+    fn audio_flac_step_is_skipped_when_no_track_is_flac() {
+        let audio = [
+            with_codec("ac3", japanese_audio(1)),
+            with_codec("aac", japanese_audio(2)),
+        ];
+        assert_eq!(chosen_audio(&audio), 2);
+    }
+
+    #[test]
+    fn audio_flac_step_fails_an_unknown_codec() {
+        let audio = [japanese_audio(1), with_codec("flac", japanese_audio(2))];
+        assert_eq!(chosen_audio(&audio), 2);
+    }
+
+    #[test]
+    fn audio_aac_step_prefers_aac_over_the_default_track() {
+        let audio = [
+            marked_default(with_codec("opus", japanese_audio(1))),
+            with_codec("aac", japanese_audio(2)),
+        ];
+        assert_eq!(chosen_audio(&audio), 2);
+    }
+
+    #[test]
+    fn audio_aac_step_is_skipped_when_no_track_is_aac() {
+        let audio = [
+            with_codec("opus", japanese_audio(1)),
+            marked_default(with_codec("opus", japanese_audio(2))),
+        ];
+        assert_eq!(chosen_audio(&audio), 2);
+    }
+
+    #[test]
+    fn audio_aac_step_fails_an_unknown_codec() {
+        let audio = [japanese_audio(1), with_codec("aac", japanese_audio(2))];
+        assert_eq!(chosen_audio(&audio), 2);
+    }
+
+    #[test]
+    fn audio_default_step_prefers_the_default_track() {
+        let audio = [
+            with_codec("aac", japanese_audio(1)),
+            marked_default(with_codec("aac", japanese_audio(2))),
+        ];
+        assert_eq!(chosen_audio(&audio), 2);
+    }
+
+    #[test]
+    fn audio_default_step_is_skipped_when_no_track_is_default() {
+        let audio = [
+            with_codec("aac", japanese_audio(1)),
+            with_codec("aac", japanese_audio(2)),
+        ];
+        assert_eq!(chosen_audio(&audio), 1);
+    }
+
+    #[test]
+    fn audio_is_chosen_from_japanese_tracks_only() {
+        let audio = [
+            with_codec("flac", track(1, TrackKind::Audio, Some("eng"))),
+            japanese_audio(2),
+        ];
+        assert_eq!(chosen_audio(&audio), 2);
     }
 
     #[test]
