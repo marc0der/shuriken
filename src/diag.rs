@@ -58,7 +58,12 @@ fn format_line<K: AsRef<str>, V: AsRef<str>>(
         secs_of_day % 60
     );
     for (key, value) in fields {
-        let (key, value) = (key.as_ref(), value.as_ref());
+        let key = key.as_ref();
+        let value: String = value
+            .as_ref()
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
         if value.contains(' ') {
             line.push_str(&format!(" {key}=\"{value}\""));
         } else {
@@ -1248,6 +1253,20 @@ mod tests {
             "tracks: rule=japanese audio=2 audio_lang=jpn audio_codec=flac audio_channels=2 \
              sub=3 sub_lang=eng sub_title=\"Full Subtitles\" sub_external=no"
         );
+    }
+
+    #[test]
+    fn tracks_fields_keep_a_title_with_a_line_feed_on_one_line() {
+        let playing = TracksPlaying {
+            sub: Some(Track {
+                title: Some("Full\nSubtitles".to_owned()),
+                ..playing_track(3, TrackKind::Sub, "eng")
+            }),
+            ..japanese_example()
+        };
+        let line = tracks_line_after_the_time(&playing);
+        assert!(line.contains("sub_title=\"Full Subtitles\""), "{line}");
+        assert!(!line.contains('\n'), "{line}");
     }
 
     #[test]
