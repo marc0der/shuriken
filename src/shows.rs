@@ -7,6 +7,8 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::library::{Video, compare_paths, format_size, natural_cmp_ignoring_case};
 
+mod number;
+
 const LOOSE_SEASON: &str = "Episodes";
 
 /// The media folder's videos grouped into series.
@@ -30,6 +32,7 @@ pub struct Season {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Episode {
     pub title: String,
+    pub overline: Option<String>,
     pub meta: String,
     /// The index of the episode's video in the list `group` was given.
     pub video: usize,
@@ -65,8 +68,11 @@ pub fn group(root: &Path, videos: &[Video]) -> Shows {
                 });
                 seasons.len() - 1
             });
+        let file_title = stem(&video.path);
+        let number = number::episode_number(&file_title);
         seasons[season].episodes.push(Episode {
-            title: stem(&video.path),
+            title: number.map_or(file_title, |number| format!("Episode {number}")),
+            overline: number.map(|number| format!("EP {number:02}")),
             meta: format_size(video.size),
             video: index,
         });
@@ -445,12 +451,12 @@ mod tests {
     }
 
     #[test]
-    fn episode_has_stem_title_size_meta_and_list_index() {
+    fn episode_without_number_has_stem_title_size_meta_and_list_index() {
         let videos = vec![
             Video::new(Path::new("/media"), PathBuf::from("/media/Show/a.mkv"), 0),
             Video::new(
                 Path::new("/media"),
-                PathBuf::from("/media/Show/Frieren - 05.mkv"),
+                PathBuf::from("/media/Show/Frieren Special.mkv"),
                 1536,
             ),
         ];
@@ -460,10 +466,33 @@ mod tests {
         assert_eq!(
             shows.series[0].seasons[0].episodes[1],
             Episode {
-                title: "Frieren - 05".to_owned(),
+                title: "Frieren Special".to_owned(),
+                overline: None,
                 meta: "1.5 KB".to_owned(),
                 video: 1,
             }
+        );
+    }
+
+    #[test]
+    fn numbered_episode_has_episode_title_and_overline() {
+        let shows = grouped(&[
+            "/media/Show/Show S01E05.mkv",
+            "/media/Show/Show S01E123.mkv",
+        ]);
+
+        let labels: Vec<(&str, Option<&str>)> = shows.series[0].seasons[0]
+            .episodes
+            .iter()
+            .map(|episode| (episode.title.as_str(), episode.overline.as_deref()))
+            .collect();
+
+        assert_eq!(
+            labels,
+            [
+                ("Episode 5", Some("EP 05")),
+                ("Episode 123", Some("EP 123"))
+            ]
         );
     }
 }
