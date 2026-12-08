@@ -11,6 +11,9 @@ mod number;
 
 const LOOSE_SEASON: &str = "Episodes";
 
+/// The number of colours in `Theme.series-tints`, which a series' `tint` indexes.
+pub const TINT_COUNT: usize = 8;
+
 /// The media folder's videos grouped into series.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Shows {
@@ -24,6 +27,8 @@ pub struct Series {
     pub meta: String,
     /// `<s> seasons`, or only the episode count with a single season.
     pub short_meta: String,
+    /// Below `TINT_COUNT`, and fixed by the name alone.
+    pub tint: usize,
     pub seasons: Vec<Season>,
 }
 
@@ -57,6 +62,7 @@ pub fn group(root: &Path, videos: &[Video]) -> Shows {
         episode_keys.push(place.episode_key);
         let series = *series_at.entry(place.series_key).or_insert_with(|| {
             shows.series.push(Series {
+                tint: tint_index(&place.series_name),
                 name: place.series_name,
                 meta: String::new(),
                 short_meta: String::new(),
@@ -109,6 +115,14 @@ fn label(series: &mut Series) {
     } else {
         (episodes.clone(), episodes)
     };
+}
+
+/// The 32-bit FNV-1a hash of the name's UTF-8 bytes, modulo `TINT_COUNT`.
+fn tint_index(name: &str) -> usize {
+    let hash = name.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    });
+    hash as usize % TINT_COUNT
 }
 
 /// Sorts series and seasons by name, the `Episodes` season first, and each season's episodes by
@@ -558,5 +572,18 @@ mod tests {
 
         assert_eq!(shows.series[0].meta, "2 seasons · 5 episodes");
         assert_eq!(shows.series[0].short_meta, "2 seasons");
+    }
+
+    #[test]
+    fn tint_index_of_a_is_4() {
+        assert_eq!(tint_index("a"), 4);
+    }
+
+    #[test]
+    fn series_tint_comes_from_its_name() {
+        let shows = grouped(&["/media/a.mkv", "/media/Gantz/b.mkv"]);
+
+        assert_eq!(shows.series[0].tint, 4);
+        assert_eq!(shows.series[1].tint, 7);
     }
 }
