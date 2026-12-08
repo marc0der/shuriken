@@ -62,6 +62,7 @@ Shuriken makes the decisions so you don't have to.
 | [`specs/`](specs/) | What to build, starting with [the steel thread](specs/001-steel-thread.md) |
 | [`rules/`](rules/) | How to build it: architecture, Rust, platform, testing, diagnostics, UI and design |
 | [`AGENTS.md`](AGENTS.md) | The runbook for coding agents working in this repository |
+| [`docs/design/`](docs/design/) | Mockups of every screen, the visual reference for the UI |
 | [`docs/legion-go-2.md`](docs/legion-go-2.md) | Building and running a development build on the Legion Go 2 under Bazzite |
 
 ## Licence

@@ -104,7 +104,7 @@ Rectangle {
 
 - *Automated checks:* `rg -n "#[0-9a-fA-F]{3,8}\b" ui --glob '*.slint' --glob '!theme.slint'` and `rg -n "\b([2-9]|[1-9][0-9]+)(\.[0-9]+)?px\b" ui --glob '*.slint' --glob '!theme.slint'` both return nothing.
 - *Code review focus:* literals outside `theme.slint`; a focus look that differs from RULE-003; blur, gradients or images over video; text that can overflow.
-- *Testing requirements:* the look is checked on a device at 1280×800, 1920×1080 and 1920×1200 against the mockups. Display data prepared by the core (labels, tint index, episode numbers) is unit-tested like any other core logic.
+- *Testing requirements:* the look is checked on a device at 1280×800, 1920×1080 and 1920×1200 against `docs/design/`. Display data prepared by the core (labels, tint index, episode numbers) is unit-tested like any other core logic.
 
 ## Related Rules
 
@@ -115,6 +115,7 @@ Rectangle {
 ## References
 
 - `ui/theme.slint` - the tokens
+- `docs/design/` - mockups of every screen at 1280×800; the text and tokens win where they disagree
 - [Apple Human Interface Guidelines: tvOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-tvos) - the focus-and-lift model this look follows
 - [Inter](https://rsms.me/inter/) - the typeface, SIL Open Font License (`ui/fonts/LICENSE-Inter.txt`)
 
