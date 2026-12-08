@@ -42,3 +42,9 @@ The rules directory is `rules/`. Read every file there before you change anythin
 
 Cite a rule as `rules/<file>.md, RULE-NNN`. Must Have rules (001-099) block progress; Should
 Have (101-199) and Could Have (201-299) do not.
+
+## Design reference
+
+Before changing anything under `ui/`, look at the mockups in `docs/design/` (index in
+`docs/design/README.md`). They show what the specs and `rules/design.md` describe. Where a
+picture and the text disagree, the text and `ui/theme.slint` win.
