@@ -10,7 +10,7 @@ use libmpv2::{Format, Mpv};
 
 use crate::app::Command;
 use crate::diag::PlaybackStats;
-use crate::tracks::{self, Choice, Rule, TrackProps, TracksPlaying};
+use crate::tracks::{self, Rule, TrackProps, TracksPlaying};
 
 const DEFAULT_HWDEC: &str = "auto-safe";
 const VIDEO_OUTPUT: &str = "libmpv";
@@ -397,7 +397,7 @@ fn run_track_job(mpv: &impl TrackMpv, rule: &mut Rule, job: TrackJob) -> Vec<Tra
     match job {
         TrackJob::Choose(hook_id) => {
             let choice = tracks::choose(&tracks::read_track_list(mpv));
-            *rule = rule_of(choice);
+            *rule = Rule::from(choice);
             let mut replies = set_properties(mpv, &tracks::selection(&choice));
             if let Err(reason) = mpv.continue_hook(hook_id) {
                 replies.push(rejected("continue on_preloaded", reason));
@@ -407,13 +407,6 @@ fn run_track_job(mpv: &impl TrackMpv, rule: &mut Rule, job: TrackJob) -> Vec<Tra
         TrackJob::Describe(load) => {
             vec![TrackReply::Playing(load, tracks::read_playing(mpv, *rule))]
         }
-    }
-}
-
-fn rule_of(choice: Choice) -> Rule {
-    match choice {
-        Choice::Japanese { .. } => Rule::Japanese,
-        Choice::Defaults => Rule::Defaults,
     }
 }
 
@@ -1124,7 +1117,7 @@ mod tests {
     }
 
     #[test]
-    fn choose_keeps_the_rule_of_its_choice() {
+    fn choose_keeps_the_rule_from_its_choice() {
         let mut rule = Rule::Defaults;
         let _ = run_track_job(&FakeTrackMpv::japanese(), &mut rule, TrackJob::Choose(42));
         assert_eq!(rule, Rule::Japanese);
@@ -1145,15 +1138,6 @@ mod tests {
                 }
             )]
         );
-    }
-
-    #[test]
-    fn rule_of_gives_the_rule_of_each_choice() {
-        assert_eq!(
-            rule_of(Choice::Japanese { audio: 1, sub: 2 }),
-            Rule::Japanese
-        );
-        assert_eq!(rule_of(Choice::Defaults), Rule::Defaults);
     }
 
     #[derive(Debug, Default)]
@@ -1263,7 +1247,7 @@ mod tests {
     }
 
     #[test]
-    fn tracks_thread_describes_under_the_rule_of_the_last_choose() {
+    fn tracks_thread_describes_under_the_last_chosen_rule() {
         let (jobs, replies) = spawn_tracks_thread(FakeTrackMpv::japanese()).unwrap();
         jobs.send(TrackJob::Choose(42)).unwrap();
         jobs.send(TrackJob::Describe(5)).unwrap();

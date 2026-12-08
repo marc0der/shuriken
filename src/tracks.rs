@@ -45,6 +45,15 @@ pub enum Choice {
     Defaults,
 }
 
+impl From<Choice> for Rule {
+    fn from(choice: Choice) -> Self {
+        match choice {
+            Choice::Japanese { .. } => Rule::Japanese,
+            Choice::Defaults => Rule::Defaults,
+        }
+    }
+}
+
 /// Reads mpv properties by name, such as `track-list/0/lang`, giving `None` for a missing one.
 pub trait TrackProps {
     fn text(&self, name: &str) -> Option<String>;
@@ -945,6 +954,15 @@ mod tests {
     fn worked_example_untagged_japanese_audio_plays_the_defaults() {
         let tracks = [track(1, TrackKind::Audio, None), english_sub(1)];
         assert_eq!(choose(&tracks), Choice::Defaults);
+    }
+
+    #[test]
+    fn rule_from_choice_gives_its_rule() {
+        assert_eq!(
+            Rule::from(Choice::Japanese { audio: 1, sub: 2 }),
+            Rule::Japanese
+        );
+        assert_eq!(Rule::from(Choice::Defaults), Rule::Defaults);
     }
 
     #[test]
