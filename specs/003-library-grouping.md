@@ -43,8 +43,7 @@ It replaces the out-of-scope item "series grouping or episode parsing" of
 
 ## Functional requirements
 
-Grouping and its labels live in a new sub-module, `library::grouping` (`rules/architecture.md`,
-RULE-201), and `App` holds the result, without Slint, mpv or gamepad types (`rules/architecture.md`,
+All of this is core logic, without Slint, mpv or gamepad types (`rules/architecture.md`,
 RULE-004), and is tested from fixture folders (`rules/testing.md`, RULE-003).
 
 | ID | Area | Requirement |
@@ -54,9 +53,9 @@ RULE-004), and is tested from fixture folders (`rules/testing.md`, RULE-003).
 | FR-3 | Order | Series and seasons are sorted in natural order: ignoring case, and comparing runs of digits by their numeric value, so `Season 9` comes before `Season 10`. The `Episodes` season comes before the named seasons. Episodes are sorted by their path inside the season's folder, folder by folder, comparing each name without its extension and with its bracketed groups removed (FR-4), in the same order. Equal keys fall back to the full path. Series and seasons are told apart by their path, never by their name; groups whose names compare equal keep the order of the 001 list. |
 | FR-4 | Episode number | An episode's number is read from its file name without the extension, ignoring case, after removing every bracketed group (`[...]` and `(...)`). A word is a run of letters and digits; any other character ends a word, and `_` counts as a space. The first of these forms that matches gives the number: `S<digits>E<digits>` (the second number); `E`, `EP` or `Episode` followed directly by digits, or `EP` or `Episode` followed by a space or `. ` and then digits, as a whole word; ` - ` followed by digits, optionally followed by `v` and one digit, ending at a word boundary. A run of more than four digits never matches. In the ` - ` form, a four-digit run from 1900 to 2099 is a year and is skipped, and the search goes on to the next ` - `. Within a form, the leftmost match counts. `[SubsPlease] Frieren - 05 (1080p) [ABCD1234].mkv` is 5; `Show (2019) - 03.mkv` is 3. `Episode 05.mkv` is 5. |
 | FR-5 | Episode label | An episode with a number has the title `Episode <n>`, without leading zeros, and the overline `EP <nn>`, with at least two digits. An episode without a number has its file name without the extension as its title, and no overline. |
-| FR-6 | Meta | A series has a meta line, `<s> seasons · <e> episodes` when it has more than one season and `<e> episodes` otherwise, and a short meta, `<s> seasons` when it has more than one season and `<e> episodes` otherwise. `1 episode` is singular. An episode's meta line is its file size, in the format the 001 list uses (`1.4 GB`: 1024-based units from B to TB, one decimal from KB up), from the same formatter. |
-| FR-7 | Tint | A series' tint index is the 32-bit FNV-1a hash of its name's UTF-8 bytes, modulo `SERIES_TINTS`, a core constant equal to the length of `Theme.series-tints` (8). A test reads `ui/theme.slint` and checks that `series-tints` has `SERIES_TINTS` colours. The UI turns the index into a colour; the core never holds a colour. |
-| FR-8 | App | When a scan finishes, `App` builds the grouped library from the same videos the 001 list shows, and exposes it read-only: a list of series, each with its name, meta line, short meta, tint index and seasons; each season with its name and episodes; each episode with its title, overline if any, meta line and the path of its video. `App` also returns the series, season and episode of the video being played. Grouping never touches the file system: it works from the scanned videos alone: their paths and sizes. |
+| FR-6 | Meta | A series has a meta line, `<s> seasons · <e> episodes` when it has more than one season and `<e> episodes` otherwise, and a short meta, `<s> seasons` when it has more than one season and `<e> episodes` otherwise. `1 episode` is singular. An episode's meta line is its file size, in the format the 001 list uses (`1.4 GB`: 1024-based units from B to TB, one decimal from KB up). |
+| FR-7 | Tint | A series' tint index depends only on its name, so a series keeps its colour across runs and machines: it is the 32-bit FNV-1a hash of the name's UTF-8 bytes, modulo the number of colours in `Theme.series-tints`, so every colour can appear. The UI turns the index into a colour; the core never holds a colour. |
+| FR-8 | App | When a scan finishes, `App` builds the grouped library from the same videos the 001 list shows, and exposes it read-only. Every series has its name, meta line, short meta, tint index and seasons; every season its name and episodes; every episode its title, overline if any and meta line, and it can be played. While a video plays, `App` tells which series, season and episode it is. Grouping never touches the file system: it works from the scanned videos alone: their paths and sizes. |
 
 ## Errors and edge cases
 
@@ -86,8 +85,8 @@ Made in the same change as the implementation, so the documents never disagree w
   or episode parsing" as replaced, for grouping and episode parsing, by this spec.
 - **`docs/legion-go-2.md`:** every launch command passes `$HOME/Videos/Anime` instead of
   `$HOME/Videos`.
-- **`rules/architecture.md`:** RULE-001's entry becomes '`library`: finding media files and grouping
-  them into series, seasons and episodes, with their labels'.
+- **`rules/architecture.md`:** RULE-001's module list names the module that groups the library,
+  and the RULE-004 check covers it.
 
 ## Acceptance criteria
 
@@ -97,11 +96,11 @@ Made in the same change as the implementation, so the documents never disagree w
   videos at the root and inside a series, a season nested several levels deep, and natural order
   of series, seasons and episodes.
 - FR-4 has a test for each form, for bracketed groups, years, resolutions and a five-digit run, and
-  a test that writes every number from 0 to 9999 (outside 1900 to 2099 for the ` - ` form) into
-  each form and reads it back; the loop covers every case, so no new crate is needed
-  (`rules/rust.md`, RULE-106).
+  every number from 0 to 9999 (outside 1900 to 2099 for the ` - ` form) written into each form
+  reads back.
 - FR-5 and FR-6 have tests, including `1 episode` and a file without a number.
-- FR-7 has a test with a fixed name whose index is known, and a test that the index is below 8.
+- FR-7 has a test with a fixed name whose index is known, and a test that the number of tints
+  matches `Theme.series-tints`.
 - FR-8 has a test through `App` that a finished scan yields the grouped library, and every row of
   Errors and edge cases has a test.
 
