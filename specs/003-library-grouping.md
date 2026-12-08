@@ -1,12 +1,12 @@
 ---
-id: "004"
+id: "003"
 title: "Library Grouping"
 status: draft
 created: 2026-12-08
 amends: ["001"]
 ---
 
-# 004: Library Grouping
+# 003: Library Grouping
 
 Dec 8, 2026 · @Marco Vermeulen
 
@@ -18,7 +18,7 @@ and prepares the labels the new interface shows: episode titles, meta lines and 
 series.
 
 This spec is core only. Nothing on screen changes: the flat list of 001 stays until
-`specs/005-browse-screen.md` replaces it, and `specs/006-playback-overlays.md` uses the episode
+`specs/004-browse-screen.md` replaces it, and `specs/005-playback-overlays.md` uses the episode
 labels in the OSD. Both depend on this spec.
 
 It replaces the out-of-scope item "series grouping or episode parsing" of

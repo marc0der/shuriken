@@ -1,12 +1,12 @@
 ---
-id: "006"
+id: "005"
 title: "Playback Overlays"
 status: draft
 created: 2026-12-08
 amends: ["001"]
 ---
 
-# 006: Playback Overlays
+# 005: Playback Overlays
 
 Dec 8, 2026 · @Marco Vermeulen
 
@@ -16,8 +16,8 @@ Playback gets an on-screen display that matches the browse screen. Pausing shows
 its tracks, a scrubber and the controls in a panel over the video; the info panel becomes a
 tidy table of label and value rows; and the Back button joins the same look.
 
-It uses the series, season and episode labels of `specs/004-library-grouping.md`, which must be
-implemented first. It does not depend on `specs/005-browse-screen.md`; the two can land in either
+It uses the series, season and episode labels of `specs/003-library-grouping.md`, which must be
+implemented first. It does not depend on `specs/004-browse-screen.md`; the two can land in either
 order.
 
 The look follows `rules/design.md` and the tokens in `ui/theme.slint`.
@@ -40,7 +40,7 @@ FR-15 and 002 FR-11 is laid out, not what it shows. The controls during playback
 
 - Any change to the controls during playback, or to when the info panel and Back button show
   (`rules/ui.md`, RULE-004 and RULE-005).
-- Switching tracks from the OSD (the track-switching spec, 003).
+- Switching tracks from the OSD (a later spec).
 - Seeking by dragging or tapping the scrubber.
 - An OSD while playing; the screen shows only the video unless paused or asked
   (`rules/ui.md`, Core Principles).
@@ -54,7 +54,7 @@ FR-15 and 002 FR-11 is laid out, not what it shows. The controls during playback
 | FR-2 | Back button | The Back button sits top left, `overlay-inset` from the edges: a pill `back-height` tall holding a left chevron and "Back" in body. It still shows only while paused (001 FR-11), and a tap on it still goes back. |
 | FR-3 | Paused glyph | A circle `paused-glyph-size` across, centred on the screen, holding a play icon in `text`. It is not a button. |
 | FR-4 | Bottom panel | A panel along the bottom, `overlay-inset` from the left, right and bottom edges, `panel-radius` corners. Its first line holds the heading on the left and the track chips on the right; its second line the scrubber; its third the hints. |
-| FR-5 | Heading | The series and season in caption and `text-on-overlay` (`Frieren · Season 1`), above the episode's title (004 FR-5) in the title role. A season named `Episodes` of a series with one season shows the series name alone. |
+| FR-5 | Heading | The series and season in caption and `text-on-overlay` (`Frieren · Season 1`), above the episode's title (003 FR-5) in the title role. A season named `Episodes` of a series with one season shows the series name alone. |
 | FR-6 | Track chips | One chip for audio, showing the audio row's language alone (`Japanese`), and one for subtitles, showing the subtitles row (`English · Full Subtitles`), both from the values of 002 FR-11. No subtitle chip when no subtitles play; no audio chip when the language is not known. Chips are `chip-height` tall, `overlay-chip` filled, caption text. |
 | FR-7 | Scrubber | The position on the left and the remaining time, with a leading minus sign (`−14:38`), on the right, both in caption strong with a fixed width. Between them, a rail `rail-height` tall in `track`, filled with `text` up to the position, and a knob `knob-size` across at the position. Times are `m:ss` under an hour and `h:mm:ss` from an hour. |
 | FR-8 | Position | Position and duration come from mpv's `time-pos` and `duration`, observed like the other playback properties, never read with a waiting call (001 Decisions, "mpv calls on the UI thread"). While the duration is unknown, the rail, knob and remaining time are hidden and the position shows alone. |
@@ -85,12 +85,12 @@ FR-15 and 002 FR-11 is laid out, not what it shows. The controls during playback
 
 Made in the same change as the implementation:
 
-- **`specs/001-steel-thread.md`:** note on FR-11 and FR-15 that `specs/006-playback-overlays.md`
+- **`specs/001-steel-thread.md`:** note on FR-11 and FR-15 that `specs/005-playback-overlays.md`
   sets their look.
 - **`rules/diagnostics.md`:** if the panel's text builder becomes a row builder, say so where it
   describes the info panel.
 - **`rules/design.md`:** narrow the `ui/app.slint` waiver to the browse screen, or remove it if
-  `specs/005-browse-screen.md` is already implemented.
+  `specs/004-browse-screen.md` is already implemented.
 
 ## Acceptance criteria
 
