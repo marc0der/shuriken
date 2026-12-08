@@ -115,9 +115,9 @@ so the documents never disagree with the code on `main`:
 
 - **`rules/architecture.md`:** amend RULE-001's module list, and the RULE-004 check, if the
   implementation adds a module.
-- **`README.md`:** replace the "Picks the right tracks" item with: "**Picks the right tracks.**
-  Anything with Japanese audio plays in Japanese with clean English subtitles; everything else uses
-  the file's own defaults."
+- **`README.md`:** replace the "Picks the right tracks" item with: "**Picks the right tracks.** It
+  plays Japanese audio with full English subtitles whenever a file has both, and the file's default
+  tracks otherwise."
 
 ## Acceptance criteria
 
