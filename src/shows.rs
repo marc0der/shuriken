@@ -1,6 +1,7 @@
 //! Grouping the scanned videos into series, seasons and episodes, with the labels they show.
 
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 
 use crate::library::{Video, format_size};
@@ -34,24 +35,33 @@ pub struct Episode {
 }
 
 /// Groups `videos` into series by the folder directly inside `root` that holds them, or by
-/// themselves when they lie directly inside `root`. Reads only each video's path and size.
+/// themselves when they lie directly inside `root`, and each series into seasons by the folder
+/// directly inside the series folder. Reads only each video's path and size.
 #[must_use]
 pub fn group(root: &Path, videos: &[Video]) -> Shows {
     let mut shows = Shows::default();
     let mut series_at: HashMap<PathBuf, usize> = HashMap::new();
+    let mut season_at: HashMap<(usize, Option<PathBuf>), usize> = HashMap::new();
     for (index, video) in videos.iter().enumerate() {
-        let (key, name) = series_of(root, &video.path);
-        let series = *series_at.entry(key).or_insert_with(|| {
+        let place = place_of(root, &video.path);
+        let series = *series_at.entry(place.series_key).or_insert_with(|| {
             shows.series.push(Series {
-                name,
-                seasons: vec![Season {
-                    name: LOOSE_SEASON.to_owned(),
-                    episodes: Vec::new(),
-                }],
+                name: place.series_name,
+                seasons: Vec::new(),
             });
             shows.series.len() - 1
         });
-        shows.series[series].seasons[0].episodes.push(Episode {
+        let seasons = &mut shows.series[series].seasons;
+        let season = *season_at
+            .entry((series, place.season_key))
+            .or_insert_with(|| {
+                seasons.push(Season {
+                    name: place.season_name,
+                    episodes: Vec::new(),
+                });
+                seasons.len() - 1
+            });
+        seasons[season].episodes.push(Episode {
             title: stem(&video.path),
             meta: format_size(video.size),
             video: index,
@@ -60,19 +70,52 @@ pub fn group(root: &Path, videos: &[Video]) -> Shows {
     shows
 }
 
-/// The path that tells a video's series apart from every other, and the series' name.
-fn series_of(root: &Path, path: &Path) -> (PathBuf, String) {
+/// Where a video belongs. Keys tell series and seasons apart by path, never by name; the
+/// `Episodes` season has no key of its own.
+struct Place {
+    series_key: PathBuf,
+    series_name: String,
+    season_key: Option<PathBuf>,
+    season_name: String,
+}
+
+fn place_of(root: &Path, path: &Path) -> Place {
     let relative = path.strip_prefix(root).unwrap_or(path);
-    let mut folders = relative.parent().into_iter().flat_map(|parent| {
-        parent.components().filter_map(|component| match component {
+    let folders: Vec<&OsStr> = relative
+        .parent()
+        .into_iter()
+        .flat_map(Path::components)
+        .filter_map(|component| match component {
             Component::Normal(name) => Some(name),
             _ => None,
         })
-    });
-    match folders.next() {
-        Some(folder) => (root.join(folder), folder.to_string_lossy().into_owned()),
-        None => (path.to_path_buf(), stem(path)),
+        .collect();
+    let loose = |series_key, series_name| Place {
+        series_key,
+        series_name,
+        season_key: None,
+        season_name: LOOSE_SEASON.to_owned(),
+    };
+    match folders.as_slice() {
+        [] => loose(path.to_path_buf(), stem(path)),
+        [series, rest @ ..] => {
+            let series_key = root.join(series);
+            let series_name = series.to_string_lossy().into_owned();
+            match rest.first() {
+                Some(season) if !is_loose_season(season) => Place {
+                    season_key: Some(series_key.join(season)),
+                    season_name: season.to_string_lossy().into_owned(),
+                    series_key,
+                    series_name,
+                },
+                _ => loose(series_key, series_name),
+            }
+        }
     }
+}
+
+fn is_loose_season(folder: &OsStr) -> bool {
+    folder.to_string_lossy().eq_ignore_ascii_case(LOOSE_SEASON)
 }
 
 fn stem(path: &Path) -> String {
@@ -101,6 +144,14 @@ mod tests {
             .series
             .iter()
             .map(|series| series.name.as_str())
+            .collect()
+    }
+
+    fn season_names(series: &Series) -> Vec<&str> {
+        series
+            .seasons
+            .iter()
+            .map(|season| season.name.as_str())
             .collect()
     }
 
@@ -153,9 +204,75 @@ mod tests {
         ]);
 
         assert_eq!(series_names(&shows), ["Frieren"]);
-        assert_eq!(shows.series[0].seasons.len(), 1);
-        assert_eq!(shows.series[0].seasons[0].name, "Episodes");
-        assert_eq!(episode_videos(&shows.series[0]), [[0, 1, 2]]);
+        assert_eq!(episode_videos(&shows.series[0]).concat(), [0, 1, 2]);
+    }
+
+    #[test]
+    fn subfolders_of_a_series_are_seasons_named_after_them() {
+        let shows = grouped(&[
+            "/media/Show/Season 1/a.mkv",
+            "/media/Show/Season 1/b.mkv",
+            "/media/Show/Season 2/c.mkv",
+        ]);
+
+        assert_eq!(series_names(&shows), ["Show"]);
+        assert_eq!(season_names(&shows.series[0]), ["Season 1", "Season 2"]);
+        assert_eq!(episode_videos(&shows.series[0]), [vec![0, 1], vec![2]]);
+    }
+
+    #[test]
+    fn series_without_subfolders_has_one_episodes_season() {
+        let shows = grouped(&["/media/Show/a.mkv", "/media/Show/b.mkv"]);
+
+        assert_eq!(season_names(&shows.series[0]), ["Episodes"]);
+        assert_eq!(episode_videos(&shows.series[0]), [[0, 1]]);
+    }
+
+    #[test]
+    fn loose_videos_beside_seasons_form_the_episodes_season() {
+        let shows = grouped(&[
+            "/media/Show/Season 1/a.mkv",
+            "/media/Show/b.mkv",
+            "/media/Show/Season 2/c.mkv",
+            "/media/Show/d.mkv",
+        ]);
+
+        assert_eq!(
+            season_names(&shows.series[0]),
+            ["Season 1", "Episodes", "Season 2"]
+        );
+        assert_eq!(
+            episode_videos(&shows.series[0]),
+            [vec![0], vec![1, 3], vec![2]]
+        );
+    }
+
+    #[test]
+    fn nested_video_joins_its_season() {
+        let shows = grouped(&[
+            "/media/Show/Season 1/a.mkv",
+            "/media/Show/Season 1/Disc 2/x.mkv",
+        ]);
+
+        assert_eq!(season_names(&shows.series[0]), ["Season 1"]);
+        assert_eq!(episode_videos(&shows.series[0]), [[0, 1]]);
+    }
+
+    #[test]
+    fn episodes_folder_joins_loose_videos() {
+        let shows = grouped(&["/media/Show/EPISODES/a.mkv", "/media/Show/b.mkv"]);
+
+        assert_eq!(season_names(&shows.series[0]), ["Episodes"]);
+        assert_eq!(episode_videos(&shows.series[0]), [[0, 1]]);
+    }
+
+    #[test]
+    fn seasons_with_one_name_in_two_series_stay_apart() {
+        let shows = grouped(&["/media/A/Season 1/a.mkv", "/media/B/Season 1/b.mkv"]);
+
+        assert_eq!(series_names(&shows), ["A", "B"]);
+        assert_eq!(episode_videos(&shows.series[0]), [[0]]);
+        assert_eq!(episode_videos(&shows.series[1]), [[1]]);
     }
 
     #[test]
