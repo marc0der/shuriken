@@ -1,3 +1,10 @@
+---
+id: "001"
+title: "Steel Thread"
+status: implemented
+created: 2026-12-06
+---
+
 # 001: Steel Thread
 
 Dec 6, 2026 · @Marco Vermeulen

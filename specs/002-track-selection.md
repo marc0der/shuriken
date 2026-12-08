@@ -1,3 +1,11 @@
+---
+id: "002"
+title: "Track Selection"
+status: draft
+created: 2026-12-08
+amends: ["001"]
+---
+
 # 002: Track Selection
 
 Dec 8, 2026 · @Marco Vermeulen
