@@ -69,7 +69,7 @@ falls back to software decoding.
 `~/src/shuriken/target/release/shuriken`. Try it from the terminal on the desktop first:
 
 ```console
-⬢ ./target/release/shuriken ~/Videos
+⬢ ./target/release/shuriken ~/Videos/Anime
 ```
 
 ## 5. Add it to Steam as a non-Steam game
@@ -86,7 +86,7 @@ echo "== launched $(date)"
 echo "== open-file limits (soft, hard)"
 ulimit -Sn; ulimit -Hn
 echo "== starting distrobox"
-distrobox enter shuriken -- env SHURIKEN_X11=1 "$HOME/src/shuriken/target/release/shuriken" "$HOME/Videos"
+distrobox enter shuriken -- env SHURIKEN_X11=1 "$HOME/src/shuriken/target/release/shuriken" "$HOME/Videos/Anime"
 status=$?
 echo "== exit code $status"
 # Stop the box so Steam sees the game end, and so the next launch starts it with Gaming Mode's limits
@@ -139,7 +139,7 @@ Check these lines against `rules/platform.md`, Quality Gates, and the NFR target
 For NFR-7, add `SHURIKEN_PROBE=1` to the `env` in the launch script:
 
 ```bash
-distrobox enter shuriken -- env SHURIKEN_X11=1 SHURIKEN_PROBE=1 "$HOME/src/shuriken/target/release/shuriken" "$HOME/Videos"
+distrobox enter shuriken -- env SHURIKEN_X11=1 SHURIKEN_PROBE=1 "$HOME/src/shuriken/target/release/shuriken" "$HOME/Videos/Anime"
 ```
 
 Each playback then writes a `first_frame: black=yes` or `black=no` line. The probe reads back a
