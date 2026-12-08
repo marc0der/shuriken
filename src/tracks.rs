@@ -56,11 +56,15 @@ const AUDIO_STEPS: [Step; 5] = [
     is_marked_default,
 ];
 
+/// The FR-5 steps, in order.
+const SUB_STEPS: [Step; 3] = [is_external, is_full_dialogue, is_plain];
+
 #[must_use]
 pub fn choose(tracks: &[Track]) -> Choice {
     let japanese_audio = tracks.iter().filter(|track| is_japanese_audio(track));
     let audio = narrow(japanese_audio.collect(), &AUDIO_STEPS);
-    let sub = tracks.iter().find(|track| is_english_sub(track));
+    let english_subs = tracks.iter().filter(|track| is_english_sub(track));
+    let sub = narrow(english_subs.collect(), &SUB_STEPS);
     match (audio, sub) {
         (Some(audio), Some(sub)) => Choice::Japanese {
             audio: audio.id,
@@ -120,6 +124,21 @@ fn is_aac(track: &Track) -> bool {
 
 fn is_marked_default(track: &Track) -> bool {
     track.default
+}
+
+fn is_external(track: &Track) -> bool {
+    track.external
+}
+
+fn is_full_dialogue(track: &Track) -> bool {
+    !track.forced && !title_has_word(track, "signs") && !title_has_word(track, "songs")
+}
+
+fn is_plain(track: &Track) -> bool {
+    !track.hearing_impaired
+        && !["sdh", "cc", "honorific", "honorifics"]
+            .iter()
+            .any(|word| title_has_word(track, word))
 }
 
 fn is_japanese_audio(track: &Track) -> bool {
@@ -199,6 +218,40 @@ mod tests {
         Track {
             default: true,
             ..track
+        }
+    }
+
+    fn english_sub(id: i64) -> Track {
+        track(id, TrackKind::Sub, Some("eng"))
+    }
+
+    fn external(track: Track) -> Track {
+        Track {
+            external: true,
+            ..track
+        }
+    }
+
+    fn forced(track: Track) -> Track {
+        Track {
+            forced: true,
+            ..track
+        }
+    }
+
+    fn hearing_impaired(track: Track) -> Track {
+        Track {
+            hearing_impaired: true,
+            ..track
+        }
+    }
+
+    fn chosen_sub(subs: &[Track]) -> i64 {
+        let mut tracks = vec![japanese_audio(1)];
+        tracks.extend_from_slice(subs);
+        match choose(&tracks) {
+            Choice::Japanese { sub, .. } => sub,
+            Choice::Defaults => panic!("expected the Japanese rule"),
         }
     }
 
@@ -368,6 +421,200 @@ mod tests {
             japanese_audio(2),
         ];
         assert_eq!(chosen_audio(&audio), 2);
+    }
+
+    #[test]
+    fn sub_external_step_prefers_an_external_file() {
+        let subs = [english_sub(1), external(english_sub(2))];
+        assert_eq!(chosen_sub(&subs), 2);
+    }
+
+    #[test]
+    fn sub_external_step_is_skipped_when_no_track_is_external() {
+        let subs = [titled("Signs", english_sub(1)), english_sub(2)];
+        assert_eq!(chosen_sub(&subs), 2);
+    }
+
+    #[test]
+    fn sub_external_step_comes_before_the_full_dialogue_step() {
+        let subs = [english_sub(1), forced(external(english_sub(2)))];
+        assert_eq!(chosen_sub(&subs), 2);
+    }
+
+    #[test]
+    fn sub_full_dialogue_step_drops_a_forced_track() {
+        let subs = [forced(english_sub(1)), english_sub(2)];
+        assert_eq!(chosen_sub(&subs), 2);
+    }
+
+    #[test]
+    fn sub_full_dialogue_step_drops_a_signs_title() {
+        let subs = [titled("Signs", english_sub(1)), english_sub(2)];
+        assert_eq!(chosen_sub(&subs), 2);
+    }
+
+    #[test]
+    fn sub_full_dialogue_step_drops_a_songs_title() {
+        let subs = [titled("Songs", english_sub(1)), english_sub(2)];
+        assert_eq!(chosen_sub(&subs), 2);
+    }
+
+    #[test]
+    fn sub_full_dialogue_step_is_skipped_when_no_track_is_full_dialogue() {
+        let subs = [
+            hearing_impaired(forced(english_sub(1))),
+            titled("Songs", english_sub(2)),
+        ];
+        assert_eq!(chosen_sub(&subs), 2);
+    }
+
+    #[test]
+    fn sub_full_dialogue_step_comes_before_the_plain_step() {
+        let subs = [forced(english_sub(1)), hearing_impaired(english_sub(2))];
+        assert_eq!(chosen_sub(&subs), 2);
+    }
+
+    #[test]
+    fn sub_plain_step_drops_a_hearing_impaired_track() {
+        let subs = [hearing_impaired(english_sub(1)), english_sub(2)];
+        assert_eq!(chosen_sub(&subs), 2);
+    }
+
+    #[test]
+    fn sub_plain_step_drops_an_sdh_title() {
+        let subs = [titled("English SDH", english_sub(1)), english_sub(2)];
+        assert_eq!(chosen_sub(&subs), 2);
+    }
+
+    #[test]
+    fn sub_plain_step_drops_a_cc_title() {
+        let subs = [titled("English (CC)", english_sub(1)), english_sub(2)];
+        assert_eq!(chosen_sub(&subs), 2);
+    }
+
+    #[test]
+    fn sub_plain_step_drops_a_honorific_title() {
+        let subs = [titled("Honorific", english_sub(1)), english_sub(2)];
+        assert_eq!(chosen_sub(&subs), 2);
+    }
+
+    #[test]
+    fn sub_plain_step_drops_a_honorifics_title() {
+        let subs = [titled("Full (Honorifics)", english_sub(1)), english_sub(2)];
+        assert_eq!(chosen_sub(&subs), 2);
+    }
+
+    #[test]
+    fn sub_plain_step_is_skipped_when_no_track_is_plain() {
+        let subs = [
+            titled("SDH", english_sub(1)),
+            hearing_impaired(english_sub(2)),
+        ];
+        assert_eq!(chosen_sub(&subs), 1);
+    }
+
+    #[test]
+    fn sub_title_signs_and_songs_fails_the_full_dialogue_step() {
+        let subs = [
+            titled("Signs & Songs", english_sub(1)),
+            titled("Full Subtitles", english_sub(2)),
+        ];
+        assert_eq!(chosen_sub(&subs), 2);
+    }
+
+    #[test]
+    fn sub_title_accurate_does_not_contain_cc() {
+        let subs = [
+            titled("CC", english_sub(1)),
+            titled("Accurate", english_sub(2)),
+        ];
+        assert_eq!(chosen_sub(&subs), 2);
+    }
+
+    #[test]
+    fn sub_is_chosen_from_english_tracks_only() {
+        let subs = [
+            external(track(1, TrackKind::Sub, Some("jpn"))),
+            english_sub(2),
+        ];
+        assert_eq!(chosen_sub(&subs), 2);
+    }
+
+    #[test]
+    fn worked_example_english_default_audio_and_signs_default_sub() {
+        let tracks = [
+            marked_default(with_codec(
+                "aac",
+                with_channels(2, track(1, TrackKind::Audio, Some("eng"))),
+            )),
+            with_codec("aac", with_channels(2, japanese_audio(2))),
+            marked_default(titled("Signs & Songs", english_sub(1))),
+            titled("Full Subtitles", english_sub(2)),
+        ];
+        assert_eq!(choose(&tracks), Choice::Japanese { audio: 2, sub: 2 });
+    }
+
+    #[test]
+    fn worked_example_flac_stereo_over_truehd_default_and_commentary() {
+        let tracks = [
+            marked_default(with_codec("truehd", with_channels(6, japanese_audio(1)))),
+            with_codec("flac", with_channels(2, japanese_audio(2))),
+            titled(
+                "Commentary",
+                with_codec("aac", with_channels(2, japanese_audio(3))),
+            ),
+            english_sub(1),
+        ];
+        assert_eq!(choose(&tracks), Choice::Japanese { audio: 2, sub: 1 });
+    }
+
+    #[test]
+    fn worked_example_every_step_skipped() {
+        let tracks = [
+            with_codec("ac3", with_channels(6, japanese_audio(1))),
+            titled("Signs & Songs", english_sub(1)),
+        ];
+        assert_eq!(choose(&tracks), Choice::Japanese { audio: 1, sub: 1 });
+    }
+
+    #[test]
+    fn worked_example_untagged_external_file_over_embedded_english() {
+        let tracks = [
+            with_codec("flac", with_channels(2, japanese_audio(1))),
+            english_sub(1),
+            titled("Episode 05.srt", external(track(2, TrackKind::Sub, None))),
+        ];
+        assert_eq!(choose(&tracks), Choice::Japanese { audio: 1, sub: 2 });
+    }
+
+    #[test]
+    fn worked_example_no_subtitles_plays_the_defaults() {
+        let tracks = [marked_default(with_codec(
+            "flac",
+            with_channels(2, japanese_audio(1)),
+        ))];
+        assert_eq!(choose(&tracks), Choice::Defaults);
+    }
+
+    #[test]
+    fn worked_example_japanese_dub_with_english_sdh() {
+        let tracks = [
+            marked_default(with_codec(
+                "eac3",
+                with_channels(6, track(1, TrackKind::Audio, Some("eng"))),
+            )),
+            japanese_audio(2),
+            track(3, TrackKind::Audio, Some("fre")),
+            track(4, TrackKind::Audio, Some("ger")),
+            titled("SDH", english_sub(1)),
+        ];
+        assert_eq!(choose(&tracks), Choice::Japanese { audio: 2, sub: 1 });
+    }
+
+    #[test]
+    fn worked_example_untagged_japanese_audio_plays_the_defaults() {
+        let tracks = [track(1, TrackKind::Audio, None), english_sub(1)];
+        assert_eq!(choose(&tracks), Choice::Defaults);
     }
 
     #[test]
