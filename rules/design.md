@@ -46,6 +46,7 @@ content.
 - *RULE-104:* The hint bar shows only controls that act on the current screen and focus, as a round controller glyph (A, B, X, Y) or a pill glyph (LB RB, Start, arrows) followed by a caption label. Order: A, arrows, LB RB, Y, X, B, Start.
 - *RULE-105:* Icons are Slint `Path` elements stroked or filled with a `Theme` colour. No emoji, icon fonts or image icons.
 - *RULE-106:* Secondary text uses the secondary colour for its surface: `text-secondary` on background and surfaces, `text-on-overlay` on overlays, `text-on-tile` on tiles, `focus-ink-secondary` on a focused fill. These pairs keep at least 4.5:1 contrast.
+- *RULE-107:* Anything you can tap has a touch area of at least `touch-target` in both directions, centred on what is drawn, even when the drawn shape is smaller (a season pill is `pill-height` tall). The touch area never changes the layout (`rules/ui.md`, RULE-101).
 
 ### Could Have (Preferred)
 

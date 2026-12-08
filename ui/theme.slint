@@ -76,10 +76,11 @@ export global Theme {
     out property <float> tile-aspect: 1.5; // height / width, a 2:3 poster, ready for artwork
     out property <int> episode-columns: 4;
     out property <length> card-height: 140px * root.scale;
-    out property <length> pill-height: 44px * root.scale;
+    out property <length> pill-height: 44px * root.scale; // drawn height; taps use touch-target
     out property <length> chip-height: 32px * root.scale;
     out property <length> glyph-size: 30px * root.scale; // controller button in a hint
     out property <length> back-height: 48px * root.scale;
+    out property <length> touch-target: 48px * root.scale; // smallest touch area (rules/design.md, RULE-107)
     out property <length> rail-height: 6px * root.scale;
     out property <length> knob-size: 20px * root.scale;
     out property <length> paused-glyph-size: 96px * root.scale;
