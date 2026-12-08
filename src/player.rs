@@ -1125,15 +1125,9 @@ mod tests {
 
     #[test]
     fn choose_keeps_the_rule_of_its_choice() {
-        let player = test_player();
-        let mut rule = Rule::Japanese;
-        let unknown_hook = 7;
-        let _ = run_track_job(
-            &MpvTrackProps(player.mpv),
-            &mut rule,
-            TrackJob::Choose(unknown_hook),
-        );
-        assert_eq!(rule, Rule::Defaults);
+        let mut rule = Rule::Defaults;
+        let _ = run_track_job(&FakeTrackMpv::japanese(), &mut rule, TrackJob::Choose(42));
+        assert_eq!(rule, Rule::Japanese);
     }
 
     #[test]
@@ -1444,8 +1438,15 @@ mod tests {
         player
             .apply(&Command::Play("av://lavfi:anullsrc".into()))
             .unwrap();
-        let hook = next_event_of(&player, libmpv2_sys::mpv_event_id_MPV_EVENT_HOOK);
-        let job = track_job(&Event::Deprecated(hook), player.load).unwrap();
+        // Bound to a name for the same reason as `mpv_wait_event` in `next_raw_event`.
+        let wait_up_to = Mpv::wait_event;
+        let job = (0..100)
+            .find_map(|_| {
+                let event = wait_up_to(player.mpv, 1.0)?.ok()?;
+                track_job(&event, player.load).filter(|job| matches!(job, TrackJob::Choose(_)))
+            })
+            .unwrap();
+        assert_eq!(MpvTrackProps(player.mpv).int("track-list/count"), Some(1));
         assert_eq!(player.send_track_job(job), None);
         next_event_of(
             &player,
