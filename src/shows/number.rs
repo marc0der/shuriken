@@ -115,6 +115,26 @@ fn number_at(text: &[u8]) -> Option<(u32, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    /// Any text, often with an episode form before a run of up to six digits.
+    const ANY_STEM: &str = "(?s:.*)( S[0-9]{1,6}E| E| EP| Episode | - )?[0-9]{0,6}(?s:.*)";
+    /// Any text without `]`, often holding an `S<n>E<n>` that only the brackets hide.
+    const BRACKET_GROUP: &str = "[^\\]]*(S[0-9]{1,4}E[0-9]{1,4})?[^\\]]*";
+
+    proptest! {
+        #[test]
+        fn any_stem_gives_no_number_or_four_digits(stem in ANY_STEM) {
+            let number = episode_number(&stem);
+            prop_assert!(number.is_none_or(|n| n < 10_000), "{stem:?} gave {number:?}");
+        }
+
+        #[test]
+        fn brackets_never_change_the_number(group in BRACKET_GROUP, n in 0..=9999u32) {
+            let stem = format!("[{group}] Show S01E{n}");
+            prop_assert_eq!(episode_number(&stem), Some(n), "{:?}", stem);
+        }
+    }
 
     #[test]
     fn season_episode_form_gives_the_episode() {
