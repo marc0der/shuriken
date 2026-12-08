@@ -32,7 +32,7 @@ export global Theme {
     out property <color> error: #b3261e;
     out property <color> shadow: #00000099;
 
-    // Series tiles get one of these by a stable index from the core (specs/004-look-and-feel.md).
+    // Series tiles get one of these by the tint index from the core (specs/004-library-grouping.md, FR-7).
     out property <[color]> series-tints: [#3a2452, #1e3350, #1c3f37, #4a2a1c, #4a1e2e, #2e3340, #3b3a1e, #1e3a45];
 
     // Type: Inter only. Size, weight and tracking per role.
@@ -83,6 +83,8 @@ export global Theme {
     out property <length> rail-height: 6px * root.scale;
     out property <length> knob-size: 20px * root.scale;
     out property <length> paused-glyph-size: 96px * root.scale;
+    out property <float> info-panel-width: 0.34; // fraction of the window's width
+    out property <length> info-row-padding-y: 8px * root.scale; // above and below each info row
 
     // Focus: one look everywhere (rules/design.md, RULE-003).
     out property <float> focus-scale: 1.06;
