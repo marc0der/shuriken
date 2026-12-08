@@ -24,6 +24,7 @@ How Shuriken's code is divided into modules, where application state lives, how 
   - `input`: gamepad, keyboard and touch events to `Action`
   - `library`: finding media files
   - `player`: mpv commands, properties and events
+  - `tracks`: choosing the audio and subtitle tracks a file plays
   - `video`: drawing mpv frames into the window
   - `platform`: Gamescope detection, display connection, window sizing
   - `diag`: session report and metrics
@@ -32,7 +33,7 @@ How Shuriken's code is divided into modules, where application state lives, how 
   `main.rs` only creates and wires the modules.
 - *RULE-002:* Every input source converts its events into the shared `Action` enum. Behaviour matches on `Action` only, never on the device that produced it.
 - *RULE-003:* Application state lives in one struct owned by `app`. Slint properties are written from that state; never read a Slint property back as the source of truth.
-- *RULE-004:* `app`, `library` and the action mapping in `input` must not import Slint, libmpv, gilrs or OpenGL types. They reach the outside world through small traits (for example a `Player` trait) that the outer modules implement.
+- *RULE-004:* `app`, `library`, `tracks` and the action mapping in `input` must not import Slint, libmpv, gilrs or OpenGL types. They reach the outside world through small traits (for example a `Player` trait) that the outer modules implement.
 - *RULE-005:* `.slint` files hold layout and presentation only. A Slint callback forwards an action to Rust and does nothing else.
 - *RULE-006:* `unsafe` code and raw mpv or OpenGL FFI appear only in `video` and `player`. One exception: `platform` may call `env::set_var` for the Gamescope Wayland switch (`rules/platform.md`, RULE-004), run as the first statement of `main`, before any thread exists.
 
@@ -102,7 +103,7 @@ let current = window.get_current(); // the UI is not the owner
 
 ## Quality Gates
 
-- *Automated checks:* `cargo clippy --all-targets -- -D warnings`. `rg -n "slint|libmpv2|gilrs" src/app* src/library*` returns nothing.
+- *Automated checks:* `cargo clippy --all-targets -- -D warnings`. `rg -n "slint|libmpv2|gilrs" src/app* src/library* src/tracks*` returns nothing.
 - *Code review focus:* behaviour keyed on input devices; state read back from Slint; `unsafe` outside `video` and `player`.
 - *Testing requirements:* every `Action` has a test through `App::handle` (see `rules/testing.md`).
 
@@ -123,7 +124,7 @@ let current = window.get_current(); // the UI is not the owner
 
 *Critical Rules:*
 - Must keep one concern per module, with `main.rs` only wiring them
-- Must not import Slint, libmpv, gilrs or OpenGL in `app` or `library`
+- Must not import Slint, libmpv, gilrs or OpenGL in `app`, `library` or `tracks`
 - Must keep `unsafe` and FFI inside `video` and `player`
 
 *Quick Decision Guide:*
