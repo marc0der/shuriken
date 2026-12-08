@@ -17,7 +17,8 @@ those, whatever the file marks as default, choosing the cleanest of each when th
 Every other file plays its default tracks, as before.
 
 This replaces FR-10 of `specs/001-steel-thread.md` ("Use the audio and subtitle tracks the file
-marks as default").
+marks as default"). It also amends 001's decision "mpv calls on the UI thread": the UI thread may
+make any mpv call that never waits for the mpv core, not only the calls that decision lists.
 
 ## Scope
 

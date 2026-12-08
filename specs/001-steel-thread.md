@@ -167,7 +167,7 @@ Planning settled these open points. Each one states the assumption it rests on.
   thread, and it must never wait for the mpv core (libmpv `render.h`, section Threading). It calls only
   the functions that `render.h` marks safe on a render thread: asynchronous commands,
   `mpv_observe_property` and `mpv_wait_event` with a zero timeout. Playback values come from observed
-  properties, never from `mpv_get_property`.
+  properties, never from `mpv_get_property`. Amended by `specs/002-track-selection.md`.
 - **Failed commands.** A player command that mpv rejects, such as a seek while the file still loads,
   writes an `error` line, and playback continues. Only a file that fails to load or play returns to the
   list with an error message. Assumption: mpv reports a failed command with `MPV_ERROR_COMMAND` and a
