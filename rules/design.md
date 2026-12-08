@@ -14,7 +14,7 @@ content.
 
 1. *Content is the colour:* the interface is monochrome; colour comes from series tiles today and artwork later.
 2. *One focus look:* the focused thing lifts, scales and turns white (or gains a white ring), the same way everywhere.
-3. *Sized from the window:* every size scales with the window's height, so 1280×800, 1920×1080 and 1920×1200 all match the reference.
+3. *Sized from the window:* every size scales with the window's height, so 1280×800 (Steam Deck), 1920×1080 (ROG Ally, 1080p TV) and 1920×1200 (Legion Go 2) all match the reference.
 4. *Only what Slint draws well:* the design uses solid fills, rounded rectangles, drop shadows and scale, all of which femtovg renders cheaply.
 
 ## Rules
@@ -112,7 +112,7 @@ Rectangle {
   ```
 
 - *Code review focus:* literals outside `theme.slint`; a focus look that differs from RULE-003; blur, gradients or images over video; text that can overflow.
-- *Testing requirements:* the look is checked on a device at 1280×800, 1920×1080 and 1920×1200 against `docs/design/`. Display data prepared by the core (labels, tint index, episode numbers) is unit-tested like any other core logic.
+- *Testing requirements:* the look is checked against `docs/design/` on the Legion Go 2 at 1920×1200, and at 1280×800 and 1920×1080 on a device with that screen or in Gamescope at that output size (for example `gamescope -W 1280 -H 800`). Display data prepared by the core (labels, tint index, episode numbers) is unit-tested like any other core logic.
 
 ## Related Rules
 

@@ -36,7 +36,7 @@ How Shuriken's interface behaves for gamepad, touch and keyboard users on handhe
 - *RULE-003:* In the list, exactly one row has visible focus, and moving the focus scrolls it into view.
 - *RULE-004:* The info panel is hidden when playback starts; Y or a tap on the video toggles it.
 - *RULE-005:* The on-screen Back button shows only while playback is paused.
-- *RULE-006:* Layout follows the window's size. Never hard-code a screen size or aspect ratio; the UI must read correctly at 1280×800, 1920×1200 and 1920×1080.
+- *RULE-006:* Layout follows the window's size. Never hard-code a screen size or aspect ratio; the UI must read correctly at 1280×800 (Steam Deck), 1920×1080 (ROG Ally, 1080p TV) and 1920×1200 (Legion Go 2).
 
 ### Should Have (Important)
 
@@ -85,7 +85,7 @@ Rectangle { x: 1116px; } // breaks on any screen except one
 ## Quality Gates
 
 - *Code review focus:* hard-coded positions or sizes; actions missing a gamepad path; the info panel or Back button visible when it should not be.
-- *Testing requirements:* action mapping and panel and button visibility are tested through `App::handle` (see `rules/testing.md`); look and feel are checked on a device at 1280×800 and 1920×1200.
+- *Testing requirements:* action mapping and panel and button visibility are tested through `App::handle` (see `rules/testing.md`); look and feel are checked on the Legion Go 2 at 1920×1200, and at 1280×800 and 1920×1080 on a device with that screen or in Gamescope at that output size (for example `gamescope -W 1280 -H 800`).
 
 ## Related Rules
 
