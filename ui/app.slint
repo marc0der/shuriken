@@ -1,3 +1,5 @@
+import { Theme } from "theme.slint";
+
 export struct RowData {
     name: string,
     folder: string,
@@ -28,13 +30,22 @@ export component AppWindow inherits Window {
         root.page-rows-changed(root.page-rows);
     }
 
+    // rules/design.md, RULE-002: the theme scales from the window's height.
+    init => {
+        Theme.window-height = root.height;
+    }
+    changed height => {
+        Theme.window-height = root.height;
+    }
+
     property <length> primary-font-size: max(24px, root.height * 0.03);
     property <length> secondary-font-size: max(16px, root.height * 0.02);
     property <length> side-padding: max(16px, root.width * 0.02);
     property <length> banner-height: root.error-text != "" ? root.row-height : 0px;
 
     title: "Shuriken";
-    background: black;
+    background: Theme.background;
+    default-font-family: Theme.font-family;
     forward-focus: keys;
 
     // First child, so it sits under every touch area and never takes their presses.
