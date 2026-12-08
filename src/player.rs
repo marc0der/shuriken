@@ -10,7 +10,7 @@ use libmpv2::{Format, Mpv};
 
 use crate::app::Command;
 use crate::diag::PlaybackStats;
-use crate::tracks::{self, TrackProps};
+use crate::tracks::{self, Choice, Rule, TrackProps, TracksPlaying};
 
 const DEFAULT_HWDEC: &str = "auto-safe";
 const VIDEO_OUTPUT: &str = "libmpv";
@@ -57,6 +57,8 @@ pub enum PlayerEvent {
     CommandFailed(String),
     /// The file shows its first frame.
     Started,
+    /// The tracks the loaded file plays, and the rule that chose them.
+    Tracks(TracksPlaying),
 }
 
 /// The process's single mpv instance (`rules/platform.md`, RULE-007).
@@ -66,6 +68,7 @@ pub struct Player {
     playback: Playback,
     track_jobs: Sender<TrackJob>,
     track_replies: Receiver<TrackReply>,
+    tracks: Option<TracksPlaying>,
 }
 
 /// Work for the `tracks` thread, which may wait for the mpv core (`rules/platform.md`, RULE-001).
@@ -73,6 +76,8 @@ pub struct Player {
 enum TrackJob {
     /// Choose the tracks of the opened file, then continue the `on_preloaded` hook with this id.
     Choose(u64),
+    /// Describe the tracks the loaded file plays, under the rule of the last `Choose`.
+    Describe,
 }
 
 /// What the `tracks` thread hands back to the UI thread.
@@ -80,12 +85,15 @@ enum TrackJob {
 enum TrackReply {
     /// mpv rejected a track selection, with the `PlayerError::Command` text.
     Rejected(String),
+    /// The tracks the loaded file plays.
+    Playing(TracksPlaying),
 }
 
 impl From<TrackReply> for PlayerEvent {
     fn from(reply: TrackReply) -> Self {
         match reply {
             TrackReply::Rejected(reason) => PlayerEvent::CommandFailed(reason),
+            TrackReply::Playing(playing) => PlayerEvent::Tracks(playing),
         }
     }
 }
@@ -171,6 +179,7 @@ impl Player {
             playback: Playback::default(),
             track_jobs,
             track_replies,
+            tracks: None,
         })
     }
 
@@ -210,8 +219,16 @@ impl Player {
         &self.playback.stats
     }
 
+    /// The tracks the loaded file plays, `None` until mpv has loaded a file since the last
+    /// `Command::Play` or `Command::Stop`.
+    #[must_use]
+    pub fn tracks(&self) -> Option<&TracksPlaying> {
+        self.tracks.as_ref()
+    }
+
     /// Queues the mpv commands for `command` without waiting for mpv (`rules/platform.md`, RULE-001).
     /// After a queued `Command::Play`, the next playback restart is reported as `PlayerEvent::Started`.
+    /// A queued `Command::Play` or `Command::Stop` clears the playing tracks.
     ///
     /// # Errors
     ///
@@ -224,11 +241,14 @@ impl Player {
         if matches!(command, Command::Play(_)) {
             self.playback.awaiting_start = true;
         }
+        if matches!(command, Command::Play(_) | Command::Stop) {
+            self.tracks = None;
+        }
         Ok(())
     }
 
     /// Takes every event mpv has queued, without waiting for more (`rules/platform.md`, RULE-008),
-    /// hands track work to the `tracks` thread and takes its replies.
+    /// hands track work to the `tracks` thread and takes its replies, keeping the playing tracks.
     #[must_use]
     pub fn poll(&mut self) -> Vec<PlayerEvent> {
         let mpv = self.mpv;
@@ -239,7 +259,12 @@ impl Player {
             }
             events.extend(self.playback.on_event(event));
         }
-        events.extend(self.track_replies.try_iter().map(PlayerEvent::from));
+        for reply in self.track_replies.try_iter() {
+            if let TrackReply::Playing(playing) = &reply {
+                self.tracks = Some(playing.clone());
+            }
+            events.push(PlayerEvent::from(reply));
+        }
         events
     }
 
@@ -287,8 +312,9 @@ fn spawn_tracks_thread(
     std::thread::Builder::new()
         .name("tracks".to_owned())
         .spawn(move || {
+            let mut rule = Rule::Defaults;
             for job in jobs {
-                for reply in run_track_job(mpv, job) {
+                for reply in run_track_job(mpv, &mut rule, job) {
                     if replies.send(reply).is_err() {
                         return;
                     }
@@ -300,10 +326,12 @@ fn spawn_tracks_thread(
 }
 
 /// Runs `job` with calls that wait for the mpv core, so only the `tracks` thread calls it.
-fn run_track_job(mpv: &'static Mpv, job: TrackJob) -> Vec<TrackReply> {
+/// `rule` keeps the rule of the last `Choose` for the next `Describe`.
+fn run_track_job(mpv: &'static Mpv, rule: &mut Rule, job: TrackJob) -> Vec<TrackReply> {
     match job {
         TrackJob::Choose(hook_id) => {
             let choice = tracks::choose(&tracks::read_track_list(&MpvTrackProps(mpv)));
+            *rule = rule_of(choice);
             let mut replies = set_properties(mpv, &tracks::selection(&choice));
             // SAFETY: the handle lives for the whole process and registered the hook, and each
             // `Choose` carries the id of one `on_preloaded` event, continued only here.
@@ -313,6 +341,17 @@ fn run_track_job(mpv: &'static Mpv, job: TrackJob) -> Vec<TrackReply> {
             }
             replies
         }
+        TrackJob::Describe => vec![TrackReply::Playing(tracks::read_playing(
+            &MpvTrackProps(mpv),
+            *rule,
+        ))],
+    }
+}
+
+fn rule_of(choice: Choice) -> Rule {
+    match choice {
+        Choice::Japanese { .. } => Rule::Japanese,
+        Choice::Defaults => Rule::Defaults,
     }
 }
 
@@ -335,10 +374,13 @@ fn rejected(command: &str, reason: String) -> TrackReply {
     TrackReply::Rejected(error.to_string())
 }
 
-/// The track work an mpv event asks for: `Choose` for the `on_preloaded` hook.
+/// The track work an mpv event asks for: `Choose` for the `on_preloaded` hook, `Describe` for
+/// `file-loaded`.
 fn track_job(event: &Event<'_>) -> Option<TrackJob> {
-    let Event::Deprecated(raw) = event else {
-        return None;
+    let raw = match event {
+        Event::FileLoaded => return Some(TrackJob::Describe),
+        Event::Deprecated(raw) => raw,
+        _ => return None,
     };
     if raw.event_id != libmpv2_sys::mpv_event_id_MPV_EVENT_HOOK
         || raw.reply_userdata != PRELOADED_HOOK
@@ -973,6 +1015,96 @@ mod tests {
     }
 
     #[test]
+    fn file_loaded_event_gives_describe() {
+        assert_eq!(track_job(&Event::FileLoaded), Some(TrackJob::Describe));
+    }
+
+    #[test]
+    fn choose_keeps_the_rule_of_its_choice() {
+        let player = test_player();
+        let mut rule = Rule::Japanese;
+        let unknown_hook = 7;
+        let _ = run_track_job(player.mpv, &mut rule, TrackJob::Choose(unknown_hook));
+        assert_eq!(rule, Rule::Defaults);
+    }
+
+    #[test]
+    fn describe_gives_the_kept_rule_and_the_playing_tracks() {
+        let player = test_player();
+        let mut rule = Rule::Japanese;
+        assert_eq!(
+            run_track_job(player.mpv, &mut rule, TrackJob::Describe),
+            vec![TrackReply::Playing(TracksPlaying {
+                rule: Rule::Japanese,
+                audio: None,
+                sub: None,
+            })]
+        );
+    }
+
+    #[test]
+    fn rule_of_gives_the_rule_of_each_choice() {
+        assert_eq!(
+            rule_of(Choice::Japanese { audio: 1, sub: 2 }),
+            Rule::Japanese
+        );
+        assert_eq!(rule_of(Choice::Defaults), Rule::Defaults);
+    }
+
+    fn playing_japanese() -> TracksPlaying {
+        TracksPlaying {
+            rule: Rule::Japanese,
+            audio: None,
+            sub: None,
+        }
+    }
+
+    fn polled_playing_reply() -> (Player, Vec<PlayerEvent>) {
+        let mut player = test_player();
+        let (replies, track_replies) = mpsc::channel();
+        player.track_replies = track_replies;
+        replies
+            .send(TrackReply::Playing(playing_japanese()))
+            .unwrap();
+        let events = player.poll();
+        (player, events)
+    }
+
+    fn player_with_tracks() -> Player {
+        polled_playing_reply().0
+    }
+
+    #[test]
+    fn poll_reports_and_keeps_the_playing_tracks() {
+        let (player, events) = polled_playing_reply();
+        assert!(events.contains(&PlayerEvent::Tracks(playing_japanese())));
+        assert_eq!(player.tracks(), Some(&playing_japanese()));
+    }
+
+    #[test]
+    fn play_clears_the_tracks() {
+        let mut player = player_with_tracks();
+        player
+            .apply(&Command::Play("/no/such/file.mkv".into()))
+            .unwrap();
+        assert_eq!(player.tracks(), None);
+    }
+
+    #[test]
+    fn stop_clears_the_tracks() {
+        let mut player = player_with_tracks();
+        player.apply(&Command::Stop).unwrap();
+        assert_eq!(player.tracks(), None);
+    }
+
+    #[test]
+    fn pause_keeps_the_tracks() {
+        let mut player = player_with_tracks();
+        player.apply(&Command::Pause(true)).unwrap();
+        assert_eq!(player.tracks(), Some(&playing_japanese()));
+    }
+
+    #[test]
     fn mpv_track_props_read_the_track_list_count() {
         let player = test_player();
         assert_eq!(MpvTrackProps(player.mpv).int("track-list/count"), Some(0));
@@ -1056,6 +1188,36 @@ mod tests {
             libmpv2_sys::mpv_event_id_MPV_EVENT_PLAYBACK_RESTART,
         );
         assert_eq!(player.mpv.get_property::<String>("aid").unwrap(), "1");
+    }
+
+    #[test]
+    fn tracks_thread_describes_the_audio_of_a_loaded_file() {
+        let mut player = test_player();
+        player.mpv.set_property("ao", "null").unwrap();
+        player
+            .apply(&Command::Play("av://lavfi:anullsrc".into()))
+            .unwrap();
+        let hook = next_event_of(&player, libmpv2_sys::mpv_event_id_MPV_EVENT_HOOK);
+        player.send_track_job(track_job(&Event::Deprecated(hook)).unwrap());
+        next_event_of(&player, libmpv2_sys::mpv_event_id_MPV_EVENT_FILE_LOADED);
+        player.send_track_job(TrackJob::Describe);
+        let playing = (0..100)
+            .find_map(|_| {
+                match player
+                    .track_replies
+                    .recv_timeout(std::time::Duration::from_secs(1))
+                {
+                    Ok(TrackReply::Playing(playing)) => Some(playing),
+                    _ => None,
+                }
+            })
+            .unwrap();
+        assert_eq!(playing.rule, Rule::Defaults);
+        assert_eq!(
+            playing.audio.map(|track| (track.kind, track.id)),
+            Some((tracks::TrackKind::Audio, 1))
+        );
+        assert_eq!(playing.sub, None);
     }
 
     #[test]
