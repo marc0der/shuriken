@@ -173,7 +173,7 @@ fn is_video(path: &Path) -> bool {
 
 /// Orders paths folder by folder, comparing each pair of components with `natural_cmp`.
 #[must_use]
-fn compare_paths(a: &Path, b: &Path) -> Ordering {
+pub(crate) fn compare_paths(a: &Path, b: &Path) -> Ordering {
     let mut a = a.components();
     let mut b = b.components();
     loop {
@@ -199,7 +199,7 @@ fn natural_cmp(a: &str, b: &str) -> Ordering {
     natural_cmp_ignoring_case(a, b).then_with(|| a.cmp(b))
 }
 
-fn natural_cmp_ignoring_case(a: &str, b: &str) -> Ordering {
+pub(crate) fn natural_cmp_ignoring_case(a: &str, b: &str) -> Ordering {
     let mut a = a.chars().peekable();
     let mut b = b.chars().peekable();
     loop {
