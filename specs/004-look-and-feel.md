@@ -16,8 +16,8 @@ Shuriken gets its real interface: a dark, Apple TV-like browse screen where you 
 season and an episode on one screen, and a matching on-screen display during playback. The flat
 file list of 001 becomes a library grouped into series and seasons, worked out from folders.
 
-The look follows `rules/design.md` and the tokens in `ui/theme.slint`. The owner's mockups are the
-visual reference; this spec is complete without them.
+The look follows `rules/design.md` and the tokens in `ui/theme.slint`. The mockups in
+`docs/design/` show each screen; where a picture and this spec disagree, this spec wins.
 
 This replaces FR-4 to FR-7, FR-12 and FR-13 of `specs/001-steel-thread.md`, its Controls by screen
 table, and its out-of-scope item "series grouping or episode parsing". It restyles, but does not
@@ -170,7 +170,8 @@ Made in the same change as the implementation:
 
 **On a device** (verified by the owner)
 
-- The browse screen and OSD match the mockups at 1280×800, 1920×1080 and 1920×1200.
+- The browse screen and OSD match `docs/design/` at 1280×800, and keep the same proportions at
+  1920×1080 and 1920×1200.
 - The user flow works end to end with a gamepad, a keyboard and touch.
 - NFR-1 and NFR-2 hold in the session report.
 
