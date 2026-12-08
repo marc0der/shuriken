@@ -3,7 +3,7 @@ id: "005"
 title: "Playback Overlays"
 status: draft
 created: 2026-12-08
-amends: ["001"]
+amends: ["001", "002"]
 ---
 
 # 005: Playback Overlays
@@ -87,8 +87,8 @@ Made in the same change as the implementation:
 
 - **`specs/001-steel-thread.md`:** note on FR-11 and FR-15 that `specs/005-playback-overlays.md`
   sets their look.
-- **`rules/diagnostics.md`:** if the panel's text builder becomes a row builder, say so where it
-  describes the info panel.
+- **`specs/002-track-selection.md`:** note on FR-11 that `specs/005-playback-overlays.md` sets the
+  look of the Audio and Subtitles rows.
 - **`rules/design.md`:** narrow the `ui/app.slint` waiver to the browse screen, or remove it if
   `specs/004-browse-screen.md` is already implemented.
 
