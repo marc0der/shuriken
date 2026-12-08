@@ -1365,6 +1365,18 @@ mod tests {
         };
         assert_eq!(panel_line(&playing, "Audio"), "EAC3 · 5.1");
         assert_eq!(panel_line(&playing, "Subtitles"), "fre");
+
+        let playing = TracksPlaying {
+            rule: Rule::Defaults,
+            audio: Some(playing_track(1, TrackKind::Audio, "jpn")),
+            sub: Some(Track {
+                lang: None,
+                title: Some("Full Subtitles".to_owned()),
+                ..playing_track(2, TrackKind::Sub, "eng")
+            }),
+        };
+        assert_eq!(panel_line(&playing, "Audio"), "Japanese");
+        assert_eq!(panel_line(&playing, "Subtitles"), "Full Subtitles");
     }
 
     #[test]
