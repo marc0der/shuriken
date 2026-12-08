@@ -101,7 +101,16 @@ impl From<TrackReply> for PlayerEvent {
     }
 }
 
-/// Reads track properties from mpv with synchronous calls, so only the `tracks` thread uses it.
+/// The mpv calls of a `TrackJob`, each of which waits for the mpv core.
+trait TrackMpv: TrackProps {
+    /// Sets property `name` to `value`, or gives mpv's reason for rejecting it.
+    fn set(&self, name: &str, value: &str) -> Result<(), String>;
+
+    /// Continues the hook with `id`, or gives mpv's reason for rejecting it.
+    fn continue_hook(&self, id: u64) -> Result<(), String>;
+}
+
+/// Calls mpv synchronously for the track jobs, so only the `tracks` thread uses it.
 struct MpvTrackProps(&'static Mpv);
 
 impl TrackProps for MpvTrackProps {
@@ -127,6 +136,24 @@ impl TrackProps for MpvTrackProps {
             )
         };
         (result >= 0).then_some(value != 0)
+    }
+}
+
+impl TrackMpv for MpvTrackProps {
+    fn set(&self, name: &str, value: &str) -> Result<(), String> {
+        self.0
+            .set_property(name, value)
+            .map_err(|error| describe(&error))
+    }
+
+    fn continue_hook(&self, id: u64) -> Result<(), String> {
+        // SAFETY: the handle lives for the whole process and registered the hook, and each
+        // `Choose` carries the id of one `on_preloaded` event, continued only here.
+        let result = unsafe { libmpv2_sys::mpv_hook_continue(self.0.ctx.as_ptr(), id) };
+        if result < 0 {
+            return Err(mpv_error_text(result));
+        }
+        Ok(())
     }
 }
 
@@ -187,7 +214,7 @@ impl Player {
         }
         // rules/rust.md, RULE-104: mpv lives for the whole process, and the render context borrows it.
         let mpv: &'static Mpv = Box::leak(Box::new(mpv));
-        let (track_jobs, track_replies) = match spawn_tracks_thread(mpv) {
+        let (track_jobs, track_replies) = match spawn_tracks_thread(MpvTrackProps(mpv)) {
             Ok(channels) => channels,
             Err(error) => {
                 // SAFETY: the `tracks` thread did not start and no `Player` exists, so no other
@@ -344,7 +371,7 @@ impl Player {
 
 /// Starts the `tracks` thread, which runs each `TrackJob` until the `Player` drops its sender.
 fn spawn_tracks_thread(
-    mpv: &'static Mpv,
+    mpv: impl TrackMpv + Send + 'static,
 ) -> Result<(Sender<TrackJob>, Receiver<TrackReply>), PlayerError> {
     let (job_sender, jobs) = mpsc::channel();
     let (replies, reply_receiver) = mpsc::channel();
@@ -353,7 +380,7 @@ fn spawn_tracks_thread(
         .spawn(move || {
             let mut rule = Rule::Defaults;
             for job in jobs {
-                for reply in run_track_job(mpv, &mut rule, job) {
+                for reply in run_track_job(&mpv, &mut rule, job) {
                     if replies.send(reply).is_err() {
                         return;
                     }
@@ -366,24 +393,20 @@ fn spawn_tracks_thread(
 
 /// Runs `job` with calls that wait for the mpv core, so only the `tracks` thread calls it.
 /// `rule` keeps the rule of the last `Choose` for the next `Describe`.
-fn run_track_job(mpv: &'static Mpv, rule: &mut Rule, job: TrackJob) -> Vec<TrackReply> {
+fn run_track_job(mpv: &impl TrackMpv, rule: &mut Rule, job: TrackJob) -> Vec<TrackReply> {
     match job {
         TrackJob::Choose(hook_id) => {
-            let choice = tracks::choose(&tracks::read_track_list(&MpvTrackProps(mpv)));
+            let choice = tracks::choose(&tracks::read_track_list(mpv));
             *rule = rule_of(choice);
             let mut replies = set_properties(mpv, &tracks::selection(&choice));
-            // SAFETY: the handle lives for the whole process and registered the hook, and each
-            // `Choose` carries the id of one `on_preloaded` event, continued only here.
-            let result = unsafe { libmpv2_sys::mpv_hook_continue(mpv.ctx.as_ptr(), hook_id) };
-            if result < 0 {
-                replies.push(rejected("continue on_preloaded", mpv_error_text(result)));
+            if let Err(reason) = mpv.continue_hook(hook_id) {
+                replies.push(rejected("continue on_preloaded", reason));
             }
             replies
         }
-        TrackJob::Describe(load) => vec![TrackReply::Playing(
-            load,
-            tracks::read_playing(&MpvTrackProps(mpv), *rule),
-        )],
+        TrackJob::Describe(load) => {
+            vec![TrackReply::Playing(load, tracks::read_playing(mpv, *rule))]
+        }
     }
 }
 
@@ -395,12 +418,12 @@ fn rule_of(choice: Choice) -> Rule {
 }
 
 /// Sets each property, giving a `TrackReply::Rejected` for each one mpv rejects.
-fn set_properties(mpv: &Mpv, pairs: &[(&str, String)]) -> Vec<TrackReply> {
+fn set_properties(mpv: &impl TrackMpv, pairs: &[(&str, String)]) -> Vec<TrackReply> {
     pairs
         .iter()
         .filter_map(|(name, value)| {
-            let error = mpv.set_property(name, value.as_str()).err()?;
-            Some(rejected(&format!("set {name} {value}"), describe(&error)))
+            let reason = mpv.set(name, value).err()?;
+            Some(rejected(&format!("set {name} {value}"), reason))
         })
         .collect()
 }
@@ -1103,7 +1126,11 @@ mod tests {
         let player = test_player();
         let mut rule = Rule::Japanese;
         let unknown_hook = 7;
-        let _ = run_track_job(player.mpv, &mut rule, TrackJob::Choose(unknown_hook));
+        let _ = run_track_job(
+            &MpvTrackProps(player.mpv),
+            &mut rule,
+            TrackJob::Choose(unknown_hook),
+        );
         assert_eq!(rule, Rule::Defaults);
     }
 
@@ -1112,7 +1139,7 @@ mod tests {
         let player = test_player();
         let mut rule = Rule::Japanese;
         assert_eq!(
-            run_track_job(player.mpv, &mut rule, TrackJob::Describe(3)),
+            run_track_job(&MpvTrackProps(player.mpv), &mut rule, TrackJob::Describe(3)),
             vec![TrackReply::Playing(
                 3,
                 TracksPlaying {
@@ -1229,14 +1256,17 @@ mod tests {
     #[test]
     fn set_properties_accepts_the_defaults_selection() {
         let player = test_player();
-        let replies = set_properties(player.mpv, &tracks::selection(&tracks::Choice::Defaults));
+        let replies = set_properties(
+            &MpvTrackProps(player.mpv),
+            &tracks::selection(&tracks::Choice::Defaults),
+        );
         assert_eq!(replies, Vec::new());
     }
 
     #[test]
     fn set_properties_rejects_a_bad_value_with_the_command_text() {
         let player = test_player();
-        let replies = set_properties(player.mpv, &[("aid", "bogus".to_owned())]);
+        let replies = set_properties(&MpvTrackProps(player.mpv), &[("aid", "bogus".to_owned())]);
         assert_eq!(
             replies,
             vec![TrackReply::Rejected(format!(
