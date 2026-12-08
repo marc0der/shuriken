@@ -61,6 +61,34 @@ pub fn read_track_list(props: &impl TrackProps) -> Vec<Track> {
         .collect()
 }
 
+/// The rule a file plays by and the tracks mpv actually plays, `None` for a kind that does not
+/// play.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TracksPlaying {
+    pub rule: Rule,
+    pub audio: Option<Track>,
+    pub sub: Option<Track>,
+}
+
+/// Reads the playing tracks from `current-tracks`.
+#[must_use]
+pub fn read_playing(props: &impl TrackProps, rule: Rule) -> TracksPlaying {
+    TracksPlaying {
+        rule,
+        audio: read_track(props, "current-tracks/audio"),
+        sub: read_track(props, "current-tracks/sub"),
+    }
+}
+
+/// The `aid` and `sid` values that play `choice`; `auto` lets mpv pick the file's defaults.
+#[must_use]
+pub fn selection(choice: &Choice) -> [(&'static str, String); 2] {
+    match choice {
+        Choice::Japanese { audio, sub } => [("aid", audio.to_string()), ("sid", sub.to_string())],
+        Choice::Defaults => [("aid", "auto".to_owned()), ("sid", "auto".to_owned())],
+    }
+}
+
 /// Reads the track whose properties sit under `prefix`, or `None` for a video track or a track
 /// without an id.
 fn read_track(props: &impl TrackProps, prefix: &str) -> Option<Track> {
@@ -376,6 +404,70 @@ mod tests {
             ("track-list/0/id", Prop::Int(1)),
         ]);
         assert!(read_track_list(&props).is_empty());
+    }
+
+    #[test]
+    fn read_playing_gives_the_playing_audio_and_sub() {
+        let props = props(vec![
+            ("current-tracks/audio/type", Prop::Text("audio")),
+            ("current-tracks/audio/id", Prop::Int(2)),
+            ("current-tracks/audio/lang", Prop::Text("jpn")),
+            ("current-tracks/sub/type", Prop::Text("sub")),
+            ("current-tracks/sub/id", Prop::Int(3)),
+            ("current-tracks/sub/lang", Prop::Text("eng")),
+        ]);
+        let expected = TracksPlaying {
+            rule: Rule::Japanese,
+            audio: Some(japanese_audio(2)),
+            sub: Some(english_sub(3)),
+        };
+        assert_eq!(read_playing(&props, Rule::Japanese), expected);
+    }
+
+    #[test]
+    fn read_playing_gives_no_sub_when_none_plays() {
+        let props = props(vec![
+            ("current-tracks/audio/type", Prop::Text("audio")),
+            ("current-tracks/audio/id", Prop::Int(1)),
+        ]);
+        let playing = read_playing(&props, Rule::Defaults);
+        assert_eq!(playing.audio, Some(track(1, TrackKind::Audio, None)));
+        assert_eq!(playing.sub, None);
+    }
+
+    #[test]
+    fn read_playing_gives_no_audio_when_none_plays() {
+        let props = props(vec![
+            ("current-tracks/sub/type", Prop::Text("sub")),
+            ("current-tracks/sub/id", Prop::Int(1)),
+        ]);
+        let playing = read_playing(&props, Rule::Defaults);
+        assert_eq!(playing.audio, None);
+        assert_eq!(playing.sub, Some(track(1, TrackKind::Sub, None)));
+    }
+
+    #[test]
+    fn read_playing_keeps_the_given_rule() {
+        let props = props(vec![]);
+        assert_eq!(read_playing(&props, Rule::Japanese).rule, Rule::Japanese);
+        assert_eq!(read_playing(&props, Rule::Defaults).rule, Rule::Defaults);
+    }
+
+    #[test]
+    fn japanese_selection_sets_aid_and_sid_to_the_chosen_ids() {
+        let choice = Choice::Japanese { audio: 2, sub: 5 };
+        assert_eq!(
+            selection(&choice),
+            [("aid", "2".to_owned()), ("sid", "5".to_owned())]
+        );
+    }
+
+    #[test]
+    fn defaults_selection_sets_aid_and_sid_to_auto() {
+        assert_eq!(
+            selection(&Choice::Defaults),
+            [("aid", "auto".to_owned()), ("sid", "auto".to_owned())]
+        );
     }
 
     fn track(id: i64, kind: TrackKind, lang: Option<&str>) -> Track {
