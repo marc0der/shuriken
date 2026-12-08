@@ -94,20 +94,27 @@ fn list_folder(folder: &Path) -> io::Result<Vec<PathBuf>> {
         .collect()
 }
 
-/// Walks `root` and its subfolders, following links and skipping hidden names, listing each
-/// folder with `read_dir`. A folder that `read_dir` fails on, and a child whose metadata cannot be
-/// read, are recorded and skipped. A child that no longer exists is skipped without a record.
+/// Walks `root` and its subfolders in natural order, following links and skipping hidden names,
+/// listing each folder with `read_dir`. A folder inside `root` is scanned only at its real
+/// location; a folder outside it only through the first link to reach it. A folder that
+/// `read_dir` fails on, and a child whose metadata cannot be read, are recorded and skipped. A
+/// child that no longer exists is skipped without a record.
 #[must_use]
 fn scan_with<F>(root: &Path, mut read_dir: F) -> Scan
 where
     F: FnMut(&Path) -> io::Result<Vec<PathBuf>>,
 {
     let mut scan = Scan::default();
+    let real_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut visited = HashSet::new();
     let mut folders = vec![root.to_path_buf()];
     while let Some(folder) = folders.pop() {
         let real_folder = fs::canonicalize(&folder).unwrap_or_else(|_| folder.clone());
-        if !visited.insert(real_folder) {
+        if let Ok(below_root) = real_folder.strip_prefix(&real_root) {
+            if folder != root.join(below_root) {
+                continue;
+            }
+        } else if !visited.insert(real_folder) {
             continue;
         }
         let children = match read_dir(&folder) {
@@ -120,7 +127,13 @@ where
                 continue;
             }
         };
-        for child in children.into_iter().filter(|child| !is_hidden(child)) {
+        let mut children: Vec<PathBuf> = children
+            .into_iter()
+            .filter(|child| !is_hidden(child))
+            .collect();
+        children.sort_by(|a, b| compare_paths(a, b));
+        let mut child_folders = Vec::new();
+        for child in children {
             let metadata = match fs::metadata(&child) {
                 Ok(metadata) => metadata,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
@@ -133,11 +146,12 @@ where
                 }
             };
             if metadata.is_dir() {
-                folders.push(child);
+                child_folders.push(child);
             } else if metadata.is_file() && is_video(&child) {
                 scan.videos.push(Video::new(root, child, metadata.len()));
             }
         }
+        folders.extend(child_folders.into_iter().rev());
     }
     scan.videos.sort_by(|a, b| compare_paths(&a.path, &b.path));
     scan
@@ -592,6 +606,64 @@ mod tests {
             [PathBuf::from("Show/Episode.mkv")],
         );
         assert!(scan.errors.is_empty());
+    }
+
+    #[test]
+    fn link_inside_keeps_real_path() {
+        let root = tempfile::tempdir().unwrap();
+        create_file(&root.path().join("Show/Episode.mkv"), 0);
+        std::os::unix::fs::symlink(root.path().join("Show"), root.path().join("Alias")).unwrap();
+
+        let scan = scan(root.path());
+
+        assert_eq!(
+            video_paths(&scan, root.path()),
+            [PathBuf::from("Show/Episode.mkv")],
+        );
+    }
+
+    fn scan_root_listed_as(root: &Path, names: [&str; 2]) -> Scan {
+        scan_with(root, |folder| {
+            if folder == root {
+                Ok(names.map(|name| folder.join(name)).to_vec())
+            } else {
+                list_folder(folder)
+            }
+        })
+    }
+
+    fn link_twice_to_one_outside_folder(root: &Path, outside: &Path) {
+        create_file(&outside.join("Movie.mkv"), 0);
+        std::os::unix::fs::symlink(outside, root.join("A")).unwrap();
+        std::os::unix::fs::symlink(outside, root.join("B")).unwrap();
+    }
+
+    #[test]
+    fn first_link_wins() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        link_twice_to_one_outside_folder(root.path(), outside.path());
+
+        let scan = scan_root_listed_as(root.path(), ["A", "B"]);
+
+        assert_eq!(
+            video_paths(&scan, root.path()),
+            [PathBuf::from("A/Movie.mkv")]
+        );
+    }
+
+    #[test]
+    fn scan_ignores_read_dir_order() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        link_twice_to_one_outside_folder(root.path(), outside.path());
+
+        let scan = scan_root_listed_as(root.path(), ["B", "A"]);
+
+        assert_eq!(
+            video_paths(&scan, root.path()),
+            [PathBuf::from("A/Movie.mkv")]
+        );
     }
 
     #[test]
