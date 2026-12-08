@@ -20,6 +20,41 @@ pub struct Shows {
     pub series: Vec<Series>,
 }
 
+/// Where an episode sits: indexes into `Shows::series`, `Series::seasons` and `Season::episodes`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EpisodeAt {
+    pub series: usize,
+    pub season: usize,
+    pub episode: usize,
+}
+
+impl Shows {
+    /// The episode whose `video` is `video`, if any.
+    #[must_use]
+    pub fn locate(&self, video: usize) -> Option<EpisodeAt> {
+        self.series
+            .iter()
+            .enumerate()
+            .find_map(|(series_index, series)| {
+                series
+                    .seasons
+                    .iter()
+                    .enumerate()
+                    .find_map(|(season_index, season)| {
+                        let episode = season
+                            .episodes
+                            .iter()
+                            .position(|episode| episode.video == video)?;
+                        Some(EpisodeAt {
+                            series: series_index,
+                            season: season_index,
+                            episode,
+                        })
+                    })
+            })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Series {
     pub name: String,
@@ -572,6 +607,30 @@ mod tests {
 
         assert_eq!(shows.series[0].meta, "2 seasons · 5 episodes");
         assert_eq!(shows.series[0].short_meta, "2 seasons");
+    }
+
+    #[test]
+    fn locate_finds_the_episode_of_a_video() {
+        let shows = grouped(&[
+            "/media/Show/Season 2/a.mkv",
+            "/media/Movie.mkv",
+            "/media/Show/Season 1/b.mkv",
+            "/media/Show/Season 1/c.mkv",
+        ]);
+
+        let located: Vec<Option<EpisodeAt>> = (0..5).map(|video| shows.locate(video)).collect();
+
+        let at = |series, season, episode| {
+            Some(EpisodeAt {
+                series,
+                season,
+                episode,
+            })
+        };
+        assert_eq!(
+            located,
+            [at(1, 1, 0), at(0, 0, 0), at(1, 0, 0), at(1, 0, 1), None]
+        );
     }
 
     #[test]
