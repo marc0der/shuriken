@@ -129,13 +129,18 @@ Made in the same change as the implementation:
 - **`specs/001-steel-thread.md`:** mark FR-4 to FR-7, FR-12 and FR-13, and the list column of
   Controls by screen, as replaced by this spec.
 - **`README.md`:** in Controls, "Move through the list" becomes "Move between series, seasons and
-  episodes", "Jump a page" stays, "Play the selected file" becomes "Play the selected episode", and
-  "Back to the list" becomes "Back to the series, or out of playback". Add to What it does:
+  episodes", with the touch cell "Drag the series row or the episodes, tap a series or season";
+  "Jump a page" stays; "Play the selected file" becomes "Play the selected episode", with the touch
+  cell "Tap an episode"; and "Back to the list" becomes "Back to the series, or out of playback".
+  Add to What it does:
   "**Groups your library.** Folders become series and seasons, and episode numbers are read from
   file names, so a messy download folder looks like a tidy shelf."
-- **`rules/ui.md`:** RULE-003's "In the list, exactly one row has visible focus" becomes "On the
-  browse screen, exactly one item has visible focus", and RULE-002's rows "Move (list)" and
-  "Page (list)" become "Move (browse)" and "Page (browse)".
+- **`rules/ui.md`:** RULE-001's "scrolling and choosing in the list" becomes "scrolling and
+  choosing on the browse screen". RULE-002's rows "Move (list)" and "Page (list)" become
+  "Move (browse)" and "Page (browse)", and in its touch column "Drag the list" becomes "Drag the
+  series row or the episodes" and "Tap a file" becomes "Tap an episode". RULE-003's "In the list,
+  exactly one row has visible focus" becomes "On the browse screen, exactly one item has visible
+  focus".
 - **`rules/design.md`:** narrow the `ui/app.slint` waiver to the playback overlays, or remove it if
   `specs/005-playback-overlays.md` is already implemented.
 
