@@ -92,6 +92,7 @@ Rectangle { x: 1116px; } // breaks on any screen except one
 - rules/architecture.md - actions and the single owner of state
 - rules/testing.md - how visibility and mapping are tested
 - rules/ui-testing.md - the display profiles and how screens are checked at each
+- rules/design.md - how it looks: colour, type, shape and the focus look
 
 ---
 

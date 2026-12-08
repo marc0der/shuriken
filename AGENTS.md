@@ -49,6 +49,7 @@ The rules directory is `rules/`. Read every file there before you change anythin
 - `rules/ui.md`: controls, focus and layout
 - `rules/ui-testing.md`: the display profiles, the two layers of UI tests and how to gather
   screenshot evidence
+- `rules/design.md`: colour, type, shape, focus look and overlays, with the tokens in `ui/theme.slint`
 
 Cite a rule as `rules/<file>.md, RULE-NNN`. Must Have rules (001-099) block progress; Should
 Have (101-199) and Could Have (201-299) do not.
