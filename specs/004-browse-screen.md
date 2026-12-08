@@ -32,8 +32,7 @@ of its Controls by screen table. Playback, and the controls during playback, are
 - The focus model across the series row, the pills and the grid, with gamepad, keyboard and touch.
 - Where the focus lands after playback stops or an episode ends.
 - The scanning and empty-folder messages, and the error banner, in the new look.
-- Moving the browse screen into `ui/browse.slint`, built only from `Theme` (`rules/design.md`,
-  RULE-001).
+- Building the browse screen only from `Theme` (`rules/design.md`, RULE-001).
 
 **Out of scope**
 
@@ -78,14 +77,14 @@ focus returns to the pills or the series row, the page scrolls back.
 | FR-3 | Move | Left and Right move one item within the series row, the pills, or the current grid row. Up and Down move one row within the grid, keeping the column, or to the last card when the row below is shorter. Focus stops at the ends of every row and column, and never wraps. On the browse screen the left stick moves the focus in all four directions, as the D-pad does; during playback it still does nothing. On a diagonal, only the direction pushed farther counts. It auto-repeats as in `rules/ui.md`, RULE-102, and a change of direction starts the repeat again. Up and Down use the focused card's own column; a column left behind by moving to a shorter row's last card is not remembered. |
 | FR-4 | Between zones | Down from the series row goes to the selected pill, or to the grid when there are no pills. Down from the pills goes to the grid. Up from the grid's top row goes to the selected pill, or to the series row when there are no pills. Up from the pills goes to the selected series tile. Up from the series row and Down from the grid's last row have no effect. |
 | FR-5 | Entering the grid | Entering the grid focuses the card last focused in the selected season, or its first card if none has been focused since the season was selected. |
-| FR-6 | Page | LB / RB move one page: `tiles-per-row` tiles in the series row, or the number of fully visible grid rows in the grid, keeping the column. They have no effect on the pills. The UI sends the core the number of fully visible tiles, the number of fully visible grid rows in the layout used while the grid has focus, and `Theme.episode-columns`. It sends them at startup and whenever any of them changes, including when the error banner shows or hides. A page that would pass the first or last row stops on that row, in the same column, or on its last card when the row is shorter. |
+| FR-6 | Page | LB / RB move one page: `tiles-per-row` tiles in the series row, or the number of fully visible grid rows in the grid, keeping the column. They have no effect on the pills. Moves and pages always use the tiles, grid rows and columns actually on screen in the layout used while the grid has focus, from startup on and whenever they change, including when the error banner shows or hides. A page that would pass the first or last row stops on that row, in the same column, or on its last card when the row is shorter. |
 | FR-7 | Confirm | A on a series tile or a pill moves the focus into the grid (FR-5). A on a card plays that episode. |
 | FR-8 | Back | B in the grid or the pills moves the focus to the selected series tile. B in the series row has no effect. |
 | FR-9 | Touch | A tap on a tile selects and focuses that series; a tap on a pill selects and focuses that season; a tap on a card plays it; a tap on the selected series' name moves the focus to its tile, as B does. Dragging the series row sideways, or the grid up and down, scrolls it without moving the focus. When a drag ends with the focused item off screen, the focus moves to the visible item nearest the middle of that zone, as 001 FR-5 did for the list. In the grid, the item nearest the middle is in the middle visible row (the upper one when two tie), in the focused card's column, or that row's last card when it is shorter. In the series row, it is the left of the two middle tiles. |
 | FR-10 | Return | Back from playback returns to the browse screen with the played episode focused in the grid, and its series and season selected. |
 | FR-11 | End | When an episode ends, the browse screen returns with the next episode in the same season focused. After the season's last episode, the focus stays on it. |
 | FR-12 | Hints | Series row: A Episodes, LB RB Page, Start Quit. Pills: A Episodes, B Back. Grid: A Play, LB RB Page, B Back. |
-| FR-13 | Messages | While scanning, and when a scan finds no videos, the page shows only the header and 001's message, centred, in body and `text-secondary`. The error banner of 001 is an `error` fill directly above the hint bar, as tall as the hint bar, with caption text in `text`. It takes its height from the grid, and the visible row count is sent again (FR-6). |
+| FR-13 | Messages | While scanning, and when a scan finds no videos, the page shows only the header and 001's message, centred, in body and `text-secondary`. The error banner of 001 is an `error` fill directly above the hint bar, as tall as the hint bar, with caption text in `text`. It takes its height from the grid, so fewer grid rows show (FR-6). |
 
 ### Controls by screen
 
@@ -160,10 +159,12 @@ Made in the same change as the implementation:
   the one-season case and the empty library.
 - FR-2's selection rules, FR-5's remembered card and FR-6's paging have tests.
 - FR-10 and FR-11 have tests, including the last episode of a season.
-- A test in `ui` shows that the column count the core uses equals `Theme.episode-columns`.
+- FR-6 has tests that moves and pages follow the grid's column count and its visible rows,
+  including when the error banner shows.
 - Every touch case of FR-9 has a test, in each zone: which item a tap selects, focuses or plays,
   that a drag scrolls without moving the focus, and where the focus lands when a drag ends.
-- `rules/design.md`'s three Quality Gates commands, run on `ui/browse.slint`, print nothing.
+- `rules/design.md`'s Quality Gates find no literal in any part of the UI that draws the browse
+  screen.
 
 **On a device** (verified by the owner)
 
