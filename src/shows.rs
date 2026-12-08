@@ -520,6 +520,13 @@ mod tests {
     }
 
     #[test]
+    fn shorter_episode_key_sorts_first() {
+        let shows = grouped(&["/media/Show/Season 1/a/b.mkv", "/media/Show/Season 1/a.mkv"]);
+
+        assert_eq!(episode_videos(&shows.series[0]), [[1, 0]]);
+    }
+
+    #[test]
     fn brackets_are_removed_up_to_their_closing_bracket() {
         assert_eq!(
             remove_brackets("[Sub] Frieren - 05 (1080p) [AB12]"),
@@ -636,6 +643,11 @@ mod tests {
     #[test]
     fn tint_index_of_a_is_4() {
         assert_eq!(tint_index("a"), 4);
+    }
+
+    #[test]
+    fn tint_index_hashes_utf8_bytes() {
+        assert_eq!(tint_index("Pokémon"), 1);
     }
 
     #[test]
