@@ -263,4 +263,27 @@ mod tests {
         assert_eq!(episode_number("Show - 05x - 06"), Some(6));
         assert_eq!(episode_number("Show - - 07"), Some(7));
     }
+
+    #[test]
+    fn every_number_reads_back_in_every_form() {
+        for n in 0..=9999 {
+            let mut stems = vec![
+                format!("Show S01E{n}"),
+                format!("Show E{n}"),
+                format!("Show EP{n}"),
+                format!("Show Episode{n}"),
+                format!("Show EP {n}"),
+                format!("Show EP. {n}"),
+                format!("Show Episode {n}"),
+                format!("Show Episode. {n}"),
+            ];
+            if !YEARS.contains(&n) {
+                stems.push(format!("Show - {n}"));
+                stems.push(format!("Show - {n}v2"));
+            }
+            for stem in stems {
+                assert_eq!(episode_number(&stem), Some(n), "{stem}");
+            }
+        }
+    }
 }
