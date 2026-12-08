@@ -4,12 +4,18 @@ const MAX_DIGITS: usize = 4;
 const JOINED_WORDS: [&str; 3] = ["episode", "ep", "e"];
 const SPACED_WORDS: [&str; 2] = ["episode", "ep"];
 const SPACES: [&str; 2] = [" ", ". "];
+const DASH: &str = " - ";
+const YEARS: std::ops::RangeInclusive<u32> = 1900..=2099;
+const YEAR_DIGITS: usize = 4;
 
 /// Reads the episode number from a file name without its extension, by the first form that
-/// matches: `S<n>E<n>`, then `E`, `EP` or `Episode` before a number as a whole word.
+/// matches: `S<n>E<n>`, then `E`, `EP` or `Episode` before a number as a whole word, then
+/// ` - ` before a number that is not a year.
 pub(super) fn episode_number(stem: &str) -> Option<u32> {
     let name = searchable(stem);
-    season_episode(name.as_bytes()).or_else(|| word_episode(&name))
+    season_episode(name.as_bytes())
+        .or_else(|| word_episode(&name))
+        .or_else(|| dash_episode(&name))
 }
 
 /// The file name in lower case, without bracketed groups, with `_` as a space.
@@ -50,6 +56,30 @@ fn word_episode_at(text: &str) -> Option<u32> {
                 .filter_map(move |space| rest.strip_prefix(space))
         });
     joined.chain(spaced).find_map(whole_word_number)
+}
+
+/// The leftmost ` - ` then a number, an optional `v` and one digit, and a word end, skipping
+/// years.
+fn dash_episode(name: &str) -> Option<u32> {
+    name.char_indices()
+        .filter_map(|(at, _)| name[at..].strip_prefix(DASH))
+        .find_map(dash_episode_at)
+}
+
+fn dash_episode_at(text: &str) -> Option<u32> {
+    let (value, length) = number_at(text.as_bytes())?;
+    if length == YEAR_DIGITS && YEARS.contains(&value) {
+        return None;
+    }
+    let rest = &text[length..];
+    let rest = strip_version(rest).unwrap_or(rest);
+    ends_word(rest).then_some(value)
+}
+
+fn strip_version(text: &str) -> Option<&str> {
+    let rest = text.strip_prefix('v')?;
+    rest.starts_with(|digit: char| digit.is_ascii_digit())
+        .then(|| &rest[1..])
 }
 
 /// The number at the start of `text` when a word end follows it.
@@ -173,5 +203,64 @@ mod tests {
         assert_eq!(episode_number("Show-E05-final"), Some(5));
         assert_eq!(episode_number("Show E05é"), None);
         assert_eq!(episode_number("ÉE05"), None);
+    }
+
+    #[test]
+    fn dash_form_reads_the_examples() {
+        assert_eq!(
+            episode_number("[SubsPlease] Frieren - 05 (1080p) [ABCD1234]"),
+            Some(5)
+        );
+        assert_eq!(episode_number("Show (2019) - 03"), Some(3));
+        assert_eq!(episode_number("Episode 05"), Some(5));
+        assert_eq!(episode_number("Show S02E03 - 07"), Some(3));
+    }
+
+    #[test]
+    fn word_form_wins_over_dash_form() {
+        assert_eq!(episode_number("Show - 07 E03"), Some(3));
+    }
+
+    #[test]
+    fn dash_form_skips_years() {
+        assert_eq!(episode_number("Show - 2019 - 04"), Some(4));
+        assert_eq!(episode_number("Show - 1900"), None);
+        assert_eq!(episode_number("Show - 2099"), None);
+        assert_eq!(episode_number("Show - 1899"), Some(1899));
+        assert_eq!(episode_number("Show - 2100"), Some(2100));
+    }
+
+    #[test]
+    fn year_or_resolution_gives_no_number() {
+        for stem in ["Show (2019) [1080p]", "Show 1080p", "Show - 12345"] {
+            assert_eq!(episode_number(stem), None, "{stem}");
+        }
+    }
+
+    #[test]
+    fn dash_form_reads_a_version_suffix() {
+        assert_eq!(episode_number("Show - 05v2"), Some(5));
+        assert_eq!(episode_number("Show - 05v2 (1080p)"), Some(5));
+    }
+
+    #[test]
+    fn dash_form_needs_a_word_end() {
+        for stem in [
+            "Show - 05v",
+            "Show - 05v23",
+            "Show - 05x",
+            "Show -05",
+            "Show - v05",
+        ] {
+            assert_eq!(episode_number(stem), None, "{stem}");
+        }
+    }
+
+    #[test]
+    fn dash_form_takes_the_leftmost_match() {
+        assert_eq!(episode_number("Show - 02 - 03"), Some(2));
+        assert_eq!(episode_number("Show - Part - 06"), Some(6));
+        assert_eq!(episode_number("Show - 05x - 06"), Some(6));
+        assert_eq!(episode_number("Show - - 07"), Some(7));
     }
 }
