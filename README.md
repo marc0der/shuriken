@@ -17,7 +17,7 @@ Shuriken makes the decisions so you don't have to.
 
 - **Finds your library.** It scans a media folder and its subfolders for MKV, MP4, WebM and other common video files.
 - **Plays smoothly.** Video plays fullscreen at the screen's native resolution, with hardware decoding that keeps the CPU and battery cool.
-- **Picks the right tracks.** It uses the audio and subtitle tracks the file marks as default, such as Japanese audio with English subtitles.
+- **Picks the right tracks.** It plays Japanese audio with full English subtitles whenever a file has both, and the file's default tracks otherwise.
 - **Feels at home in Gaming Mode.** It detects Gamescope and fits the window to the screen, so the picture stays sharp.
 - **Handles controllers.** It picks up gamepads when you plug them in or remove them, even mid-episode.
 - **Reports on itself.** Every session writes a plain-text report on decoding, dropped frames, CPU use and responsiveness.
