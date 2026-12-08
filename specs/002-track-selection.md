@@ -163,3 +163,21 @@ so the documents never disagree with the code on `main`:
   still honours that choice.
 - **Report keys always present.** The `tracks` line writes every key on every line, with `none` for
   a track that does not play, so lines compare key for key (`rules/diagnostics.md`, RULE-002).
+- **Choosing at `on_preloaded`.** Shuriken registers mpv's `on_preloaded` hook. mpv raises it after
+  the file and its external subtitle files are open, and before it selects tracks, so the chosen
+  tracks are the first ones decoded (FR-8). The track list is read, `aid` and `sid` are set, and the
+  hook is continued on a worker thread named `tracks`, because `mpv_hook_continue` and synchronous
+  property calls wait for the core and libmpv's `render.h` does not mark them safe on the render
+  thread (NFR-1). The UI thread only passes the hook's id to the worker and takes its results from
+  a channel on the event-loop tick. Under the defaults the worker sets `aid` and `sid` to `auto`, so
+  a choice made for one file never carries over to the next. Assumption: mpv 0.41 behaves as its
+  manual describes the hook.
+- **The `tracks` line after `file-loaded`.** When mpv reports `file-loaded`, the worker reads
+  `current-tracks/audio` and `current-tracks/sub`, so the line describes the tracks mpv actually
+  selected, under either rule. Assumption: mpv has selected the tracks when it sends `file-loaded`.
+- **Info panel forms.** The Audio and Subtitles rows follow the Frame rate row. A language tag that
+  FR-1 calls Japanese or English shows as `Japanese` or `English`; any other tag shows as written.
+  The codec shows in upper case. The channel count shows as a layout: 1 is `1.0`, 2 is `2.0`, 6 is
+  `5.1`, 8 is `7.1`, and any other count `n` is `n ch`. The Audio row shows `None` when no audio
+  plays. Both rows show `unknown` before the file's tracks are known, and a row with no known value
+  shows `unknown`. Assumption: these forms match the examples in FR-11 and the panel's other rows.
