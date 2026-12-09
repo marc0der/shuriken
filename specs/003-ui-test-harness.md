@@ -213,4 +213,21 @@ that does not exist on `main`:
   same actions as the gamepad (`rules/ui.md`, RULE-002), so steps reach the same code.
 - **Software Vulkan.** Gamescope's screenshot crashes in Intel's Vulkan driver on the development
   machine (9 Dec 2026, `anv_AllocateMemory`). Mesa's software driver works and needs no GPU, so
-  the same run works in a sandbox or in CI.
+  the same run works in a sandbox or in CI. For the same reason Layer B runs Shuriken on Mesa's
+  software OpenGL (`LIBGL_ALWAYS_SOFTWARE=1`).
+- **Where the harness lives.** The profiles are `PROFILES` in `xtask/src/profiles.rs`: that is the
+  one place FR-1 and `rules/ui-testing.md`, RULE-001 mean. The test library's fixed list is
+  `xtask/test-library.txt`. Both sit in the `xtask` crate's library, which Shuriken's tests use as
+  a dev-dependency, so neither ships to a device. The FR-14 steps are in `xtask/ui-steps.txt`,
+  Layer A's tests in `tests/ui/`, and reference images in `tests/snapshots/<profile>/<screen>.png`.
+- **Element tree from Slint's item tree.** Layer A reads a render's element tree through
+  `i-slint-core`, Slint's internal crate, as a dev-dependency. Slint's public testing API gives no
+  parent, no clip and no natural text size, and the FR-8 checks need all three. The fork in
+  `Cargo.toml` pins Slint, so that internal API changes only with a Slint upgrade.
+- **Debug info in every debug build.** Builds with debug assertions, which include `cargo test`
+  and the build Layer B runs, compile the UI with element debug info. Release builds, the ones that
+  ship, do not. `slint!` windows in tests get it from `SLINT_EMIT_DEBUG_INFO` in
+  `.cargo/config.toml`.
+- **System fonts last.** Shuriken keeps the system's fonts behind Inter and Noto Sans JP, so a
+  script neither covers, such as Korean, still draws on a device. Layer A turns system fonts off,
+  so its renders use the shipped fonts alone (FR-5).
