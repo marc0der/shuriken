@@ -478,10 +478,16 @@ impl App {
             scrolled_by(first_tile, by, self.layout.tiles, self.series_count());
     }
 
+    /// Scrolls the grid, keeping its last page full while it has focus, or else stopping on
+    /// its last row, since the series-focused layout shows fewer rows than `Layout::rows`.
     fn scroll_grid(&mut self, by: i32) {
         let card_rows = self.selected_episodes().len().div_ceil(self.layout.columns);
+        let last_page_rows = match self.browse.zone {
+            Some(Zone::Grid) => self.layout.rows,
+            _ => 1,
+        };
         let first_row = self.browse.first_row;
-        self.browse.first_row = scrolled_by(first_row, by, self.layout.rows, card_rows);
+        self.browse.first_row = scrolled_by(first_row, by, last_page_rows, card_rows);
     }
 
     /// Selects the left of the two middle visible tiles when the focused tile is off screen.
@@ -2097,6 +2103,20 @@ mod tests {
             assert_eq!(app.first_tile(), 2, "{action:?}");
         }
         assert_eq!(app.zone(), Some(Zone::Seasons));
+    }
+
+    #[test]
+    fn grid_drag_outside_the_grid_reaches_the_last_row() {
+        let [series_row, pills, _] = each_zone();
+        for mut app in [series_row, pills] {
+            let zone = app.zone();
+
+            assert_eq!(app.handle(Action::ScrollGrid(5)), Vec::new(), "{zone:?}");
+
+            assert_eq!(app.first_row(), 2, "{zone:?}");
+            assert_eq!(app.zone(), zone);
+            assert_eq!(app.card(), Some(1), "{zone:?}");
+        }
     }
 
     #[test]
