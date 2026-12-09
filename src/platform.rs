@@ -146,12 +146,14 @@ fn decide_vsync_off(kind: DisplayKind, shuriken_vsync: Option<&OsStr>) -> bool {
     kind == DisplayKind::X11 && !is_set(shuriken_vsync)
 }
 
-/// The monitor size and the window size before `fit_to_monitor` ran, for the `window:` line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The monitor size, the window size before `fit_to_monitor` ran and the window's scale factor,
+/// for the `window:` line.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fit {
     pub screen: slint::PhysicalSize,
     pub before: slint::PhysicalSize,
     pub fitted: bool,
+    pub scale: Option<f32>,
 }
 
 /// Sizes the window to its monitor's physical size, then requests fullscreen
@@ -179,18 +181,31 @@ pub fn fit_to_monitor(window: &slint::Window) -> Option<Fit> {
         screen,
         before,
         fitted,
+        scale: Some(window.scale_factor()),
     })
 }
 
-/// The `window:` report line's fields: sizes as `<w>x<h>`, and `fit` as `yes` or `no`.
+/// The `window:` report line's fields: sizes as `<w>x<h>`, `fit` as `yes` or `no`, and `scale`
+/// with up to four decimals, or `unknown`.
 #[must_use]
-pub fn size_fields(fit: &Fit, after: slint::PhysicalSize) -> [(&'static str, String); 4] {
+pub fn size_fields(fit: &Fit, after: slint::PhysicalSize) -> [(&'static str, String); 5] {
     [
         ("screen", width_x_height(fit.screen)),
         ("before", width_x_height(fit.before)),
         ("after", width_x_height(after)),
         ("fit", yes_no(fit.fitted).to_owned()),
+        (
+            "scale",
+            fit.scale.map_or_else(|| "unknown".to_owned(), scale_text),
+        ),
     ]
+}
+
+fn scale_text(scale: f32) -> String {
+    format!("{scale:.4}")
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_owned()
 }
 
 fn width_x_height(size: slint::PhysicalSize) -> String {
@@ -453,7 +468,13 @@ mod tests {
             screen: slint::PhysicalSize::new(2560, 1600),
             before: slint::PhysicalSize::new(1280, 800),
             fitted,
+            scale: Some(2.0),
         }
+    }
+
+    fn scale_field(scale: Option<f32>) -> (&'static str, String) {
+        let fit = Fit { scale, ..fit(true) };
+        size_fields(&fit, slint::PhysicalSize::new(2560, 1600))[4].clone()
     }
 
     #[test]
@@ -465,8 +486,21 @@ mod tests {
                 ("before", "1280x800".to_owned()),
                 ("after", "1412x1719".to_owned()),
                 ("fit", "yes".to_owned()),
+                ("scale", "2".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn size_fields_write_the_scale_with_up_to_four_decimals() {
+        assert_eq!(scale_field(Some(8.0 / 3.0)), ("scale", "2.6667".to_owned()));
+        assert_eq!(scale_field(Some(2.25)), ("scale", "2.25".to_owned()));
+        assert_eq!(scale_field(Some(1.0)), ("scale", "1".to_owned()));
+    }
+
+    #[test]
+    fn size_fields_write_an_unknown_scale() {
+        assert_eq!(scale_field(None), ("scale", "unknown".to_owned()));
     }
 
     #[test]
