@@ -1,8 +1,13 @@
 //! The element tree of a rendered window, read from Slint's item tree, for the layout checks
 //! (`specs/003-ui-test-harness.md`, FR-8).
 
+use std::rc::Rc;
+
+use i_slint_core::accessibility::AccessibleStringProperty;
 use i_slint_core::item_tree::ItemRc;
-use i_slint_core::window::WindowInner;
+use i_slint_core::items::{AccessibleRole, Clip, TouchArea};
+use i_slint_core::layout::Orientation;
+use i_slint_core::window::{WindowAdapter, WindowInner};
 use slint::ComponentHandle;
 
 /// A rectangle in logical pixels, relative to the window.
@@ -10,6 +15,13 @@ use slint::ComponentHandle;
 pub struct Rect {
     pub x: f32,
     pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// A size in logical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Size {
     pub width: f32,
     pub height: f32,
 }
@@ -23,6 +35,17 @@ pub struct Node {
     pub parent: Option<usize>,
     pub children: Vec<usize>,
     pub rect: Rect,
+    /// Whether the element is a layout, such as a `VerticalLayout`, that places its children.
+    pub layout: bool,
+    /// Whether the item cuts its children at its bounds.
+    pub clips: bool,
+    /// Whether the item takes taps.
+    pub taps: bool,
+    pub visible: bool,
+    /// The text a text item draws; `None` for every other item.
+    pub text: Option<String>,
+    /// The size a text item needs to draw its text uncut; `None` for every other item.
+    pub natural_size: Option<Size>,
 }
 
 /// Every item of a window, the root first, each parent before its children.
@@ -40,15 +63,18 @@ impl ElementTree {
         let root = ItemRc::new_root(window.component());
         let mut tree = Self::default();
         if root.element_count().is_some() {
-            tree.add(&root, None);
+            tree.add(&root, None, &window.window_adapter());
         }
         tree
     }
 
-    fn add(&mut self, item: &ItemRc, parent: Option<usize>) {
+    fn add(&mut self, item: &ItemRc, parent: Option<usize>, adapter: &Rc<dyn WindowAdapter>) {
         let index = self.nodes.len();
         let geometry = item.geometry();
         let origin = item.map_to_window(geometry.origin);
+        let text = (item.accessible_role() == AccessibleRole::Text)
+            .then(|| item.accessible_string_property(AccessibleStringProperty::Label))
+            .flatten();
         self.nodes.push(Node {
             name: name_of(item),
             parent,
@@ -59,13 +85,21 @@ impl ElementTree {
                 width: geometry.size.width,
                 height: geometry.size.height,
             },
+            layout: item.element_layout_kind(0).is_some(),
+            clips: item
+                .downcast::<Clip>()
+                .is_some_and(|clip| clip.as_pin_ref().clip()),
+            taps: item.downcast::<TouchArea>().is_some(),
+            visible: item.is_visible(),
+            natural_size: text.is_some().then(|| natural_size(item, adapter)),
+            text: text.map(Into::into),
         });
         if let Some(parent) = parent {
             self.nodes[parent].children.push(index);
         }
         let mut child = item.first_child();
         while let Some(item) = child {
-            self.add(&item, Some(index));
+            self.add(&item, Some(index), adapter);
             child = item.next_sibling();
         }
     }
@@ -82,6 +116,20 @@ impl ElementTree {
         std::iter::successors(node.parent.map(|parent| &self.nodes[parent]), |node| {
             node.parent.map(|parent| &self.nodes[parent])
         })
+    }
+}
+
+/// The preferred size of `item`, with no constraint on the other axis.
+fn natural_size(item: &ItemRc, adapter: &Rc<dyn WindowAdapter>) -> Size {
+    let preferred = |orientation| {
+        item.borrow()
+            .as_ref()
+            .layout_info(orientation, -1.0, adapter, item)
+            .preferred
+    };
+    Size {
+        width: preferred(Orientation::Horizontal),
+        height: preferred(Orientation::Vertical),
     }
 }
 
