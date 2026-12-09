@@ -424,7 +424,24 @@ fn main() -> ExitCode {
             .dispatch(Action::Back, Source::Touch);
     });
 
-    shell.borrow_mut().sync();
+    let layout_shell = Rc::clone(&shell);
+    window.on_layout_changed(move |tiles, columns, rows| {
+        let mut shell = layout_shell.borrow_mut();
+        shell
+            .app
+            .set_layout(ui::browse_layout(tiles, columns, rows));
+        shell.sync();
+    });
+
+    {
+        let mut shell = shell.borrow_mut();
+        shell.app.set_layout(ui::browse_layout(
+            window.get_tiles_visible(),
+            window.get_grid_columns(),
+            window.get_grid_rows(),
+        ));
+        shell.sync();
+    }
     let event_loop = window.show().and_then(|()| slint::run_event_loop());
     let mut shell = shell.borrow_mut();
     let exit_code = match event_loop {
