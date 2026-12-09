@@ -366,6 +366,9 @@ fn main() -> ExitCode {
         }
     };
     report.line("player", &player.report_fields());
+    if let Err(error) = ui::install_fonts() {
+        report.error(&format!("fonts: {error}"));
+    }
     let window = match platform::select_backend().and_then(|()| AppWindow::new()) {
         Ok(window) => window,
         Err(error) => return exit_before_render(&report, player, &format!("window: {error}")),
