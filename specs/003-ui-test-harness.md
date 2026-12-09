@@ -49,6 +49,9 @@ It also adds one key to the session report, so a device run shows the scale fact
 
 - Changing how any screen looks, including the list's overlap at handheld scale factors. The one
   exception is the font (FR-5).
+- The list's known faults at handheld profiles are waived from `rules/ui.md`, RULE-006 and
+  `rules/ui-testing.md`, RULE-002 until a later spec fixes them; agents record them in the progress
+  log and do not fix them.
 - Reference images or layout checks for every profile. Later specs add them per screen.
 - Playback, video frames and mpv output in screenshots. Layer B shows the UI only.
 - Touch and gamepad input in Layer B. Keys drive it; touch and gamepad stay covered by the
@@ -83,17 +86,17 @@ defined once and used by both layers. The **default profile** is `legion-go-2`.
 | FR-2 | Test library | A generator builds a media folder of empty video files from a fixed list in the repository, the same on every run. It never uses real media (`rules/testing.md`, RULE-003). |
 | FR-3 | Test library | The library holds at least 20 series; series with several seasons; a season of more than 50 episodes; a single film; loose files at the top of the folder; a name long enough to need eliding at every profile; a name with no spaces; and names in Japanese and with accented letters. Each file reports a realistic size (for example `1.4 GB`) without using that much disk. |
 | FR-4 | Layer A | A test can draw any Shuriken window, in any state the testable core can reach, at any profile's size and scale, with no display, GPU or Gamescope (`rules/testing.md`, RULE-001). The renderer that draws it is compiled into tests only; the binary that ships keeps Slint's OpenGL renderer alone (`rules/platform.md`, RULE-006). |
-| FR-5 | Layer A | Renders use only fonts shipped with Shuriken, never system fonts, so a render is the same on every machine. Shuriken itself draws with the same fonts. |
+| FR-5 | Layer A | Renders use only fonts shipped with Shuriken, never system fonts, so a render is the same on every machine. Shuriken itself draws with the same fonts: Inter for Latin, Greek and Cyrillic text and Noto Sans JP for Japanese, so every name in the test library draws with a shipped font. |
 | FR-6 | Layer A | A test can compare a render with a reference image kept in the repository. When they differ beyond the tolerance in `rules/ui-testing.md`, the test fails and names the profile and the screen, and the actual image and a difference image are written under `target/` for an agent to look at. |
 | FR-7 | Layer A | Running the tests with `SHURIKEN_UPDATE_SNAPSHOTS=1` writes each render as its new reference image instead of comparing. A missing reference image fails the test, unless that variable is set. |
-| FR-8 | Layer A | A test can run layout checks on a render's element tree. Each failure names the profile, the screen, the check and the elements involved. The checks are: **clipped** (an element's text or content extends outside its parent or the window); **overlap** (two elements that are siblings in a layout cover each other); **elided** (a text the test names as must-fit is cut short or wrapped); **touch target** (an element that takes taps is smaller than the minimum in `rules/ui.md`). |
+| FR-8 | Layer A | A test can run layout checks on a render's element tree. Each failure names the profile, the screen, the check and the elements involved. The checks are: **clipped** (an element's text or content extends outside its parent or the window, unless its parent clips it and the test names it as allowed to be cut, such as the list's partly visible last row); **overlap** (two elements that are siblings in a layout cover each other); **elided** (a text the test names as must-fit is cut short or wrapped); **touch target** (an element that takes taps is smaller than the minimum in `rules/ui.md`, RULE-101, in logical pixels (physical pixels divided by the window's scale factor)). Test builds compile Shuriken's UI with Slint's element debug info; the binary that ships does not. A check fails when the tree it inspects is empty or lacks a named must-fit text. |
 | FR-9 | Layer B | `cargo xtask ui-check` runs Shuriken from the current build in headless Gamescope at the default profile, on the test library, plays the steel-thread steps (FR-14), and exits non-zero when any step fails. It is part of the full verification command. |
 | FR-10 | Layer B | `cargo xtask ui-evidence [<profile>...]` does the same at each named profile, or at every profile when none is named, and never fails because of how a screen looks. It fails only when the harness itself cannot run a step. |
-| FR-11 | Layer B | Both Layer B commands are Rust, run through a cargo alias, and live outside the Shuriken binary, so neither they nor their dependencies ship to a device. They use the FR-1 profiles directly. They drive Gamescope, `gamescopectl` and `xdotool` as external tools. |
-| FR-12 | Layer B | Shuriken runs as on a Legion Go 2 in Gaming Mode: on X11 inside Gamescope (`SHURIKEN_X11=1`), with the window fitted to the screen. The profile's scale factor reaches Shuriken through X11, as a device's does. |
+| FR-11 | Layer B | Both Layer B commands are Rust, run through a cargo alias, and live outside the Shuriken binary, so neither they nor their dependencies ship to a device. They use the FR-1 profiles directly. They drive Gamescope, `gamescopectl`, `xdotool` and `xrdb` as external tools. |
+| FR-12 | Layer B | Shuriken runs as on a Legion Go 2 in Gaming Mode: on X11 inside Gamescope (`SHURIKEN_X11=1`), with the window fitted to the screen. The commands set `Xft.dpi` to the profile's scale times 96 in the X server's resource database before Shuriken starts. A device takes the scale from the panel's physical size instead; FR-18 confirms the device's value. |
 | FR-13 | Layer B | Each run writes, for each profile, one PNG per step and that run's session report and `mpv.log` to `target/ui-evidence/<profile>/`, replacing the previous run's files. Step images are named by their order and step name (for example `02-move-down.png`). |
 | FR-14 | Layer B | The steps are listed in a plain text file in the repository, one per line: a step name and the keys to press. Later specs add steps by adding lines. The steel-thread steps are: `start` (no keys), `move-down` (Down), `page-down` (Page Down) and `move-up` (Up). |
-| FR-15 | Layer B | A step is taken when Shuriken has handled its keys and any animation has finished: after the first frame for `start`, and at least 300 ms after the last key otherwise. A step fails when Shuriken has exited, or when the screenshot is not the profile's screen size. |
+| FR-15 | Layer B | A step is taken when Shuriken has handled its keys and any animation has finished: for `start`, at least 300 ms after the session report gains its `startup` line (the first frame that shows the finished scan), and at least 300 ms after the last key otherwise. A step fails when Shuriken has exited, or when the screenshot is not the profile's screen size. |
 | FR-16 | Layer B | A run never touches the developer's own session: it uses its own runtime and data folders, never attaches to another Gamescope, and stops every process it started, also when a step fails or the run is interrupted. |
 | FR-17 | Layer B | Layer B needs no GPU. It uses Mesa's software Vulkan driver, because the screenshot path crashes on some GPU drivers (Intel's `anv`, 9 Dec 2026). |
 | FR-18 | Report | The `window` line of the session report gains a `scale` key: the window's scale factor when it was fitted, with up to four decimals (for example `scale=2.6667`). It is `unknown` when no window was created. |
@@ -105,16 +108,16 @@ screen's design.
 
 | ID | Layer | Test |
 | --- | --- | --- |
-| ST-1 | A | The list, built from the test library through the testable core with the first row focused, is drawn at `tv-1080`, passes every layout check with the file names as must-fit texts, and matches its reference image. |
-| ST-2 | B | `cargo xtask ui-check` passes: at `legion-go-2` each steel-thread step leaves a 1920x1200 PNG; `move-down` differs from `start`, and `move-up` differs from `page-down`; and the session report's `window` line has `screen=1920x1200`, `after=1920x1200` and `scale=2.6667`. |
+| ST-1 | A | The list, built from the test library through the testable core with the first row focused, is drawn at `tv-1080`, passes every layout check with the names of the drawn rows as must-fit texts; the fixed list places the FR-3 long name beyond the first page at every profile, and the checks find one file-name text per drawn row, and matches its reference image. |
+| ST-2 | B | `cargo xtask ui-check` passes: at the default profile each steel-thread step leaves a PNG of that profile's screen size; `move-down` differs from `start`, and `move-up` differs from `page-down`; and the session report's `window` line has `screen` and `after` equal to the profile's screen size and `scale` equal to its scale factor (today `1920x1200` and `2.6667`). |
 
 These tests prove each check can fail. They draw small test-only windows, never Shuriken's screens:
 
 | ID | Layer | Test |
 | --- | --- | --- |
-| HT-1 | A | A window with one changed pixel fails the reference comparison and writes a difference image. |
+| HT-1 | A | A window with one pixel changed by more than 2 in a colour channel fails the reference comparison, and the same window with one pixel changed by 1 passes it and writes a difference image. |
 | HT-2 | A | Each FR-8 check fails on a window built to break it (a clipped text, two overlapping siblings, a must-fit text too long for its box, a tap area under the minimum), and passes on the same window fixed. |
-| HT-3 | A | The same window drawn at `tv-1080` and at `legion-go-2` has element sizes in the ratio of the two scale factors, so a profile's scale reaches the render. |
+| HT-3 | A | The same window drawn at `tv-1080` and at `legion-go-2` draws a fixed-size element whose pixel size, measured in the two rendered images, is in the ratio of the two scale factors, within 1 pixel, so a profile's scale reaches the render. |
 | HT-4 | A | Every profile in FR-1 draws ST-1's screen without error. No layout check or reference image is applied (see Out of scope). |
 
 ## Errors and edge cases
@@ -126,7 +129,7 @@ These tests prove each check can fail. They draw small test-only windows, never 
 | Shuriken exits or crashes during a run | The step fails, its session report is kept in the evidence folder, and every process is stopped. |
 | A profile name is unknown | The script stops and lists the valid profile names. |
 | Another Gamescope is running | The run is unaffected and leaves it running (FR-16). |
-| A key press reaches no window | The step fails rather than recording an unchanged screen as success; ST-2 checks that the screen changes. |
+| A key press reaches no window | The step fails when `xdotool` reports an error or the Shuriken window does not hold keyboard focus when the keys are sent. An unchanged screen is not a failure; ST-2 checks that its own steps change the screen. |
 
 ## Non-functional requirements
 
@@ -144,7 +147,7 @@ also makes these changes, in the same change as the commands, so the documents n
 that does not exist on `main`:
 
 - **`AGENTS.md`, Verify:** the full verification command becomes
-  `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && cargo xtask ui-check`,
+  `cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo xtask ui-check`,
   and the paragraph after it says that `shell.nix` also provides Gamescope, `xdotool` and Mesa.
 - **`AGENTS.md`, new section "UI changes"** after Verify, with this text:
 
@@ -156,7 +159,7 @@ that does not exist on `main`:
 - **`AGENTS.md`, Rules:** add `rules/ui-testing.md` to the list: "the display profiles, the two
   layers of UI tests and how to gather screenshot evidence".
 - **`rules/architecture.md`:** amend the module list if the implementation adds a module.
-- **`shell.nix`:** add `xdotool` and Mesa's software Vulkan driver.
+- **`shell.nix`:** add `xdotool`, `xrdb` and Mesa's software Vulkan driver.
 - **`rules/rust.md`:** if the workspace gains a crate for the commands, say that the rules apply to
   it too.
 - **`.gitignore`:** nothing to add; `target/` is already ignored.
@@ -204,7 +207,8 @@ that does not exist on `main`:
   visible in the evidence until a later spec fixes it.
 - **Bundled fonts.** Reference images are only comparable when the same font draws them, and a
   device has different system fonts from a development machine. Assumption: Inter, chosen by the
-  design work in progress, is the font Shuriken ships.
+  design work in progress, is the font Shuriken ships. Noto Sans JP adds several megabytes to the
+  binary's assets; that is the cost of drawing Japanese names the same way in tests and on a device.
 - **Keys, not gamepad.** Gamescope's Xwayland accepts synthetic key presses, and keys map to the
   same actions as the gamepad (`rules/ui.md`, RULE-002), so steps reach the same code.
 - **Software Vulkan.** Gamescope's screenshot crashes in Intel's Vulkan driver on the development
