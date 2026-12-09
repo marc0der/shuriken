@@ -1,6 +1,8 @@
 //! The test library both test layers browse: a fixed list of video files with realistic sizes
 //! (`specs/003-ui-test-harness.md`, FR-2 and FR-3).
 
+use std::fs::{self, File};
+use std::io;
 use std::path::{Component, Path, PathBuf};
 
 /// One line per file: its size in bytes, a tab, then its path below the library root.
@@ -29,6 +31,37 @@ pub enum Problem {
     NotASize(String),
     #[error("`{0}` is not a path below the library root")]
     NotBelowRoot(String),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum GenerateError {
+    #[error(transparent)]
+    List(#[from] MalformedLine),
+    #[error("cannot create `{path}`: {source}")]
+    Create { path: PathBuf, source: io::Error },
+}
+
+/// Creates every file of the test library below `root` as a sparse file of its listed size,
+/// creating `root` and the folders on the way.
+///
+/// # Errors
+///
+/// Returns [`GenerateError::List`] when the list is malformed, and [`GenerateError::Create`]
+/// naming the folder or file that could not be created or sized.
+pub fn generate(root: &Path) -> Result<(), GenerateError> {
+    for entry in entries()? {
+        let path = root.join(&entry.path);
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder).map_err(|source| GenerateError::Create {
+                path: folder.to_owned(),
+                source,
+            })?;
+        }
+        File::create(&path)
+            .and_then(|file| file.set_len(entry.size))
+            .map_err(|source| GenerateError::Create { path, source })?;
+    }
+    Ok(())
 }
 
 /// The files of the test library, in the order of its list.
@@ -76,9 +109,88 @@ fn is_below_root(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::MetadataExt;
 
     const MIN_SIZE: u64 = 100_000_000;
     const MAX_SIZE: u64 = 4_000_000_000;
+    const MIB: u64 = 1024 * 1024;
+    /// `st_blocks` counts 512-byte units whatever the file system's block size.
+    const STAT_BLOCK_BYTES: u64 = 512;
+
+    fn generated() -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        generate(root.path()).unwrap();
+        root
+    }
+
+    /// Every path below `root`, files and folders, with its metadata, in no particular order.
+    fn walk(root: &Path) -> Vec<(PathBuf, fs::Metadata)> {
+        let mut found = Vec::new();
+        let mut folders = vec![root.to_owned()];
+        while let Some(folder) = folders.pop() {
+            for item in fs::read_dir(&folder).unwrap() {
+                let path = item.unwrap().path();
+                let metadata = fs::symlink_metadata(&path).unwrap();
+                if metadata.is_dir() {
+                    folders.push(path.clone());
+                }
+                found.push((path.strip_prefix(root).unwrap().to_owned(), metadata));
+            }
+        }
+        found
+    }
+
+    fn sorted_files(root: &Path) -> Vec<(PathBuf, u64)> {
+        let mut files: Vec<_> = walk(root)
+            .into_iter()
+            .filter(|(_, metadata)| metadata.is_file())
+            .map(|(path, metadata)| (path, metadata.len()))
+            .collect();
+        files.sort();
+        files
+    }
+
+    #[test]
+    fn generate_creates_the_same_listed_files_on_every_run() {
+        let first = generated();
+        let second = generated();
+        let mut listed: Vec<_> = entries()
+            .unwrap()
+            .into_iter()
+            .map(|entry| (entry.path, entry.size))
+            .collect();
+        listed.sort();
+
+        assert_eq!(sorted_files(first.path()), listed);
+        assert_eq!(sorted_files(second.path()), listed);
+    }
+
+    #[test]
+    fn generate_takes_less_than_1_mib_of_disk() {
+        let root = generated();
+
+        let used: u64 = walk(root.path())
+            .iter()
+            .map(|(_, metadata)| metadata.blocks() * STAT_BLOCK_BYTES)
+            .sum();
+
+        assert!(used < MIB, "the library takes {used} bytes of disk");
+    }
+
+    #[test]
+    fn generate_names_the_path_it_cannot_create() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("a file");
+        File::create(&root).unwrap();
+
+        let error = generate(&root).unwrap_err();
+
+        let GenerateError::Create { path, .. } = &error else {
+            panic!("expected a create error, got {error:?}");
+        };
+        assert!(path.starts_with(&root), "{}", path.display());
+        assert!(error.to_string().contains("a file"), "{error}");
+    }
 
     #[test]
     fn entries_read_every_line_of_the_repository_list() {
