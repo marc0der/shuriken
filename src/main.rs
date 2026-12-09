@@ -233,12 +233,6 @@ impl Shell {
         self.dispatch(Action::TapVideo(at), Source::Touch);
     }
 
-    fn set_page_rows(&mut self, page_rows: i32) {
-        self.app
-            .set_page_rows(usize::try_from(page_rows).unwrap_or(0));
-        self.sync();
-    }
-
     fn dispatch(&mut self, action: Action, source: Source) {
         self.last_input = format!("{}:{}", source.as_str(), action.name());
         let was_playing = self.is_playing();
@@ -450,13 +444,8 @@ fn main() -> ExitCode {
             .borrow_mut()
             .dispatch(Action::Back, Source::Touch);
     });
-    let resized_shell = Rc::clone(&shell);
-    window.on_page_rows_changed(move |page_rows| {
-        resized_shell.borrow_mut().set_page_rows(page_rows);
-    });
 
-    // A `changed` handler fires only on a later change, so seed the size the window starts with.
-    shell.borrow_mut().set_page_rows(window.get_page_rows());
+    shell.borrow_mut().sync();
     let event_loop = window.show().and_then(|()| slint::run_event_loop());
     let mut shell = shell.borrow_mut();
     let exit_code = match event_loop {
