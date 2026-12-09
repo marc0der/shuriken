@@ -4,7 +4,7 @@ Language-level conventions for Shuriken: a single-threaded UI application driven
 
 ## Context
 
-*Applies to:* all Rust code in this repository
+*Applies to:* all Rust code in this repository, including the `xtask` crate
 *Level:* Tactical/Operational
 *Audience:* Developers and coding agents
 
@@ -19,7 +19,7 @@ Language-level conventions for Shuriken: a single-threaded UI application driven
 
 ### Must Have (Critical)
 
-- *RULE-001:* Format with `cargo fmt` using default settings. `cargo clippy --all-targets -- -D warnings` must pass.
+- *RULE-001:* Format with `cargo fmt --all` using default settings. `cargo clippy --workspace --all-targets -- -D warnings` must pass.
 - *RULE-002:* No `.unwrap()`, `.expect()` or `panic!` in non-test code, except during startup before the window opens, where the message must say what is missing. After startup, propagate with `?` or handle the error and log it to the session report.
 - *RULE-003:* Every `unsafe` block carries a `// SAFETY:` comment stating the invariant it relies on. `unsafe` is allowed only where `rules/architecture.md`, RULE-006 permits.
 - *RULE-004:* Module errors are `thiserror` enums. `anyhow` may be used only in `main.rs`.
@@ -101,7 +101,7 @@ static mut LAST_INPUT: String = ...; // unsynchronised global state
 
 ## Quality Gates
 
-- *Automated checks:* `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`.
+- *Automated checks:* `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
 - *Code review focus:* `unwrap`/`expect` outside startup and tests; `unsafe` without `SAFETY:`; new crates without a reason.
 - *Testing requirements:* error paths of the testable core have tests (see `rules/testing.md`).
 
@@ -125,7 +125,7 @@ static mut LAST_INPUT: String = ...; // unsynchronised global state
 - Standard library first, no async runtime.
 
 *Critical Rules:*
-- Must pass `cargo fmt --check` and Clippy with warnings as errors
+- Must pass `cargo fmt --all --check` and Clippy with warnings as errors
 - Must not `unwrap`, `expect` or `panic!` after startup outside tests
 - Must write a `SAFETY:` comment on every `unsafe` block
 
