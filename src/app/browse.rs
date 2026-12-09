@@ -190,6 +190,17 @@ impl App {
             (Some(_), Action::TapTile(offset)) => self.tap_tile(offset),
             (Some(_), Action::TapSeason(index)) => self.tap_season(index),
             (Some(_), Action::TapCard(row, column)) => return self.tap_card(row, column),
+            // A drag scrolls without moving the focus, so it skips the scroll back to the focus.
+            (
+                Some(_),
+                Action::ScrollTiles(_)
+                | Action::ScrollGrid(_)
+                | Action::TilesDragEnded
+                | Action::GridDragEnded,
+            ) => {
+                self.handle_drag(action);
+                return Vec::new();
+            }
             _ => {}
         }
         self.scroll_focus_into_view();
@@ -277,8 +288,7 @@ impl App {
         let columns = self.layout.columns;
         let page = self.layout.rows;
         let (row, column) = (card / columns, card % columns);
-        let last_row = last / columns;
-        let in_row = |target: usize| (target.min(last_row) * columns + column).min(last);
+        let in_row = |target: usize| card_in_row(target, column, columns, last);
         self.browse.card = Some(match action {
             Action::Left if column > 0 => card - 1,
             Action::Right if column + 1 < columns && card < last => card + 1,
@@ -288,6 +298,65 @@ impl App {
             Action::PageDown => in_row(row + page),
             _ => card,
         });
+    }
+
+    fn handle_drag(&mut self, action: Action) {
+        match action {
+            Action::ScrollTiles(by) => self.scroll_tiles(by),
+            Action::ScrollGrid(by) => self.scroll_grid(by),
+            Action::TilesDragEnded => self.end_tiles_drag(),
+            Action::GridDragEnded => self.end_grid_drag(),
+            _ => {}
+        }
+    }
+
+    fn scroll_tiles(&mut self, by: i32) {
+        let first_tile = self.browse.first_tile;
+        self.browse.first_tile =
+            scrolled_by(first_tile, by, self.layout.tiles, self.series_count());
+    }
+
+    fn scroll_grid(&mut self, by: i32) {
+        let card_rows = self.selected_episodes().len().div_ceil(self.layout.columns);
+        let first_row = self.browse.first_row;
+        self.browse.first_row = scrolled_by(first_row, by, self.layout.rows, card_rows);
+    }
+
+    /// Selects the left of the two middle visible tiles when the focused tile is off screen.
+    fn end_tiles_drag(&mut self) {
+        if self.browse.zone != Some(Zone::Series) {
+            return;
+        }
+        let first = self.browse.first_tile;
+        let tiles = self.layout.tiles;
+        if (first..first.saturating_add(tiles)).contains(&self.browse.series) {
+            return;
+        }
+        let Some(last) = self.series_count().checked_sub(1) else {
+            return;
+        };
+        self.browse
+            .change_series((first + (tiles - 1) / 2).min(last));
+    }
+
+    /// Focuses the middle visible row, the upper of two, when the focused card is off screen.
+    fn end_grid_drag(&mut self) {
+        if self.browse.zone != Some(Zone::Grid) {
+            return;
+        }
+        let Some(card) = self.browse.card else {
+            return;
+        };
+        let Some(last) = self.selected_episodes().len().checked_sub(1) else {
+            return;
+        };
+        let Layout { columns, rows, .. } = self.layout;
+        let first = self.browse.first_row;
+        if (first..first.saturating_add(rows)).contains(&(card / columns)) {
+            return;
+        }
+        let middle = first + (rows - 1) / 2;
+        self.browse.card = Some(card_in_row(middle, card % columns, columns, last));
     }
 
     /// Scrolls the series row to the selected tile and the grid to the focused card.
@@ -348,6 +417,20 @@ impl App {
             .get(self.browse.season)
             .map_or(&[], |season| season.episodes.as_slice())
     }
+}
+
+/// The card in `column` of `row`, or of the last row when `row` is past it, or that row's last
+/// card, `last`, when the row is shorter.
+fn card_in_row(row: usize, column: usize, columns: usize, last: usize) -> usize {
+    (row.min(last / columns) * columns + column).min(last)
+}
+
+/// The first of `count` items to show, `visible` at a time, after a scroll of `by` items from
+/// `first`, stopping on the first item and on a full last page.
+fn scrolled_by(first: usize, by: i32, visible: usize, count: usize) -> usize {
+    first
+        .saturating_add_signed(by as isize)
+        .min(count.saturating_sub(visible))
 }
 
 /// The first of `count` items to show, `visible` at a time, so that item `focus` shows in full
@@ -1727,6 +1810,294 @@ mod tests {
             assert_eq!(app.zone(), None);
             assert_eq!(app.card(), None);
             assert_eq!(app.screen(), Screen::Browse);
+        }
+    }
+
+    /// `each_zone_of_b()` one tile across, which scrolls the series row to `B`'s tile.
+    fn each_zone_of_b_one_tile_across() -> [App; 3] {
+        each_zone_of_b().map(|mut app| {
+            app.set_layout(Layout {
+                tiles: 1,
+                columns: 2,
+                rows: 2,
+            });
+            app
+        })
+    }
+
+    #[test]
+    fn tile_drag_keeps_the_focus() {
+        for mut app in each_zone_of_b_one_tile_across() {
+            let (zone, series, season, card, first_tile, first_row) = focus(&app);
+            assert_eq!(first_tile, 1, "{zone:?}");
+
+            assert_eq!(app.handle(Action::ScrollTiles(1)), Vec::new(), "{zone:?}");
+            assert_eq!(
+                focus(&app),
+                (zone, series, season, card, 2, first_row),
+                "{zone:?}"
+            );
+
+            handle_all(&mut app, &[Action::ScrollTiles(-2)]);
+            assert_eq!(
+                focus(&app),
+                (zone, series, season, card, 0, first_row),
+                "{zone:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn tile_drag_stops_on_the_first_tile_and_a_full_last_page() {
+        let mut app = series_row(8, 3);
+
+        handle_all(&mut app, &[Action::ScrollTiles(4)]);
+        assert_eq!(app.first_tile(), 4);
+
+        handle_all(&mut app, &[Action::ScrollTiles(4)]);
+        assert_eq!(app.first_tile(), 5);
+
+        handle_all(&mut app, &[Action::ScrollTiles(i32::MAX)]);
+        assert_eq!(app.first_tile(), 5);
+
+        handle_all(&mut app, &[Action::ScrollTiles(-4)]);
+        assert_eq!(app.first_tile(), 1);
+
+        handle_all(&mut app, &[Action::ScrollTiles(i32::MIN)]);
+        assert_eq!(app.first_tile(), 0);
+        assert_eq!(app.selected_series(), Some(0));
+    }
+
+    #[test]
+    fn grid_drag_keeps_the_focus() {
+        for mut app in each_zone() {
+            let (zone, series, season, card, first_tile, first_row) = focus(&app);
+            assert_eq!((card, first_row), (Some(1), 0), "{zone:?}");
+
+            assert_eq!(app.handle(Action::ScrollGrid(1)), Vec::new(), "{zone:?}");
+            assert_eq!(
+                focus(&app),
+                (zone, series, season, card, first_tile, 1),
+                "{zone:?}"
+            );
+
+            handle_all(&mut app, &[Action::ScrollGrid(-1)]);
+            assert_eq!(
+                focus(&app),
+                (zone, series, season, card, first_tile, 0),
+                "{zone:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn grid_drag_stops_on_the_first_row_and_a_full_last_page() {
+        let mut app = grid(12, 2, 2);
+
+        handle_all(&mut app, &[Action::ScrollGrid(3)]);
+        assert_eq!(app.first_row(), 3);
+
+        handle_all(&mut app, &[Action::ScrollGrid(3)]);
+        assert_eq!(app.first_row(), 4);
+
+        handle_all(&mut app, &[Action::ScrollGrid(i32::MAX)]);
+        assert_eq!(app.first_row(), 4);
+
+        handle_all(&mut app, &[Action::ScrollGrid(-1)]);
+        assert_eq!(app.first_row(), 3);
+
+        handle_all(&mut app, &[Action::ScrollGrid(i32::MIN)]);
+        assert_eq!(app.first_row(), 0);
+        assert_eq!(app.card(), Some(0));
+    }
+
+    #[test]
+    fn tile_drag_end_selects_the_left_middle_tile() {
+        let cases: [(usize, &[Action], usize); 3] = [
+            (4, &[Action::ScrollTiles(5)], 6),
+            (3, &[Action::ScrollTiles(4)], 5),
+            (
+                4,
+                &[
+                    Action::PageDown,
+                    Action::PageDown,
+                    Action::PageDown,
+                    Action::ScrollTiles(-6),
+                ],
+                1,
+            ),
+        ];
+        for (tiles, drag, series) in cases {
+            let mut app = series_row(10, tiles);
+            handle_all(&mut app, drag);
+            let first_tile = app.first_tile();
+
+            assert_eq!(app.handle(Action::TilesDragEnded), Vec::new());
+
+            assert_eq!(app.zone(), Some(Zone::Series), "{drag:?}");
+            assert_eq!(app.selected_series(), Some(series), "{drag:?}");
+            assert_eq!(app.first_tile(), first_tile, "{drag:?}");
+        }
+    }
+
+    #[test]
+    fn tile_drag_end_starts_the_new_series_on_its_first_season() {
+        let [mut app, ..] = each_zone_of_b_one_tile_across();
+        handle_all(&mut app, &[Action::ScrollTiles(1)]);
+
+        handle_all(&mut app, &[Action::TilesDragEnded]);
+
+        assert_eq!(app.zone(), Some(Zone::Series));
+        assert_eq!(app.selected_series(), Some(2));
+        assert_eq!(app.selected_season(), Some(0));
+        assert_eq!(app.card(), None);
+        assert_eq!(app.first_tile(), 2);
+    }
+
+    #[test]
+    fn tile_drag_end_with_the_selected_tile_visible_keeps_it() {
+        let mut app = series_row(10, 4);
+        handle_all(&mut app, &[Action::Right, Action::ScrollTiles(1)]);
+        let before = focus(&app);
+        assert_eq!(app.first_tile(), 1);
+
+        handle_all(&mut app, &[Action::TilesDragEnded]);
+
+        assert_eq!(focus(&app), before);
+    }
+
+    #[test]
+    fn tile_drag_end_outside_the_series_row_keeps_the_focus() {
+        for mut app in each_zone_of_b_one_tile_across().into_iter().skip(1) {
+            handle_all(&mut app, &[Action::ScrollTiles(1)]);
+            let before = focus(&app);
+
+            handle_all(&mut app, &[Action::TilesDragEnded]);
+
+            assert_eq!(focus(&app), before);
+        }
+    }
+
+    #[test]
+    fn grid_drag_end_focuses_the_middle_visible_row() {
+        let cases: [(usize, &[Action], usize); 3] = [
+            (4, &[Action::ScrollGrid(5)], 19),
+            (3, &[Action::ScrollGrid(5)], 19),
+            (
+                4,
+                &[
+                    Action::PageDown,
+                    Action::PageDown,
+                    Action::PageDown,
+                    Action::ScrollGrid(-6),
+                ],
+                4,
+            ),
+        ];
+        for (rows, drag, card) in cases {
+            let mut app = grid(30, 3, rows);
+            handle_all(&mut app, &[Action::Right]);
+            handle_all(&mut app, drag);
+            let first_row = app.first_row();
+
+            assert_eq!(app.handle(Action::GridDragEnded), Vec::new());
+
+            assert_eq!(app.zone(), Some(Zone::Grid), "{drag:?}");
+            assert_eq!(app.card(), Some(card), "{drag:?}");
+            assert_eq!(app.first_row(), first_row, "{drag:?}");
+        }
+    }
+
+    #[test]
+    fn grid_drag_end_takes_the_last_card_of_a_shorter_middle_row() {
+        let mut app = grid(8, 3, 1);
+        handle_all(
+            &mut app,
+            &[Action::Right, Action::Right, Action::ScrollGrid(2)],
+        );
+        assert_eq!(app.first_row(), 2);
+
+        handle_all(&mut app, &[Action::GridDragEnded]);
+
+        assert_eq!(app.card(), Some(7));
+    }
+
+    #[test]
+    fn grid_drag_end_with_the_focused_card_visible_keeps_it() {
+        let mut app = grid(30, 3, 4);
+        handle_all(
+            &mut app,
+            &[
+                Action::Right,
+                Action::Down,
+                Action::Down,
+                Action::Down,
+                Action::Down,
+            ],
+        );
+        assert_eq!((app.card(), app.first_row()), (Some(13), 1));
+        handle_all(&mut app, &[Action::ScrollGrid(1)]);
+        let before = focus(&app);
+
+        handle_all(&mut app, &[Action::GridDragEnded]);
+
+        assert_eq!(focus(&app), before);
+    }
+
+    #[test]
+    fn grid_drag_end_outside_the_grid_keeps_the_focus() {
+        for mut app in each_zone().into_iter().take(2) {
+            handle_all(&mut app, &[Action::ScrollGrid(1)]);
+            let before = focus(&app);
+
+            handle_all(&mut app, &[Action::GridDragEnded]);
+
+            assert_eq!(focus(&app), before);
+        }
+    }
+
+    #[test]
+    fn drags_while_playing_have_no_effect() {
+        let mut app = grid(30, 3, 2);
+        app.set_layout(Layout {
+            tiles: 1,
+            columns: 3,
+            rows: 2,
+        });
+        let _ = app.handle(Action::Confirm);
+        let before = focus(&app);
+
+        handle_all(
+            &mut app,
+            &[
+                Action::ScrollTiles(1),
+                Action::ScrollGrid(5),
+                Action::TilesDragEnded,
+                Action::GridDragEnded,
+            ],
+        );
+
+        assert_eq!(focus(&app), before);
+        assert_eq!(app.screen(), Screen::Playing);
+    }
+
+    #[test]
+    fn drags_without_a_zone_have_no_effect() {
+        for mut app in [App::new(Path::new("/media")), scanned(&[])] {
+            handle_all(
+                &mut app,
+                &[
+                    Action::ScrollTiles(1),
+                    Action::ScrollGrid(1),
+                    Action::TilesDragEnded,
+                    Action::GridDragEnded,
+                ],
+            );
+
+            assert_eq!(app.zone(), None);
+            assert_eq!(app.card(), None);
+            assert_eq!(app.first_tile(), 0);
+            assert_eq!(app.first_row(), 0);
         }
     }
 }

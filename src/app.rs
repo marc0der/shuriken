@@ -43,6 +43,12 @@ pub enum Action {
     /// A tap on a card, by its row from the first visible row and its column.
     TapCard(usize, usize),
     TapSeriesName,
+    /// A drag of the series row by whole tiles, positive towards later series.
+    ScrollTiles(i32),
+    /// A drag of the grid by whole card rows, positive towards later rows.
+    ScrollGrid(i32),
+    TilesDragEnded,
+    GridDragEnded,
     /// A tap on the video, at its time since the process started.
     TapVideo(Duration),
 }
@@ -73,6 +79,10 @@ impl Action {
             Self::TapSeason(_) => "TapSeason",
             Self::TapCard(..) => "TapCard",
             Self::TapSeriesName => "TapSeriesName",
+            Self::ScrollTiles(_) => "ScrollTiles",
+            Self::ScrollGrid(_) => "ScrollGrid",
+            Self::TilesDragEnded => "TilesDragEnded",
+            Self::GridDragEnded => "GridDragEnded",
             Self::TapVideo(_) => "TapVideo",
         }
     }
@@ -919,6 +929,10 @@ mod tests {
             Action::TapSeason(2),
             Action::TapCard(3, 4),
             Action::TapSeriesName,
+            Action::ScrollTiles(-1),
+            Action::ScrollGrid(2),
+            Action::TilesDragEnded,
+            Action::GridDragEnded,
             Action::TapVideo(Duration::from_millis(5)),
         ];
 
