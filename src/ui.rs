@@ -6,7 +6,7 @@ use std::sync::Arc;
 use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, GenericFamily};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::app::browse::{Hint, Layout, PillView, TileView};
+use crate::app::browse::{CardView, Hint, Layout, PillView, TileView};
 use crate::app::{App, Screen};
 
 slint::include_modules!();
@@ -64,6 +64,17 @@ impl From<PillView> for PillData {
     }
 }
 
+impl From<CardView> for CardData {
+    fn from(card: CardView) -> Self {
+        Self {
+            overline: SharedString::from(card.overline),
+            title: SharedString::from(card.title),
+            meta: SharedString::from(card.meta),
+            focused: card.focused,
+        }
+    }
+}
+
 /// The index of the selected pill, or -1 when no pill is selected.
 #[must_use]
 pub fn selected_pill(pills: &[PillData]) -> i32 {
@@ -94,7 +105,7 @@ pub fn browse_layout(tiles: i32, columns: i32, rows: i32) -> Layout {
     }
 }
 
-/// Writes the browse screen's header, message, tiles, selected series, pills, hints, position
+/// Writes the browse screen's header, message, tiles, selected series, pills, cards, hints, position
 /// and error banner text, and the playback layer's visibility, from `app` into `window`.
 pub fn sync(window: &AppWindow, app: &App) {
     window.set_header_text(SharedString::from(app.header()));
@@ -106,6 +117,8 @@ pub fn sync(window: &AppWindow, app: &App) {
     let pills: Vec<PillData> = app.pills().into_iter().map(PillData::from).collect();
     window.set_selected_pill(selected_pill(&pills));
     window.set_pills(ModelRc::new(VecModel::from(pills)));
+    let cards: Vec<CardData> = app.cards().into_iter().map(CardData::from).collect();
+    window.set_cards(ModelRc::new(VecModel::from(cards)));
     let hints: Vec<HintData> = app.hints().iter().copied().map(HintData::from).collect();
     window.set_hints(ModelRc::new(VecModel::from(hints)));
     window.set_position(SharedString::from(app.position().unwrap_or_default()));
@@ -121,7 +134,7 @@ mod tests {
 
     use super::*;
     use crate::app::Action;
-    use crate::app::browse::{Hint, Layout, PillView, TileView};
+    use crate::app::browse::{CardView, Hint, Layout, PillView, TileView};
     use crate::input::map_key;
     use crate::shows;
 
@@ -233,6 +246,21 @@ mod tests {
         assert_eq!(pill.name, "Season 2");
         assert!(pill.selected);
         assert!(!pill.focused);
+    }
+
+    #[test]
+    fn card_data_keeps_every_card_field() {
+        let card = CardData::from(CardView {
+            overline: "EP 05".to_owned(),
+            title: "Episode 5".to_owned(),
+            meta: "1.5 GB".to_owned(),
+            focused: true,
+        });
+
+        assert_eq!(card.overline, "EP 05");
+        assert_eq!(card.title, "Episode 5");
+        assert_eq!(card.meta, "1.5 GB");
+        assert!(card.focused);
     }
 
     fn pill(name: &str, selected: bool) -> PillData {

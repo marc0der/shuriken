@@ -1,8 +1,8 @@
 import { Theme } from "theme.slint";
-import { BrowseScreen, PillData, TileData } from "browse.slint";
+import { BrowseScreen, CardData, PillData, TileData } from "browse.slint";
 import { HintData } from "hints.slint";
 
-export { TileData, PillData, HintData }
+export { TileData, PillData, CardData, HintData }
 
 export component AppWindow inherits Window {
     in property <string> header-text;
@@ -12,6 +12,7 @@ export component AppWindow inherits Window {
     in property <string> selected-meta;
     in property <[PillData]> pills;
     in property <int> selected-pill;
+    in property <[CardData]> cards;
     in property <[HintData]> hints;
     in property <string> position;
     in property <string> error-text;
@@ -79,6 +80,7 @@ export component AppWindow inherits Window {
         selected-meta: root.selected-meta;
         pills: root.pills;
         selected-pill: root.selected-pill;
+        cards: root.cards;
         hints: root.hints;
         position: root.position;
         error-text: root.error-text;

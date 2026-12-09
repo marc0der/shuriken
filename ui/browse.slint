@@ -15,6 +15,14 @@ export struct PillData {
     focused: bool,
 }
 
+export struct CardData {
+    // Empty for an episode without an overline.
+    overline: string,
+    title: string,
+    meta: string,
+    focused: bool,
+}
+
 // A season pill: filled while focused or selected, else only its name (specs/004-browse-screen.md, FR-2).
 component Pill inherits Rectangle {
     in property <PillData> pill;
@@ -66,6 +74,7 @@ export component BrowseScreen inherits Rectangle {
     in property <[PillData]> pills;
     // The index of the selected pill in pills, or -1 without pills.
     in property <int> selected-pill;
+    in property <[CardData]> cards;
     in property <[HintData]> hints;
     in property <string> position;
     in property <string> error-text;
@@ -76,10 +85,15 @@ export component BrowseScreen inherits Rectangle {
     property <length> tiles-y: header.y + header.height + Theme.section-gap;
     property <length> hint-bar-y: root.height - Theme.page-y - Theme.glyph-size;
     property <length> banner-height: root.error-text != "" ? Theme.glyph-size : 0px;
+    // Card rows end at or above this: the error banner's top, or the hint bar's.
+    property <length> grid-bottom: root.hint-bar-y - root.banner-height;
+    property <length> below-selected-y: selected.y + selected.preferred-height + Theme.tile-gap;
+    property <length> grid-y: root.pills.length > 0 ? root.below-selected-y + Theme.pill-height + Theme.tile-gap : root.below-selected-y;
+    property <length> card-width: (root.content-width - (Theme.episode-columns - 1) * Theme.tile-gap) / Theme.episode-columns;
     // The grid's top in the layout used while the grid has focus: the name and meta under the header.
     property <length> focused-grid-y: header.y + header.height + Theme.section-gap + selected.preferred-height + Theme.tile-gap;
     // The full card rows that fit above the error banner and the hint bar while the grid has focus.
-    out property <int> grid-rows: max(0, floor((root.hint-bar-y - root.banner-height - root.focused-grid-y + Theme.tile-gap) / (Theme.card-height + Theme.tile-gap)));
+    out property <int> grid-rows: max(0, floor((root.grid-bottom - root.focused-grid-y + Theme.tile-gap) / (Theme.card-height + Theme.tile-gap)));
     // Scrolls the pill line left just far enough to show the selected pill's right edge.
     property <length> pill-offset: max(0px, selected-pill-end.preferred-width - root.content-width);
 
@@ -217,7 +231,7 @@ export component BrowseScreen inherits Rectangle {
     HorizontalLayout {
         visible: root.message == "";
         x: Theme.page-x - root.pill-offset;
-        y: selected.y + selected.preferred-height + Theme.tile-gap;
+        y: root.below-selected-y;
         height: Theme.pill-height;
         alignment: start;
         spacing: Theme.pill-gap;
@@ -230,6 +244,73 @@ export component BrowseScreen inherits Rectangle {
             z: pill.focused ? 1 : 0;
             pill: pill;
             line-width: root.content-width;
+        }
+    }
+
+    for card[index] in root.message == "" ? root.cards : []: Rectangle {
+        x: Theme.page-x + mod(index, Theme.episode-columns) * (root.card-width + Theme.tile-gap);
+        y: root.grid-y + floor(index / Theme.episode-columns) * (Theme.card-height + Theme.tile-gap);
+        z: card.focused ? 1 : 0;
+        visible: self.y + self.height <= root.grid-bottom;
+        width: root.card-width;
+        height: Theme.card-height;
+        background: card.focused ? Theme.focus-fill : Theme.surface;
+        border-radius: Theme.card-radius;
+        transform-scale: card.focused ? Theme.focus-scale : 1.0;
+        drop-shadow-blur: card.focused ? Theme.focus-shadow-blur : 0px;
+        drop-shadow-offset-y: card.focused ? Theme.focus-shadow-y : 0px;
+        drop-shadow-color: Theme.shadow;
+        animate transform-scale, drop-shadow-blur, drop-shadow-offset-y {
+            duration: Theme.focus-duration;
+            easing: ease-out;
+        }
+
+        overline := Text {
+            x: Theme.card-padding-x;
+            y: Theme.card-padding-y;
+            width: parent.width - 2 * Theme.card-padding-x - Theme.play-icon-size - Theme.icon-gap;
+            text: card.overline;
+            color: card.focused ? Theme.focus-ink-secondary : Theme.text-secondary;
+            font-size: Theme.caption-size;
+            font-weight: Theme.caption-strong-weight;
+            overflow: elide;
+        }
+
+        if card.focused: Path {
+            x: parent.width - Theme.card-padding-x - self.width;
+            y: overline.y + (overline.height - self.height) / 2;
+            width: Theme.play-icon-size;
+            height: Theme.play-icon-size;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            fill: Theme.focus-ink;
+            commands: "M 5 2 L 22 12 L 5 22 Z";
+        }
+
+        VerticalLayout {
+            alignment: end;
+            padding-left: Theme.card-padding-x;
+            padding-right: Theme.card-padding-x;
+            padding-top: Theme.card-padding-y;
+            padding-bottom: Theme.card-padding-y;
+
+            Text {
+                text: card.title;
+                color: card.focused ? Theme.focus-ink : Theme.text;
+                font-size: Theme.headline-size;
+                font-weight: Theme.headline-weight;
+                wrap: word-wrap;
+                max-lines: 2;
+                overflow: elide;
+            }
+
+            Text {
+                text: card.meta;
+                color: card.focused ? Theme.focus-ink-secondary : Theme.text-secondary;
+                font-size: Theme.caption-size;
+                font-weight: Theme.caption-weight;
+                overflow: elide;
+            }
         }
     }
 
