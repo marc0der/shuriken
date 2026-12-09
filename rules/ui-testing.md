@@ -101,6 +101,9 @@ SHURIKEN_UPDATE_SNAPSHOTS=1 cargo test        <- reference images replaced to si
 - A spec that limits a screen to some profiles: RULE-007 then applies to those profiles only.
 - While `specs/003-ui-test-harness.md` is being built and the commands do not exist yet, RULE-002
   and RULE-003 do not apply.
+- The list of `specs/001-steel-thread.md` at handheld profiles: its known faults are waived from
+  `rules/ui.md`, RULE-006 and RULE-002 until a later spec fixes them. Record them in the progress
+  log; do not fix them.
 
 *Process for exceptions:*
 1. Say in the progress log why no evidence was gathered.
