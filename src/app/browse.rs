@@ -30,6 +30,34 @@ impl Default for Layout {
     }
 }
 
+/// A control in the hint bar: its controller glyph and what it does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hint {
+    pub glyph: &'static str,
+    pub label: &'static str,
+}
+
+const EPISODES: Hint = Hint {
+    glyph: "A",
+    label: "Episodes",
+};
+const PLAY: Hint = Hint {
+    glyph: "A",
+    label: "Play",
+};
+const PAGE: Hint = Hint {
+    glyph: "LB RB",
+    label: "Page",
+};
+const BACK: Hint = Hint {
+    glyph: "B",
+    label: "Back",
+};
+const QUIT: Hint = Hint {
+    glyph: "Start",
+    label: "Quit",
+};
+
 /// Which zone has the focus, the series, season and card it selected, and how far each scrolled.
 #[derive(Debug, Default)]
 pub(super) struct Browse {
@@ -122,6 +150,31 @@ impl App {
     #[must_use]
     pub fn first_row(&self) -> usize {
         self.browse.first_row
+    }
+
+    /// The hint bar's controls for the focused zone; none without a zone.
+    #[must_use]
+    pub fn hints(&self) -> &'static [Hint] {
+        match self.browse.zone {
+            None => &[],
+            Some(Zone::Series) => &[EPISODES, PAGE, QUIT],
+            Some(Zone::Seasons) => &[EPISODES, BACK],
+            Some(Zone::Grid) => &[PLAY, PAGE, BACK],
+        }
+    }
+
+    /// The focused card's place in its season, as `5 of 28`, while the grid has focus.
+    #[must_use]
+    pub fn position(&self) -> Option<String> {
+        if self.browse.zone != Some(Zone::Grid) {
+            return None;
+        }
+        let card = self.browse.card?;
+        Some(format!(
+            "{} of {}",
+            card + 1,
+            self.selected_episodes().len()
+        ))
     }
 
     /// Takes the counts the browse screen shows, each at least 1, and keeps the focus in view.
@@ -451,7 +504,7 @@ mod tests {
     use crate::library::Video;
 
     fn scanned(paths: &[&str]) -> App {
-        let mut app = App::new(Path::new("/media"));
+        let mut app = App::new(Path::new("/media"), None);
         app.finish_scan(
             paths
                 .iter()
@@ -573,7 +626,7 @@ mod tests {
 
     #[test]
     fn scanning_focuses_nothing() {
-        let app = App::new(Path::new("/media"));
+        let app = App::new(Path::new("/media"), None);
 
         assert_eq!(app.zone(), None);
         assert_eq!(app.selected_series(), None);
@@ -700,7 +753,7 @@ mod tests {
 
     #[test]
     fn moves_and_pages_without_a_zone_have_no_effect() {
-        for mut app in [App::new(Path::new("/media")), scanned(&[])] {
+        for mut app in [App::new(Path::new("/media"), None), scanned(&[])] {
             app.set_layout(Layout {
                 tiles: 3,
                 columns: 2,
@@ -1796,7 +1849,7 @@ mod tests {
 
     #[test]
     fn taps_without_a_zone_have_no_effect() {
-        for mut app in [App::new(Path::new("/media")), scanned(&[])] {
+        for mut app in [App::new(Path::new("/media"), None), scanned(&[])] {
             handle_all(
                 &mut app,
                 &[
@@ -2083,7 +2136,7 @@ mod tests {
 
     #[test]
     fn drags_without_a_zone_have_no_effect() {
-        for mut app in [App::new(Path::new("/media")), scanned(&[])] {
+        for mut app in [App::new(Path::new("/media"), None), scanned(&[])] {
             handle_all(
                 &mut app,
                 &[
@@ -2098,6 +2151,85 @@ mod tests {
             assert_eq!(app.card(), None);
             assert_eq!(app.first_tile(), 0);
             assert_eq!(app.first_row(), 0);
+        }
+    }
+
+    #[test]
+    fn series_row_hints_are_episodes_page_quit() {
+        let app = library();
+
+        assert_eq!(app.hints(), &[EPISODES, PAGE, QUIT]);
+    }
+
+    #[test]
+    fn pill_hints_are_episodes_back() {
+        let mut app = library();
+        handle_all(&mut app, &[Action::Right, Action::Down]);
+
+        assert_eq!(app.zone(), Some(Zone::Seasons));
+        assert_eq!(app.hints(), &[EPISODES, BACK]);
+    }
+
+    #[test]
+    fn grid_hints_are_play_page_back() {
+        let app = grid(3, 2, 1);
+
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.hints(), &[PLAY, PAGE, BACK]);
+    }
+
+    #[test]
+    fn hint_glyphs_and_labels_follow_fr_12() {
+        let hints = [EPISODES, PLAY, PAGE, BACK, QUIT].map(|hint| (hint.glyph, hint.label));
+
+        assert_eq!(
+            hints,
+            [
+                ("A", "Episodes"),
+                ("A", "Play"),
+                ("LB RB", "Page"),
+                ("B", "Back"),
+                ("Start", "Quit"),
+            ]
+        );
+    }
+
+    #[test]
+    fn no_zone_shows_no_hints() {
+        for app in [App::new(Path::new("/media"), None), scanned(&[])] {
+            assert_eq!(app.hints(), &[]);
+        }
+    }
+
+    #[test]
+    fn position_counts_the_focused_card_in_its_season() {
+        let mut app = grid(28, 2, 3);
+        handle_all(&mut app, &[Action::Down, Action::Down, Action::Right]);
+
+        assert_eq!(app.card(), Some(5));
+        assert_eq!(app.position().as_deref(), Some("6 of 28"));
+    }
+
+    #[test]
+    fn position_shows_only_while_the_grid_has_focus() {
+        let mut app = library();
+        handle_all(&mut app, &[Action::Down, Action::Down]);
+        assert_eq!(app.position().as_deref(), Some("2 of 2"));
+
+        handle_all(&mut app, &[Action::Back]);
+        assert_eq!(app.zone(), Some(Zone::Series));
+        assert_eq!(app.card(), Some(1));
+        assert_eq!(app.position(), None);
+
+        handle_all(&mut app, &[Action::Right, Action::Down]);
+        assert_eq!(app.zone(), Some(Zone::Seasons));
+        assert_eq!(app.position(), None);
+    }
+
+    #[test]
+    fn no_zone_shows_no_position() {
+        for app in [App::new(Path::new("/media"), None), scanned(&[])] {
+            assert_eq!(app.position(), None);
         }
     }
 }

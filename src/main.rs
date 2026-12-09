@@ -382,7 +382,10 @@ fn main() -> ExitCode {
 
     let pads = Pads::new(report.clone());
     let shell = Rc::new(RefCell::new(Shell {
-        app: App::new(&media_folder),
+        app: App::new(
+            &media_folder,
+            env::var_os("HOME").map(PathBuf::from).as_deref(),
+        ),
         report,
         player,
         window: window.as_weak(),
