@@ -105,7 +105,7 @@ const STICK_DEAD_ZONE: f32 = 0.5;
 const STICK_REPEAT_DELAY: Duration = Duration::from_millis(350);
 const STICK_REPEAT_INTERVAL: Duration = Duration::from_millis(110);
 
-/// Turns the left stick's Y value into row moves with auto-repeat, per `rules/ui.md`, RULE-102.
+/// Turns the left stick's X and Y values into moves with auto-repeat, per `rules/ui.md`, RULE-102.
 #[derive(Debug, Default)]
 pub struct StickRepeat {
     held: Option<HeldDirection>,
@@ -118,11 +118,11 @@ struct HeldDirection {
 }
 
 impl StickRepeat {
-    /// Takes the stick's Y value (up is positive) at `now`, a time since a fixed start, and
-    /// returns the row move due at that time.
+    /// Takes the stick's X and Y values (right and up are positive) at `now`, a time since a
+    /// fixed start, and returns the move due at that time along the axis pushed farther.
     #[must_use]
-    pub fn update(&mut self, y: f32, now: Duration) -> Option<Action> {
-        let Some(action) = stick_direction(y) else {
+    pub fn update(&mut self, x: f32, y: f32, now: Duration) -> Option<Action> {
+        let Some(action) = stick_direction(x, y) else {
             self.held = None;
             return None;
         };
@@ -152,11 +152,16 @@ impl StickRepeat {
     }
 }
 
-fn stick_direction(y: f32) -> Option<Action> {
-    if y >= STICK_DEAD_ZONE {
-        Some(Action::MoveUp)
-    } else if y <= -STICK_DEAD_ZONE {
-        Some(Action::MoveDown)
+fn stick_direction(x: f32, y: f32) -> Option<Action> {
+    let (value, positive, negative) = if y.abs() >= x.abs() {
+        (y, Action::MoveUp, Action::MoveDown)
+    } else {
+        (x, Action::MoveRight, Action::MoveLeft)
+    };
+    if value >= STICK_DEAD_ZONE {
+        Some(positive)
+    } else if value <= -STICK_DEAD_ZONE {
+        Some(negative)
     } else {
         None
     }
@@ -315,77 +320,156 @@ mod tests {
         Duration::from_millis(millis)
     }
 
-    fn moves_between(stick: &mut StickRepeat, y: f32, from: u64, to: u64) -> Vec<u64> {
+    fn moves_between(stick: &mut StickRepeat, x: f32, y: f32, from: u64, to: u64) -> Vec<u64> {
         (from..=to)
-            .filter(|&millis| stick.update(y, at(millis)).is_some())
+            .filter(|&millis| stick.update(x, y, at(millis)).is_some())
             .collect()
     }
+
+    /// Each stick move with an (x, y) that gives it.
+    const STICK_MOVES: [(Action, f32, f32); 4] = [
+        (Action::MoveUp, 0.0, 1.0),
+        (Action::MoveDown, 0.0, -1.0),
+        (Action::MoveLeft, -1.0, 0.0),
+        (Action::MoveRight, 1.0, 0.0),
+    ];
 
     #[test]
     fn stick_up_moves_up_at_once() {
         let mut stick = StickRepeat::default();
-        assert_eq!(stick.update(1.0, at(1000)), Some(Action::MoveUp));
+        assert_eq!(stick.update(0.0, 1.0, at(1000)), Some(Action::MoveUp));
     }
 
     #[test]
     fn stick_down_moves_down_at_once() {
         let mut stick = StickRepeat::default();
-        assert_eq!(stick.update(-1.0, at(1000)), Some(Action::MoveDown));
+        assert_eq!(stick.update(0.0, -1.0, at(1000)), Some(Action::MoveDown));
+    }
+
+    #[test]
+    fn stick_left_moves_left_at_once() {
+        let mut stick = StickRepeat::default();
+        assert_eq!(stick.update(-1.0, 0.0, at(1000)), Some(Action::MoveLeft));
+    }
+
+    #[test]
+    fn stick_right_moves_right_at_once() {
+        let mut stick = StickRepeat::default();
+        assert_eq!(stick.update(1.0, 0.0, at(1000)), Some(Action::MoveRight));
+    }
+
+    #[test]
+    fn stick_diagonal_moves_along_the_farther_axis() {
+        let cases = [
+            (0.9, 0.6, Action::MoveRight),
+            (-0.9, -0.6, Action::MoveLeft),
+            (0.6, 0.9, Action::MoveUp),
+            (-0.6, -0.9, Action::MoveDown),
+            (0.7, -0.4, Action::MoveRight),
+            (-0.4, 0.7, Action::MoveUp),
+        ];
+        for (x, y, action) in cases {
+            let mut stick = StickRepeat::default();
+            assert_eq!(stick.update(x, y, at(0)), Some(action), "({x}, {y})");
+        }
+    }
+
+    #[test]
+    fn stick_tie_moves_up_or_down() {
+        let mut stick = StickRepeat::default();
+        assert_eq!(stick.update(0.8, 0.8, at(0)), Some(Action::MoveUp));
+        let mut stick = StickRepeat::default();
+        assert_eq!(stick.update(-0.8, -0.8, at(0)), Some(Action::MoveDown));
+    }
+
+    #[test]
+    fn stick_farther_axis_inside_dead_zone_does_not_move() {
+        let mut stick = StickRepeat::default();
+        assert_eq!(
+            moves_between(&mut stick, 0.3, 0.45, 0, 1000),
+            Vec::<u64>::new()
+        );
     }
 
     #[test]
     fn stick_at_half_travel_leaves_the_dead_zone() {
-        let mut stick = StickRepeat::default();
-        assert_eq!(stick.update(0.5, at(0)), Some(Action::MoveUp));
-        let mut stick = StickRepeat::default();
-        assert_eq!(stick.update(-0.5, at(0)), Some(Action::MoveDown));
+        for (action, x, y) in STICK_MOVES {
+            let mut stick = StickRepeat::default();
+            assert_eq!(stick.update(x * 0.5, y * 0.5, at(0)), Some(action));
+        }
     }
 
     #[test]
     fn stick_inside_dead_zone_does_not_move() {
         let mut stick = StickRepeat::default();
-        assert_eq!(moves_between(&mut stick, 0.49, 0, 1000), Vec::<u64>::new());
-        assert_eq!(moves_between(&mut stick, -0.49, 0, 1000), Vec::<u64>::new());
+        for (_, x, y) in STICK_MOVES {
+            assert_eq!(
+                moves_between(&mut stick, x * 0.49, y * 0.49, 0, 1000),
+                Vec::<u64>::new()
+            );
+        }
     }
 
     #[test]
     fn stick_repeats_after_350_ms_then_every_110_ms() {
-        let mut stick = StickRepeat::default();
-        assert_eq!(
-            moves_between(&mut stick, 1.0, 1000, 1700),
-            vec![1000, 1350, 1460, 1570, 1680]
-        );
+        for (_, x, y) in STICK_MOVES {
+            let mut stick = StickRepeat::default();
+            assert_eq!(
+                moves_between(&mut stick, x, y, 1000, 1700),
+                vec![1000, 1350, 1460, 1570, 1680]
+            );
+        }
     }
 
     #[test]
     fn stick_repeat_keeps_the_held_direction() {
-        let mut stick = StickRepeat::default();
-        assert_eq!(stick.update(-1.0, at(0)), Some(Action::MoveDown));
-        assert_eq!(stick.update(-1.0, at(350)), Some(Action::MoveDown));
-        assert_eq!(stick.update(-1.0, at(460)), Some(Action::MoveDown));
+        for (action, x, y) in STICK_MOVES {
+            let mut stick = StickRepeat::default();
+            assert_eq!(stick.update(x, y, at(0)), Some(action));
+            assert_eq!(stick.update(x, y, at(350)), Some(action));
+            assert_eq!(stick.update(x, y, at(460)), Some(action));
+        }
     }
 
     #[test]
     fn stick_released_into_dead_zone_restarts_the_delay() {
         let mut stick = StickRepeat::default();
-        assert_eq!(stick.update(1.0, at(0)), Some(Action::MoveUp));
-        assert_eq!(stick.update(0.0, at(100)), None);
-        assert_eq!(moves_between(&mut stick, 1.0, 200, 600), vec![200, 550]);
+        assert_eq!(stick.update(0.0, 1.0, at(0)), Some(Action::MoveUp));
+        assert_eq!(stick.update(0.0, 0.0, at(100)), None);
+        assert_eq!(
+            moves_between(&mut stick, 0.0, 1.0, 200, 600),
+            vec![200, 550]
+        );
     }
 
     #[test]
     fn stick_direction_change_moves_at_once_and_restarts_the_delay() {
-        let mut stick = StickRepeat::default();
-        assert_eq!(stick.update(1.0, at(0)), Some(Action::MoveUp));
-        assert_eq!(stick.update(-1.0, at(100)), Some(Action::MoveDown));
-        assert_eq!(moves_between(&mut stick, -1.0, 101, 500), vec![450]);
+        for (first, first_x, first_y) in STICK_MOVES {
+            for (second, x, y) in STICK_MOVES.into_iter().filter(|&(a, ..)| a != first) {
+                let mut stick = StickRepeat::default();
+                assert_eq!(stick.update(first_x, first_y, at(0)), Some(first));
+                assert_eq!(
+                    stick.update(x, y, at(100)),
+                    Some(second),
+                    "{first:?} to {second:?}"
+                );
+                assert_eq!(
+                    moves_between(&mut stick, x, y, 101, 500),
+                    vec![450],
+                    "{first:?} to {second:?}"
+                );
+            }
+        }
     }
 
     #[test]
     fn stick_repeat_skips_repeats_missed_during_a_stall() {
         let mut stick = StickRepeat::default();
-        assert_eq!(stick.update(1.0, at(0)), Some(Action::MoveUp));
-        assert_eq!(moves_between(&mut stick, 1.0, 1000, 1200), vec![1000, 1110]);
+        assert_eq!(stick.update(0.0, 1.0, at(0)), Some(Action::MoveUp));
+        assert_eq!(
+            moves_between(&mut stick, 0.0, 1.0, 1000, 1200),
+            vec![1000, 1110]
+        );
     }
 
     #[test]

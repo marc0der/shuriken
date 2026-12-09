@@ -100,12 +100,17 @@ impl Pads {
                 _ => {}
             }
         }
-        let stick_y = self
+        let (stick_x, stick_y) = self
             .roster
             .active()
             .and_then(|id| gilrs.connected_gamepad(id))
-            .map_or(0.0, |gamepad| gamepad.value(Axis::LeftStickY));
-        actions.extend(self.stick.update(stick_y, now));
+            .map_or((0.0, 0.0), |gamepad| {
+                (
+                    gamepad.value(Axis::LeftStickX),
+                    gamepad.value(Axis::LeftStickY),
+                )
+            });
+        actions.extend(self.stick.update(stick_x, stick_y, now));
         actions
     }
 
