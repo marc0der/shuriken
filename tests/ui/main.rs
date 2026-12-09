@@ -3,10 +3,14 @@
 
 mod harness;
 mod reference;
+mod screens;
+mod tree;
 
 use std::path::Path;
 
+use shuriken::library::Video;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
+use tree::{ElementTree, Rect};
 use xtask::profiles::profile;
 
 slint::slint! {
@@ -148,5 +152,78 @@ fn ht3_the_scale_reaches_the_render() {
         (at_legion_go_2 as f32 - expected).abs() <= 1.0,
         "the square is {at_legion_go_2} px wide at legion-go-2 and {at_tv_1080} px at tv-1080; \
          expected {expected} px at legion-go-2"
+    );
+}
+
+/// `count` videos named `Episode 01.mkv` and up, in `/media/Series`.
+fn episodes(count: usize) -> Vec<Video> {
+    let root = Path::new("/media");
+    (1..=count)
+        .map(|number| {
+            let path = root.join(format!("Series/Episode {number:02}.mkv"));
+            Video::new(root, path, 1_400_000_000)
+        })
+        .collect()
+}
+
+#[test]
+fn element_tree_of_the_list() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let list = screens::list(episodes(12), tv_1080);
+
+    let tree = ElementTree::read(&list);
+
+    let root = tree
+        .nodes
+        .first()
+        .expect("the list's element tree has a root");
+    assert_eq!(root.parent, None);
+    assert_eq!(
+        root.rect,
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        }
+    );
+    let names: Vec<_> = tree.named("::name-text").collect();
+    assert_eq!(names.len(), 11, "{tree:#?}");
+    for (row, name) in names.iter().enumerate() {
+        let list_row = tree
+            .ancestors(name)
+            .find(|ancestor| ancestor.name.ends_with("::list-row"))
+            .unwrap_or_else(|| panic!("name text {row} lies in no list row"));
+        assert!(
+            (list_row.rect.y - 108.0 * row as f32).abs() < 0.01,
+            "list row {row} is at {:?}",
+            list_row.rect
+        );
+    }
+    for (index, node) in tree.nodes.iter().enumerate() {
+        for &child in &node.children {
+            assert_eq!(tree.nodes[child].parent, Some(index), "{node:?}");
+        }
+    }
+}
+
+#[test]
+fn a_test_window_tree_names_an_element_without_id_by_its_type() {
+    harness::init();
+    let square = WhiteSquare::new().unwrap();
+    harness::show_at(&square, profile("tv-720").unwrap());
+
+    let tree = ElementTree::read(&square);
+
+    let rectangles: Vec<_> = tree.named("Rectangle").collect();
+    assert_eq!(rectangles.len(), 1, "{tree:#?}");
+    assert_eq!(
+        rectangles[0].rect,
+        Rect {
+            x: 10.0,
+            y: 10.0,
+            width: 30.0,
+            height: 30.0,
+        }
     );
 }
