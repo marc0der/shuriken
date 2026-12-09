@@ -6,7 +6,7 @@ use std::sync::Arc;
 use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, GenericFamily};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::app::browse::{Hint, TileView};
+use crate::app::browse::{Hint, Layout, TileView};
 use crate::app::{App, Screen};
 
 slint::include_modules!();
@@ -63,6 +63,17 @@ impl From<Hint> for HintData {
     }
 }
 
+/// The browse layout from the counts `AppWindow` measures, a negative count read as 0.
+#[must_use]
+pub fn browse_layout(tiles: i32, columns: i32, rows: i32) -> Layout {
+    let count = |value: i32| usize::try_from(value).unwrap_or_default();
+    Layout {
+        tiles: count(tiles),
+        columns: count(columns),
+        rows: count(rows),
+    }
+}
+
 /// Writes the browse screen's header, message, tiles, selected series, hints, position and
 /// error banner text, and the playback layer's visibility, from `app` into `window`.
 pub fn sync(window: &AppWindow, app: &App) {
@@ -87,7 +98,7 @@ mod tests {
 
     use super::*;
     use crate::app::Action;
-    use crate::app::browse::{Hint, TileView};
+    use crate::app::browse::{Hint, Layout, TileView};
     use crate::input::map_key;
     use crate::shows;
 
@@ -197,6 +208,30 @@ mod tests {
 
         assert_eq!(hint.glyph, "LB RB");
         assert_eq!(hint.label, "Page");
+    }
+
+    #[test]
+    fn browse_layout_keeps_each_count_in_its_field() {
+        assert_eq!(
+            browse_layout(6, 4, 3),
+            Layout {
+                tiles: 6,
+                columns: 4,
+                rows: 3,
+            }
+        );
+    }
+
+    #[test]
+    fn browse_layout_reads_a_negative_count_as_zero() {
+        assert_eq!(
+            browse_layout(-1, 4, -2),
+            Layout {
+                tiles: 0,
+                columns: 4,
+                rows: 0,
+            }
+        );
     }
 
     #[test]

@@ -25,6 +25,11 @@ export component BrowseScreen inherits Rectangle {
     property <length> tile-height: root.tile-width * Theme.tile-aspect;
     property <length> tiles-y: header.y + header.height + Theme.section-gap;
     property <length> hint-bar-y: root.height - Theme.page-y - Theme.glyph-size;
+    property <length> banner-height: root.error-text != "" ? Theme.glyph-size : 0px;
+    // The grid's top in the layout used while the grid has focus: the name and meta under the header.
+    property <length> focused-grid-y: header.y + header.height + Theme.section-gap + selected.preferred-height + Theme.tile-gap;
+    // The full card rows that fit above the error banner and the hint bar while the grid has focus.
+    out property <int> grid-rows: max(0, floor((root.hint-bar-y - root.banner-height - root.focused-grid-y + Theme.tile-gap) / (Theme.card-height + Theme.tile-gap)));
 
     header := HorizontalLayout {
         x: Theme.page-x;
@@ -115,7 +120,8 @@ export component BrowseScreen inherits Rectangle {
         }
     }
 
-    if root.message == "": VerticalLayout {
+    selected := VerticalLayout {
+        visible: root.message == "";
         x: Theme.page-x;
         y: root.tiles-y + root.tile-height + Theme.section-gap;
         width: root.content-width;
@@ -142,7 +148,7 @@ export component BrowseScreen inherits Rectangle {
         x: Theme.page-x;
         y: root.hint-bar-y - self.height;
         width: root.content-width;
-        height: Theme.glyph-size;
+        height: root.banner-height;
         background: Theme.error;
 
         Text {
