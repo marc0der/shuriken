@@ -60,6 +60,20 @@ impl Browse {
         self.select_season(0);
     }
 
+    /// Selects `series` unless it is already selected, which keeps its season and card.
+    fn change_series(&mut self, series: usize) {
+        if series != self.series {
+            self.select_series(series);
+        }
+    }
+
+    /// Selects `season` unless it is already selected, which keeps its card.
+    fn change_season(&mut self, season: usize) {
+        if season != self.season {
+            self.select_season(season);
+        }
+    }
+
     /// Selects `season` of the selected series, no card focused yet and its grid at the top.
     fn select_season(&mut self, season: usize) {
         self.season = season;
@@ -126,6 +140,7 @@ impl App {
             Action::MoveDown => Action::Down,
             Action::MoveLeft => Action::Left,
             Action::MoveRight => Action::Right,
+            Action::TapSeriesName => Action::Back,
             other => other,
         };
         match (self.browse.zone, action) {
@@ -172,6 +187,9 @@ impl App {
                 | Action::PageDown,
             ) => self.move_in_grid(action),
             (Some(Zone::Grid), Action::Confirm) => return self.play_focused_card(),
+            (Some(_), Action::TapTile(offset)) => self.tap_tile(offset),
+            (Some(_), Action::TapSeason(index)) => self.tap_season(index),
+            (Some(_), Action::TapCard(row, column)) => return self.tap_card(row, column),
             _ => {}
         }
         self.scroll_focus_into_view();
@@ -202,9 +220,49 @@ impl App {
             Action::PageDown => (series + page).min(last),
             _ => series,
         };
-        if target != series {
-            self.browse.select_series(target);
+        self.browse.change_series(target);
+    }
+
+    /// Selects and focuses the series on tile `offset` of the series row, if it exists.
+    fn tap_tile(&mut self, offset: usize) {
+        let Some(series) = self
+            .browse
+            .first_tile
+            .checked_add(offset)
+            .filter(|&series| series < self.series_count())
+        else {
+            return;
+        };
+        self.browse.change_series(series);
+        self.browse.zone = Some(Zone::Series);
+    }
+
+    /// Selects and focuses pill `index`, if the selected series shows it.
+    fn tap_season(&mut self, index: usize) {
+        if !self.has_pills() || index >= self.selected_seasons().len() {
+            return;
         }
+        self.browse.change_season(index);
+        self.browse.zone = Some(Zone::Seasons);
+    }
+
+    /// Focuses and plays the card at `row` from the grid's top and `column`, if it exists.
+    fn tap_card(&mut self, row: usize, column: usize) -> Vec<Command> {
+        let columns = self.layout.columns;
+        let Some(card) = self
+            .browse
+            .first_row
+            .checked_add(row)
+            .and_then(|row| row.checked_mul(columns))
+            .and_then(|start| start.checked_add(column))
+            .filter(|&card| column < columns && card < self.selected_episodes().len())
+        else {
+            return Vec::new();
+        };
+        self.browse.zone = Some(Zone::Grid);
+        self.browse.card = Some(card);
+        self.scroll_focus_into_view();
+        self.play_focused_card()
     }
 
     /// Moves the focused card one card, one row or one page of rows, stopping at the ends of
@@ -1395,5 +1453,280 @@ mod tests {
         handle_all(&mut app, &[Action::PageDown, Action::PageUp]);
         assert_eq!(app.card(), Some(7));
         assert_eq!(app.first_row(), 2);
+    }
+
+    /// `library()` three tiles across, two cards across and two rows down, focused in each zone
+    /// of series `B`, which has two seasons, with its second season and a card selected.
+    fn each_zone_of_b() -> [App; 3] {
+        let ways_in: [&[Action]; 3] = [&[Action::Back], &[Action::Up], &[]];
+        ways_in.map(|way_in| {
+            let mut app = library();
+            app.set_layout(Layout {
+                tiles: 3,
+                columns: 2,
+                rows: 2,
+            });
+            handle_all(
+                &mut app,
+                &[Action::Right, Action::Down, Action::Right, Action::Down],
+            );
+            handle_all(&mut app, way_in);
+            app
+        })
+    }
+
+    #[test]
+    fn each_zone_of_b_fixture_focuses_each_zone_of_b() {
+        for (app, zone) in each_zone_of_b()
+            .iter()
+            .zip([Zone::Series, Zone::Seasons, Zone::Grid])
+        {
+            assert_eq!(app.zone(), Some(zone));
+            assert_eq!(app.selected_series(), Some(1), "{zone:?}");
+            assert_eq!(app.selected_season(), Some(1), "{zone:?}");
+            assert_eq!(app.card(), Some(0), "{zone:?}");
+        }
+    }
+
+    #[test]
+    fn tap_on_a_tile_selects_and_focuses_its_series() {
+        for mut app in each_zone_of_b() {
+            let zone = app.zone();
+
+            assert_eq!(app.handle(Action::TapTile(2)), Vec::new(), "{zone:?}");
+
+            assert_eq!(app.zone(), Some(Zone::Series), "{zone:?}");
+            assert_eq!(app.selected_series(), Some(2), "{zone:?}");
+            assert_eq!(app.selected_season(), Some(0), "{zone:?}");
+            assert_eq!(app.card(), None, "{zone:?}");
+            assert_eq!(app.screen(), Screen::Browse, "{zone:?}");
+        }
+    }
+
+    #[test]
+    fn tap_on_a_tile_counts_from_the_first_visible_tile() {
+        let mut app = series_row(8, 3);
+        handle_all(&mut app, &[Action::Right; 5]);
+        assert_eq!(app.first_tile(), 3);
+
+        handle_all(&mut app, &[Action::TapTile(1)]);
+
+        assert_eq!(app.selected_series(), Some(4));
+        assert_eq!(app.first_tile(), 3);
+    }
+
+    #[test]
+    fn tap_on_the_selected_tile_keeps_its_season_and_card() {
+        for mut app in each_zone_of_b() {
+            let zone = app.zone();
+
+            handle_all(&mut app, &[Action::TapTile(1)]);
+
+            assert_eq!(app.zone(), Some(Zone::Series), "{zone:?}");
+            assert_eq!(app.selected_series(), Some(1), "{zone:?}");
+            assert_eq!(app.selected_season(), Some(1), "{zone:?}");
+            assert_eq!(app.card(), Some(0), "{zone:?}");
+        }
+    }
+
+    #[test]
+    fn tap_past_the_last_tile_has_no_effect() {
+        for mut app in each_zone_of_b() {
+            let before = focus(&app);
+
+            handle_all(&mut app, &[Action::TapTile(3), Action::TapTile(usize::MAX)]);
+
+            assert_eq!(focus(&app), before);
+        }
+    }
+
+    #[test]
+    fn tap_on_a_pill_selects_and_focuses_its_season() {
+        for mut app in each_zone_of_b() {
+            let zone = app.zone();
+
+            assert_eq!(app.handle(Action::TapSeason(0)), Vec::new(), "{zone:?}");
+
+            assert_eq!(app.zone(), Some(Zone::Seasons), "{zone:?}");
+            assert_eq!(app.selected_series(), Some(1), "{zone:?}");
+            assert_eq!(app.selected_season(), Some(0), "{zone:?}");
+            assert_eq!(app.card(), None, "{zone:?}");
+            assert_eq!(app.screen(), Screen::Browse, "{zone:?}");
+        }
+    }
+
+    #[test]
+    fn tap_on_a_pill_shows_its_grid_from_the_top() {
+        let mut app = seasons(2, 6);
+        handle_all(&mut app, &[Action::Down; 4]);
+        assert_eq!((app.zone(), app.first_row()), (Some(Zone::Grid), 1));
+
+        handle_all(&mut app, &[Action::TapSeason(1)]);
+
+        assert_eq!(app.selected_season(), Some(1));
+        assert_eq!(app.first_row(), 0);
+    }
+
+    #[test]
+    fn tap_on_the_selected_pill_keeps_the_card() {
+        for mut app in each_zone_of_b() {
+            let zone = app.zone();
+
+            handle_all(&mut app, &[Action::TapSeason(1)]);
+
+            assert_eq!(app.zone(), Some(Zone::Seasons), "{zone:?}");
+            assert_eq!(app.selected_season(), Some(1), "{zone:?}");
+            assert_eq!(app.card(), Some(0), "{zone:?}");
+        }
+    }
+
+    #[test]
+    fn tap_on_a_missing_pill_has_no_effect() {
+        for mut app in each_zone_of_b() {
+            let before = focus(&app);
+
+            handle_all(&mut app, &[Action::TapSeason(2)]);
+
+            assert_eq!(focus(&app), before);
+        }
+    }
+
+    #[test]
+    fn tap_on_a_pill_of_a_series_with_one_season_has_no_effect() {
+        let mut app = library();
+        handle_all(&mut app, &[Action::Down]);
+        let before = focus(&app);
+
+        handle_all(&mut app, &[Action::TapSeason(0)]);
+
+        assert_eq!(focus(&app), before);
+        assert_eq!(app.zone(), Some(Zone::Grid));
+    }
+
+    #[test]
+    fn tap_on_a_card_plays_it() {
+        for mut app in each_zone() {
+            let zone = app.zone();
+
+            let commands = app.handle(Action::TapCard(1, 1));
+
+            assert_eq!(
+                commands,
+                vec![Command::Play(PathBuf::from("/media/S/Season 1/S - 04.mkv"))],
+                "{zone:?}"
+            );
+            assert_eq!(app.screen(), Screen::Playing, "{zone:?}");
+            assert_eq!(app.zone(), Some(Zone::Grid), "{zone:?}");
+            assert_eq!(app.selected_season(), Some(0), "{zone:?}");
+            assert_eq!(app.card(), Some(3), "{zone:?}");
+        }
+    }
+
+    #[test]
+    fn tap_on_a_card_counts_from_the_first_visible_row() {
+        let mut app = grid(12, 2, 2);
+        handle_all(&mut app, &[Action::Down; 3]);
+        assert_eq!((app.card(), app.first_row()), (Some(6), 2));
+
+        let commands = app.handle(Action::TapCard(1, 1));
+
+        assert_eq!(
+            commands,
+            vec![Command::Play(PathBuf::from("/media/S/S - 08.mkv"))]
+        );
+        assert_eq!(app.card(), Some(7));
+        assert_eq!(app.first_row(), 2);
+    }
+
+    #[test]
+    fn tap_on_a_card_below_the_grid_scrolls_it_into_view() {
+        let mut app = grid(12, 2, 2);
+
+        let commands = app.handle(Action::TapCard(3, 1));
+
+        assert_eq!(
+            commands,
+            vec![Command::Play(PathBuf::from("/media/S/S - 08.mkv"))]
+        );
+        assert_eq!(app.card(), Some(7));
+        assert_eq!(app.first_row(), 2);
+    }
+
+    #[test]
+    fn tap_past_the_columns_or_the_last_card_has_no_effect() {
+        for mut app in each_zone() {
+            let before = focus(&app);
+
+            handle_all(
+                &mut app,
+                &[
+                    Action::TapCard(0, 2),
+                    Action::TapCard(3, 0),
+                    Action::TapCard(usize::MAX, 0),
+                    Action::TapCard(0, usize::MAX),
+                ],
+            );
+
+            assert_eq!(focus(&app), before);
+            assert_eq!(app.screen(), Screen::Browse);
+        }
+    }
+
+    #[test]
+    fn tap_on_the_series_name_focuses_the_selected_tile() {
+        for mut app in each_zone_of_b() {
+            let zone = app.zone();
+
+            assert_eq!(app.handle(Action::TapSeriesName), Vec::new(), "{zone:?}");
+
+            assert_eq!(app.zone(), Some(Zone::Series), "{zone:?}");
+            assert_eq!(app.selected_series(), Some(1), "{zone:?}");
+            assert_eq!(app.selected_season(), Some(1), "{zone:?}");
+            assert_eq!(app.card(), Some(0), "{zone:?}");
+        }
+    }
+
+    #[test]
+    fn taps_while_playing_have_no_effect() {
+        let mut app = seasons(2, 6);
+        handle_all(&mut app, &[Action::Down, Action::Down, Action::Right]);
+        let _ = app.handle(Action::Confirm);
+        let before = focus(&app);
+
+        handle_all(
+            &mut app,
+            &[
+                Action::TapTile(0),
+                Action::TapSeason(1),
+                Action::TapCard(0, 0),
+                Action::TapSeriesName,
+            ],
+        );
+
+        assert_eq!(focus(&app), before);
+        assert_eq!(app.screen(), Screen::Playing);
+        assert_eq!(
+            app.playing().map(|video| video.path.clone()),
+            Some(PathBuf::from("/media/S/Season 1/S - 02.mkv"))
+        );
+    }
+
+    #[test]
+    fn taps_without_a_zone_have_no_effect() {
+        for mut app in [App::new(Path::new("/media")), scanned(&[])] {
+            handle_all(
+                &mut app,
+                &[
+                    Action::TapTile(0),
+                    Action::TapSeason(0),
+                    Action::TapCard(0, 0),
+                    Action::TapSeriesName,
+                ],
+            );
+
+            assert_eq!(app.zone(), None);
+            assert_eq!(app.card(), None);
+            assert_eq!(app.screen(), Screen::Browse);
+        }
     }
 }

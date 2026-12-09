@@ -36,6 +36,13 @@ pub enum Action {
     /// A drag of the list by whole rows.
     Scroll(i32),
     DragEnded,
+    /// A tap on a series tile, counted from the first visible tile.
+    TapTile(usize),
+    /// A tap on a season pill, by its index into `Series::seasons`.
+    TapSeason(usize),
+    /// A tap on a card, by its row from the first visible row and its column.
+    TapCard(usize, usize),
+    TapSeriesName,
     /// A tap on the video, at its time since the process started.
     TapVideo(Duration),
 }
@@ -62,6 +69,10 @@ impl Action {
             Self::TapRow(_) => "TapRow",
             Self::Scroll(_) => "Scroll",
             Self::DragEnded => "DragEnded",
+            Self::TapTile(_) => "TapTile",
+            Self::TapSeason(_) => "TapSeason",
+            Self::TapCard(..) => "TapCard",
+            Self::TapSeriesName => "TapSeriesName",
             Self::TapVideo(_) => "TapVideo",
         }
     }
@@ -904,6 +915,10 @@ mod tests {
             Action::TapRow(3),
             Action::Scroll(-2),
             Action::DragEnded,
+            Action::TapTile(1),
+            Action::TapSeason(2),
+            Action::TapCard(3, 4),
+            Action::TapSeriesName,
             Action::TapVideo(Duration::from_millis(5)),
         ];
 
