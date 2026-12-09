@@ -36,7 +36,7 @@ How Shuriken's interface behaves for gamepad, touch and keyboard users on handhe
 - *RULE-003:* In the list, exactly one row has visible focus, and moving the focus scrolls it into view.
 - *RULE-004:* The info panel is hidden when playback starts; Y or a tap on the video toggles it.
 - *RULE-005:* The on-screen Back button shows only while playback is paused.
-- *RULE-006:* Layout follows the window's size. Never hard-code a screen size or aspect ratio; the UI must read correctly at 1280×800, 1920×1200 and 1920×1080.
+- *RULE-006:* Layout follows the window's size and scale factor. Never hard-code a screen size, aspect ratio or scale; the UI must read correctly at every display profile in `rules/ui-testing.md`.
 
 ### Should Have (Important)
 
@@ -85,12 +85,13 @@ Rectangle { x: 1116px; } // breaks on any screen except one
 ## Quality Gates
 
 - *Code review focus:* hard-coded positions or sizes; actions missing a gamepad path; the info panel or Back button visible when it should not be.
-- *Testing requirements:* action mapping and panel and button visibility are tested through `App::handle` (see `rules/testing.md`); look and feel are checked on a device at 1280×800 and 1920×1200.
+- *Testing requirements:* action mapping and panel and button visibility are tested through `App::handle` (see `rules/testing.md`); look and feel are checked at every display profile with screenshot evidence (`rules/ui-testing.md`), and on a device.
 
 ## Related Rules
 
 - rules/architecture.md - actions and the single owner of state
 - rules/testing.md - how visibility and mapping are tested
+- rules/ui-testing.md - the display profiles and how screens are checked at each
 
 ---
 

@@ -22,7 +22,7 @@ How Shuriken is tested: what automated tests must cover, how they stay runnable 
 - *RULE-002:* Every `Action` handled by `App` has at least one test that sends it through `App::handle` and asserts the resulting state and player commands.
 - *RULE-003:* Library scanning is tested against fixture folders created inside the test (empty files with video extensions, nested folders, non-video files). Never commit real media files.
 - *RULE-004:* A test's name states one behaviour, and its assertions fail when that behaviour is removed.
-- *RULE-005:* Never write a test that claims to verify hardware decoding, Gamescope behaviour or frame timing. Those are verified on a device with the session report (see `rules/platform.md`, Quality Gates).
+- *RULE-005:* Never write a test that claims to verify hardware decoding, Gamescope behaviour or frame timing. Those are verified on a device with the session report (see `rules/platform.md`, Quality Gates). Screenshots from headless Gamescope show how a screen looks, nothing more (`rules/ui-testing.md`, RULE-006).
 
 ### Should Have (Important)
 
@@ -90,6 +90,7 @@ fn hardware_decoding_works() {
 - rules/architecture.md - the testable core these tests drive
 - rules/platform.md - the device checks that replace unit tests for hardware
 - rules/diagnostics.md - the session report used on devices
+- rules/ui-testing.md - UI renders, reference images and screenshot evidence
 
 ---
 
