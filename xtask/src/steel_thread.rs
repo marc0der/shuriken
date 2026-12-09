@@ -159,37 +159,59 @@ mod tests {
     use tempfile::TempDir;
     use xtask::profiles::{self, DEFAULT_PROFILE};
 
-    const LEGION_GO_2_WINDOW: &str = "22:32:10 UTC  window: screen=1920x1200 before=800x600 \
-                                      after=1920x1200 fit=yes scale=2.6667\n";
-
     fn legion_go_2() -> &'static Profile {
         profiles::profile("legion-go-2").unwrap()
     }
 
+    fn default_profile() -> &'static Profile {
+        profiles::profile(DEFAULT_PROFILE).unwrap()
+    }
+
+    /// The screen size of `profile` as the `window:` line writes it.
+    fn size_text(profile: &Profile) -> String {
+        format!("{}x{}", profile.width, profile.height)
+    }
+
+    /// The `window:` report line of a window fitted to the screen of `profile`, at its scale.
+    fn window_line(profile: &Profile) -> String {
+        let size = size_text(profile);
+        format!(
+            "22:32:10 UTC  window: screen={size} before=800x600 after={size} fit=yes scale={}\n",
+            profile.scale_text()
+        )
+    }
+
     #[test]
     fn the_window_line_parser_reads_a_line_with_a_scale() {
-        let fields = window_fields(LEGION_GO_2_WINDOW).unwrap();
+        let size = size_text(legion_go_2());
+        let scale = legion_go_2().scale_text();
+        let report = window_line(legion_go_2());
+
+        let fields = window_fields(&report).unwrap();
 
         assert_eq!(
             fields,
             BTreeMap::from([
-                ("screen", "1920x1200"),
+                ("screen", size.as_str()),
                 ("before", "800x600"),
-                ("after", "1920x1200"),
+                ("after", size.as_str()),
                 ("fit", "yes"),
-                ("scale", "2.6667"),
+                ("scale", scale.as_str()),
             ])
         );
     }
 
     #[test]
     fn the_window_line_parser_reads_a_line_without_a_scale() {
-        let report = "22:32:09 UTC  scan: files=114 errors=0\n\
-                      22:32:10 UTC  window: screen=1280x800 before=800x600 after=1280x800 fit=yes\n";
+        let size = size_text(legion_go_2());
+        let report = format!(
+            "22:32:09 UTC  scan: files=114 errors=0\n\
+             22:32:10 UTC  window: screen={size} before=800x600 after={size} fit=yes\n"
+        );
 
-        let fields = window_fields(report).unwrap();
+        let fields = window_fields(&report).unwrap();
 
-        assert_eq!(fields.get("screen"), Some(&"1280x800"));
+        assert_eq!(fields.get("screen"), Some(&size.as_str()));
         assert_eq!(fields.get("fit"), Some(&"yes"));
         assert_eq!(fields.get("scale"), None);
     }
@@ -204,15 +226,18 @@ mod tests {
 
     #[test]
     fn a_window_line_at_the_profiles_size_and_scale_passes() {
-        assert!(window_failures(LEGION_GO_2_WINDOW, legion_go_2()).is_empty());
+        assert!(window_failures(&window_line(legion_go_2()), legion_go_2()).is_empty());
     }
 
     #[test]
     fn a_window_line_at_another_size_fails_screen_and_after() {
-        let report = "22:32:10 UTC  window: screen=1280x800 before=800x600 \
-                      after=1280x720 fit=yes scale=2.6667\n";
+        let size = size_text(legion_go_2());
+        let report = format!(
+            "22:32:10 UTC  window: screen=1280x800 before=800x600 after=1280x720 fit=yes scale={}\n",
+            legion_go_2().scale_text()
+        );
 
-        let failures: Vec<String> = window_failures(report, legion_go_2())
+        let failures: Vec<String> = window_failures(&report, legion_go_2())
             .iter()
             .map(ToString::to_string)
             .collect();
@@ -220,26 +245,32 @@ mod tests {
         assert_eq!(
             failures,
             [
-                "the session report's `window:` line has `screen=1280x800`, not \
-                 `screen=1920x1200` of legion-go-2",
-                "the session report's `window:` line has `after=1280x720`, not \
-                 `after=1920x1200` of legion-go-2",
+                format!(
+                    "the session report's `window:` line has `screen=1280x800`, not \
+                     `screen={size}` of legion-go-2"
+                ),
+                format!(
+                    "the session report's `window:` line has `after=1280x720`, not \
+                     `after={size}` of legion-go-2"
+                ),
             ]
         );
     }
 
     #[test]
     fn a_window_line_at_another_scale_fails_scale() {
-        let report = "22:32:10 UTC  window: screen=1920x1200 before=800x600 \
-                      after=1920x1200 fit=yes scale=1\n";
+        let size = size_text(legion_go_2());
+        let report = format!(
+            "22:32:10 UTC  window: screen={size} before=800x600 after={size} fit=yes scale=1\n"
+        );
 
-        let failures = window_failures(report, legion_go_2());
+        let failures = window_failures(&report, legion_go_2());
 
         assert!(
             matches!(
                 failures.as_slice(),
                 [CheckFailure::WrongWindowKey { key: "scale", found, expected, .. }]
-                    if found == "1" && expected == "2.6667"
+                    if found == "1" && *expected == legion_go_2().scale_text()
             ),
             "{failures:?}"
         );
@@ -247,10 +278,11 @@ mod tests {
 
     #[test]
     fn a_window_line_without_a_scale_fails_naming_it() {
-        let report = "22:32:10 UTC  window: screen=1920x1200 before=800x600 \
-                      after=1920x1200 fit=yes\n";
+        let size = size_text(legion_go_2());
+        let report =
+            format!("22:32:10 UTC  window: screen={size} before=800x600 after={size} fit=yes\n");
 
-        let failures = window_failures(report, legion_go_2());
+        let failures = window_failures(&report, legion_go_2());
 
         assert!(
             matches!(
@@ -289,12 +321,12 @@ mod tests {
         for (name, value) in names.iter().zip(values) {
             write_png(&folder.path().join(format!("{name}.png")), value);
         }
-        fs::write(folder.path().join(SESSION_REPORT), LEGION_GO_2_WINDOW).unwrap();
+        fs::write(
+            folder.path().join(SESSION_REPORT),
+            window_line(default_profile()),
+        )
+        .unwrap();
         folder
-    }
-
-    fn default_profile() -> &'static Profile {
-        profiles::profile(DEFAULT_PROFILE).unwrap()
     }
 
     #[test]
@@ -401,14 +433,25 @@ mod tests {
     #[test]
     fn a_wrong_window_line_fails_the_check_beside_unchanged_screens() {
         let folder = evidence([1, 1, 3, 3]);
+        let size = size_text(default_profile());
         fs::write(
             folder.path().join(SESSION_REPORT),
-            "22:32:10 UTC  window: screen=1920x1200 after=1920x1200 scale=1\n",
+            format!("22:32:10 UTC  window: screen={size} after={size}\n"),
         )
         .unwrap();
 
         let failures = check(default_profile(), folder.path());
 
-        assert_eq!(failures.len(), 3, "{failures:?}");
+        assert!(
+            matches!(
+                failures.as_slice(),
+                [
+                    CheckFailure::Unchanged { .. },
+                    CheckFailure::Unchanged { .. },
+                    CheckFailure::MissingWindowKey { key: "scale" },
+                ]
+            ),
+            "{failures:?}"
+        );
     }
 }
