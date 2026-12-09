@@ -1,34 +1,19 @@
 import { Theme } from "theme.slint";
-
-export struct RowData {
-    name: string,
-    folder: string,
-    size: string,
-    focused: bool,
-}
+import { BrowseScreen } from "browse.slint";
 
 export component AppWindow inherits Window {
-    in property <[RowData]> rows;
+    in property <string> header-text;
     in property <string> message;
     in property <string> error-text;
     in property <bool> playing;
     in property <bool> info-visible;
     in property <string> info-text;
     in property <bool> back-visible;
-    out property <length> row-height: max(48px, root.height / 10);
-    out property <int> page-rows: floor(list.height / root.row-height);
+    property <length> row-height: max(48px, root.height / 10);
 
     callback key(string);
-    callback list-press(float);
-    callback list-move(float);
-    callback list-release(float);
-    callback page-rows-changed(int);
     callback tap-video();
     callback back-clicked();
-
-    changed page-rows => {
-        root.page-rows-changed(root.page-rows);
-    }
 
     // rules/design.md, RULE-002: the theme scales from the window's height.
     init => {
@@ -56,79 +41,12 @@ export component AppWindow inherits Window {
         }
     }
 
-    list := Rectangle {
-        x: 0px;
-        y: 0px;
+    BrowseScreen {
         width: root.width;
-        height: root.height - root.banner-height;
+        height: root.height;
         visible: !root.playing;
-        clip: true;
-
-        for row[index] in root.rows: list-row := Rectangle {
-            x: 0px;
-            y: index * root.row-height;
-            width: parent.width;
-            height: root.row-height;
-            background: row.focused ? #1f5fbf : transparent;
-
-            VerticalLayout {
-                alignment: center;
-                padding-left: root.side-padding;
-                padding-right: root.side-padding;
-
-                name-text := Text {
-                    text: row.name;
-                    color: white;
-                    font-size: root.primary-font-size;
-                    overflow: elide;
-                }
-
-                HorizontalLayout {
-                    spacing: root.side-padding;
-
-                    folder-text := Text {
-                        horizontal-stretch: 1;
-                        text: row.folder;
-                        color: #c8c8c8;
-                        font-size: root.secondary-font-size;
-                        overflow: elide;
-                    }
-
-                    size-text := Text {
-                        horizontal-stretch: 0;
-                        text: row.size;
-                        color: #c8c8c8;
-                        font-size: root.secondary-font-size;
-                    }
-                }
-            }
-        }
-
-        Text {
-            width: parent.width - 2 * root.side-padding;
-            text: root.message;
-            color: white;
-            font-size: root.primary-font-size;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            wrap: word-wrap;
-        }
-
-        TouchArea {
-            width: parent.width;
-            height: parent.height;
-
-            pointer-event(event) => {
-                if event.kind == PointerEventKind.down {
-                    root.list-press(self.mouse-y / root.row-height);
-                } else if event.kind == PointerEventKind.up {
-                    root.list-release(self.mouse-y / root.row-height);
-                }
-            }
-            moved => {
-                root.list-move(self.mouse-y / root.row-height);
-            }
-        }
+        header-text: root.header-text;
+        message: root.message;
     }
 
     if root.error-text != "": Rectangle {

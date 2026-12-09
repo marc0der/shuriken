@@ -1,0 +1,63 @@
+import { Theme } from "theme.slint";
+
+// The browse screen of specs/004-browse-screen.md.
+export component BrowseScreen inherits Rectangle {
+    in property <string> header-text;
+    in property <string> message;
+
+    header := HorizontalLayout {
+        x: Theme.page-x;
+        y: Theme.page-y;
+        width: root.width - 2 * Theme.page-x;
+        height: Theme.header-height;
+        spacing: Theme.icon-gap;
+
+        VerticalLayout {
+            alignment: center;
+
+            // An outlined four-point star: the even-odd fill leaves the inner star empty.
+            Path {
+                width: Theme.icon-size;
+                height: Theme.icon-size;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                fill: Theme.text;
+                fill-rule: evenodd;
+                commands: "M 12 1 Q 14 10 23 12 Q 14 14 12 23 Q 10 14 1 12 Q 10 10 12 1 Z M 12 3.75 Q 13.5 10.5 20.25 12 Q 13.5 13.5 12 20.25 Q 10.5 13.5 3.75 12 Q 10.5 10.5 12 3.75 Z";
+            }
+        }
+
+        Text {
+            text: "Shuriken";
+            color: Theme.text;
+            font-size: Theme.control-size;
+            font-weight: Theme.control-weight;
+            vertical-alignment: center;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.header-text;
+            color: Theme.text-secondary;
+            font-size: Theme.caption-size;
+            font-weight: Theme.caption-weight;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    if root.message != "": Text {
+        x: header.x;
+        y: header.y + header.height;
+        width: header.width;
+        height: root.height - 2 * self.y;
+        text: root.message;
+        color: Theme.text-secondary;
+        font-size: Theme.body-size;
+        font-weight: Theme.body-weight;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
