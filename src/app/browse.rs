@@ -2,7 +2,7 @@
 //! grid.
 
 use super::{Action, App, Command};
-use crate::shows::{Episode, Season, Shows};
+use crate::shows::{Episode, Season, Series, Shows};
 
 /// A part of the browse screen that can hold the focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +57,34 @@ const QUIT: Hint = Hint {
     glyph: "Start",
     label: "Quit",
 };
+
+/// A series tile as the series row draws it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TileView {
+    pub name: String,
+    pub meta: String,
+    /// An index into `Theme.series-tints`.
+    pub tint: usize,
+    pub focused: bool,
+}
+
+/// A season pill as the pill line draws it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PillView {
+    pub name: String,
+    pub selected: bool,
+    pub focused: bool,
+}
+
+/// An episode card as the grid draws it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardView {
+    /// Empty for an episode without an overline.
+    pub overline: String,
+    pub title: String,
+    pub meta: String,
+    pub focused: bool,
+}
 
 /// Which zone has the focus, the series, season and card it selected, and how far each scrolled.
 #[derive(Debug, Default)]
@@ -175,6 +203,83 @@ impl App {
             card + 1,
             self.selected_episodes().len()
         ))
+    }
+
+    /// The series row's visible tiles, from `first_tile`; none without a zone.
+    #[must_use]
+    pub fn tiles(&self) -> Vec<TileView> {
+        let (Some(zone), Some(shows)) = (self.browse.zone, &self.shows) else {
+            return Vec::new();
+        };
+        shows
+            .series
+            .iter()
+            .enumerate()
+            .skip(self.browse.first_tile)
+            .take(self.layout.tiles)
+            .map(|(index, series)| TileView {
+                name: series.name.clone(),
+                meta: series.short_meta.clone(),
+                tint: series.tint,
+                focused: zone == Zone::Series && index == self.browse.series,
+            })
+            .collect()
+    }
+
+    /// The selected series' season pills, when it has several; none without a zone.
+    #[must_use]
+    pub fn pills(&self) -> Vec<PillView> {
+        let Some(zone) = self.browse.zone else {
+            return Vec::new();
+        };
+        if !self.has_pills() {
+            return Vec::new();
+        }
+        self.selected_seasons()
+            .iter()
+            .enumerate()
+            .map(|(index, season)| {
+                let selected = index == self.browse.season;
+                PillView {
+                    name: season.name.clone(),
+                    selected,
+                    focused: selected && zone == Zone::Seasons,
+                }
+            })
+            .collect()
+    }
+
+    /// The grid's visible cards, row by row from `first_row`; none without a zone.
+    #[must_use]
+    pub fn cards(&self) -> Vec<CardView> {
+        let Some(zone) = self.browse.zone else {
+            return Vec::new();
+        };
+        let Layout { columns, rows, .. } = self.layout;
+        self.selected_episodes()
+            .iter()
+            .enumerate()
+            .skip(self.browse.first_row.saturating_mul(columns))
+            .take(rows.saturating_mul(columns))
+            .map(|(index, episode)| CardView {
+                overline: episode.overline.clone().unwrap_or_default(),
+                title: episode.title.clone(),
+                meta: episode.meta.clone(),
+                focused: zone == Zone::Grid && self.browse.card == Some(index),
+            })
+            .collect()
+    }
+
+    /// The selected series' name; empty without a zone.
+    #[must_use]
+    pub fn selected_name(&self) -> &str {
+        self.shown_series().map_or("", |series| &series.name)
+    }
+
+    /// The selected series' meta line; empty without a zone.
+    #[must_use]
+    pub fn selected_meta(&self) -> &str {
+        self.shown_series().map_or("", |series| &series.meta)
     }
 
     /// Takes the counts the browse screen shows, each at least 1, and keeps the focus in view.
@@ -458,10 +563,18 @@ impl App {
         self.shows.as_ref().map_or(0, |shows| shows.series.len())
     }
 
+    /// The selected series, while the browse screen shows one.
+    fn shown_series(&self) -> Option<&Series> {
+        self.browse.zone?;
+        self.selected_series_entry()
+    }
+
+    fn selected_series_entry(&self) -> Option<&Series> {
+        self.shows.as_ref()?.series.get(self.browse.series)
+    }
+
     fn selected_seasons(&self) -> &[Season] {
-        self.shows
-            .as_ref()
-            .and_then(|shows| shows.series.get(self.browse.series))
+        self.selected_series_entry()
             .map_or(&[], |series| series.seasons.as_slice())
     }
 
@@ -2230,6 +2343,223 @@ mod tests {
     fn no_zone_shows_no_position() {
         for app in [App::new(Path::new("/media"), None), scanned(&[])] {
             assert_eq!(app.position(), None);
+        }
+    }
+
+    fn tile_names(app: &App) -> Vec<String> {
+        app.tiles().into_iter().map(|tile| tile.name).collect()
+    }
+
+    fn focused_tiles(app: &App) -> Vec<String> {
+        app.tiles()
+            .into_iter()
+            .filter(|tile| tile.focused)
+            .map(|tile| tile.name)
+            .collect()
+    }
+
+    #[test]
+    fn tiles_show_one_page_from_the_first_tile() {
+        let mut app = series_row(10, 3);
+        handle_all(&mut app, &[Action::PageDown]);
+
+        assert_eq!(app.first_tile(), 1);
+        assert_eq!(tile_names(&app), ["S01", "S02", "S03"]);
+        assert_eq!(focused_tiles(&app), ["S03"]);
+    }
+
+    #[test]
+    fn tiles_stop_after_the_last_series() {
+        let mut app = library();
+        app.set_layout(Layout {
+            tiles: 5,
+            columns: 1,
+            rows: 1,
+        });
+
+        assert_eq!(tile_names(&app), ["A", "B", "C"]);
+    }
+
+    #[test]
+    fn tiles_show_each_series_short_meta_and_tint() {
+        let mut app = library();
+        app.set_layout(Layout {
+            tiles: 3,
+            columns: 1,
+            rows: 1,
+        });
+        let tiles = app.tiles();
+        let tints: Vec<usize> = app
+            .shows()
+            .unwrap()
+            .series
+            .iter()
+            .map(|series| series.tint)
+            .collect();
+
+        assert_eq!(
+            tiles
+                .iter()
+                .map(|tile| tile.meta.as_str())
+                .collect::<Vec<_>>(),
+            ["2 episodes", "2 seasons", "1 episode"]
+        );
+        assert_eq!(
+            tiles.iter().map(|tile| tile.tint).collect::<Vec<_>>(),
+            tints
+        );
+    }
+
+    #[test]
+    fn tiles_mark_the_selected_tile_only_while_the_series_row_has_focus() {
+        let [series, seasons, grid] = each_zone_of_b();
+
+        assert_eq!(focused_tiles(&series), ["B"]);
+        assert_eq!(focused_tiles(&seasons), Vec::<String>::new());
+        assert_eq!(focused_tiles(&grid), Vec::<String>::new());
+    }
+
+    #[test]
+    fn pills_list_the_seasons_and_mark_the_selected_one() {
+        for app in each_zone_of_b() {
+            let pills = app.pills();
+
+            assert_eq!(
+                pills
+                    .iter()
+                    .map(|pill| pill.name.as_str())
+                    .collect::<Vec<_>>(),
+                ["Season 1", "Season 2"]
+            );
+            assert_eq!(
+                pills.iter().map(|pill| pill.selected).collect::<Vec<_>>(),
+                [false, true]
+            );
+        }
+    }
+
+    #[test]
+    fn pills_mark_the_selected_pill_focused_only_while_the_pills_have_focus() {
+        for app in each_zone_of_b() {
+            let focused: Vec<bool> = app.pills().iter().map(|pill| pill.focused).collect();
+            let expected = [false, app.zone() == Some(Zone::Seasons)];
+
+            assert_eq!(focused, expected, "{:?}", app.zone());
+        }
+    }
+
+    #[test]
+    fn a_series_with_one_season_shows_no_pills() {
+        let mut app = library();
+        handle_all(&mut app, &[Action::Down]);
+
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.pills(), Vec::new());
+    }
+
+    fn card_titles(app: &App) -> Vec<String> {
+        app.cards().into_iter().map(|card| card.title).collect()
+    }
+
+    #[test]
+    fn cards_show_whole_rows_from_the_first_row() {
+        let mut app = grid(10, 2, 2);
+        handle_all(&mut app, &[Action::Down, Action::Down, Action::Down]);
+
+        assert_eq!(app.first_row(), 2);
+        assert_eq!(
+            card_titles(&app),
+            ["Episode 5", "Episode 6", "Episode 7", "Episode 8"]
+        );
+    }
+
+    #[test]
+    fn cards_stop_after_the_last_episode() {
+        let mut app = grid(5, 2, 2);
+        handle_all(&mut app, &[Action::Down, Action::Down]);
+
+        assert_eq!(app.first_row(), 1);
+        assert_eq!(card_titles(&app), ["Episode 3", "Episode 4", "Episode 5"]);
+    }
+
+    #[test]
+    fn cards_mark_only_the_focused_card() {
+        let mut app = grid(6, 2, 3);
+        handle_all(&mut app, &[Action::Down, Action::Right]);
+
+        let focused: Vec<bool> = app.cards().iter().map(|card| card.focused).collect();
+
+        assert_eq!(focused, [false, false, false, true, false, false]);
+    }
+
+    #[test]
+    fn cards_show_no_focus_outside_the_grid() {
+        for app in each_zone() {
+            let focused = app.cards().iter().filter(|card| card.focused).count();
+            let expected = usize::from(app.zone() == Some(Zone::Grid));
+
+            assert_eq!(app.card(), Some(1), "{:?}", app.zone());
+            assert_eq!(focused, expected, "{:?}", app.zone());
+        }
+    }
+
+    #[test]
+    fn cards_show_the_overline_title_and_meta() {
+        let mut app = App::new(Path::new("/media"), None);
+        app.finish_scan(vec![Video::new(
+            Path::new("/media"),
+            PathBuf::from("/media/S/S - 07.mkv"),
+            512,
+        )]);
+        handle_all(&mut app, &[Action::Down]);
+
+        assert_eq!(
+            app.cards(),
+            [CardView {
+                overline: "EP 07".to_owned(),
+                title: "Episode 7".to_owned(),
+                meta: "512 B".to_owned(),
+                focused: true,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_card_without_an_overline_shows_an_empty_one() {
+        let mut app = scanned(&["/media/Akira.mkv"]);
+        handle_all(&mut app, &[Action::Down]);
+
+        let cards = app.cards();
+
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].title, "Akira");
+        assert_eq!(cards[0].overline, "");
+    }
+
+    #[test]
+    fn selected_name_and_meta_follow_the_selected_series() {
+        let mut app = library();
+        assert_eq!(
+            (app.selected_name(), app.selected_meta()),
+            ("A", "2 episodes")
+        );
+
+        handle_all(&mut app, &[Action::Right]);
+
+        assert_eq!(
+            (app.selected_name(), app.selected_meta()),
+            ("B", "2 seasons · 2 episodes")
+        );
+    }
+
+    #[test]
+    fn no_zone_shows_no_tiles_pills_cards_or_name() {
+        for app in [App::new(Path::new("/media"), None), scanned(&[])] {
+            assert_eq!(app.tiles(), Vec::new());
+            assert_eq!(app.pills(), Vec::new());
+            assert_eq!(app.cards(), Vec::new());
+            assert_eq!(app.selected_name(), "");
+            assert_eq!(app.selected_meta(), "");
         }
     }
 }
