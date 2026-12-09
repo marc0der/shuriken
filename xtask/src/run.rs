@@ -40,9 +40,10 @@ pub const WINDOW_LABEL: &str = "window";
 const REPORT_LINE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a step waits for Shuriken to handle its keys and finish animating (FR-15).
 const SETTLE_TIME: Duration = Duration::from_millis(300);
-/// How long a step waits before its keys. Without a GPU, Xwayland draws into shared-memory
-/// buffers and frees one idle for 1 s; Gamescope keeps the texture it copied from a buffer when
-/// first shown, so a frame drawn into a reused buffer shows that buffer's first frame.
+/// How long a step waits before each of its keys, which it sends one key per call. Without a GPU,
+/// Xwayland draws into shared-memory buffers and frees one idle for 1 s; Gamescope keeps the
+/// texture it copied from a buffer when first shown, so a frame drawn into a reused buffer shows
+/// that buffer's first frame.
 const BUFFER_EXPIRY_TIME: Duration = Duration::from_millis(1500);
 const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The key that quits Shuriken (`src/input.rs`), pressed after the last step.
@@ -537,13 +538,11 @@ impl Session<'_> {
         Ok(())
     }
 
-    /// Once Xwayland has freed its idle buffers, presses `keys` in Shuriken's window, waits for
-    /// it to settle and takes a screenshot that must have the profile's screen size (FR-15).
+    /// Presses `keys` in Shuriken's window one key per call, each once Xwayland has freed its idle
+    /// buffers, waits for it to settle and takes a screenshot that must have the profile's screen
+    /// size (FR-15).
     fn take_step(&mut self, name: &str, keys: &[String]) -> Result<(), RunError> {
-        if !keys.is_empty() {
-            self.gamescope.settle(BUFFER_EXPIRY_TIME)?;
-            self.press_keys(keys)?;
-        }
+        self.press_keys(keys)?;
         self.gamescope.settle(SETTLE_TIME)?;
         let screenshot = self.gamescope.evidence.join(format!("{name}.png"));
         self.request_screenshot(&screenshot)?;
@@ -555,16 +554,24 @@ impl Session<'_> {
     /// Presses `q` in Shuriken's window and waits until Gamescope exits with it, for at most
     /// `timeout`.
     fn quit(&mut self, timeout: Duration) -> Result<(), RunError> {
-        self.press_keys(&[QUIT_KEY])?;
+        self.press_key(QUIT_KEY)?;
         self.gamescope.await_exit(timeout)
     }
 
-    /// Sends `keys` in one `xdotool key` call, once Shuriken's window holds the keyboard focus.
-    fn press_keys<K: AsRef<str>>(&self, keys: &[K]) -> Result<(), RunError> {
+    /// Presses `keys` one key per call, each after `BUFFER_EXPIRY_TIME`, so the frame each key
+    /// draws arrives in a fresh buffer.
+    fn press_keys(&mut self, keys: &[String]) -> Result<(), RunError> {
+        for key in keys {
+            self.gamescope.settle(BUFFER_EXPIRY_TIME)?;
+            self.press_key(key)?;
+        }
+        Ok(())
+    }
+
+    /// Sends `key` in its own `xdotool key` call, once Shuriken's window holds the keyboard focus.
+    fn press_key(&self, key: &str) -> Result<(), RunError> {
         self.require_shuriken_focus()?;
-        let mut arguments = vec!["key"];
-        arguments.extend(keys.iter().map(AsRef::as_ref));
-        self.xdotool(&arguments).map(drop)
+        self.xdotool(&["key", key]).map(drop)
     }
 
     /// Fails unless one of the windows titled `Shuriken` holds the keyboard focus, so keys reach it.
@@ -2107,14 +2114,17 @@ mod tests {
     }
 
     #[test]
-    fn a_steps_keys_go_to_the_focused_shuriken_window_in_one_call() {
+    fn a_steps_keys_go_to_the_focused_shuriken_window_one_call_per_key() {
         let folders = StandInFolders::create();
         write_png(&folders.root.path().join("frame.png"), 1280, 720);
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
         session(&mut gamescope, &tools)
-            .take_steps(&[step("start", &[]), step("move-down", &["Down", "Down"])])
+            .take_steps(&[
+                step("start", &[]),
+                step("move-down", &["Down", "Page_Down"]),
+            ])
             .unwrap();
 
         assert_eq!(
@@ -2122,7 +2132,10 @@ mod tests {
             [
                 ":2 unset getwindowfocus",
                 ":2 unset search --name ^Shuriken$",
-                ":2 unset key Down Down",
+                ":2 unset key Down",
+                ":2 unset getwindowfocus",
+                ":2 unset search --name ^Shuriken$",
+                ":2 unset key Page_Down",
             ]
         );
     }
@@ -2151,6 +2164,27 @@ mod tests {
         assert!(
             wait >= BUFFER_EXPIRY_TIME.as_nanos(),
             "the key came {} ms after the start screenshot",
+            wait / 1_000_000
+        );
+    }
+
+    #[test]
+    fn a_steps_keys_each_wait_until_xwayland_frees_its_idle_buffers() {
+        let folders = StandInFolders::create();
+        write_png(&folders.root.path().join("frame.png"), 1280, 720);
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("move-down", &["Down", "Down"])])
+            .unwrap();
+
+        let keys = times(&folders, "key");
+        assert_eq!(keys.len(), 2);
+        let wait = keys[1].saturating_sub(keys[0]);
+        assert!(
+            wait >= BUFFER_EXPIRY_TIME.as_nanos(),
+            "the second key came {} ms after the first",
             wait / 1_000_000
         );
     }
