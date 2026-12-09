@@ -1,11 +1,13 @@
 //! A Layer B run: the profiles it covers, the tools it needs, the Shuriken it builds, the
 //! evidence folders it prepares, and Shuriken started in headless Gamescope at each profile's
-//! size and scale (`specs/003-ui-test-harness.md`, FR-10, FR-12, FR-13, FR-16 and FR-17).
+//! size and scale, driven through the repository steps with a screenshot after each
+//! (`specs/003-ui-test-harness.md`, FR-10, FR-12, FR-13, FR-15, FR-16 and FR-17).
 
 use std::env;
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File};
-use std::io;
+use std::io::{self, BufReader};
+use std::iter;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -16,6 +18,7 @@ use tempfile::TempDir;
 use xtask::library::{self, GenerateError};
 use xtask::preflight::{self, PreflightError};
 use xtask::profiles::{self, PROFILES, Profile, UnknownProfile};
+use xtask::steps::{self, Step, StepsError};
 
 const EVIDENCE_FOLDER: &str = "ui-evidence";
 const SHURIKEN: &str = "shuriken";
@@ -32,7 +35,17 @@ const GAMESCOPE_LOG: &str = "gamescope.log";
 const STARTUP_LABEL: &str = "startup";
 const WINDOW_LABEL: &str = "window";
 const REPORT_LINE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a step waits for Shuriken to handle its keys and finish animating (FR-15).
+const SETTLE_TIME: Duration = Duration::from_millis(300);
+const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
+const XDOTOOL: &str = "xdotool";
+const GAMESCOPECTL: &str = "gamescopectl";
+/// The `xdotool search --name` pattern of Shuriken's window title, `Shuriken` in `ui/app.slint`.
+const SHURIKEN_WINDOW_NAME: &str = "^Shuriken$";
+/// What Gamescope logs, before the path, once it has written or failed to write a screenshot.
+const SCREENSHOT_SAVED: &str = "Screenshot saved to ";
+const SCREENSHOT_NOT_SAVED: &str = "Failed to save screenshot to ";
 /// The XDG base directory specification requires a runtime folder only its owner can use.
 const PRIVATE_FOLDER_MODE: u32 = 0o700;
 
@@ -102,6 +115,52 @@ pub enum RunError {
         file: PathBuf,
         evidence: PathBuf,
         source: io::Error,
+    },
+    #[error("cannot read the steps: {0}")]
+    Steps(#[from] StepsError),
+    #[error("cannot read the run's displays from {}: {source}", file.display())]
+    DisplayFile { file: PathBuf, source: io::Error },
+    #[error("the display file {} names no X and Wayland display", file.display())]
+    NoDisplays { file: PathBuf },
+    #[error("step `{step}`: {source}")]
+    Step { step: String, source: Box<RunError> },
+    #[error("gamescope exited ({0})")]
+    GamescopeStopped(ExitStatus),
+    #[error("cannot start `{command}`: {source}")]
+    ToolNotStarted { command: String, source: io::Error },
+    #[error("`{command}` failed ({status}): {stderr}")]
+    ToolFailed {
+        command: String,
+        status: ExitStatus,
+        stderr: String,
+    },
+    #[error("the window {focused} holds the keyboard focus, not Shuriken's window {shuriken}")]
+    NotFocused { focused: String, shuriken: String },
+    #[error("cannot read gamescope's log {}: {source}", log.display())]
+    UnreadableGamescopeLog { log: PathBuf, source: io::Error },
+    #[error("gamescope failed to save the screenshot {}", screenshot.display())]
+    ScreenshotNotSaved { screenshot: PathBuf },
+    #[error("gamescope saved no screenshot {} within {} s", screenshot.display(), timeout.as_secs())]
+    NoScreenshot {
+        screenshot: PathBuf,
+        timeout: Duration,
+    },
+    #[error("cannot read the screenshot {}: {source}", screenshot.display())]
+    UnreadableScreenshot {
+        screenshot: PathBuf,
+        source: png::DecodingError,
+    },
+    #[error(
+        "the screenshot {} is {width}x{height}, not the {profile} screen size {expected_width}x{expected_height}",
+        screenshot.display()
+    )]
+    ScreenshotSize {
+        screenshot: PathBuf,
+        width: u32,
+        height: u32,
+        profile: &'static str,
+        expected_width: u32,
+        expected_height: u32,
     },
 }
 
@@ -248,6 +307,55 @@ impl Gamescope {
         self.await_report_line(report, STARTUP_LABEL, timeout)?;
         self.await_report_line(report, WINDOW_LABEL, timeout)
     }
+
+    fn ensure_running(&mut self) -> Result<(), RunError> {
+        match self.child.try_wait().map_err(RunError::GamescopeUnknown)? {
+            Some(status) => Err(RunError::GamescopeStopped(status)),
+            None => Ok(()),
+        }
+    }
+
+    /// Waits for `duration`, failing as soon as Gamescope exits.
+    fn settle(&mut self, duration: Duration) -> Result<(), RunError> {
+        let deadline = Instant::now() + duration;
+        loop {
+            self.ensure_running()?;
+            let now = Instant::now();
+            if now >= deadline {
+                return Ok(());
+            }
+            thread::sleep(POLL_INTERVAL.min(deadline - now));
+        }
+    }
+
+    /// Waits until Gamescope logs that it has saved `screenshot`, for at most `timeout`.
+    fn await_screenshot(&mut self, screenshot: &Path, timeout: Duration) -> Result<(), RunError> {
+        let log = self.evidence.join(GAMESCOPE_LOG);
+        let deadline = Instant::now() + timeout;
+        loop {
+            let text = fs::read(&log).map_err(|source| RunError::UnreadableGamescopeLog {
+                log: log.clone(),
+                source,
+            })?;
+            match screenshot_outcome(&String::from_utf8_lossy(&text), screenshot) {
+                Some(ScreenshotOutcome::Saved) => return Ok(()),
+                Some(ScreenshotOutcome::NotSaved) => {
+                    return Err(RunError::ScreenshotNotSaved {
+                        screenshot: screenshot.to_owned(),
+                    });
+                }
+                None => {}
+            }
+            self.ensure_running()?;
+            if Instant::now() >= deadline {
+                return Err(RunError::NoScreenshot {
+                    screenshot: screenshot.to_owned(),
+                    timeout,
+                });
+            }
+            thread::sleep(POLL_INTERVAL);
+        }
+    }
 }
 
 impl Drop for Gamescope {
@@ -276,17 +384,221 @@ fn keep_file(name: &str, shuriken_data: &Path, evidence: &Path) -> Result<(), Ru
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum ScreenshotOutcome {
+    Saved,
+    NotSaved,
+}
+
+/// What Gamescope's `log` says about `screenshot`, if it has logged it yet.
+fn screenshot_outcome(log: &str, screenshot: &Path) -> Option<ScreenshotOutcome> {
+    let screenshot = screenshot.to_string_lossy();
+    let names = |line: &str, marker: &str| {
+        line.split_once(marker)
+            .is_some_and(|(_, path)| path == screenshot)
+    };
+    log.lines().find_map(|line| {
+        if names(line, SCREENSHOT_SAVED) {
+            Some(ScreenshotOutcome::Saved)
+        } else if names(line, SCREENSHOT_NOT_SAVED) {
+            Some(ScreenshotOutcome::NotSaved)
+        } else {
+            None
+        }
+    })
+}
+
+/// The X and Wayland displays of a run, as the launcher writes them to the display file.
+#[derive(Debug, PartialEq, Eq)]
+struct Displays {
+    x11: String,
+    wayland: String,
+}
+
+impl Displays {
+    fn read(file: &Path) -> Result<Self, RunError> {
+        let text = fs::read_to_string(file).map_err(|source| RunError::DisplayFile {
+            file: file.to_owned(),
+            source,
+        })?;
+        Self::parse(&text).ok_or_else(|| RunError::NoDisplays {
+            file: file.to_owned(),
+        })
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        let mut lines = text.lines().filter(|line| !line.is_empty());
+        Some(Self {
+            x11: lines.next()?.to_owned(),
+            wayland: lines.next()?.to_owned(),
+        })
+    }
+}
+
+/// The programs a run drives Shuriken and takes screenshots with.
+#[derive(Debug)]
+struct Tools {
+    xdotool: PathBuf,
+    gamescopectl: PathBuf,
+}
+
+impl Default for Tools {
+    fn default() -> Self {
+        Self {
+            xdotool: PathBuf::from(XDOTOOL),
+            gamescopectl: PathBuf::from(GAMESCOPECTL),
+        }
+    }
+}
+
+/// Shuriken started in Gamescope at a profile, and what its steps need to drive it.
+#[derive(Debug)]
+struct Session<'run> {
+    gamescope: &'run mut Gamescope,
+    tools: &'run Tools,
+    displays: Displays,
+    runtime: PathBuf,
+    profile: &'static Profile,
+}
+
+impl Session<'_> {
+    /// Takes each step in turn, leaving `<NN>-<step>.png` in the evidence folder (FR-13).
+    fn take_steps(&mut self, steps: &[Step]) -> Result<(), RunError> {
+        for (index, step) in steps.iter().enumerate() {
+            let name = step_name(index + 1, &step.name);
+            self.take_step(&name, &step.keys)
+                .map_err(|source| RunError::Step {
+                    step: name,
+                    source: Box::new(source),
+                })?;
+        }
+        Ok(())
+    }
+
+    /// Presses `keys` in Shuriken's window, waits for it to settle and takes a screenshot that
+    /// must have the profile's screen size (FR-15).
+    fn take_step(&mut self, name: &str, keys: &[String]) -> Result<(), RunError> {
+        if !keys.is_empty() {
+            self.require_shuriken_focus()?;
+            let mut arguments = vec!["key"];
+            arguments.extend(keys.iter().map(String::as_str));
+            self.xdotool(&arguments)?;
+        }
+        self.gamescope.settle(SETTLE_TIME)?;
+        let screenshot = self.gamescope.evidence.join(format!("{name}.png"));
+        self.request_screenshot(&screenshot)?;
+        self.gamescope
+            .await_screenshot(&screenshot, SCREENSHOT_TIMEOUT)?;
+        require_screen_size(&screenshot, self.profile)
+    }
+
+    /// Fails unless one of the windows titled `Shuriken` holds the keyboard focus, so keys reach it.
+    fn require_shuriken_focus(&self) -> Result<(), RunError> {
+        let focused = self.xdotool(&["getwindowfocus"])?;
+        let focused = focused.trim();
+        let shuriken = self.xdotool(&["search", "--name", SHURIKEN_WINDOW_NAME])?;
+        if shuriken.split_whitespace().any(|window| window == focused) {
+            return Ok(());
+        }
+        Err(RunError::NotFocused {
+            focused: focused.to_owned(),
+            shuriken: shuriken.split_whitespace().collect::<Vec<_>>().join(", "),
+        })
+    }
+
+    /// Runs `xdotool` on the run's X display and returns what it prints.
+    fn xdotool(&self, arguments: &[&str]) -> Result<String, RunError> {
+        let mut command = Command::new(&self.tools.xdotool);
+        command
+            .args(arguments)
+            .env("DISPLAY", &self.displays.x11)
+            .env_remove("WAYLAND_DISPLAY");
+        run_tool(command)
+    }
+
+    /// Asks the run's Gamescope to save its screen to `screenshot`, which it does after returning.
+    fn request_screenshot(&self, screenshot: &Path) -> Result<(), RunError> {
+        let mut command = Command::new(&self.tools.gamescopectl);
+        command
+            .arg("screenshot")
+            .arg(screenshot)
+            .env("XDG_RUNTIME_DIR", &self.runtime)
+            .env("GAMESCOPE_WAYLAND_DISPLAY", &self.displays.wayland)
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("DISPLAY");
+        run_tool(command).map(drop)
+    }
+}
+
+/// A step's screenshot name without `.png`: its number from 1, two digits wide, and its name.
+fn step_name(number: usize, step: &str) -> String {
+    format!("{number:02}-{step}")
+}
+
+/// Runs `command` without input and returns its output, failing when it exits non-zero.
+fn run_tool(mut command: Command) -> Result<String, RunError> {
+    let command_text = iter::once(command.get_program())
+        .chain(command.get_args())
+        .map(|word| word.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let output =
+        command
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|source| RunError::ToolNotStarted {
+                command: command_text.clone(),
+                source,
+            })?;
+    if !output.status.success() {
+        return Err(RunError::ToolFailed {
+            command: command_text,
+            status: output.status,
+            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Fails unless the PNG at `screenshot` has the profile's screen size.
+fn require_screen_size(screenshot: &Path, profile: &'static Profile) -> Result<(), RunError> {
+    let unreadable = |source| RunError::UnreadableScreenshot {
+        screenshot: screenshot.to_owned(),
+        source,
+    };
+    let file = File::open(screenshot)
+        .map_err(png::DecodingError::from)
+        .map_err(unreadable)?;
+    let reader = png::Decoder::new(BufReader::new(file))
+        .read_info()
+        .map_err(unreadable)?;
+    let (width, height) = (reader.info().width, reader.info().height);
+    if (width, height) != (profile.width, profile.height) {
+        return Err(RunError::ScreenshotSize {
+            screenshot: screenshot.to_owned(),
+            width,
+            height,
+            profile: profile.name,
+            expected_width: profile.width,
+            expected_height: profile.height,
+        });
+    }
+    Ok(())
+}
+
 /// Prepares a `cargo xtask ui-evidence` run of the profiles `names`, or of every profile when
 /// `names` is empty: checks the tools, builds Shuriken and empties each profile's evidence folder.
-/// Then starts Shuriken in headless Gamescope at each profile in turn.
+/// Then starts Shuriken in headless Gamescope at each profile in turn and takes the repository
+/// steps.
 ///
 /// # Errors
 ///
-/// Returns [`RunError`] for an unknown profile name before anything else, then for a missing
-/// tool before the build, then for a failed build or an evidence folder it cannot recreate, then
-/// for a profile at which Shuriken does not start.
+/// Returns [`RunError`] for an unknown profile name or unreadable steps before anything else,
+/// then for a missing tool before the build, then for a failed build or an evidence folder it
+/// cannot recreate, then for a profile at which Shuriken does not start or a step fails.
 pub fn evidence(names: &[String]) -> Result<(), RunError> {
     let profiles = selected_profiles(names)?;
+    let steps = steps::repository()?;
     let lavapipe_icd = preflight::check(&env::var_os("PATH").unwrap_or_default())?;
     let cargo = cargo_program(env::var_os("CARGO"));
     build_shuriken(&cargo)?;
@@ -297,19 +609,21 @@ pub fn evidence(names: &[String]) -> Result<(), RunError> {
     }
     for profile in profiles {
         let evidence = evidence_folder(&outputs.target, profile);
-        start_shuriken(profile, &outputs.shuriken, &lavapipe_icd, &evidence)?;
-        println!("{}: started", profile.name);
+        run_profile(profile, &outputs.shuriken, &lavapipe_icd, &evidence, &steps)?;
+        println!("{}: took {} screenshots", profile.name, steps.len());
     }
     Ok(())
 }
 
-/// Starts Shuriken in a private headless Gamescope at `profile` and waits until it has drawn its
-/// list and reported its window, then stops it, keeping the run's logs in `evidence`.
-fn start_shuriken(
-    profile: &Profile,
+/// Starts Shuriken in a private headless Gamescope at `profile`, waits until it has drawn its
+/// list and reported its window, and takes `steps`. Then stops it, keeping the run's logs and
+/// screenshots in `evidence`.
+fn run_profile(
+    profile: &'static Profile,
     shuriken: &Path,
     lavapipe_icd: &Path,
     evidence: &Path,
+    steps: &[Step],
 ) -> Result<(), RunError> {
     let folders = RunFolders::create()?;
     let mut gamescope = Gamescope::spawn(
@@ -317,7 +631,15 @@ fn start_shuriken(
         &folders.shuriken_data(),
         evidence,
     )?;
-    gamescope.await_shuriken(&folders.session_report(), REPORT_LINE_TIMEOUT)
+    gamescope.await_shuriken(&folders.session_report(), REPORT_LINE_TIMEOUT)?;
+    Session {
+        displays: Displays::read(&folders.display_file())?,
+        gamescope: &mut gamescope,
+        tools: &Tools::default(),
+        runtime: folders.runtime(),
+        profile,
+    }
+    .take_steps(steps)
 }
 
 /// Gamescope's headless backend at the profile's size, running Shuriken through [`LAUNCHER`] at
@@ -424,7 +746,6 @@ fn recreate_folder(folder: &Path) -> Result<(), RunError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::iter;
     use std::os::unix::fs::PermissionsExt;
 
     fn names(names: &[&str]) -> Vec<String> {
@@ -1133,6 +1454,475 @@ mod tests {
                 if *file == folders.shuriken_data().join("mpv.log") && *named == evidence),
             "{error:?}"
         );
+    }
+
+    #[test]
+    fn step_names_number_steps_from_one_two_digits_wide() {
+        assert_eq!(step_name(1, "start"), "01-start");
+        assert_eq!(step_name(12, "move-up"), "12-move-up");
+    }
+
+    #[test]
+    fn the_display_file_gives_the_x_then_the_wayland_display() {
+        assert_eq!(
+            Displays::parse(":2\ngamescope-0\n"),
+            Some(Displays {
+                x11: ":2".to_owned(),
+                wayland: "gamescope-0".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_display_file_without_a_wayland_display_names_no_displays() {
+        let folder = TempDir::new().unwrap();
+        let file = folder.path().join("display");
+        fs::write(&file, ":2\n\n").unwrap();
+
+        let error = Displays::read(&file).unwrap_err();
+
+        assert!(
+            matches!(&error, RunError::NoDisplays { file: named } if *named == file),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_missing_display_file_is_named() {
+        let folder = TempDir::new().unwrap();
+        let file = folder.path().join("display");
+
+        let error = Displays::read(&file).unwrap_err();
+
+        assert!(
+            matches!(&error, RunError::DisplayFile { file: named, .. } if *named == file),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn gamescopes_log_tells_whether_it_saved_a_screenshot() {
+        let screenshot = Path::new("/target/ui-evidence/tv-720/01-start.png");
+        let saved = "[gamescope] [\u{1b}[0;34mInfo\u{1b}[0m]  \u{1b}[0;37mxwm:\u{1b}[0m \
+                     Screenshot saved to /target/ui-evidence/tv-720/01-start.png";
+        let not_saved = "[gamescope] [Error] xwm: Failed to save screenshot to \
+                         /target/ui-evidence/tv-720/01-start.png";
+
+        assert_eq!(
+            screenshot_outcome(saved, screenshot),
+            Some(ScreenshotOutcome::Saved)
+        );
+        assert_eq!(
+            screenshot_outcome(not_saved, screenshot),
+            Some(ScreenshotOutcome::NotSaved)
+        );
+        assert_eq!(screenshot_outcome("xwm: started", screenshot), None);
+    }
+
+    #[test]
+    fn gamescopes_log_of_another_screenshot_says_nothing_of_this_one() {
+        let screenshot = Path::new("/evidence/01-start.png");
+        let log = "xwm: Screenshot saved to /evidence/01-start.png.old\n\
+                   xwm: Screenshot saved to /evidence/01-start.pn\n\
+                   xwm: Screenshot saved to /other/01-start.png\n";
+
+        assert_eq!(screenshot_outcome(log, screenshot), None);
+    }
+
+    #[test]
+    fn a_tool_gives_what_it_prints() {
+        assert_eq!(run_tool(shell("echo 6291460")).unwrap(), "6291460\n");
+    }
+
+    #[test]
+    fn a_failing_tool_is_named_with_its_error_output() {
+        let error = run_tool(shell("echo no window >&2; exit 1")).unwrap_err();
+
+        let RunError::ToolFailed {
+            command,
+            status,
+            stderr,
+        } = &error
+        else {
+            panic!("expected a failed tool, got {error:?}");
+        };
+        assert_eq!(command, "sh -c echo no window >&2; exit 1");
+        assert_eq!(status.code(), Some(1));
+        assert_eq!(stderr, "no window");
+    }
+
+    #[test]
+    fn a_tool_that_cannot_start_is_named() {
+        let error = run_tool(Command::new("/nonexistent/xdotool")).unwrap_err();
+
+        assert!(
+            matches!(&error, RunError::ToolNotStarted { command, .. } if command == "/nonexistent/xdotool"),
+            "{error:?}"
+        );
+    }
+
+    fn tv_720() -> &'static Profile {
+        profiles::profile("tv-720").unwrap()
+    }
+
+    /// Writes a black PNG of `width` by `height` pixels to `path`.
+    fn write_png(path: &Path, width: u32, height: u32) {
+        let mut encoder = png::Encoder::new(File::create(path).unwrap(), width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer
+            .write_image_data(&vec![0; (width * height * 4) as usize])
+            .unwrap();
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn a_screenshot_of_the_profiles_screen_size_passes() {
+        let folder = TempDir::new().unwrap();
+        let screenshot = folder.path().join("01-start.png");
+        write_png(&screenshot, 1280, 720);
+
+        let checked = require_screen_size(&screenshot, tv_720());
+
+        assert!(checked.is_ok(), "{checked:?}");
+    }
+
+    #[test]
+    fn a_screenshot_of_another_size_fails_naming_both_sizes() {
+        let folder = TempDir::new().unwrap();
+        let screenshot = folder.path().join("01-start.png");
+        write_png(&screenshot, 1280, 800);
+
+        let error = require_screen_size(&screenshot, tv_720()).unwrap_err();
+
+        assert!(
+            matches!(
+                &error,
+                RunError::ScreenshotSize {
+                    width: 1280,
+                    height: 800,
+                    profile: "tv-720",
+                    expected_width: 1280,
+                    expected_height: 720,
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+        assert!(error.to_string().contains("1280x800"), "{error}");
+        assert!(error.to_string().contains("1280x720"), "{error}");
+    }
+
+    #[test]
+    fn a_screenshot_that_is_no_png_or_missing_is_named() {
+        let folder = TempDir::new().unwrap();
+        let not_png = folder.path().join("01-start.png");
+        fs::write(&not_png, "not a png").unwrap();
+        let missing = folder.path().join("02-move-down.png");
+
+        for screenshot in [not_png, missing] {
+            let error = require_screen_size(&screenshot, tv_720()).unwrap_err();
+
+            assert!(
+                matches!(&error, RunError::UnreadableScreenshot { screenshot: named, .. } if *named == screenshot),
+                "{error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn settling_waits_while_gamescope_runs() {
+        let folders = StandInFolders::create();
+        let mut gamescope = folders.spawn("exec sleep 30");
+        let started = Instant::now();
+
+        gamescope.settle(Duration::from_millis(300)).unwrap();
+
+        assert!(started.elapsed() >= Duration::from_millis(300));
+    }
+
+    #[test]
+    fn settling_fails_when_gamescope_exits() {
+        let folders = StandInFolders::create();
+        let mut gamescope = folders.spawn("exit 3");
+
+        let error = gamescope.settle(Duration::from_secs(10)).unwrap_err();
+
+        assert!(
+            matches!(&error, RunError::GamescopeStopped(status) if status.code() == Some(3)),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn the_screenshot_wait_ends_when_gamescope_logs_it_saved() {
+        let folders = StandInFolders::create();
+        let screenshot = folders.evidence().join("01-start.png");
+        let mut gamescope = folders.spawn(&format!(
+            "sleep 0.2; echo 'xwm: Screenshot saved to {}'; exec sleep 30",
+            screenshot.display()
+        ));
+
+        let waited = gamescope.await_screenshot(&screenshot, Duration::from_secs(10));
+
+        assert!(waited.is_ok(), "{waited:?}");
+    }
+
+    #[test]
+    fn the_screenshot_wait_fails_when_gamescope_cannot_save_it() {
+        let folders = StandInFolders::create();
+        let screenshot = folders.evidence().join("01-start.png");
+        let mut gamescope = folders.spawn(&format!(
+            "echo 'xwm: Failed to save screenshot to {}'; exec sleep 30",
+            screenshot.display()
+        ));
+
+        let error = gamescope
+            .await_screenshot(&screenshot, Duration::from_secs(10))
+            .unwrap_err();
+
+        assert!(
+            matches!(&error, RunError::ScreenshotNotSaved { screenshot: named } if *named == screenshot),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn the_screenshot_wait_fails_when_gamescope_exits() {
+        let folders = StandInFolders::create();
+        let mut gamescope = folders.spawn("exit 3");
+
+        let error = gamescope
+            .await_screenshot(
+                &folders.evidence().join("01-start.png"),
+                Duration::from_secs(10),
+            )
+            .unwrap_err();
+
+        assert!(
+            matches!(&error, RunError::GamescopeStopped(status) if status.code() == Some(3)),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn the_screenshot_wait_fails_after_its_timeout() {
+        let folders = StandInFolders::create();
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        let error = gamescope
+            .await_screenshot(
+                &folders.evidence().join("01-start.png"),
+                Duration::from_millis(200),
+            )
+            .unwrap_err();
+
+        assert!(matches!(&error, RunError::NoScreenshot { .. }), "{error:?}");
+    }
+
+    /// Stand-in tools that log their calls beside `folders`' evidence folder. `xdotool` reports
+    /// `focused` as the focused window and 7 and 9 as Shuriken's, and exits `key_status` on
+    /// `key`. `gamescopectl` copies `frame.png` to the screenshot path and logs it as saved.
+    fn stand_in_tools(folders: &StandInFolders, focused: &str, key_status: u8) -> Tools {
+        let root = folders.root.path();
+        let xdotool = write_script(
+            root,
+            "xdotool",
+            &format!(
+                "echo \"$DISPLAY ${{WAYLAND_DISPLAY-unset}} $*\" >> '{0}/xdotool.calls'\n\
+                 case \"$1\" in\n\
+                   getwindowfocus) echo {focused} ;;\n\
+                   search) printf '7\\n9\\n' ;;\n\
+                   key) exit {key_status} ;;\n\
+                 esac",
+                root.display()
+            ),
+        );
+        let gamescopectl = write_script(
+            root,
+            "gamescopectl",
+            &format!(
+                "echo \"$XDG_RUNTIME_DIR $GAMESCOPE_WAYLAND_DISPLAY ${{DISPLAY-unset}} $*\" \
+                 >> '{0}/gamescopectl.calls'\n\
+                 cp '{0}/frame.png' \"$2\"\n\
+                 echo \"xwm: Screenshot saved to $2\" >> '{1}'",
+                root.display(),
+                folders.evidence().join("gamescope.log").display()
+            ),
+        );
+        Tools {
+            xdotool,
+            gamescopectl,
+        }
+    }
+
+    fn session<'run>(gamescope: &'run mut Gamescope, tools: &'run Tools) -> Session<'run> {
+        Session {
+            gamescope,
+            tools,
+            displays: Displays {
+                x11: ":2".to_owned(),
+                wayland: "gamescope-0".to_owned(),
+            },
+            runtime: PathBuf::from("/run/runtime"),
+            profile: tv_720(),
+        }
+    }
+
+    fn step(name: &str, keys: &[&str]) -> Step {
+        Step {
+            name: name.to_owned(),
+            keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+        }
+    }
+
+    /// The calls a stand-in tool logged, one per line; empty when it was never called.
+    fn calls(folders: &StandInFolders, tool: &str) -> Vec<String> {
+        fs::read_to_string(folders.root.path().join(format!("{tool}.calls")))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn each_step_leaves_a_numbered_screenshot_in_the_evidence_folder() {
+        let folders = StandInFolders::create();
+        write_png(&folders.root.path().join("frame.png"), 1280, 720);
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[]), step("move-down", &["Down", "Down"])])
+            .unwrap();
+
+        let evidence = folders.evidence();
+        assert!(evidence.join("01-start.png").is_file());
+        assert!(evidence.join("02-move-down.png").is_file());
+        assert_eq!(
+            calls(&folders, "gamescopectl"),
+            [
+                format!(
+                    "/run/runtime gamescope-0 unset screenshot {}",
+                    evidence.join("01-start.png").display()
+                ),
+                format!(
+                    "/run/runtime gamescope-0 unset screenshot {}",
+                    evidence.join("02-move-down.png").display()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_steps_keys_go_to_the_focused_shuriken_window_in_one_call() {
+        let folders = StandInFolders::create();
+        write_png(&folders.root.path().join("frame.png"), 1280, 720);
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[]), step("move-down", &["Down", "Down"])])
+            .unwrap();
+
+        assert_eq!(
+            calls(&folders, "xdotool"),
+            [
+                ":2 unset getwindowfocus",
+                ":2 unset search --name ^Shuriken$",
+                ":2 unset key Down Down",
+            ]
+        );
+    }
+
+    #[test]
+    fn no_key_is_sent_when_shuriken_lacks_the_focus() {
+        let folders = StandInFolders::create();
+        write_png(&folders.root.path().join("frame.png"), 1280, 720);
+        let tools = stand_in_tools(&folders, "5", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        let error = session(&mut gamescope, &tools)
+            .take_steps(&[step("move-down", &["Down"])])
+            .unwrap_err();
+
+        let RunError::Step { step, source } = &error else {
+            panic!("expected a failed step, got {error:?}");
+        };
+        assert_eq!(step, "01-move-down");
+        assert!(
+            matches!(&**source, RunError::NotFocused { focused, shuriken }
+                if focused == "5" && shuriken == "7, 9"),
+            "{source:?}"
+        );
+        assert_eq!(
+            calls(&folders, "xdotool"),
+            [
+                ":2 unset getwindowfocus",
+                ":2 unset search --name ^Shuriken$"
+            ]
+        );
+        assert!(!folders.evidence().join("01-move-down.png").exists());
+    }
+
+    #[test]
+    fn a_failing_key_press_fails_its_step() {
+        let folders = StandInFolders::create();
+        write_png(&folders.root.path().join("frame.png"), 1280, 720);
+        let tools = stand_in_tools(&folders, "9", 1);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        let error = session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[]), step("move-down", &["Down"])])
+            .unwrap_err();
+
+        let RunError::Step { step, source } = &error else {
+            panic!("expected a failed step, got {error:?}");
+        };
+        assert_eq!(step, "02-move-down");
+        assert!(
+            matches!(&**source, RunError::ToolFailed { command, .. } if command.ends_with("key Down")),
+            "{source:?}"
+        );
+    }
+
+    #[test]
+    fn a_screenshot_not_of_the_screen_size_fails_its_step() {
+        let folders = StandInFolders::create();
+        write_png(&folders.root.path().join("frame.png"), 1280, 800);
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        let error = session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[])])
+            .unwrap_err();
+
+        assert!(
+            matches!(&error, RunError::Step { step, source }
+                if step == "01-start" && matches!(**source, RunError::ScreenshotSize { .. })),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_step_fails_when_gamescope_has_exited() {
+        let folders = StandInFolders::create();
+        write_png(&folders.root.path().join("frame.png"), 1280, 720);
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exit 3");
+        gamescope.child.wait().unwrap();
+
+        let error = session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[])])
+            .unwrap_err();
+
+        assert!(
+            matches!(&error, RunError::Step { source, .. }
+                if matches!(**source, RunError::GamescopeStopped(_))),
+            "{error:?}"
+        );
+        assert!(calls(&folders, "gamescopectl").is_empty());
     }
 
     #[test]
