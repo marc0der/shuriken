@@ -295,6 +295,7 @@ export component BrowseScreen inherits Rectangle {
         x: Theme.page-x;
         y: root.tiles-y + root.scroll-height - root.page-scroll;
         width: root.content-width;
+        height: self.preferred-height;
 
         name-row := HorizontalLayout {
             padding-right: root.name-room-for-pills;
