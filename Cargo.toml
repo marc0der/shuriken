@@ -13,7 +13,7 @@ gilrs = "0.11.2"
 glow = "0.18.0"
 libmpv2 = "7.0.1"
 libmpv2-sys = "4.0.1"
-slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "unstable-winit-030"] }
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "unstable-fontique-012", "unstable-winit-030"] }
 thiserror = "2.0.21"
 
 [dev-dependencies]

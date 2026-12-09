@@ -1,10 +1,40 @@
-//! Slint bindings: the generated `AppWindow` and the code that writes `App` state into it.
+//! Slint bindings: the generated `AppWindow`, the code that writes `App` state into it, and the
+//! bundled fonts it draws with.
 
+use std::sync::Arc;
+
+use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, GenericFamily};
 use slint::{ModelRc, SharedString, VecModel};
 
 use crate::app::{App, Row, Screen};
 
 slint::include_modules!();
+
+const INTER: &[u8] = include_bytes!("../ui/fonts/Inter-Regular.ttf");
+const NOTO_SANS_JP: &[u8] = include_bytes!("../ui/fonts/NotoSansJP-Regular.otf");
+
+/// Returns a font collection holding the bundled Inter and Noto Sans JP, which draw all text
+/// without a `font-family`, in that order. With `system_fonts`, the system's fonts follow them.
+#[must_use]
+pub fn font_collection(system_fonts: bool) -> Collection {
+    let mut collection = Collection::new(CollectionOptions {
+        system_fonts,
+        ..CollectionOptions::default()
+    });
+    let families: Vec<_> = [INTER, NOTO_SANS_JP]
+        .into_iter()
+        .flat_map(|font| collection.register_fonts(Blob::new(Arc::new(font)), None))
+        .map(|(family, _)| family)
+        .collect();
+    for generic in [
+        GenericFamily::SansSerif,
+        GenericFamily::SystemUi,
+        GenericFamily::UiSansSerif,
+    ] {
+        collection.set_generic_families(generic, families.iter().copied());
+    }
+    collection
+}
 
 impl From<Row> for RowData {
     fn from(row: Row) -> Self {
@@ -53,6 +83,24 @@ mod tests {
         assert_eq!(mapped(Key::Space), Some(Action::Confirm));
         assert_eq!(mapped(Key::Escape), Some(Action::Back));
         assert_eq!(mapped(Key::Backspace), Some(Action::Back));
+    }
+
+    #[test]
+    fn font_collection_without_system_fonts_draws_sans_serif_with_inter_then_noto_sans_jp() {
+        let mut collection = font_collection(false);
+
+        for generic in [
+            GenericFamily::SansSerif,
+            GenericFamily::SystemUi,
+            GenericFamily::UiSansSerif,
+        ] {
+            let ids: Vec<_> = collection.generic_families(generic).collect();
+            let names: Vec<_> = ids
+                .into_iter()
+                .map(|id| collection.family_name(id).unwrap_or_default().to_owned())
+                .collect();
+            assert_eq!(names, ["Inter", "Noto Sans JP"], "{generic:?}");
+        }
     }
 
     #[test]
