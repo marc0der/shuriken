@@ -17,6 +17,8 @@ export component AppWindow inherits Window {
     in property <string> position;
     in property <string> error-text;
     in property <bool> grid-focused;
+    in property <int> first-tile;
+    in property <int> first-row;
     in property <bool> playing;
     in property <bool> info-visible;
     in property <string> info-text;
@@ -94,6 +96,8 @@ export component AppWindow inherits Window {
         position: root.position;
         error-text: root.error-text;
         grid-focused: root.grid-focused;
+        first-tile: root.first-tile;
+        first-row: root.first-row;
     }
 
     if root.playing: TouchArea {

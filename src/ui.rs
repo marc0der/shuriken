@@ -101,6 +101,11 @@ pub fn grid_focused(zone: Option<Zone>) -> bool {
     zone == Some(Zone::Grid)
 }
 
+/// `index` as a Slint `int`, saturating at `i32::MAX`.
+fn slint_index(index: usize) -> i32 {
+    i32::try_from(index).unwrap_or(i32::MAX)
+}
+
 /// The browse layout from the counts `AppWindow` measures, a negative count read as 0.
 #[must_use]
 pub fn browse_layout(tiles: i32, columns: i32, rows: i32) -> Layout {
@@ -159,8 +164,8 @@ fn update_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>
     }
 }
 
-/// Writes the browse screen's header, message, tiles, selected series, pills, cards, hints, position,
-/// error banner text and layout, and the playback layer's visibility, from `app` into `window`, with the
+/// Writes the browse screen's header, message, tiles, selected series, pills, cards, scroll positions,
+/// hints, position, error banner text and layout, and the playback layer's visibility, from `app` into `window`, with the
 /// tiles, pills and cards going into `models`.
 pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_header_text(SharedString::from(app.header()));
@@ -183,6 +188,8 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_position(SharedString::from(app.position().unwrap_or_default()));
     window.set_error_text(SharedString::from(app.error().unwrap_or_default()));
     window.set_grid_focused(grid_focused(app.zone()));
+    window.set_first_tile(slint_index(app.first_tile()));
+    window.set_first_row(slint_index(app.first_row()));
     window.set_playing(app.screen() == Screen::Playing);
     window.set_info_visible(app.info_visible());
     window.set_back_visible(app.back_visible());
@@ -390,6 +397,13 @@ mod tests {
                 rows: 0,
             }
         );
+    }
+
+    #[test]
+    fn slint_index_keeps_an_index_and_saturates_past_i32() {
+        assert_eq!(slint_index(0), 0);
+        assert_eq!(slint_index(7), 7);
+        assert_eq!(slint_index(usize::MAX), i32::MAX);
     }
 
     fn rows(model: &VecModel<i32>) -> Vec<i32> {
