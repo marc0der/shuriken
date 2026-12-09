@@ -40,6 +40,10 @@ pub const WINDOW_LABEL: &str = "window";
 const REPORT_LINE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a step waits for Shuriken to handle its keys and finish animating (FR-15).
 const SETTLE_TIME: Duration = Duration::from_millis(300);
+/// How long a step waits before its keys. Without a GPU, Xwayland draws into shared-memory
+/// buffers and frees one idle for 1 s; Gamescope keeps the texture it copied from a buffer when
+/// first shown, so a frame drawn into a reused buffer shows that buffer's first frame.
+const BUFFER_EXPIRY_TIME: Duration = Duration::from_millis(1500);
 const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The key that quits Shuriken (`src/input.rs`), pressed after the last step.
 const QUIT_KEY: &str = "q";
@@ -533,10 +537,11 @@ impl Session<'_> {
         Ok(())
     }
 
-    /// Presses `keys` in Shuriken's window, waits for it to settle and takes a screenshot that
-    /// must have the profile's screen size (FR-15).
+    /// Once Xwayland has freed its idle buffers, presses `keys` in Shuriken's window, waits for
+    /// it to settle and takes a screenshot that must have the profile's screen size (FR-15).
     fn take_step(&mut self, name: &str, keys: &[String]) -> Result<(), RunError> {
         if !keys.is_empty() {
+            self.gamescope.settle(BUFFER_EXPIRY_TIME)?;
             self.press_keys(keys)?;
         }
         self.gamescope.settle(SETTLE_TIME)?;
@@ -2005,7 +2010,8 @@ mod tests {
         assert!(matches!(&error, RunError::NoScreenshot { .. }), "{error:?}");
     }
 
-    /// Stand-in tools that log their calls beside `folders`' evidence folder. `xdotool` reports
+    /// Stand-in tools that log their calls beside `folders`' evidence folder, and the times of
+    /// key presses and screenshots in `key.times` and `screenshot.times`. `xdotool` reports
     /// `focused` as the focused window and 7 and 9 as Shuriken's, and exits `key_status` on
     /// `key`. `gamescopectl` copies `frame.png` to the screenshot path and logs it as saved.
     fn stand_in_tools(folders: &StandInFolders, focused: &str, key_status: u8) -> Tools {
@@ -2018,7 +2024,7 @@ mod tests {
                  case \"$1\" in\n\
                    getwindowfocus) echo {focused} ;;\n\
                    search) printf '7\\n9\\n' ;;\n\
-                   key) exit {key_status} ;;\n\
+                   key) date +%s%N >> '{0}/key.times'; exit {key_status} ;;\n\
                  esac",
                 root.display()
             ),
@@ -2029,6 +2035,7 @@ mod tests {
             &format!(
                 "echo \"$XDG_RUNTIME_DIR $GAMESCOPE_WAYLAND_DISPLAY ${{DISPLAY-unset}} $*\" \
                  >> '{0}/gamescopectl.calls'\n\
+                 date +%s%N >> '{0}/screenshot.times'\n\
                  cp '{0}/frame.png' \"$2\"\n\
                  echo \"xwm: Screenshot saved to $2\" >> '{1}'",
                 root.display(),
@@ -2117,6 +2124,34 @@ mod tests {
                 ":2 unset search --name ^Shuriken$",
                 ":2 unset key Down Down",
             ]
+        );
+    }
+
+    /// The times, in nanoseconds since the epoch, a stand-in tool logged to `<name>.times`.
+    fn times(folders: &StandInFolders, name: &str) -> Vec<u128> {
+        fs::read_to_string(folders.root.path().join(format!("{name}.times")))
+            .unwrap()
+            .lines()
+            .map(|line| line.parse().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_steps_keys_wait_until_xwayland_frees_its_idle_buffers() {
+        let folders = StandInFolders::create();
+        write_png(&folders.root.path().join("frame.png"), 1280, 720);
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[]), step("move-down", &["Down"])])
+            .unwrap();
+
+        let wait = times(&folders, "key")[0].saturating_sub(times(&folders, "screenshot")[0]);
+        assert!(
+            wait >= BUFFER_EXPIRY_TIME.as_nanos(),
+            "the key came {} ms after the start screenshot",
+            wait / 1_000_000
         );
     }
 
