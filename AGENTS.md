@@ -41,6 +41,7 @@ log. How is in `rules/ui-testing.md`.
 
 The rules directory is `rules/`. Read every file there before you change anything:
 
+- `rules/specs.md`: specs as an append-only log, and how a spec names what it overrides
 - `rules/architecture.md`: modules, actions, state ownership, the testable core
 - `rules/rust.md`: language conventions, errors, `unsafe`
 - `rules/platform.md`: mpv, Slint, OpenGL and Gamescope integration learnings
