@@ -42,9 +42,10 @@ pub fn install_fonts() -> Result<(), slint::PlatformError> {
     slint::fontique_012::set_shared_collection(font_collection(true))
 }
 
-/// Writes the browse message, the error banner text and the playback layer's visibility from
-/// `app` into `window`.
+/// Writes the browse header and message, the error banner text and the playback layer's
+/// visibility from `app` into `window`.
 pub fn sync(window: &AppWindow, app: &App) {
+    window.set_header_text(SharedString::from(app.header()));
     window.set_message(SharedString::from(app.message().unwrap_or_default()));
     window.set_error_text(SharedString::from(app.error().unwrap_or_default()));
     window.set_playing(app.screen() == Screen::Playing);
