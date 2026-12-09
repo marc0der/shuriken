@@ -1,3 +1,6 @@
+mod run;
+
+use std::env;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
@@ -8,8 +11,20 @@ commands:
   ui-evidence [<profile>...] take screenshots of every step at the named profiles, or at all of them";
 
 fn main() -> ExitCode {
-    eprintln!("{USAGE}");
-    ExitCode::from(2)
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    match arguments.split_first() {
+        Some((command, profiles)) if command == "ui-evidence" => match run::evidence(profiles) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("ui-evidence: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        _ => {
+            eprintln!("{USAGE}");
+            ExitCode::from(2)
+        }
+    }
 }
 
 #[cfg(test)]
