@@ -199,7 +199,30 @@ fn element_tree_of_the_list() {
             "list row {row} is at {:?}",
             list_row.rect
         );
+        assert_eq!(
+            name.text.as_deref(),
+            Some(format!("Episode {:02}.mkv", row + 1).as_str()),
+            "{name:?}"
+        );
+        let natural_size = name.natural_size.expect("a name text has a natural size");
+        assert!(natural_size.width > 0.0, "{name:?}");
+        assert!(natural_size.height > 0.0, "{name:?}");
     }
+    assert!(
+        names[..10].iter().all(|name| name.visible),
+        "the first page's names are visible: {names:#?}"
+    );
+    assert!(!names[10].visible, "{:?}", names[10]);
+    assert!(tree.nodes.iter().any(|node| node.layout), "{tree:#?}");
+    assert!(tree.nodes.iter().any(|node| node.taps), "{tree:#?}");
+    assert!(tree.nodes.iter().any(|node| node.clips), "{tree:#?}");
+    assert!(
+        tree.nodes
+            .iter()
+            .filter(|node| node.text.is_none())
+            .all(|node| node.natural_size.is_none()),
+        "{tree:#?}"
+    );
     for (index, node) in tree.nodes.iter().enumerate() {
         for &child in &node.children {
             assert_eq!(tree.nodes[child].parent, Some(index), "{node:?}");
