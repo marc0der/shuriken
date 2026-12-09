@@ -18,6 +18,7 @@ Shuriken makes the decisions so you don't have to.
 ## What it does
 
 - **Finds your library.** It scans a media folder and its subfolders for MKV, MP4, WebM and other common video files.
+- **Groups your library.** Folders become series and seasons, and episode numbers are read from file names, so a messy download folder looks like a tidy shelf.
 - **Plays smoothly.** Video plays fullscreen at the screen's native resolution, with hardware decoding that keeps the CPU and battery cool.
 - **Picks the right tracks.** It plays Japanese audio with full English subtitles whenever a file has both, and the file's default tracks otherwise.
 - **Feels at home in Gaming Mode.** It detects Gamescope and fits the window to the screen, so the picture stays sharp.
@@ -28,14 +29,14 @@ Shuriken makes the decisions so you don't have to.
 
 | Action | Gamepad | Touch | Keyboard |
 | --- | --- | --- | --- |
-| Move through the list | D-pad or left stick | Drag the list | Arrow keys |
+| Move between series, seasons and episodes | D-pad or left stick | Drag the series row or the episodes, tap a series or season | Arrow keys |
 | Jump a page | LB / RB | | Page Up / Page Down |
-| Play the selected file | A | Tap a file | Enter or Space |
+| Play the selected episode | A | Tap an episode | Enter or Space |
 | Pause or resume | A | Double tap the video | Enter or Space |
 | Seek 10 s / 60 s | Left, right / up, down | | Left, right / up, down |
 | Show or hide the info panel | Y | Tap the video | y |
 | Write a snapshot to the report | X | | x |
-| Back to the list | B | Back button | Esc or Backspace |
+| Back to the series, or out of playback | B | Back button, or tap the series name | Esc or Backspace |
 | Quit | Start | | q |
 
 ## Principles

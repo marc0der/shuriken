@@ -19,21 +19,21 @@ How Shuriken's interface behaves for gamepad, touch and keyboard users on handhe
 
 ### Must Have (Critical)
 
-- *RULE-001:* Every action is reachable by gamepad and by keyboard. Touch covers at least: scrolling and choosing in the list, play and pause, the info panel, and back.
+- *RULE-001:* Every action is reachable by gamepad and by keyboard. Touch covers at least: scrolling and choosing on the browse screen, play and pause, the info panel, and back.
 - *RULE-002:* Use this fixed control mapping:
 
   | Action | Gamepad | Keyboard | Touch |
   |---|---|---|---|
-  | Move (list) | D-pad, left stick | Arrows | Drag the list |
-  | Page (list) | LB / RB | Page Up / Page Down | |
-  | Play / pause | A | Enter, Space | Tap a file / double tap the video |
+  | Move (browse) | D-pad, left stick | Arrows | Drag the series row or the episodes, tap a series or season |
+  | Page (browse) | LB / RB | Page Up / Page Down | |
+  | Play / pause | A | Enter, Space | Tap an episode / double tap the video |
   | Seek 10 s / 60 s (playing) | Left, Right / Up, Down | Same arrows | |
   | Info panel | Y | y | Tap the video |
   | Snapshot to report | X | x | |
   | Back | B | Esc, Backspace | Back button |
   | Quit | Start | q | |
 
-- *RULE-003:* In the list, exactly one row has visible focus, and moving the focus scrolls it into view.
+- *RULE-003:* On the browse screen, exactly one item has visible focus, and moving the focus scrolls it into view.
 - *RULE-004:* The info panel is hidden when playback starts; Y or a tap on the video toggles it.
 - *RULE-005:* The on-screen Back button shows only while playback is paused.
 - *RULE-006:* Layout follows the window's size and scale factor. Never hard-code a screen size, aspect ratio or scale; the UI must read correctly at every display profile in `rules/ui-testing.md`.
@@ -41,7 +41,7 @@ How Shuriken's interface behaves for gamepad, touch and keyboard users on handhe
 ### Should Have (Important)
 
 - *RULE-101:* Primary text (the display, title and headline roles of `rules/design.md`, RULE-005) is at least 24 px and secondary text (body and caption) at least 16 px at 1280×800; touch targets are at least 48 px in both directions.
-- *RULE-102:* Left-stick auto-repeat: first move at once, repeat after 350 ms, then every 110 ms. Dead zone: half of the stick's travel.
+- *RULE-102:* Left-stick auto-repeat, up and down as well as sideways: first move at once, repeat after 350 ms, then every 110 ms. Dead zone: half of the stick's travel. On a diagonal, only the direction pushed farther counts, and a change of direction starts the repeat again.
 - *RULE-103:* No interaction depends on mouse hover.
 - *RULE-104:* Dark theme only, with high contrast between text and background.
 
