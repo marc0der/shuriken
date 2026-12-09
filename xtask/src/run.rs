@@ -1,6 +1,6 @@
 //! A Layer B run: the profiles it covers, the tools it needs, the Shuriken it builds, the
-//! evidence folders it prepares, and Shuriken started in headless Gamescope at each profile
-//! (`specs/003-ui-test-harness.md`, FR-10, FR-12, FR-13, FR-16 and FR-17).
+//! evidence folders it prepares, and Shuriken started in headless Gamescope at each profile's
+//! size and scale (`specs/003-ui-test-harness.md`, FR-10, FR-12, FR-13, FR-16 and FR-17).
 
 use std::env;
 use std::ffi::OsString;
@@ -23,16 +23,29 @@ const GAMESCOPE: &str = "gamescope";
 const RUNTIME_FOLDER: &str = "runtime";
 const DATA_FOLDER: &str = "data";
 const LIBRARY_FOLDER: &str = "library";
+const DISPLAY_FILE: &str = "display";
 const SESSION_REPORT: &str = "session-report.txt";
 const MPV_LOG: &str = "mpv.log";
 /// The files of a run that Shuriken writes, kept as evidence (FR-13).
 const KEPT_FILES: [&str; 2] = [SESSION_REPORT, MPV_LOG];
 const GAMESCOPE_LOG: &str = "gamescope.log";
 const STARTUP_LABEL: &str = "startup";
-const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
+const WINDOW_LABEL: &str = "window";
+const REPORT_LINE_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// The XDG base directory specification requires a runtime folder only its owner can use.
 const PRIVATE_FOLDER_MODE: u32 = 0o700;
+
+/// The program Gamescope runs, with the arguments: the display file, the `Xft.dpi`, Shuriken and
+/// the library. It records the run's displays, sets the profile's scale for winit before Shuriken
+/// connects (FR-12), then becomes Shuriken.
+const LAUNCHER: &str = r#"set -eu
+printf '%s\n%s\n' "$DISPLAY" "$GAMESCOPE_WAYLAND_DISPLAY" > "$1"
+printf 'Xft.dpi: %s\n' "$2" | xrdb -nocpp -merge
+exec "$3" "$4"
+"#;
+/// The launcher's `$0`, which `sh` names in its error messages.
+const LAUNCHER_NAME: &str = "shuriken-launcher";
 
 /// Variables of the developer's session that would attach the run to it or change its scale.
 const CLEARED_VARIABLES: &[&str] = &[
@@ -162,6 +175,11 @@ impl RunFolders {
     fn session_report(&self) -> PathBuf {
         self.shuriken_data().join(SESSION_REPORT)
     }
+
+    /// Where the launcher writes the run's `DISPLAY` and `GAMESCOPE_WAYLAND_DISPLAY`.
+    fn display_file(&self) -> PathBuf {
+        self.runtime().join(DISPLAY_FILE)
+    }
 }
 
 /// A running headless Gamescope, killed and waited for when dropped, so no run outlives its
@@ -223,6 +241,13 @@ impl Gamescope {
             thread::sleep(POLL_INTERVAL);
         }
     }
+
+    /// Waits until the session report at `report` holds the `startup` line, then the `window`
+    /// line that gives the scale Shuriken drew at, for at most `timeout` each.
+    fn await_shuriken(&mut self, report: &Path, timeout: Duration) -> Result<(), RunError> {
+        self.await_report_line(report, STARTUP_LABEL, timeout)?;
+        self.await_report_line(report, WINDOW_LABEL, timeout)
+    }
 }
 
 impl Drop for Gamescope {
@@ -279,7 +304,7 @@ pub fn evidence(names: &[String]) -> Result<(), RunError> {
 }
 
 /// Starts Shuriken in a private headless Gamescope at `profile` and waits until it has drawn its
-/// list, then stops it, keeping the run's logs in `evidence`.
+/// list and reported its window, then stops it, keeping the run's logs in `evidence`.
 fn start_shuriken(
     profile: &Profile,
     shuriken: &Path,
@@ -292,11 +317,12 @@ fn start_shuriken(
         &folders.shuriken_data(),
         evidence,
     )?;
-    gamescope.await_report_line(&folders.session_report(), STARTUP_LABEL, STARTUP_TIMEOUT)
+    gamescope.await_shuriken(&folders.session_report(), REPORT_LINE_TIMEOUT)
 }
 
-/// Gamescope's headless backend at the profile's size, running Shuriken on the test library
-/// with only the run's own folders and Mesa's software drivers (FR-12, FR-16 and FR-17).
+/// Gamescope's headless backend at the profile's size, running Shuriken through [`LAUNCHER`] at
+/// the profile's `Xft.dpi` on the test library, with only the run's own folders and Mesa's
+/// software drivers (FR-12, FR-16 and FR-17).
 fn gamescope_command(
     profile: &Profile,
     shuriken: &Path,
@@ -309,7 +335,9 @@ fn gamescope_command(
     command
         .args(["--backend", "headless"])
         .args(["-W", &width, "-H", &height, "-w", &width, "-h", &height])
-        .arg("--")
+        .args(["--", "sh", "-c", LAUNCHER, LAUNCHER_NAME])
+        .arg(folders.display_file())
+        .arg(profile.xft_dpi().to_string())
         .arg(shuriken)
         .arg(folders.library())
         .env("XDG_RUNTIME_DIR", folders.runtime())
@@ -396,6 +424,7 @@ fn recreate_folder(folder: &Path) -> Result<(), RunError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::iter;
     use std::os::unix::fs::PermissionsExt;
 
     fn names(names: &[&str]) -> Vec<String> {
@@ -578,6 +607,7 @@ mod tests {
             folders.session_report(),
             folders.data().join("shuriken/session-report.txt")
         );
+        assert_eq!(folders.display_file(), folders.runtime().join("display"));
     }
 
     #[test]
@@ -603,6 +633,7 @@ mod tests {
 
         assert_eq!(command.get_program(), "gamescope");
         let library = folders.library();
+        let display_file = folders.display_file();
         let expected = [
             "--backend",
             "headless",
@@ -615,10 +646,111 @@ mod tests {
             "-h",
             "1200",
             "--",
+            "sh",
+            "-c",
+            LAUNCHER,
+            "shuriken-launcher",
+            display_file.to_str().unwrap(),
+            "256",
             "/work/target/debug/shuriken",
             library.to_str().unwrap(),
         ];
         assert!(command.get_args().eq(expected), "{command:?}");
+    }
+
+    /// Writes an executable `sh` script named `name` into `folder`.
+    fn write_script(folder: &Path, name: &str, body: &str) -> PathBuf {
+        let script = folder.join(name);
+        fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        script
+    }
+
+    /// `PATH` with `tools` first, so stand-ins hide the real tools.
+    fn path_with(tools: PathBuf) -> OsString {
+        let path = env::var_os("PATH").unwrap_or_default();
+        env::join_paths(iter::once(tools).chain(env::split_paths(&path))).unwrap()
+    }
+
+    /// Gamescope's command for `legion-go-2` without Gamescope: the launcher alone, with a
+    /// stand-in `xrdb` that exits with `xrdb_status`, and a stand-in Shuriken. Both record their
+    /// input and arguments in `record`.
+    fn launcher_without_gamescope(folders: &RunFolders, record: &Path, xrdb_status: u8) -> Command {
+        let tools = record.join("bin");
+        fs::create_dir(&tools).unwrap();
+        write_script(
+            &tools,
+            "xrdb",
+            &format!(
+                "echo \"$@\" > '{0}/xrdb.args'; cat > '{0}/xrdb.input'; exit {xrdb_status}",
+                record.display()
+            ),
+        );
+        let shuriken = write_script(
+            record,
+            "shuriken",
+            &format!("echo \"$@\" > '{}/shuriken.args'", record.display()),
+        );
+        let gamescope = gamescope_command(legion_go_2(), &shuriken, folders, Path::new("icd"));
+        let mut arguments = gamescope
+            .get_args()
+            .skip_while(|argument| *argument != "--");
+        let mut launcher = Command::new(arguments.nth(1).unwrap());
+        launcher
+            .args(arguments)
+            .env("PATH", path_with(tools))
+            .env("DISPLAY", ":1")
+            .env("GAMESCOPE_WAYLAND_DISPLAY", "gamescope-0");
+        launcher
+    }
+
+    #[test]
+    fn the_launcher_sets_xft_dpi_then_runs_shuriken_on_the_library() {
+        let folders = RunFolders::create().unwrap();
+        let record = TempDir::new().unwrap();
+
+        let status = launcher_without_gamescope(&folders, record.path(), 0)
+            .status()
+            .unwrap();
+
+        assert!(status.success(), "{status}");
+        let read = |name: &str| fs::read_to_string(record.path().join(name)).unwrap();
+        assert_eq!(read("xrdb.args"), "-nocpp -merge\n");
+        assert_eq!(read("xrdb.input"), "Xft.dpi: 256\n");
+        assert_eq!(
+            read("shuriken.args"),
+            format!("{}\n", folders.library().display())
+        );
+    }
+
+    #[test]
+    fn the_launcher_writes_the_runs_displays_to_the_display_file() {
+        let folders = RunFolders::create().unwrap();
+        let record = TempDir::new().unwrap();
+
+        let status = launcher_without_gamescope(&folders, record.path(), 0)
+            .status()
+            .unwrap();
+
+        assert!(status.success(), "{status}");
+        assert_eq!(
+            fs::read_to_string(folders.display_file()).unwrap(),
+            ":1\ngamescope-0\n"
+        );
+    }
+
+    #[test]
+    fn the_launcher_does_not_run_shuriken_when_xrdb_fails() {
+        let folders = RunFolders::create().unwrap();
+        let record = TempDir::new().unwrap();
+
+        let status = launcher_without_gamescope(&folders, record.path(), 1)
+            .status()
+            .unwrap();
+
+        assert!(!status.success(), "{status}");
+        assert!(record.path().join("xrdb.input").exists());
+        assert!(!record.path().join("shuriken.args").exists());
     }
 
     #[test]
@@ -852,6 +984,71 @@ mod tests {
             "{error:?}"
         );
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn shuriken_has_started_once_the_report_gains_its_window_line() {
+        let folders = StandInFolders::create();
+        let report = folders.session_report();
+        let mut gamescope = folders.spawn(&format!(
+            "echo '00:00:01 UTC  startup: files=1' > '{0}'; sleep 0.2; \
+             echo '00:00:01 UTC  window: scale=2.6667' >> '{0}'; exec sleep 30",
+            report.display()
+        ));
+
+        let waited = gamescope.await_shuriken(&report, Duration::from_secs(10));
+
+        assert!(waited.is_ok(), "{waited:?}");
+    }
+
+    #[test]
+    fn shuriken_has_not_started_without_its_window_line() {
+        let folders = StandInFolders::create();
+        let report = folders.session_report();
+        let mut gamescope = folders.spawn(&format!(
+            "echo '00:00:01 UTC  startup: files=1' > '{}'; exec sleep 30",
+            report.display()
+        ));
+
+        let error = gamescope
+            .await_shuriken(&report, Duration::from_millis(200))
+            .unwrap_err();
+
+        assert!(
+            matches!(
+                &error,
+                RunError::NoReportLine {
+                    label: "window",
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn shuriken_has_not_started_without_its_startup_line() {
+        let folders = StandInFolders::create();
+        let report = folders.session_report();
+        let mut gamescope = folders.spawn(&format!(
+            "echo '00:00:01 UTC  window: scale=2.6667' > '{}'; exec sleep 30",
+            report.display()
+        ));
+
+        let error = gamescope
+            .await_shuriken(&report, Duration::from_millis(200))
+            .unwrap_err();
+
+        assert!(
+            matches!(
+                &error,
+                RunError::NoReportLine {
+                    label: "startup",
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
     }
 
     #[test]
