@@ -2,6 +2,7 @@
 //! (`specs/003-ui-test-harness.md`).
 
 mod harness;
+mod layout;
 mod reference;
 mod screens;
 mod tree;
