@@ -5,6 +5,9 @@ edition = "2024"
 rust-version = "1.96"
 license = "MIT"
 
+[workspace]
+members = ["xtask"]
+
 [dependencies]
 gilrs = "0.11.2"
 glow = "0.18.0"
