@@ -25,8 +25,9 @@ The look follows `rules/design.md` and the tokens in `ui/theme.slint`.
 this spec disagree, this spec wins.
 
 It adds the OSD to 001 FR-11 (what shows while paused) and changes how the info panel of 001 FR-15
-and 002 FR-11 is laid out, and moves the file name from its first line to its last row. The controls
-during playback are unchanged.
+and 002 FR-11 is laid out, and moves the file name from its first line to its last row. It amends
+001 FR-19: playback report lines carry two more keys, `avg_ui_render_ms` and `max_ui_render_ms`
+(NFR-1). The controls during playback are unchanged.
 
 ## Scope
 
@@ -88,12 +89,8 @@ during playback are unchanged.
 
 Made in the same change as the implementation:
 
-- **`specs/001-steel-thread.md`:** note on FR-11 and FR-15 that `specs/006-playback-overlays.md`
-  sets their look.
-- **`specs/002-track-selection.md`:** note on FR-11 that `specs/006-playback-overlays.md` sets the
-  look of the Audio and Subtitles rows.
-- **`specs/001-steel-thread.md` FR-19 and `rules/diagnostics.md`, RULE-004:** add the keys
-  `avg_ui_render_ms` and `max_ui_render_ms` (NFR-1).
+- **`rules/diagnostics.md`, RULE-004:** add the keys `avg_ui_render_ms` and `max_ui_render_ms`
+  (NFR-1).
 - **`rules/design.md`:** narrow the `ui/app.slint` waiver to the browse screen, or remove it if
   `specs/005-browse-screen.md` is already implemented.
 
