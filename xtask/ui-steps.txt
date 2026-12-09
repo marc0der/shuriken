@@ -1,0 +1,5 @@
+# The Layer B steps, in order: on each line a step name, then the xdotool key names it presses.
+start
+move-down Down
+page-down Page_Down
+move-up Up
