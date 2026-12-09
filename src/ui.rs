@@ -6,7 +6,7 @@ use std::sync::Arc;
 use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, GenericFamily};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::app::browse::{CardView, Hint, Layout, PillView, TileView};
+use crate::app::browse::{CardView, Hint, Layout, PillView, TileView, Zone};
 use crate::app::{App, Screen};
 
 slint::include_modules!();
@@ -94,6 +94,12 @@ impl From<Hint> for HintData {
     }
 }
 
+/// Whether the browse screen uses its grid-focused layout: series row off screen, pills beside the name.
+#[must_use]
+pub fn grid_focused(zone: Option<Zone>) -> bool {
+    zone == Some(Zone::Grid)
+}
+
 /// The browse layout from the counts `AppWindow` measures, a negative count read as 0.
 #[must_use]
 pub fn browse_layout(tiles: i32, columns: i32, rows: i32) -> Layout {
@@ -105,8 +111,8 @@ pub fn browse_layout(tiles: i32, columns: i32, rows: i32) -> Layout {
     }
 }
 
-/// Writes the browse screen's header, message, tiles, selected series, pills, cards, hints, position
-/// and error banner text, and the playback layer's visibility, from `app` into `window`.
+/// Writes the browse screen's header, message, tiles, selected series, pills, cards, hints, position,
+/// error banner text and layout, and the playback layer's visibility, from `app` into `window`.
 pub fn sync(window: &AppWindow, app: &App) {
     window.set_header_text(SharedString::from(app.header()));
     window.set_message(SharedString::from(app.message().unwrap_or_default()));
@@ -123,6 +129,7 @@ pub fn sync(window: &AppWindow, app: &App) {
     window.set_hints(ModelRc::new(VecModel::from(hints)));
     window.set_position(SharedString::from(app.position().unwrap_or_default()));
     window.set_error_text(SharedString::from(app.error().unwrap_or_default()));
+    window.set_grid_focused(grid_focused(app.zone()));
     window.set_playing(app.screen() == Screen::Playing);
     window.set_info_visible(app.info_visible());
     window.set_back_visible(app.back_visible());
@@ -134,7 +141,7 @@ mod tests {
 
     use super::*;
     use crate::app::Action;
-    use crate::app::browse::{CardView, Hint, Layout, PillView, TileView};
+    use crate::app::browse::{CardView, Hint, Layout, PillView, TileView, Zone};
     use crate::input::map_key;
     use crate::shows;
 
@@ -297,6 +304,14 @@ mod tests {
 
         assert_eq!(hint.glyph, "LB RB");
         assert_eq!(hint.label, "Page");
+    }
+
+    #[test]
+    fn grid_focused_only_while_the_grid_has_focus() {
+        assert!(grid_focused(Some(Zone::Grid)));
+        assert!(!grid_focused(Some(Zone::Seasons)));
+        assert!(!grid_focused(Some(Zone::Series)));
+        assert!(!grid_focused(None));
     }
 
     #[test]
