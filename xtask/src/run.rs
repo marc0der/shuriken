@@ -910,6 +910,7 @@ fn recreate_folder(folder: &Path) -> Result<(), RunError> {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn names(names: &[&str]) -> Vec<String> {
         names.iter().map(|name| (*name).to_owned()).collect()
@@ -2255,6 +2256,61 @@ mod tests {
         assert!(
             wait >= BUFFER_EXPIRY_TIME.as_nanos(),
             "the second key came {} ms after the first",
+            wait / 1_000_000
+        );
+    }
+
+    /// FR-15's least wait before a screenshot, written out so that a shorter `SETTLE_TIME` fails.
+    const FR_15_SETTLE_TIME: Duration = Duration::from_millis(300);
+
+    #[test]
+    fn a_steps_screenshot_waits_for_shuriken_to_settle_after_its_last_key() {
+        let folders = StandInFolders::create();
+        let profile = tv_720();
+        write_png(
+            &folders.root.path().join("frame.png"),
+            profile.width,
+            profile.height,
+        );
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[]), step("move-down", &["Down"])])
+            .unwrap();
+
+        let wait = times(&folders, "screenshot")[1].saturating_sub(times(&folders, "key")[0]);
+        assert!(
+            wait >= FR_15_SETTLE_TIME.as_nanos(),
+            "the move-down screenshot came {} ms after its key",
+            wait / 1_000_000
+        );
+    }
+
+    #[test]
+    fn the_start_screenshot_waits_for_shuriken_to_settle() {
+        let folders = StandInFolders::create();
+        let profile = tv_720();
+        write_png(
+            &folders.root.path().join("frame.png"),
+            profile.width,
+            profile.height,
+        );
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        let steps_began = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[])])
+            .unwrap();
+
+        let wait = times(&folders, "screenshot")[0].saturating_sub(steps_began);
+        assert!(
+            wait >= FR_15_SETTLE_TIME.as_nanos(),
+            "the start screenshot came {} ms after the steps began",
             wait / 1_000_000
         );
     }
