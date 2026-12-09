@@ -2,6 +2,9 @@
 //! (`specs/003-ui-test-harness.md`).
 
 mod harness;
+mod reference;
+
+use std::path::Path;
 
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use xtask::profiles::profile;
@@ -48,6 +51,88 @@ fn square_width_at(profile_name: &str) -> u32 {
         "{profile_name}"
     );
     light_width(&image)
+}
+
+/// The white square drawn at `tv-720`, and a copy whose top-left pixel's red channel is raised by
+/// `change`.
+fn square_and_changed_copy(change: u8) -> (reference::Image, reference::Image) {
+    harness::init();
+    let square = WhiteSquare::new().unwrap();
+    harness::show_at(&square, profile("tv-720").unwrap());
+    let image = harness::snapshot(&square);
+    let mut changed = image.clone();
+    changed.make_mut_slice()[0].r += change;
+    (image, changed)
+}
+
+/// Compares `image` with the reference `square.png` in `folder`, after writing `reference_image`
+/// there when given. The output goes to `folder` too.
+fn compare_square(
+    image: &reference::Image,
+    reference_image: Option<&reference::Image>,
+    folder: &Path,
+) -> Result<(), reference::Mismatch> {
+    let tv_720 = profile("tv-720").unwrap();
+    let reference_path = folder.join("square.png");
+    if let Some(reference_image) = reference_image {
+        reference::compare(
+            reference_image,
+            tv_720,
+            "square",
+            &reference_path,
+            folder,
+            true,
+        )?;
+    }
+    reference::compare(image, tv_720, "square", &reference_path, folder, false)
+}
+
+#[test]
+fn ht1_a_pixel_off_by_3_fails_the_reference_comparison() {
+    let (image, changed) = square_and_changed_copy(3);
+    let folder = tempfile::tempdir().unwrap();
+
+    let mismatch = compare_square(&changed, Some(&image), folder.path()).unwrap_err();
+
+    let message = mismatch.to_string();
+    assert!(message.contains("the square screen at tv-720"), "{message}");
+    assert!(message.contains("differs by 3"), "{message}");
+    for written in [&mismatch.actual, &mismatch.diff] {
+        assert!(written.is_file(), "{message}");
+        assert!(
+            message.contains(&written.display().to_string()),
+            "{message}"
+        );
+    }
+    assert_eq!(
+        mismatch.actual,
+        folder.path().join("tv-720/square.actual.png")
+    );
+    assert_eq!(mismatch.diff, folder.path().join("tv-720/square.diff.png"));
+}
+
+#[test]
+fn ht1_a_pixel_off_by_1_passes_and_writes_a_difference_image() {
+    let (image, changed) = square_and_changed_copy(1);
+    let folder = tempfile::tempdir().unwrap();
+
+    compare_square(&changed, Some(&image), folder.path()).unwrap();
+
+    assert!(folder.path().join("tv-720/square.diff.png").is_file());
+    assert!(folder.path().join("tv-720/square.actual.png").is_file());
+}
+
+#[test]
+fn ht1_a_missing_reference_fails_the_comparison() {
+    let (image, _) = square_and_changed_copy(0);
+    let folder = tempfile::tempdir().unwrap();
+
+    let mismatch = compare_square(&image, None, folder.path()).unwrap_err();
+
+    let message = mismatch.to_string();
+    assert!(message.contains("no reference image at"), "{message}");
+    assert!(message.contains("tv-720"), "{message}");
+    assert!(mismatch.actual.is_file(), "{message}");
 }
 
 #[test]
