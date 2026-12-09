@@ -1,4 +1,4 @@
-//! Finding video files in the media folder and ordering them for the list.
+//! Finding video files in the media folder and ordering them in natural path order.
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
