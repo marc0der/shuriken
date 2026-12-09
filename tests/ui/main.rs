@@ -1,6 +1,7 @@
 //! Layer A of the UI test harness: Slint windows drawn off screen at the display profiles
 //! (`specs/003-ui-test-harness.md`).
 
+mod broken;
 mod harness;
 mod layout;
 mod reference;
@@ -9,8 +10,9 @@ mod tree;
 
 use std::path::Path;
 
+use layout::{Check, Violation, assert_layout, check_layout};
 use shuriken::library::Video;
-use slint::{Rgba8Pixel, SharedPixelBuffer};
+use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 use tree::{ElementTree, Rect};
 use xtask::profiles::profile;
 
@@ -154,6 +156,100 @@ fn ht3_the_scale_reaches_the_render() {
         "the square is {at_legion_go_2} px wide at legion-go-2 and {at_tv_1080} px at tv-1080; \
          expected {expected} px at legion-go-2"
     );
+}
+
+/// The element tree of `window` after drawing it at `tv-720`.
+fn rendered_at_tv_720(window: &impl ComponentHandle) -> ElementTree {
+    harness::show_at(window, profile("tv-720").unwrap());
+    harness::snapshot(window);
+    ElementTree::read(window)
+}
+
+fn violation(check: Check, elements: &[&str], text: Option<&str>) -> Violation {
+    Violation {
+        check,
+        elements: elements.iter().map(|&element| element.into()).collect(),
+        text: text.map(Into::into),
+    }
+}
+
+#[test]
+fn ht2_the_clipped_check_fails_on_a_text_outside_its_parent_and_passes_it_fixed() {
+    harness::init();
+    let window = broken::ClippedText::new().unwrap();
+
+    assert_eq!(
+        check_layout(&rendered_at_tv_720(&window), &[], &[]),
+        [violation(
+            Check::Clipped,
+            &["ClippedText::label", "ClippedText::card"],
+            None
+        )]
+    );
+
+    window.set_fixed(true);
+    let tree = rendered_at_tv_720(&window);
+    assert_layout(&tree, profile("tv-720").unwrap(), "clipped", &[], &[]);
+}
+
+#[test]
+fn ht2_the_overlap_check_fails_on_overlapping_layout_siblings_and_passes_them_fixed() {
+    harness::init();
+    let window = broken::OverlappingSiblings::new().unwrap();
+
+    assert_eq!(
+        check_layout(&rendered_at_tv_720(&window), &[], &[]),
+        [violation(
+            Check::Overlap,
+            &["OverlappingSiblings::first", "OverlappingSiblings::second"],
+            None
+        )]
+    );
+
+    window.set_fixed(true);
+    let tree = rendered_at_tv_720(&window);
+    assert_layout(&tree, profile("tv-720").unwrap(), "overlap", &[], &[]);
+}
+
+#[test]
+fn ht2_the_elided_check_fails_on_a_must_fit_text_too_long_for_its_box_and_passes_it_fixed() {
+    harness::init();
+    let window = broken::ElidedLabel::new().unwrap();
+    let label_text = window.get_label_text();
+    assert_eq!(label_text.chars().count(), 30);
+    let must_fit = [label_text.as_str()];
+
+    assert_eq!(
+        check_layout(&rendered_at_tv_720(&window), &must_fit, &[]),
+        [violation(
+            Check::Elided,
+            &["ElidedLabel::label"],
+            Some(&label_text)
+        )]
+    );
+
+    window.set_fixed(true);
+    let tree = rendered_at_tv_720(&window);
+    assert_layout(&tree, profile("tv-720").unwrap(), "elided", &must_fit, &[]);
+}
+
+#[test]
+fn ht2_the_touch_target_check_fails_on_a_small_tap_area_and_passes_it_fixed() {
+    harness::init();
+    let window = broken::SmallTapArea::new().unwrap();
+
+    assert_eq!(
+        check_layout(&rendered_at_tv_720(&window), &[], &[]),
+        [violation(
+            Check::TouchTarget,
+            &["SmallTapArea::tap-area"],
+            None
+        )]
+    );
+
+    window.set_fixed(true);
+    let tree = rendered_at_tv_720(&window);
+    assert_layout(&tree, profile("tv-720").unwrap(), "touch target", &[], &[]);
 }
 
 /// `count` videos named `Episode 01.mkv` and up, in `/media/Series`.

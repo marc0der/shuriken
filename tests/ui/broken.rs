@@ -1,0 +1,80 @@
+//! Test-only windows that each break one layout check, and pass it once `fixed` is set
+//! (`specs/003-ui-test-harness.md`, HT-2).
+
+slint::slint! {
+    #[edition = "1.19"]
+    export component ClippedText inherits Window {
+        in property <bool> fixed;
+        background: black;
+
+        card := Rectangle {
+            x: 10px;
+            y: 10px;
+            width: 200px;
+            height: 40px;
+            background: #333;
+
+            label := Text {
+                x: 10px;
+                y: root.fixed ? 10px : 30px;
+                width: 180px;
+                height: 20px;
+                text: "Clipped";
+                color: white;
+            }
+        }
+    }
+}
+
+slint::slint! {
+    #[edition = "1.19"]
+    export component OverlappingSiblings inherits Window {
+        in property <bool> fixed;
+        background: black;
+
+        HorizontalLayout {
+            spacing: root.fixed ? 0px : -20px;
+
+            first := Rectangle {
+                background: red;
+            }
+
+            second := Rectangle {
+                background: blue;
+            }
+        }
+    }
+}
+
+slint::slint! {
+    #[edition = "1.19"]
+    export component ElidedLabel inherits Window {
+        in property <bool> fixed;
+        out property <string> label-text: "A label of thirty characters!!";
+        background: black;
+
+        label := Text {
+            x: 10px;
+            y: 10px;
+            width: root.fixed ? 600px : 60px;
+            height: 40px;
+            text: root.label-text;
+            color: white;
+        }
+    }
+}
+
+slint::slint! {
+    #[edition = "1.19"]
+    export component SmallTapArea inherits Window {
+        in property <bool> fixed;
+        background: black;
+
+        tap-area := TouchArea {
+            x: 10px;
+            y: 10px;
+            width: root.fixed ? 48px : 30px;
+            height: root.fixed ? 48px : 30px;
+        }
+    }
+}
