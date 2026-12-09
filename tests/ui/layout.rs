@@ -63,7 +63,8 @@ impl fmt::Display for Violation {
 
 /// Runs the layout checks on `tree`. Each of `must_fit` must be drawn whole by a visible text
 /// element. An element whose id ends with one of `allowed_cut`, such as `::list-row`, may extend
-/// outside its parent when that parent clips, and so may its children.
+/// outside its parent and the window when that parent clips. Its children may extend outside the
+/// window with it, but must fit their parents.
 pub fn check_layout(tree: &ElementTree, must_fit: &[&str], allowed_cut: &[&str]) -> Vec<Violation> {
     let mut violations = clipped(tree, allowed_cut);
     violations.extend(overlaps(tree));
@@ -121,9 +122,10 @@ fn clipped(tree: &ElementTree, allowed_cut: &[&str]) -> Vec<Violation> {
     tree.nodes
         .iter()
         .filter(|node| node.visible && !is_wrapper(node))
-        .filter(|node| !may_be_cut(tree, node, allowed_cut))
+        .filter(|node| !is_allowed_cut(tree, node, allowed_cut))
         .filter_map(|node| {
-            let bound = [parent_element(tree, node), Some(window)]
+            let window_bound = (!lies_in_allowed_cut(tree, node, allowed_cut)).then_some(window);
+            let bound = [parent_element(tree, node), window_bound]
                 .into_iter()
                 .flatten()
                 .find(|bound| !contains(bound.rect, node.rect))?;
@@ -236,14 +238,16 @@ fn element_children<'a>(tree: &'a ElementTree, node: &'a Node) -> Vec<&'a Node> 
         .collect()
 }
 
-/// Whether `node`, or an ancestor, is named as allowed to be cut and has a parent that clips.
-fn may_be_cut(tree: &ElementTree, node: &Node, allowed_cut: &[&str]) -> bool {
-    std::iter::once(node)
-        .chain(tree.ancestors(node))
-        .any(|element| {
-            allowed_cut.iter().any(|id| element.name.ends_with(id))
-                && parent_element(tree, element).is_some_and(|parent| parent.clips)
-        })
+/// Whether `node` is named as allowed to be cut and has a parent element that clips.
+fn is_allowed_cut(tree: &ElementTree, node: &Node, allowed_cut: &[&str]) -> bool {
+    allowed_cut.iter().any(|id| node.name.ends_with(id))
+        && parent_element(tree, node).is_some_and(|parent| parent.clips)
+}
+
+/// Whether an ancestor of `node` is allowed to be cut, so `node` may be cut with it.
+fn lies_in_allowed_cut(tree: &ElementTree, node: &Node, allowed_cut: &[&str]) -> bool {
+    tree.ancestors(node)
+        .any(|ancestor| is_allowed_cut(tree, ancestor, allowed_cut))
 }
 
 /// Whether `inner` lies within `outer`, give or take `TOLERANCE`.
@@ -457,6 +461,33 @@ mod tests {
         tree.nodes[list].clips = true;
         assert_eq!(checked(&tree, &["::list-row"]), []);
         assert_eq!(checked(&tree, &["::other-row"]), cut);
+    }
+
+    #[test]
+    fn clipped_flags_a_child_that_leaves_its_allowed_cut_element_while_the_list_clips() {
+        let mut tree = window();
+        let list = add(&mut tree, "Test::list", Some(0), [0.0, 0.0, 100.0, 80.0]);
+        tree.nodes[list].clips = true;
+        let row = add(
+            &mut tree,
+            "Test::list-row",
+            Some(list),
+            [0.0, 60.0, 100.0, 60.0],
+        );
+        add(
+            &mut tree,
+            "Test::name-text",
+            Some(row),
+            [0.0, 60.0, 100.0, 60.02],
+        );
+
+        assert_eq!(
+            checked(&tree, &["::list-row"]),
+            [(
+                Check::Clipped,
+                names(&["Test::name-text", "Test::list-row"])
+            )]
+        );
     }
 
     #[test]
