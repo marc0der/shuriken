@@ -3,9 +3,10 @@
 
 use std::sync::Arc;
 
-use slint::SharedString;
 use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, GenericFamily};
+use slint::{ModelRc, SharedString, VecModel};
 
+use crate::app::browse::TileView;
 use crate::app::{App, Screen};
 
 slint::include_modules!();
@@ -42,11 +43,26 @@ pub fn install_fonts() -> Result<(), slint::PlatformError> {
     slint::fontique_012::set_shared_collection(font_collection(true))
 }
 
-/// Writes the browse header and message, the error banner text and the playback layer's
-/// visibility from `app` into `window`.
+impl From<TileView> for TileData {
+    fn from(tile: TileView) -> Self {
+        Self {
+            name: SharedString::from(tile.name),
+            meta: SharedString::from(tile.meta),
+            tint: i32::try_from(tile.tint).unwrap_or_default(),
+            focused: tile.focused,
+        }
+    }
+}
+
+/// Writes the browse screen's header, message, tiles and selected series, the error banner
+/// text and the playback layer's visibility from `app` into `window`.
 pub fn sync(window: &AppWindow, app: &App) {
     window.set_header_text(SharedString::from(app.header()));
     window.set_message(SharedString::from(app.message().unwrap_or_default()));
+    let tiles: Vec<TileData> = app.tiles().into_iter().map(TileData::from).collect();
+    window.set_tiles(ModelRc::new(VecModel::from(tiles)));
+    window.set_selected_name(SharedString::from(app.selected_name()));
+    window.set_selected_meta(SharedString::from(app.selected_meta()));
     window.set_error_text(SharedString::from(app.error().unwrap_or_default()));
     window.set_playing(app.screen() == Screen::Playing);
     window.set_info_visible(app.info_visible());
@@ -59,6 +75,7 @@ mod tests {
 
     use super::*;
     use crate::app::Action;
+    use crate::app::browse::TileView;
     use crate::input::map_key;
     use crate::shows;
 
@@ -142,6 +159,21 @@ mod tests {
         });
 
         assert!(!installed);
+    }
+
+    #[test]
+    fn tile_data_keeps_every_tile_field() {
+        let tile = TileData::from(TileView {
+            name: "Frieren".to_owned(),
+            meta: "2 seasons".to_owned(),
+            tint: 5,
+            focused: true,
+        });
+
+        assert_eq!(tile.name, "Frieren");
+        assert_eq!(tile.meta, "2 seasons");
+        assert_eq!(tile.tint, 5);
+        assert!(tile.focused);
     }
 
     #[test]

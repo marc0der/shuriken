@@ -1,9 +1,14 @@
 import { Theme } from "theme.slint";
-import { BrowseScreen } from "browse.slint";
+import { BrowseScreen, TileData } from "browse.slint";
+
+export { TileData }
 
 export component AppWindow inherits Window {
     in property <string> header-text;
     in property <string> message;
+    in property <[TileData]> tiles;
+    in property <string> selected-name;
+    in property <string> selected-meta;
     in property <string> error-text;
     in property <bool> playing;
     in property <bool> info-visible;
@@ -47,6 +52,9 @@ export component AppWindow inherits Window {
         visible: !root.playing;
         header-text: root.header-text;
         message: root.message;
+        tiles: root.tiles;
+        selected-name: root.selected-name;
+        selected-meta: root.selected-meta;
     }
 
     if root.error-text != "": Rectangle {
