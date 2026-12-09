@@ -71,6 +71,15 @@ mod tests {
     }
 
     #[test]
+    fn a_run_failed_at_a_profile_exits_with_1() {
+        let error = RunError::ProfilesFailed {
+            profiles: vec!["tv-720"],
+        };
+
+        assert_eq!(exit_status(&error), 1);
+    }
+
+    #[test]
     fn usage_names_both_commands() {
         assert!(USAGE.contains("ui-check"));
         assert!(USAGE.contains("ui-evidence"));
