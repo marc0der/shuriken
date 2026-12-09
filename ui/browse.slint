@@ -29,6 +29,8 @@ component Pill inherits Rectangle {
     in property <length> line-width;
     out property <length> natural-width: min(label.preferred-width + 2 * Theme.pill-padding-x, root.line-width);
 
+    callback tapped();
+
     width: root.natural-width;
     height: Theme.pill-height;
     transform-scale: root.pill.focused ? Theme.focus-scale : 1.0;
@@ -61,6 +63,17 @@ component Pill inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
+    }
+
+    TouchArea {
+        width: max(Theme.touch-target, parent.width);
+        height: max(Theme.touch-target, parent.height);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+
+        clicked => {
+            root.tapped();
+        }
     }
 }
 
@@ -106,9 +119,20 @@ export component BrowseScreen inherits Rectangle {
     // The grid has focus: the page scrolls the series row off screen and moves the pills beside the name.
     in property <bool> grid-focused;
 
+    // Touch positions are in item pitches from the first shown tile or card (crate::input::DragGesture).
+    callback tiles-press(along: float, across: float);
+    callback tiles-move(along: float);
+    callback tiles-release();
+    callback grid-press(row: float, column: float);
+    callback grid-move(row: float);
+    callback grid-release();
+    callback tap-season(index: int);
+    callback tap-series-name();
+
     property <length> content-width: root.width - 2 * Theme.page-x;
     property <length> tile-width: (root.content-width - (Theme.tiles-per-row - 1) * Theme.tile-gap) / Theme.tiles-per-row;
     property <length> tile-height: root.tile-width * Theme.tile-aspect;
+    property <length> tile-pitch: root.tile-width + Theme.tile-gap;
     property <length> tiles-y: header.y + header.height + Theme.section-gap;
     property <length> hint-bar-y: root.height - Theme.page-y - Theme.glyph-size;
     property <length> banner-height: root.error-text != "" ? Theme.glyph-size : 0px;
@@ -123,8 +147,12 @@ export component BrowseScreen inherits Rectangle {
     property <length> series-grid-y: root.focused-grid-y + root.scroll-height + (root.pills.length > 0 ? Theme.pill-height + Theme.tile-gap : 0px);
     property <length> grid-y: root.grid-focused ? root.focused-grid-y : root.series-grid-y;
     property <length> card-width: (root.content-width - (Theme.episode-columns - 1) * Theme.tile-gap) / Theme.episode-columns;
+    property <length> card-pitch-x: root.card-width + Theme.tile-gap;
+    property <length> card-pitch-y: Theme.card-height + Theme.tile-gap;
     // The full card rows that fit above the error banner and the hint bar while the grid has focus.
-    out property <int> grid-rows: max(0, floor((root.grid-bottom - root.focused-grid-y + Theme.tile-gap) / (Theme.card-height + Theme.tile-gap)));
+    out property <int> grid-rows: root.rows-fitting-below(root.focused-grid-y);
+    // The card rows drawn: only whole rows, and only rows that hold cards.
+    property <int> shown-card-rows: min(ceil(root.cards.length / Theme.episode-columns), root.rows-fitting-below(root.grid-y));
     // Beside the name, the pills take what the name leaves, but at least room for three pills.
     property <length> pills-beside-name-width: min(root.content-width, pill-line.preferred-width, max(first-three-pills.span-width, root.content-width - Theme.tile-gap - name.preferred-width));
     property <length> pill-window-width: root.grid-focused ? root.pills-beside-name-width : root.content-width;
@@ -132,10 +160,17 @@ export component BrowseScreen inherits Rectangle {
     property <length> name-room-for-pills: root.grid-focused && root.pills.length > 0 ? root.pills-beside-name-width + Theme.tile-gap : 0px;
     // Scrolls the pill line left just far enough to show the selected pill's right edge.
     property <length> pill-offset: max(0px, selected-pill-end.span-width - root.pill-window-width);
+    // How far a pill's touch area reaches above and below the pill.
+    property <length> pill-touch-inset: max(0px, (Theme.touch-target - Theme.pill-height) / 2);
 
     animate page-scroll, grid-y {
         duration: Theme.focus-duration;
         easing: ease-out;
+    }
+
+    // The full card rows between top and the error banner or the hint bar.
+    pure function rows-fitting-below(top: length) -> int {
+        max(0, floor((root.grid-bottom - top + Theme.tile-gap) / root.card-pitch-y))
     }
 
     header := HorizontalLayout {
@@ -234,6 +269,25 @@ export component BrowseScreen inherits Rectangle {
                 }
             }
         }
+
+        // Declared inside the clip, so the scrolled-off row takes no taps.
+        if root.message == "": TouchArea {
+            x: Theme.page-x;
+            y: root.tiles-y - parent.y - root.page-scroll;
+            width: root.content-width;
+            height: root.tile-height;
+
+            pointer-event(event) => {
+                if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                    root.tiles-press(self.mouse-x / root.tile-pitch, self.mouse-y / root.tile-height);
+                } else if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                    root.tiles-release();
+                }
+            }
+            moved => {
+                root.tiles-move(self.mouse-x / root.tile-pitch);
+            }
+        }
     }
 
     selected := VerticalLayout {
@@ -242,7 +296,7 @@ export component BrowseScreen inherits Rectangle {
         y: root.tiles-y + root.scroll-height - root.page-scroll;
         width: root.content-width;
 
-        HorizontalLayout {
+        name-row := HorizontalLayout {
             padding-right: root.name-room-for-pills;
 
             name := Text {
@@ -264,6 +318,18 @@ export component BrowseScreen inherits Rectangle {
         }
     }
 
+    // Over the drawn name, at least touch-target both ways.
+    if root.message == "" && root.selected-name != "": TouchArea {
+        width: max(Theme.touch-target, min(name.width, name.preferred-width));
+        height: max(Theme.touch-target, name.height);
+        x: selected.x + name-row.x + name.x + (min(name.width, name.preferred-width) - self.width) / 2;
+        y: selected.y + name-row.y + name.y + (name.height - self.height) / 2;
+
+        clicked => {
+            root.tap-series-name();
+        }
+    }
+
     selected-pill-end := PillSpan {
         pills: root.pills;
         last: root.selected-pill;
@@ -277,12 +343,13 @@ export component BrowseScreen inherits Rectangle {
     }
 
     // Below the meta, or right-aligned on the name's line while the grid has focus.
+    // As tall as a pill's touch area, so the clip keeps every tap target whole.
     Rectangle {
         visible: root.message == "";
         x: root.grid-focused ? Theme.page-x + root.content-width - root.pill-window-width : Theme.page-x;
-        y: root.grid-focused ? root.tiles-y + (name.preferred-height - Theme.pill-height) / 2 : root.tiles-y + root.scroll-height + root.below-selected;
+        y: (root.grid-focused ? root.tiles-y + (name.preferred-height - Theme.pill-height) / 2 : root.tiles-y + root.scroll-height + root.below-selected) - root.pill-touch-inset;
         width: root.pill-window-width;
-        height: Theme.pill-height;
+        height: Theme.pill-height + 2 * root.pill-touch-inset;
         // Only while no pill has focus, so the clip never cuts a focused pill's scale or shadow.
         clip: root.grid-focused;
         animate x, y {
@@ -292,7 +359,7 @@ export component BrowseScreen inherits Rectangle {
 
         pill-line := HorizontalLayout {
             x: -root.pill-offset;
-            y: 0px;
+            y: root.pill-touch-inset;
             width: self.preferred-width;
             height: Theme.pill-height;
             spacing: Theme.pill-gap;
@@ -301,10 +368,14 @@ export component BrowseScreen inherits Rectangle {
                 easing: ease-out;
             }
 
-            for pill in root.pills: Pill {
+            for pill[index] in root.pills: Pill {
                 z: pill.focused ? 1 : 0;
                 pill: pill;
                 line-width: root.content-width;
+
+                tapped => {
+                    root.tap-season(index);
+                }
             }
         }
     }
@@ -313,7 +384,7 @@ export component BrowseScreen inherits Rectangle {
         x: Theme.page-x + mod(index, Theme.episode-columns) * (root.card-width + Theme.tile-gap);
         y: root.grid-y + floor(index / Theme.episode-columns) * (Theme.card-height + Theme.tile-gap);
         z: card.focused ? 1 : 0;
-        visible: self.y + self.height <= root.grid-bottom;
+        visible: floor(index / Theme.episode-columns) < root.shown-card-rows;
         width: root.card-width;
         height: Theme.card-height;
         background: card.focused ? Theme.focus-fill : Theme.surface;
@@ -373,6 +444,24 @@ export component BrowseScreen inherits Rectangle {
                 font-weight: Theme.caption-weight;
                 overflow: elide;
             }
+        }
+    }
+
+    if root.message == "": TouchArea {
+        x: Theme.page-x;
+        y: root.grid-y;
+        width: root.content-width;
+        height: max(0px, root.shown-card-rows * root.card-pitch-y - Theme.tile-gap);
+
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.grid-press(self.mouse-y / root.card-pitch-y, self.mouse-x / root.card-pitch-x);
+            } else if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                root.grid-release();
+            }
+        }
+        moved => {
+            root.grid-move(self.mouse-y / root.card-pitch-y);
         }
     }
 

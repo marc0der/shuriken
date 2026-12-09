@@ -14,7 +14,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 use shuriken::app::{Action, App, Command, Screen};
 use shuriken::diag::{self, Report};
 use shuriken::input::gamepad::Pads;
-use shuriken::input::{self, Source};
+use shuriken::input::{self, DragGesture, Source, TouchStrip};
 use shuriken::library::Scan;
 use shuriken::platform::Fit;
 use shuriken::player::{Player, PlayerEvent};
@@ -44,6 +44,8 @@ struct Shell {
     window: slint::Weak<AppWindow>,
     scan_result: Receiver<Scan>,
     pads: Pads,
+    tile_gesture: DragGesture,
+    grid_gesture: DragGesture,
     video: Rc<VideoState>,
     window_fit: WindowFit,
     last_input: String,
@@ -208,6 +210,29 @@ impl Shell {
                 "startup",
                 &startup_fields(self.process_start.elapsed(), files),
             );
+        }
+    }
+
+    fn gesture(&mut self, strip: TouchStrip) -> &mut DragGesture {
+        match strip {
+            TouchStrip::Tiles => &mut self.tile_gesture,
+            TouchStrip::Grid => &mut self.grid_gesture,
+        }
+    }
+
+    fn touch_press(&mut self, strip: TouchStrip, along: f32, across: f32) {
+        self.gesture(strip).press(along, across);
+    }
+
+    fn touch_move(&mut self, strip: TouchStrip, along: f32) {
+        if let Some(action) = self.gesture(strip).moved(along) {
+            self.dispatch(action, Source::Touch);
+        }
+    }
+
+    fn touch_release(&mut self, strip: TouchStrip) {
+        if let Some(action) = self.gesture(strip).release() {
+            self.dispatch(action, Source::Touch);
         }
     }
 
@@ -391,6 +416,8 @@ fn main() -> ExitCode {
         window: window.as_weak(),
         scan_result,
         pads,
+        tile_gesture: DragGesture::new(TouchStrip::Tiles),
+        grid_gesture: DragGesture::new(TouchStrip::Grid),
         video: video_state,
         window_fit: WindowFit::Pending,
         last_input: NO_INPUT.to_owned(),
@@ -422,6 +449,58 @@ fn main() -> ExitCode {
         back_shell
             .borrow_mut()
             .dispatch(Action::Back, Source::Touch);
+    });
+
+    let tiles_pressed_shell = Rc::clone(&shell);
+    window.on_tiles_press(move |along, across| {
+        tiles_pressed_shell
+            .borrow_mut()
+            .touch_press(TouchStrip::Tiles, along, across);
+    });
+    let tiles_moved_shell = Rc::clone(&shell);
+    window.on_tiles_move(move |along| {
+        tiles_moved_shell
+            .borrow_mut()
+            .touch_move(TouchStrip::Tiles, along);
+    });
+    let tiles_released_shell = Rc::clone(&shell);
+    window.on_tiles_release(move || {
+        tiles_released_shell
+            .borrow_mut()
+            .touch_release(TouchStrip::Tiles);
+    });
+    let grid_pressed_shell = Rc::clone(&shell);
+    window.on_grid_press(move |row, column| {
+        grid_pressed_shell
+            .borrow_mut()
+            .touch_press(TouchStrip::Grid, row, column);
+    });
+    let grid_moved_shell = Rc::clone(&shell);
+    window.on_grid_move(move |row| {
+        grid_moved_shell
+            .borrow_mut()
+            .touch_move(TouchStrip::Grid, row);
+    });
+    let grid_released_shell = Rc::clone(&shell);
+    window.on_grid_release(move || {
+        grid_released_shell
+            .borrow_mut()
+            .touch_release(TouchStrip::Grid);
+    });
+    let season_shell = Rc::clone(&shell);
+    window.on_tap_season(move |index| {
+        // Slint gives a pill's model index, which is never negative.
+        if let Ok(index) = usize::try_from(index) {
+            season_shell
+                .borrow_mut()
+                .dispatch(Action::TapSeason(index), Source::Touch);
+        }
+    });
+    let series_name_shell = Rc::clone(&shell);
+    window.on_tap_series_name(move || {
+        series_name_shell
+            .borrow_mut()
+            .dispatch(Action::TapSeriesName, Source::Touch);
     });
 
     let layout_shell = Rc::clone(&shell);
