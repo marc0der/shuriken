@@ -246,7 +246,8 @@ fn may_be_cut(tree: &ElementTree, node: &Node, allowed_cut: &[&str]) -> bool {
         })
 }
 
-fn contains(outer: Rect, inner: Rect) -> bool {
+/// Whether `inner` lies within `outer`, give or take `TOLERANCE`.
+pub fn contains(outer: Rect, inner: Rect) -> bool {
     inner.x >= outer.x - TOLERANCE
         && inner.y >= outer.y - TOLERANCE
         && inner.x + inner.width <= outer.x + outer.width + TOLERANCE

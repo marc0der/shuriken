@@ -30,6 +30,22 @@ pub struct Mismatch {
     pub diff: PathBuf,
 }
 
+/// Panics with the [`Mismatch`] when `image`, the `screen` drawn at `profile`, does not match its
+/// reference `tests/snapshots/<profile>/<screen>.png`. Writes the actual and difference images to
+/// `ui-snapshots` in `CARGO_TARGET_TMPDIR`. With `SHURIKEN_UPDATE_SNAPSHOTS=1`, writes `image` as
+/// the reference instead.
+pub fn assert_matches_reference(image: &Image, profile: &Profile, screen: &str) {
+    let reference = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/snapshots")
+        .join(profile.name)
+        .join(format!("{screen}.png"));
+    let output = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ui-snapshots");
+    let update = std::env::var_os("SHURIKEN_UPDATE_SNAPSHOTS").is_some_and(|value| value == "1");
+    if let Err(mismatch) = compare(image, profile, screen, &reference, &output, update) {
+        panic!("{mismatch}");
+    }
+}
+
 /// Compares `image`, the `screen` drawn at `profile`, with the reference at `reference`. With
 /// `update`, writes `image` as the reference instead. When any pixel differs, writes
 /// `<screen>.actual.png` and `<screen>.diff.png` to `<output>/<profile>/`, even when within

@@ -3,11 +3,20 @@
 use std::path::Path;
 
 use shuriken::app::App;
-use shuriken::library::Video;
+use shuriken::library::{self, Video};
 use shuriken::ui::{self, AppWindow};
 use xtask::profiles::Profile;
 
 use crate::harness;
+
+/// The videos of the test library (`xtask/test-library.txt`), scanned from a temporary folder.
+pub fn test_library() -> Vec<Video> {
+    let root = tempfile::tempdir().expect("a temporary folder is created");
+    xtask::library::generate(root.path()).expect("the test library is generated");
+    let scan = library::scan(root.path());
+    assert!(scan.errors.is_empty(), "{:?}", scan.errors);
+    scan.videos
+}
 
 /// The list of `videos` at `profile`, the first row focused.
 pub fn list(videos: Vec<Video>, profile: &Profile) -> AppWindow {
