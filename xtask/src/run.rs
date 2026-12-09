@@ -1745,9 +1745,12 @@ mod tests {
         let gamescope = folders.spawn("exec sleep 30");
         let process = PathBuf::from(format!("/proc/{}", gamescope.child.id()));
         assert!(process.exists());
+        let started = Instant::now();
 
         drop(gamescope);
 
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(5), "the drop took {took:?}");
         assert!(!process.exists());
     }
 
