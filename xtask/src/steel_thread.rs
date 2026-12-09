@@ -1,5 +1,5 @@
-//! The Layer B steel-thread checks `cargo xtask ui-check` runs on a profile's evidence: the
-//! steps changed the screen, and Shuriken drew at the profile's size and scale
+//! The Layer B steel-thread checks `cargo xtask ui-check` runs on a profile's evidence: each
+//! step showed its own screen, and Shuriken drew at the profile's size and scale
 //! (`specs/003-ui-test-harness.md`, ST-2).
 
 use std::collections::BTreeMap;
@@ -11,10 +11,13 @@ use xtask::profiles::Profile;
 
 use crate::run::{self, SESSION_REPORT, WINDOW_LABEL};
 
-/// Pairs of step screenshots, earlier then later, whose pixels the later step's keys must change.
-const CHANGED_SCREENS: [(&str, &str); 2] = [
-    ("01-start.png", "02-move-down.png"),
-    ("03-page-down.png", "04-move-up.png"),
+/// The screenshots of the steel-thread steps, in step order. Each step focuses another row, so
+/// no two of them may share their pixels.
+const STEEL_THREAD_SCREENSHOTS: [&str; 4] = [
+    "01-start.png",
+    "02-move-down.png",
+    "03-page-down.png",
+    "04-move-up.png",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -48,10 +51,15 @@ pub enum CheckFailure {
 
 /// Checks the evidence a run left in `evidence` at `profile`, returning every failed check.
 pub fn check(profile: &Profile, evidence: &Path) -> Vec<CheckFailure> {
-    let mut failures: Vec<CheckFailure> = CHANGED_SCREENS
-        .iter()
-        .filter_map(|&(earlier, later)| changed_screen_failure(evidence, earlier, later))
-        .collect();
+    let mut failures = Vec::new();
+    let mut screens = Vec::new();
+    for screenshot in STEEL_THREAD_SCREENSHOTS {
+        match pixels(&evidence.join(screenshot)) {
+            Ok(pixels) => screens.push((screenshot, pixels)),
+            Err(failure) => failures.push(failure),
+        }
+    }
+    failures.extend(unchanged_screens(&screens));
     let report = evidence.join(SESSION_REPORT);
     match fs::read_to_string(&report) {
         Ok(text) => failures.extend(window_failures(&text, profile)),
@@ -60,23 +68,17 @@ pub fn check(profile: &Profile, evidence: &Path) -> Vec<CheckFailure> {
     failures
 }
 
-/// A failure unless the screenshots `earlier` and `later` in `evidence` differ in their pixels.
-fn changed_screen_failure(
-    evidence: &Path,
-    earlier: &'static str,
-    later: &'static str,
-) -> Option<CheckFailure> {
-    let earlier_pixels = match pixels(&evidence.join(earlier)) {
-        Ok(pixels) => pixels,
-        Err(failure) => return Some(failure),
-    };
-    match pixels(&evidence.join(later)) {
-        Ok(later_pixels) if later_pixels == earlier_pixels => {
-            Some(CheckFailure::Unchanged { earlier, later })
+/// A failure for every pair of `screens`, earlier then later in step order, with equal pixels.
+fn unchanged_screens(screens: &[(&'static str, Pixels)]) -> Vec<CheckFailure> {
+    let mut failures = Vec::new();
+    for (index, (earlier, earlier_pixels)) in screens.iter().enumerate() {
+        for (later, later_pixels) in &screens[index + 1..] {
+            if later_pixels == earlier_pixels {
+                failures.push(CheckFailure::Unchanged { earlier, later });
+            }
         }
-        Ok(_) => None,
-        Err(failure) => Some(failure),
     }
+    failures
 }
 
 /// A decoded image: what two screenshots must share to show the same screen.
@@ -331,7 +333,7 @@ mod tests {
 
     #[test]
     fn evidence_whose_steps_change_the_screen_passes() {
-        let folder = evidence([1, 2, 3, 1]);
+        let folder = evidence([1, 2, 3, 4]);
 
         let failures = check(default_profile(), folder.path());
 
@@ -369,6 +371,43 @@ mod tests {
     }
 
     #[test]
+    fn a_move_up_with_the_pixels_of_start_fails() {
+        let folder = evidence([1, 2, 3, 1]);
+
+        let failures: Vec<String> = check(default_profile(), folder.path())
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+
+        assert_eq!(
+            failures,
+            ["`04-move-up.png` has the pixels of `01-start.png`"]
+        );
+    }
+
+    #[test]
+    fn four_screenshots_with_the_same_pixels_fail_every_pair_in_step_order() {
+        let folder = evidence([1, 1, 1, 1]);
+
+        let failures: Vec<String> = check(default_profile(), folder.path())
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+
+        assert_eq!(
+            failures,
+            [
+                "`02-move-down.png` has the pixels of `01-start.png`",
+                "`03-page-down.png` has the pixels of `01-start.png`",
+                "`04-move-up.png` has the pixels of `01-start.png`",
+                "`03-page-down.png` has the pixels of `02-move-down.png`",
+                "`04-move-up.png` has the pixels of `02-move-down.png`",
+                "`04-move-up.png` has the pixels of `03-page-down.png`",
+            ]
+        );
+    }
+
+    #[test]
     fn screenshots_that_differ_only_in_their_file_bytes_have_the_same_pixels() {
         let folder = evidence([1, 2, 3, 4]);
         let move_down = folder.path().join("02-move-down.png");
@@ -401,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_screenshot_fails_naming_it() {
+    fn a_missing_screenshot_fails_once_naming_it() {
         let folder = evidence([1, 2, 3, 4]);
         fs::remove_file(folder.path().join("04-move-up.png")).unwrap();
 
