@@ -89,6 +89,9 @@ fn exit_status(outcome: &Result<Vec<CheckFailure>, RunError>) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+
+    use steel_thread::tests::{default_profile, evidence};
 
     #[test]
     fn an_interrupted_run_exits_with_130() {
@@ -111,6 +114,61 @@ mod tests {
         };
 
         assert_eq!(exit_status(&Err(error)), 1);
+    }
+
+    /// What `ui_check` gives when the run leaves the evidence in `folder` at the default profile.
+    fn ui_check_of(folder: &Path) -> Result<Vec<CheckFailure>, RunError> {
+        ui_check(|_| Ok(vec![(default_profile(), folder.to_owned())]))
+    }
+
+    #[test]
+    fn ui_check_asks_the_run_for_the_default_profile_only() {
+        let mut asked = Vec::new();
+
+        ui_check(|names| {
+            asked = names.to_vec();
+            Ok(Vec::new())
+        })
+        .unwrap();
+
+        assert_eq!(asked, [DEFAULT_PROFILE]);
+    }
+
+    #[test]
+    fn ui_check_returns_the_failures_of_evidence_with_unchanged_screens() {
+        let folder = evidence([1, 1, 3, 4]);
+
+        let failures: Vec<String> = ui_check_of(folder.path())
+            .unwrap()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+
+        assert_eq!(
+            failures,
+            ["`02-move-down.png` has the pixels of `01-start.png`"]
+        );
+    }
+
+    #[test]
+    fn a_ui_check_with_check_failures_exits_with_1() {
+        let folder = evidence([1, 1, 3, 4]);
+
+        assert_eq!(exit_status(&ui_check_of(folder.path())), 1);
+    }
+
+    #[test]
+    fn a_ui_check_without_failures_exits_with_0() {
+        let folder = evidence([1, 2, 3, 4]);
+
+        assert_eq!(exit_status(&ui_check_of(folder.path())), 0);
+    }
+
+    #[test]
+    fn an_interrupted_ui_check_exits_with_130() {
+        let outcome = ui_check(|_| Err(RunError::Interrupted));
+
+        assert_eq!(exit_status(&outcome), 130);
     }
 
     fn arguments(words: &[&str]) -> Vec<String> {
