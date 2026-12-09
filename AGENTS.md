@@ -18,15 +18,24 @@ What to build is in `specs/`, starting with `specs/001-steel-thread.md`. How to 
 The full verification command:
 
 ```bash
-cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo xtask ui-check
 ```
 
 The build needs Rust 1.96 or newer, `pkg-config`, and the libmpv, fontconfig and libudev
-development files, which `shell.nix` provides (`nix-shell --run "<command>"`).
+development files, which `shell.nix` provides (`nix-shell --run "<command>"`). `shell.nix` also
+provides Gamescope, `xdotool` and Mesa, which `cargo xtask ui-check` and `cargo xtask ui-evidence`
+need.
 
 The suite proves the testable core only. Hardware decoding, Gamescope behaviour and frame timing
 are verified by the owner on a device, from the session report (`rules/platform.md`, Quality
 Gates). Never claim them as verified from a test run.
+
+## UI changes
+
+A change to `ui/`, or to what the core hands the UI, is not done until you have looked at it.
+Run `cargo xtask ui-evidence`, open every image under `target/ui-evidence/`, compare it with the
+specs and rules, fix what is wrong and run it again. Record what you looked at in the progress
+log. How is in `rules/ui-testing.md`.
 
 ## Rules
 
@@ -38,6 +47,8 @@ The rules directory is `rules/`. Read every file there before you change anythin
 - `rules/testing.md`: what tests cover and what only a device can prove
 - `rules/diagnostics.md`: the session report and its format
 - `rules/ui.md`: controls, focus and layout
+- `rules/ui-testing.md`: the display profiles, the two layers of UI tests and how to gather
+  screenshot evidence
 
 Cite a rule as `rules/<file>.md, RULE-NNN`. Must Have rules (001-099) block progress; Should
 Have (101-199) and Could Have (201-299) do not.
