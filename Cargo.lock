@@ -1530,6 +1530,7 @@ name = "i-slint-backend-linuxkms"
 version = "1.19.1"
 source = "git+https://github.com/marc0der/slint?branch=femtovg-prefer-egl-1.19.1#1dd68f78a1e9fd49c3f73c419944dbbf243a5555"
 dependencies = [
+ "bytemuck",
  "calloop 0.14.5",
  "cfg_aliases",
  "drm",
@@ -1539,9 +1540,11 @@ dependencies = [
  "i-slint-common",
  "i-slint-core",
  "i-slint-renderer-femtovg",
+ "i-slint-renderer-software",
  "input",
  "libseat",
  "libudev-sys",
+ "memmap2",
  "nix",
  "pkg-config",
  "raw-window-handle",
@@ -1555,11 +1558,24 @@ source = "git+https://github.com/marc0der/slint?branch=femtovg-prefer-egl-1.19.1
 dependencies = [
  "cfg_aliases",
  "i-slint-backend-linuxkms",
+ "i-slint-backend-testing",
  "i-slint-backend-winit",
  "i-slint-common",
  "i-slint-core",
  "i-slint-core-macros",
  "i-slint-renderer-femtovg",
+]
+
+[[package]]
+name = "i-slint-backend-testing"
+version = "1.19.1"
+source = "git+https://github.com/marc0der/slint?branch=femtovg-prefer-egl-1.19.1#1dd68f78a1e9fd49c3f73c419944dbbf243a5555"
+dependencies = [
+ "cfg_aliases",
+ "i-slint-common",
+ "i-slint-core",
+ "i-slint-renderer-software",
+ "vtable",
 ]
 
 [[package]]
@@ -1569,6 +1585,7 @@ source = "git+https://github.com/marc0der/slint?branch=femtovg-prefer-egl-1.19.1
 dependencies = [
  "arboard",
  "block2 0.6.2",
+ "bytemuck",
  "cfg_aliases",
  "futures",
  "glutin",
@@ -1578,6 +1595,8 @@ dependencies = [
  "i-slint-core-macros",
  "i-slint-renderer-femtovg",
  "i-slint-renderer-skia",
+ "i-slint-renderer-software",
+ "imgref",
  "itertools",
  "lyon_path",
  "muda",
@@ -1588,6 +1607,7 @@ dependencies = [
  "objc2-ui-kit 0.3.2",
  "pin-weak",
  "raw-window-handle",
+ "rgb",
  "scoped-tls-hkt",
  "scopeguard",
  "smithay-clipboard",
@@ -3665,6 +3685,7 @@ dependencies = [
  "slint-build",
  "tempfile",
  "thiserror 2.0.21",
+ "xtask",
 ]
 
 [[package]]
