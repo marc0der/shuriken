@@ -127,17 +127,10 @@ impl App {
             other => other,
         };
         match (self.browse.zone, action) {
-            (Some(Zone::Series), Action::Left) => {
-                if let Some(previous) = self.browse.series.checked_sub(1) {
-                    self.browse.select_series(previous);
-                }
-            }
-            (Some(Zone::Series), Action::Right) => {
-                let next = self.browse.series + 1;
-                if next < self.series_count() {
-                    self.browse.select_series(next);
-                }
-            }
+            (
+                Some(Zone::Series),
+                Action::Left | Action::Right | Action::PageUp | Action::PageDown,
+            ) => self.move_in_series_row(action),
             (Some(Zone::Series), Action::Down) => {
                 if self.has_pills() {
                     self.browse.zone = Some(Zone::Seasons);
@@ -167,9 +160,15 @@ impl App {
                     Zone::Series
                 });
             }
-            (Some(Zone::Grid), Action::Left | Action::Right | Action::Up | Action::Down) => {
-                self.move_in_grid(action);
-            }
+            (
+                Some(Zone::Grid),
+                Action::Left
+                | Action::Right
+                | Action::Up
+                | Action::Down
+                | Action::PageUp
+                | Action::PageDown,
+            ) => self.move_in_grid(action),
             (Some(Zone::Grid), Action::Confirm) => return self.play_focused_card(),
             _ => {}
         }
@@ -187,7 +186,27 @@ impl App {
             .is_some_and(|card| card < self.layout.columns)
     }
 
-    /// Moves the focused card one step, stopping at the ends of its row and column.
+    /// Moves the selected tile one tile or one page, stopping on the first and last tiles.
+    fn move_in_series_row(&mut self, action: Action) {
+        let Some(last) = self.series_count().checked_sub(1) else {
+            return;
+        };
+        let series = self.browse.series;
+        let page = self.layout.tiles;
+        let target = match action {
+            Action::Left => series.saturating_sub(1),
+            Action::Right => (series + 1).min(last),
+            Action::PageUp => series.saturating_sub(page),
+            Action::PageDown => (series + page).min(last),
+            _ => series,
+        };
+        if target != series {
+            self.browse.select_series(target);
+        }
+    }
+
+    /// Moves the focused card one card, one row or one page of rows, stopping at the ends of
+    /// its row and column, or on the last card of a shorter last row.
     fn move_in_grid(&mut self, action: Action) {
         let Some(card) = self.browse.card else {
             return;
@@ -196,12 +215,17 @@ impl App {
             return;
         };
         let columns = self.layout.columns;
-        let column = card % columns;
+        let page = self.layout.rows;
+        let (row, column) = (card / columns, card % columns);
+        let last_row = last / columns;
+        let in_row = |target: usize| (target.min(last_row) * columns + column).min(last);
         self.browse.card = Some(match action {
             Action::Left if column > 0 => card - 1,
             Action::Right if column + 1 < columns && card < last => card + 1,
-            Action::Up if card >= columns => card - columns,
-            Action::Down if card / columns < last / columns => (card + columns).min(last),
+            Action::Up => in_row(row.saturating_sub(1)),
+            Action::Down => in_row(row + 1),
+            Action::PageUp => in_row(row.saturating_sub(page)),
+            Action::PageDown => in_row(row + page),
             _ => card,
         });
     }
@@ -532,7 +556,7 @@ mod tests {
     }
 
     #[test]
-    fn moves_without_a_zone_have_no_effect() {
+    fn moves_and_pages_without_a_zone_have_no_effect() {
         for mut app in [App::new(Path::new("/media")), scanned(&[])] {
             app.set_layout(Layout {
                 tiles: 3,
@@ -548,6 +572,8 @@ mod tests {
                     Action::Down,
                     Action::MoveUp,
                     Action::MoveDown,
+                    Action::PageUp,
+                    Action::PageDown,
                     Action::Confirm,
                 ],
             );
@@ -1111,5 +1137,214 @@ mod tests {
             assert_eq!(focus(&app), before);
             assert_eq!(app.screen(), Screen::Browse);
         }
+    }
+
+    #[test]
+    fn page_down_in_the_series_row_moves_one_page_of_tiles() {
+        let mut app = series_row(10, 3);
+
+        handle_all(&mut app, &[Action::PageDown]);
+        assert_eq!(app.selected_series(), Some(3));
+        assert_eq!(app.first_tile(), 1);
+
+        handle_all(&mut app, &[Action::PageDown]);
+        assert_eq!(app.selected_series(), Some(6));
+        assert_eq!(app.first_tile(), 4);
+        assert_eq!(app.zone(), Some(Zone::Series));
+    }
+
+    #[test]
+    fn page_down_in_the_series_row_stops_on_the_last_tile() {
+        let mut app = series_row(10, 3);
+        handle_all(&mut app, &[Action::PageDown; 3]);
+        assert_eq!(app.selected_series(), Some(9));
+
+        handle_all(&mut app, &[Action::PageDown]);
+
+        assert_eq!(app.selected_series(), Some(9));
+        assert_eq!(app.first_tile(), 7);
+    }
+
+    #[test]
+    fn page_up_in_the_series_row_moves_one_page_of_tiles() {
+        let mut app = series_row(10, 3);
+        handle_all(&mut app, &[Action::Right; 8]);
+        assert_eq!(app.first_tile(), 6);
+
+        handle_all(&mut app, &[Action::PageUp]);
+
+        assert_eq!(app.selected_series(), Some(5));
+        assert_eq!(app.first_tile(), 5);
+    }
+
+    #[test]
+    fn page_up_in_the_series_row_stops_on_the_first_tile() {
+        let mut app = series_row(10, 3);
+        handle_all(&mut app, &[Action::Right, Action::Right]);
+
+        handle_all(&mut app, &[Action::PageUp]);
+        assert_eq!(app.selected_series(), Some(0));
+
+        handle_all(&mut app, &[Action::PageUp]);
+        assert_eq!(app.selected_series(), Some(0));
+        assert_eq!(app.first_tile(), 0);
+    }
+
+    #[test]
+    fn a_page_to_a_new_series_starts_on_its_first_season_without_a_card() {
+        for (action, series) in [(Action::PageUp, 0), (Action::PageDown, 2)] {
+            let mut app = library();
+            app.browse.series = 1;
+            app.browse.season = 1;
+            app.browse.card = Some(1);
+            app.browse.first_row = 1;
+
+            handle_all(&mut app, &[action]);
+
+            assert_eq!(app.selected_series(), Some(series), "{action:?}");
+            assert_eq!(app.selected_season(), Some(0), "{action:?}");
+            assert_eq!(app.card(), None, "{action:?}");
+            assert_eq!(app.first_row(), 0, "{action:?}");
+        }
+    }
+
+    #[test]
+    fn a_page_against_the_end_of_the_row_keeps_the_season_and_card() {
+        let mut app = library();
+        app.browse.season = 1;
+        app.browse.card = Some(1);
+
+        handle_all(&mut app, &[Action::PageUp]);
+
+        assert_eq!(app.selected_series(), Some(0));
+        assert_eq!(app.selected_season(), Some(1));
+        assert_eq!(app.card(), Some(1));
+    }
+
+    #[test]
+    fn page_down_in_the_grid_moves_one_page_of_rows_in_the_same_column() {
+        let mut app = grid(30, 3, 2);
+        handle_all(&mut app, &[Action::Right]);
+
+        handle_all(&mut app, &[Action::PageDown]);
+        assert_eq!(app.card(), Some(7));
+        assert_eq!(app.first_row(), 1);
+
+        handle_all(&mut app, &[Action::PageDown]);
+        assert_eq!(app.card(), Some(13));
+        assert_eq!(app.first_row(), 3);
+        assert_eq!(app.zone(), Some(Zone::Grid));
+    }
+
+    #[test]
+    fn page_down_in_the_grid_stops_on_the_last_row() {
+        let mut app = grid(21, 3, 3);
+        app.browse.card = Some(13);
+
+        handle_all(&mut app, &[Action::PageDown]);
+        assert_eq!(app.card(), Some(19));
+        assert_eq!(app.first_row(), 4);
+
+        handle_all(&mut app, &[Action::PageDown]);
+        assert_eq!(app.card(), Some(19));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+    }
+
+    #[test]
+    fn page_down_to_a_shorter_last_row_takes_its_last_card() {
+        let mut app = grid(20, 3, 3);
+        app.browse.card = Some(14);
+
+        handle_all(&mut app, &[Action::PageDown]);
+
+        assert_eq!(app.card(), Some(19));
+    }
+
+    #[test]
+    fn page_up_in_the_grid_moves_one_page_of_rows_in_the_same_column() {
+        let mut app = grid(21, 3, 2);
+        handle_all(
+            &mut app,
+            &[Action::Right, Action::PageDown, Action::PageDown],
+        );
+        handle_all(&mut app, &[Action::PageDown]);
+        assert_eq!((app.card(), app.first_row()), (Some(19), 5));
+
+        handle_all(&mut app, &[Action::PageUp]);
+
+        assert_eq!(app.card(), Some(13));
+        assert_eq!(app.first_row(), 4);
+    }
+
+    #[test]
+    fn page_up_in_the_grid_stops_on_the_first_row() {
+        let mut app = grid(21, 3, 3);
+        app.browse.card = Some(5);
+
+        handle_all(&mut app, &[Action::PageUp]);
+        assert_eq!(app.card(), Some(2));
+
+        handle_all(&mut app, &[Action::PageUp]);
+        assert_eq!(app.card(), Some(2));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+    }
+
+    #[test]
+    fn pages_in_the_pills_have_no_effect() {
+        let mut app = seasons(3, 6);
+        handle_all(&mut app, &[Action::Down, Action::Right]);
+        let before = focus(&app);
+
+        handle_all(
+            &mut app,
+            &[Action::PageDown, Action::PageUp, Action::PageUp],
+        );
+
+        assert_eq!(focus(&app), before);
+        assert_eq!(app.zone(), Some(Zone::Seasons));
+    }
+
+    #[test]
+    fn moves_follow_more_columns_while_the_error_shows() {
+        let mut app = grid(20, 2, 4);
+        app.browse.card = Some(3);
+        let _ = app.handle(Action::Confirm);
+        let _ = app.playback_failed("unsupported codec");
+        assert!(app.error().is_some());
+
+        app.set_layout(Layout {
+            tiles: 1,
+            columns: 4,
+            rows: 3,
+        });
+
+        handle_all(&mut app, &[Action::Down]);
+        assert_eq!(app.card(), Some(7));
+
+        handle_all(&mut app, &[Action::Left, Action::Up]);
+        assert_eq!(app.card(), Some(2));
+    }
+
+    #[test]
+    fn pages_follow_fewer_rows_while_the_error_shows() {
+        let mut app = grid(30, 2, 4);
+        app.browse.card = Some(1);
+        let _ = app.handle(Action::Confirm);
+        let _ = app.playback_failed("unsupported codec");
+        assert!(app.error().is_some());
+
+        app.set_layout(Layout {
+            tiles: 1,
+            columns: 3,
+            rows: 2,
+        });
+
+        handle_all(&mut app, &[Action::PageDown]);
+        assert_eq!(app.card(), Some(7));
+        assert_eq!(app.first_row(), 1);
+
+        handle_all(&mut app, &[Action::PageDown, Action::PageUp]);
+        assert_eq!(app.card(), Some(7));
+        assert_eq!(app.first_row(), 2);
     }
 }
