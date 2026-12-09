@@ -182,3 +182,14 @@ Made in the same change as the implementation:
   predictable from a controller, and B always has one place to return to.
 - **The core owns scroll and focus.** As in 001, the core decides which items are on screen and
   which has focus; Slint only draws them (`rules/architecture.md`, RULE-003).
+- **The UI scrolls the pill line.** Only the UI knows how wide each pill is, so it scrolls the
+  pill line to keep the selected pill fully visible. The core still decides which pill has focus
+  and which season is selected, and still scrolls the series row and the grid. Assumption: pills
+  are never dragged, so no focus rule depends on which pills are on screen.
+- **A tie on the stick moves up or down.** When the left stick is pushed exactly as far sideways
+  as up or down, it moves up or down. Assumption: an exact tie is rare, and up and down are the
+  moves the stick made before this spec.
+- **Only whole card rows show.** A card row that does not fit fully above the hint bar, or above
+  the error banner while it shows, is not drawn and cannot be tapped, in either layout, as
+  `docs/design/browse-series.png` shows. Assumption: a cut-off row reads as clutter, and a tap
+  must never play a card the screen does not show.
