@@ -1,9 +1,25 @@
 import { Theme } from "theme.slint";
 
+export struct TileData {
+    name: string,
+    meta: string,
+    // An index into Theme.series-tints.
+    tint: int,
+    focused: bool,
+}
+
 // The browse screen of specs/004-browse-screen.md.
 export component BrowseScreen inherits Rectangle {
     in property <string> header-text;
     in property <string> message;
+    in property <[TileData]> tiles;
+    in property <string> selected-name;
+    in property <string> selected-meta;
+
+    property <length> content-width: root.width - 2 * Theme.page-x;
+    property <length> tile-width: (root.content-width - (Theme.tiles-per-row - 1) * Theme.tile-gap) / Theme.tiles-per-row;
+    property <length> tile-height: root.tile-width * Theme.tile-aspect;
+    property <length> tiles-y: header.y + header.height + Theme.section-gap;
 
     header := HorizontalLayout {
         x: Theme.page-x;
@@ -43,6 +59,76 @@ export component BrowseScreen inherits Rectangle {
             font-weight: Theme.caption-weight;
             horizontal-alignment: right;
             vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    for tile[index] in root.message == "" ? root.tiles : []: Rectangle {
+        x: Theme.page-x + index * (root.tile-width + Theme.tile-gap);
+        y: root.tiles-y;
+        z: tile.focused ? 1 : 0;
+        width: root.tile-width;
+        height: root.tile-height;
+        background: Theme.series-tints[tile.tint];
+        border-radius: Theme.tile-radius;
+        border-width: tile.focused ? Theme.focus-ring : 0px;
+        border-color: Theme.focus-fill;
+        transform-scale: tile.focused ? Theme.focus-scale : 1.0;
+        // Offset 0px too when unfocused, so no hard shadow peeks out below the tile.
+        drop-shadow-blur: tile.focused ? Theme.focus-shadow-blur : 0px;
+        drop-shadow-offset-y: tile.focused ? Theme.focus-shadow-y : 0px;
+        drop-shadow-color: Theme.shadow;
+        animate transform-scale, drop-shadow-blur, drop-shadow-offset-y {
+            duration: Theme.focus-duration;
+            easing: ease-out;
+        }
+
+        VerticalLayout {
+            alignment: end;
+            padding-left: Theme.card-padding-x;
+            padding-right: Theme.card-padding-x;
+            padding-top: Theme.card-padding-y;
+            padding-bottom: Theme.card-padding-y;
+
+            Text {
+                text: tile.name;
+                color: Theme.text;
+                font-size: Theme.headline-size;
+                font-weight: Theme.headline-weight;
+                wrap: word-wrap;
+                max-lines: 3;
+                overflow: elide;
+            }
+
+            Text {
+                text: tile.meta;
+                color: Theme.text-on-tile;
+                font-size: Theme.caption-size;
+                font-weight: Theme.caption-weight;
+                overflow: elide;
+            }
+        }
+    }
+
+    if root.message == "": VerticalLayout {
+        x: Theme.page-x;
+        y: root.tiles-y + root.tile-height + Theme.section-gap;
+        width: root.content-width;
+
+        Text {
+            text: root.selected-name;
+            color: Theme.text;
+            font-size: Theme.display-size;
+            font-weight: Theme.display-weight;
+            letter-spacing: Theme.display-tracking;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.selected-meta;
+            color: Theme.text-secondary;
+            font-size: Theme.body-size;
+            font-weight: Theme.body-weight;
             overflow: elide;
         }
     }
