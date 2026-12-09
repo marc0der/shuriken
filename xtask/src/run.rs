@@ -25,6 +25,9 @@ use xtask::steps::{self, Step, StepsError};
 
 const EVIDENCE_FOLDER: &str = "ui-evidence";
 const SHURIKEN: &str = "shuriken";
+/// Cargo's `dev` profile builds into `debug`; `release` and custom profiles into their own name.
+const DEV_PROFILE: &str = "dev";
+const DEV_PROFILE_FOLDER: &str = "debug";
 const GAMESCOPE: &str = "gamescope";
 const RUNTIME_FOLDER: &str = "runtime";
 const DATA_FOLDER: &str = "data";
@@ -193,28 +196,33 @@ impl RunError {
     }
 }
 
-/// Where the build that runs this command keeps its outputs.
+/// The folders of the build that made the running `xtask`, which Shuriken is built into.
 #[derive(Debug, PartialEq, Eq)]
-struct BuildOutputs {
-    shuriken: PathBuf,
+struct BuildFolders {
     target: PathBuf,
+    profile: PathBuf,
+    /// The `cargo --profile` whose outputs land in `profile`.
+    cargo_profile: OsString,
 }
 
-impl BuildOutputs {
-    /// Finds the outputs of the build that made `xtask`, at `target/<profile>/xtask`.
+impl BuildFolders {
+    /// Finds the folders of the build that made `xtask`, at `<target>/<profile>/xtask`.
     fn of(xtask: &Path) -> Result<Self, RunError> {
         let no_build_folder = || RunError::NoBuildFolder {
             xtask: xtask.to_owned(),
         };
-        let profile_folder = xtask.parent().ok_or_else(no_build_folder)?;
-        let target = profile_folder.parent().ok_or_else(no_build_folder)?;
-        let shuriken = profile_folder.join(SHURIKEN);
-        if !shuriken.is_file() {
-            return Err(RunError::NoShuriken { shuriken });
-        }
+        let profile = xtask.parent().ok_or_else(no_build_folder)?;
+        let target = profile.parent().ok_or_else(no_build_folder)?;
+        let profile_name = profile.file_name().ok_or_else(no_build_folder)?;
+        let cargo_profile = if profile_name == DEV_PROFILE_FOLDER {
+            OsString::from(DEV_PROFILE)
+        } else {
+            profile_name.to_owned()
+        };
         Ok(Self {
-            shuriken,
             target: target.to_owned(),
+            profile: profile.to_owned(),
+            cargo_profile,
         })
     }
 }
@@ -677,10 +685,10 @@ fn require_screen_size(screenshot: &Path, profile: &'static Profile) -> Result<(
 /// # Errors
 ///
 /// Returns [`RunError`] for an unknown profile name or unreadable steps before anything else,
-/// then for a missing tool before the build, then for a failed build or an evidence folder it
-/// cannot recreate. After the last profile, returns [`RunError::ProfilesFailed`] when the run
-/// failed at any profile, and [`RunError::Interrupted`] at once when `interrupted` is set during
-/// a wait.
+/// then for a missing tool or an `xtask` outside a build folder before the build, then for a
+/// failed build, a build without Shuriken or an evidence folder it cannot recreate. After the
+/// last profile, returns [`RunError::ProfilesFailed`] when the run failed at any profile, and
+/// [`RunError::Interrupted`] at once when `interrupted` is set during a wait.
 pub fn evidence(
     names: &[String],
     interrupted: &Arc<AtomicBool>,
@@ -688,20 +696,19 @@ pub fn evidence(
     let profiles = selected_profiles(names)?;
     let steps = steps::repository()?;
     let lavapipe_icd = preflight::check(&env::var_os("PATH").unwrap_or_default())?;
-    let cargo = cargo_program(env::var_os("CARGO"));
-    build_shuriken(&cargo)?;
     let xtask = env::current_exe().map_err(RunError::NoExecutable)?;
-    let outputs = BuildOutputs::of(&xtask)?;
+    let build = BuildFolders::of(&xtask)?;
+    let shuriken = build_shuriken(&cargo_program(env::var_os("CARGO")), &build)?;
     for profile in &profiles {
-        recreate_folder(&evidence_folder(&outputs.target, profile))?;
+        recreate_folder(&evidence_folder(&build.target, profile))?;
     }
     run_each_profile(
         &profiles,
-        &outputs.target,
+        &build.target,
         |profile, evidence| {
             run_profile(
                 profile,
-                &outputs.shuriken,
+                &shuriken,
                 &lavapipe_icd,
                 evidence,
                 &steps,
@@ -712,7 +719,7 @@ pub fn evidence(
     )?;
     Ok(profiles
         .into_iter()
-        .map(|profile| (profile, evidence_folder(&outputs.target, profile)))
+        .map(|profile| (profile, evidence_folder(&build.target, profile)))
         .collect())
 }
 
@@ -854,9 +861,15 @@ fn cargo_program(cargo_variable: Option<OsString>) -> PathBuf {
         .map_or_else(|| PathBuf::from("cargo"), PathBuf::from)
 }
 
-fn build_shuriken(cargo: &Path) -> Result<(), RunError> {
+/// Builds Shuriken into the folders of `build`, so the run starts the Shuriken built with this
+/// `xtask`, also under `--release` or another `--target-dir`, and returns its path.
+fn build_shuriken(cargo: &Path, build: &BuildFolders) -> Result<PathBuf, RunError> {
     let status = Command::new(cargo)
         .args(["build", "--package", SHURIKEN, "--bin", SHURIKEN])
+        .arg("--target-dir")
+        .arg(&build.target)
+        .arg("--profile")
+        .arg(&build.cargo_profile)
         .status()
         .map_err(|source| RunError::BuildNotStarted {
             cargo: cargo.to_owned(),
@@ -868,7 +881,11 @@ fn build_shuriken(cargo: &Path) -> Result<(), RunError> {
             status,
         });
     }
-    Ok(())
+    let shuriken = build.profile.join(SHURIKEN);
+    if !shuriken.is_file() {
+        return Err(RunError::NoShuriken { shuriken });
+    }
+    Ok(shuriken)
 }
 
 fn evidence_folder(target: &Path, profile: &Profile) -> PathBuf {
@@ -1063,9 +1080,13 @@ mod tests {
         assert_eq!(cargo_program(Some(OsString::new())), PathBuf::from("cargo"));
     }
 
+    fn debug_build() -> BuildFolders {
+        BuildFolders::of(Path::new("/work/target/debug/xtask")).unwrap()
+    }
+
     #[test]
     fn a_failing_build_fails_the_run() {
-        let error = build_shuriken(Path::new("false")).unwrap_err();
+        let error = build_shuriken(Path::new("false"), &debug_build()).unwrap_err();
 
         assert!(
             matches!(&error, RunError::BuildFailed { cargo, .. } if cargo == Path::new("false")),
@@ -1075,7 +1096,7 @@ mod tests {
 
     #[test]
     fn a_build_that_cannot_start_names_the_cargo_it_tried() {
-        let error = build_shuriken(Path::new("/nonexistent/cargo")).unwrap_err();
+        let error = build_shuriken(Path::new("/nonexistent/cargo"), &debug_build()).unwrap_err();
 
         assert!(
             matches!(&error, RunError::BuildNotStarted { .. }),
@@ -1085,30 +1106,79 @@ mod tests {
     }
 
     #[test]
-    fn shuriken_lies_beside_xtask_below_the_target_folder() {
+    fn the_build_folders_of_a_debug_xtask_lie_above_it_and_use_the_dev_profile() {
+        assert_eq!(
+            debug_build(),
+            BuildFolders {
+                target: PathBuf::from("/work/target"),
+                profile: PathBuf::from("/work/target/debug"),
+                cargo_profile: OsString::from("dev"),
+            }
+        );
+    }
+
+    #[test]
+    fn the_build_folders_of_another_profile_use_the_cargo_profile_of_its_name() {
+        for name in ["release", "profiling"] {
+            let xtask = Path::new("/work/target").join(name).join("xtask");
+
+            let build = BuildFolders::of(&xtask).unwrap();
+
+            assert_eq!(build.profile, Path::new("/work/target").join(name));
+            assert_eq!(build.cargo_profile, name);
+        }
+    }
+
+    #[test]
+    fn build_shuriken_builds_into_the_target_and_profile_folders_of_xtask() {
         let target = TempDir::new().unwrap();
         let debug = target.path().join("debug");
         fs::create_dir(&debug).unwrap();
-        fs::write(debug.join("shuriken"), "").unwrap();
+        let record = TempDir::new().unwrap();
+        let arguments = record.path().join("cargo.args");
+        let cargo = write_script(
+            record.path(),
+            "cargo",
+            &format!(
+                "printf '%s\\n' \"$@\" > '{}'; : > '{}'",
+                arguments.display(),
+                debug.join("shuriken").display()
+            ),
+        );
 
-        let outputs = BuildOutputs::of(&debug.join("xtask")).unwrap();
+        let shuriken = build_shuriken(&cargo, &BuildFolders::of(&debug.join("xtask")).unwrap());
 
+        assert_eq!(shuriken.unwrap(), debug.join("shuriken"));
+        let logged = fs::read_to_string(arguments).unwrap();
+        let target_dir = target.path().to_str().unwrap();
         assert_eq!(
-            outputs,
-            BuildOutputs {
-                shuriken: debug.join("shuriken"),
-                target: target.path().to_owned(),
-            }
+            logged.lines().collect::<Vec<_>>(),
+            [
+                "build",
+                "--package",
+                "shuriken",
+                "--bin",
+                "shuriken",
+                "--target-dir",
+                target_dir,
+                "--profile",
+                "dev",
+            ]
         );
     }
 
     #[test]
     fn a_build_without_shuriken_names_where_it_looked() {
         let target = TempDir::new().unwrap();
-        let shuriken = target.path().join("debug").join("shuriken");
+        let debug = target.path().join("debug");
 
-        let error = BuildOutputs::of(&target.path().join("debug").join("xtask")).unwrap_err();
+        let error = build_shuriken(
+            Path::new("true"),
+            &BuildFolders::of(&debug.join("xtask")).unwrap(),
+        )
+        .unwrap_err();
 
+        let shuriken = debug.join("shuriken");
         assert!(
             matches!(&error, RunError::NoShuriken { shuriken: named } if *named == shuriken),
             "{error:?}"
@@ -1117,7 +1187,7 @@ mod tests {
 
     #[test]
     fn an_xtask_outside_a_build_folder_is_named() {
-        let error = BuildOutputs::of(Path::new("/xtask")).unwrap_err();
+        let error = BuildFolders::of(Path::new("/xtask")).unwrap_err();
 
         assert!(
             matches!(&error, RunError::NoBuildFolder { .. }),
