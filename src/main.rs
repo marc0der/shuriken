@@ -14,7 +14,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 use shuriken::app::{Action, App, Command, Screen};
 use shuriken::diag::{self, Report};
 use shuriken::input::gamepad::Pads;
-use shuriken::input::{self, ListGesture, Source};
+use shuriken::input::{self, Source};
 use shuriken::library::Scan;
 use shuriken::platform::Fit;
 use shuriken::player::{Player, PlayerEvent};
@@ -43,7 +43,6 @@ struct Shell {
     player: Player,
     window: slint::Weak<AppWindow>,
     scan_result: Receiver<Scan>,
-    list_gesture: ListGesture,
     pads: Pads,
     video: Rc<VideoState>,
     window_fit: WindowFit,
@@ -209,22 +208,6 @@ impl Shell {
                 "startup",
                 &startup_fields(self.process_start.elapsed(), files),
             );
-        }
-    }
-
-    fn list_press(&mut self, y: f32) {
-        self.list_gesture.press(y);
-    }
-
-    fn list_move(&mut self, y: f32) {
-        if let Some(action) = self.list_gesture.moved(y) {
-            self.dispatch(action, Source::Touch);
-        }
-    }
-
-    fn list_release(&mut self) {
-        if let Some(action) = self.list_gesture.release() {
-            self.dispatch(action, Source::Touch);
         }
     }
 
@@ -404,7 +387,6 @@ fn main() -> ExitCode {
         player,
         window: window.as_weak(),
         scan_result,
-        list_gesture: ListGesture::default(),
         pads,
         video: video_state,
         window_fit: WindowFit::Pending,
@@ -430,12 +412,6 @@ fn main() -> ExitCode {
         }
     });
 
-    let pressed_shell = Rc::clone(&shell);
-    window.on_list_press(move |y| pressed_shell.borrow_mut().list_press(y));
-    let moved_shell = Rc::clone(&shell);
-    window.on_list_move(move |y| moved_shell.borrow_mut().list_move(y));
-    let released_shell = Rc::clone(&shell);
-    window.on_list_release(move |_y| released_shell.borrow_mut().list_release());
     let tapped_shell = Rc::clone(&shell);
     window.on_tap_video(move || tapped_shell.borrow_mut().tap_video());
     let back_shell = Rc::clone(&shell);

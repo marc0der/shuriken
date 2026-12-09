@@ -31,11 +31,6 @@ pub enum Action {
     Snapshot,
     Back,
     Quit,
-    /// A tap on a list row, counted from the first visible row.
-    TapRow(usize),
-    /// A drag of the list by whole rows.
-    Scroll(i32),
-    DragEnded,
     /// A tap on a series tile, counted from the first visible tile.
     TapTile(usize),
     /// A tap on a season pill, by its index into `Series::seasons`.
@@ -72,9 +67,6 @@ impl Action {
             Self::Snapshot => "Snapshot",
             Self::Back => "Back",
             Self::Quit => "Quit",
-            Self::TapRow(_) => "TapRow",
-            Self::Scroll(_) => "Scroll",
-            Self::DragEnded => "DragEnded",
             Self::TapTile(_) => "TapTile",
             Self::TapSeason(_) => "TapSeason",
             Self::TapCard(..) => "TapCard",
@@ -587,19 +579,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn list_touch_has_no_effect() {
-        let mut app = browsing(10);
-        let _ = app.handle(Action::Down);
-
-        for action in [Action::TapRow(2), Action::Scroll(3), Action::DragEnded] {
-            assert_eq!(app.handle(action), Vec::new(), "{action:?}");
-            assert_eq!(app.screen(), Screen::Browse, "{action:?}");
-            assert_eq!(app.zone(), Some(Zone::Grid), "{action:?}");
-            assert_eq!(app.card(), Some(0), "{action:?}");
-        }
-    }
-
     fn tap_video_at(app: &mut App, millis: u64) -> Vec<Command> {
         app.handle(Action::TapVideo(Duration::from_millis(millis)))
     }
@@ -922,9 +901,6 @@ mod tests {
             Action::Snapshot,
             Action::Back,
             Action::Quit,
-            Action::TapRow(3),
-            Action::Scroll(-2),
-            Action::DragEnded,
             Action::TapTile(1),
             Action::TapSeason(2),
             Action::TapCard(3, 4),
