@@ -124,6 +124,8 @@ impl App {
         let action = match action {
             Action::MoveUp => Action::Up,
             Action::MoveDown => Action::Down,
+            Action::MoveLeft => Action::Left,
+            Action::MoveRight => Action::Right,
             other => other,
         };
         match (self.browse.zone, action) {
@@ -572,6 +574,8 @@ mod tests {
                     Action::Down,
                     Action::MoveUp,
                     Action::MoveDown,
+                    Action::MoveLeft,
+                    Action::MoveRight,
                     Action::PageUp,
                     Action::PageDown,
                     Action::Confirm,
@@ -670,14 +674,59 @@ mod tests {
     }
 
     #[test]
-    fn stick_moves_act_as_up_and_down_on_the_browse_screen() {
+    fn stick_moves_act_as_the_dpad_in_the_grid() {
         let mut app = grid(9, 3, 3);
 
+        handle_all(&mut app, &[Action::MoveRight]);
+        assert_eq!(app.card(), Some(1));
+
         handle_all(&mut app, &[Action::MoveDown, Action::MoveDown]);
+        assert_eq!(app.card(), Some(7));
+
+        handle_all(&mut app, &[Action::MoveLeft]);
         assert_eq!(app.card(), Some(6));
 
         handle_all(&mut app, &[Action::MoveUp]);
         assert_eq!(app.card(), Some(3));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+    }
+
+    #[test]
+    fn stick_moves_act_as_the_dpad_in_the_series_row() {
+        let mut app = library();
+
+        handle_all(&mut app, &[Action::MoveRight, Action::MoveRight]);
+        assert_eq!(app.selected_series(), Some(2));
+
+        handle_all(&mut app, &[Action::MoveLeft]);
+        assert_eq!(app.selected_series(), Some(1));
+        assert_eq!(app.zone(), Some(Zone::Series));
+
+        let before = focus(&app);
+        handle_all(&mut app, &[Action::MoveUp]);
+        assert_eq!(focus(&app), before);
+
+        handle_all(&mut app, &[Action::MoveDown]);
+        assert_eq!(app.zone(), Some(Zone::Seasons));
+    }
+
+    #[test]
+    fn stick_moves_act_as_the_dpad_in_the_pills() {
+        let mut app = seasons(2, 6);
+        handle_all(&mut app, &[Action::Down]);
+
+        handle_all(&mut app, &[Action::MoveRight]);
+        assert_eq!(app.selected_season(), Some(1));
+
+        handle_all(&mut app, &[Action::MoveLeft]);
+        assert_eq!(app.selected_season(), Some(0));
+        assert_eq!(app.zone(), Some(Zone::Seasons));
+
+        handle_all(&mut app, &[Action::MoveDown]);
+        assert_eq!(app.zone(), Some(Zone::Grid));
+
+        handle_all(&mut app, &[Action::MoveUp, Action::MoveUp]);
+        assert_eq!(app.zone(), Some(Zone::Series));
     }
 
     #[test]
