@@ -7,7 +7,6 @@ license = "MIT"
 publish = false
 
 [dependencies]
-thiserror = "2.0.21"
-
-[dev-dependencies]
+# rules/rust.md, RULE-106: each Layer B run needs private folders that go away when it ends (FR-16).
 tempfile = "3.27.0"
+thiserror = "2.0.21"
