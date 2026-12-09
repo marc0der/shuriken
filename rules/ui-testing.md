@@ -1,0 +1,139 @@
+# UI Testing
+
+How Shuriken's screens are tested and inspected: the display profiles every screen must work at,
+the two layers of UI tests, and how agents gather and use screenshot evidence. Introduced by
+`specs/003-ui-test-harness.md`.
+
+## Context
+
+*Applies to:* `ui/*.slint`, the `ui` module, code that hands state to the UI, UI tests, reference
+images, and the `xtask` commands `cargo xtask ui-check` and `cargo xtask ui-evidence`
+*Level:* Tactical
+*Audience:* Developers and coding agents
+
+## Core Principles
+
+1. *Look before you claim:* a UI change is done when its screens have been seen at every
+   profile, not when the tests pass.
+2. *Real devices, real scales:* a screen must work at each target's resolution and scale factor.
+   A render at 1x proves nothing about a handheld.
+3. *Fast checks block, slow checks inform:* Layer A and the default Layer B profile gate every change;
+   evidence at every profile guides the fix.
+
+## Rules
+
+### Must Have (Critical)
+
+- *RULE-001:* The display profiles are defined once, in the place `specs/003-ui-test-harness.md`
+  FR-1 names, and both layers use them. Never hard-code a profile's size or scale in a test or
+  script.
+- *RULE-002:* A change to `ui/`, or to what the core hands the UI, runs `cargo xtask ui-evidence`
+  over every profile, and the agent opens every image under `target/ui-evidence/` before claiming
+  the change works. Anything wrong is fixed and the evidence run again.
+- *RULE-003:* The progress log entry for such a change lists the profiles and steps looked at, and
+  what was wrong and fixed. "Looks fine" without a list of profiles is not evidence.
+- *RULE-004:* Layer A tests run inside `cargo test` and keep `rules/testing.md`, RULE-001: no
+  display, GPU, Gamescope or system fonts.
+- *RULE-005:* Never update a reference image to make a failing test pass without opening the
+  actual and difference images first, and saying in the progress log why the new render is
+  correct.
+- *RULE-006:* Layer B screenshots are evidence of what a screen looks like. They never prove
+  Gamescope behaviour, hardware decoding or frame timing (`rules/testing.md`, RULE-005).
+- *RULE-007:* A screen added or changed by a spec gets Layer A layout checks and a reference
+  image at every profile that spec says the screen must support.
+
+### Should Have (Important)
+
+- *RULE-101:* Judge each screenshot against the spec, `rules/ui.md` and, where they exist, the
+  design rules and mockups. Check at least: text cut off or broken mid-word, elements overlapping
+  or outside the window, focus not visible, empty space where content belongs, and text too small
+  or too large for the screen.
+- *RULE-102:* Compare profiles with each other, not only one at a time. A screen that works at
+  `tv-1080` and breaks at `legion-go-2` usually has a size that ignores the scale factor.
+- *RULE-103:* A render matches its reference when no colour channel of any pixel differs by more
+  than 2 and at most 0.1% of the pixels differ at all.
+- *RULE-104:* Name must-fit texts in layout checks explicitly: titles, labels and hints that lose
+  meaning when cut short.
+- *RULE-105:* Keep Layer B steps short and named for what they show (`move-down`, not `step3`).
+  Add steps for new states instead of new commands.
+
+### Could Have (Preferred)
+
+- *RULE-201:* When a layout fault shows at one profile, add a Layer A layout check at that profile
+  that fails before the fix and passes after it.
+
+## Patterns & Anti-Patterns
+
+### ✅ Do This
+
+```text
+PROGRESS.md
+Evidence: cargo xtask ui-evidence, all 10 profiles, steps start, move-down, page-down, move-up.
+Fixed: row text overlapped the next row at legion-go-2, legion-go-s, ally and legion-go
+(row height ignored the scale factor). Now clear at every profile.
+```
+
+### ❌ Don't Do This
+
+```text
+PROGRESS.md
+UI updated. Tests pass. Looks good.          <- no profiles, nothing looked at
+SHURIKEN_UPDATE_SNAPSHOTS=1 cargo test        <- reference images replaced to silence a failure
+```
+
+## Decision Framework
+
+*When rules conflict:*
+1. What the screenshots show wins over what the code suggests should happen.
+2. The handheld profiles win over the TV profiles when a fix cannot serve both; then raise it with
+   the owner.
+
+*When facing edge cases:*
+- A fault you cannot fix in the item at hand: add it to the implementation plan with the profile,
+  step and image path.
+- A screenshot you cannot judge (for example, a choice of spacing): describe it in the progress log
+  for the owner rather than guessing.
+
+## Exceptions & Waivers
+
+*Valid reasons for exceptions:*
+- A change that touches no screen (for example a report line) needs no evidence run.
+- A spec that limits a screen to some profiles: RULE-007 then applies to those profiles only.
+- While `specs/003-ui-test-harness.md` is being built and the commands do not exist yet, RULE-002
+  and RULE-003 do not apply.
+
+*Process for exceptions:*
+1. Say in the progress log why no evidence was gathered.
+
+## Quality Gates
+
+- *Automated checks:* `cargo test` (Layer A) and `cargo xtask ui-check` (Layer B at the default profile) in
+  the full verification command.
+- *Code review focus:* a UI change without an evidence entry naming every profile; reference
+  images changed without a reason in the progress log; profile values outside the one definition.
+- *Testing requirements:* reviewers run `cargo xtask ui-evidence` themselves and open the images, and
+  file findings against what they see, citing the profile and step.
+
+## Related Rules
+
+- rules/testing.md - the suite these tests join, and what only a device proves
+- rules/ui.md - the layout rules the screenshots are judged against
+- rules/platform.md - why Gamescope runs Shuriken over X11
+- rules/diagnostics.md - the session report kept with each evidence run
+
+---
+
+## TL;DR
+
+*Key Principles:*
+- A UI change is done when it has been seen at every profile.
+- Test at real resolutions and real scale factors.
+- Layer A and the default profile block; evidence at every profile guides.
+
+*Critical Rules:*
+- Must run `cargo xtask ui-evidence` and open every image after a UI change
+- Must list the profiles looked at in the progress log
+- Must not refresh reference images without looking at the difference
+
+*Quick Decision Guide:*
+When in doubt: open the screenshot at `legion-go-2` and at `tv-4k`.
