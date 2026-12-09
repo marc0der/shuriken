@@ -121,10 +121,10 @@ export component BrowseScreen inherits Rectangle {
 
     // Touch positions are in item pitches from the first shown tile or card (crate::input::DragGesture).
     callback tiles-press(along: float, across: float);
-    callback tiles-move(along: float);
+    callback tiles-move(along: float, across: float);
     callback tiles-release();
     callback grid-press(row: float, column: float);
-    callback grid-move(row: float);
+    callback grid-move(row: float, column: float);
     callback grid-release();
     callback tap-season(index: int);
     callback tap-series-name();
@@ -287,7 +287,7 @@ export component BrowseScreen inherits Rectangle {
                 }
             }
             moved => {
-                root.tiles-move(self.mouse-x / root.tile-pitch);
+                root.tiles-move(self.mouse-x / root.tile-pitch, self.mouse-y / root.tile-height);
             }
         }
     }
@@ -466,7 +466,7 @@ export component BrowseScreen inherits Rectangle {
             }
         }
         moved => {
-            root.grid-move(self.mouse-y / root.card-pitch-y);
+            root.grid-move(self.mouse-y / root.card-pitch-y, self.mouse-x / root.card-pitch-x);
         }
     }
 
