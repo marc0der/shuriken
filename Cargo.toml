@@ -17,6 +17,8 @@ slint = { version = "1.19.1", default-features = false, features = ["std", "comp
 thiserror = "2.0.21"
 
 [dev-dependencies]
+# rules/rust.md, RULE-106: reads and writes Layer A's reference images; Slint already locks this version.
+png = "0.18.1"
 # specs/003-ui-test-harness.md, FR-4: Layer A draws off screen; the shipped binary keeps OpenGL alone.
 slint = { version = "1.19.1", default-features = false, features = ["renderer-software"] }
 tempfile = "3.27.0"

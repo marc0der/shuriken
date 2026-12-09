@@ -3681,6 +3681,7 @@ dependencies = [
  "glow",
  "libmpv2",
  "libmpv2-sys",
+ "png",
  "slint",
  "slint-build",
  "tempfile",
