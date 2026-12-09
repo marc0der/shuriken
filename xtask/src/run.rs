@@ -130,6 +130,8 @@ pub enum RunError {
     NoDisplays { file: PathBuf },
     #[error("step `{step}`: {source}")]
     Step { step: String, source: Box<RunError> },
+    #[error("the run failed at {}", profiles.join(", "))]
+    ProfilesFailed { profiles: Vec<&'static str> },
     #[error("gamescope exited ({0})")]
     GamescopeStopped(ExitStatus),
     #[error("gamescope still runs {} s after Shuriken was asked to quit", timeout.as_secs())]
@@ -657,14 +659,16 @@ fn require_screen_size(screenshot: &Path, profile: &'static Profile) -> Result<(
 /// Prepares a `cargo xtask ui-evidence` run of the profiles `names`, or of every profile when
 /// `names` is empty: checks the tools, builds Shuriken and empties each profile's evidence folder.
 /// Then starts Shuriken in headless Gamescope at each profile in turn, takes the repository
-/// steps and quits it. Once `interrupted` is set, the run stops Gamescope and ends.
+/// steps and quits it, printing each profile's result. Once `interrupted` is set, the run stops
+/// Gamescope and ends.
 ///
 /// # Errors
 ///
 /// Returns [`RunError`] for an unknown profile name or unreadable steps before anything else,
 /// then for a missing tool before the build, then for a failed build or an evidence folder it
-/// cannot recreate, then for a profile at which Shuriken does not start, a step fails or
-/// Shuriken does not quit, and [`RunError::Interrupted`] when `interrupted` is set during a wait.
+/// cannot recreate. After the last profile, returns [`RunError::ProfilesFailed`] when the run
+/// failed at any profile, and [`RunError::Interrupted`] at once when `interrupted` is set during
+/// a wait.
 pub fn evidence(names: &[String], interrupted: &Arc<AtomicBool>) -> Result<(), RunError> {
     let profiles = selected_profiles(names)?;
     let steps = steps::repository()?;
@@ -676,19 +680,56 @@ pub fn evidence(names: &[String], interrupted: &Arc<AtomicBool>) -> Result<(), R
     for profile in &profiles {
         recreate_folder(&evidence_folder(&outputs.target, profile))?;
     }
-    for profile in profiles {
-        let evidence = evidence_folder(&outputs.target, profile);
-        run_profile(
-            profile,
-            &outputs.shuriken,
-            &lavapipe_icd,
-            &evidence,
-            &steps,
-            interrupted,
-        )?;
-        println!("{}: took {} screenshots", profile.name, steps.len());
+    run_each_profile(
+        &profiles,
+        &outputs.target,
+        |profile, evidence| {
+            run_profile(
+                profile,
+                &outputs.shuriken,
+                &lavapipe_icd,
+                evidence,
+                &steps,
+                interrupted,
+            )
+        },
+        |line| println!("{line}"),
+    )
+}
+
+/// Runs `run` at each of `profiles` with its evidence folder below `target`, and passes one
+/// line per profile to `print`. A failed profile does not stop the others; an interrupted one
+/// ends the run.
+fn run_each_profile(
+    profiles: &[&'static Profile],
+    target: &Path,
+    mut run: impl FnMut(&'static Profile, &Path) -> Result<(), RunError>,
+    mut print: impl FnMut(&str),
+) -> Result<(), RunError> {
+    let mut failed = Vec::new();
+    for &profile in profiles {
+        let evidence = evidence_folder(target, profile);
+        let outcome = run(profile, &evidence);
+        print(&profile_line(profile, &evidence, &outcome));
+        match outcome {
+            Err(error) if error.is_interrupted() => return Err(error),
+            Err(_) => failed.push(profile.name),
+            Ok(()) => {}
+        }
     }
-    Ok(())
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(RunError::ProfilesFailed { profiles: failed })
+    }
+}
+
+/// A profile's result line: `<profile>: ok <evidence folder>` or `<profile>: failed: <error>`.
+fn profile_line(profile: &Profile, evidence: &Path, outcome: &Result<(), RunError>) -> String {
+    match outcome {
+        Ok(()) => format!("{}: ok {}", profile.name, evidence.display()),
+        Err(error) => format!("{}: failed: {error}", profile.name),
+    }
 }
 
 /// Starts Shuriken in a private headless Gamescope at `profile`, waits until it has drawn its
@@ -863,6 +904,123 @@ mod tests {
         };
         assert_eq!(unknown.name, "nope");
         assert!(error.to_string().contains("legion-go-2"), "{error}");
+    }
+
+    /// What [`run_each`] saw: the run's result, each profile run with its evidence folder, and
+    /// the printed lines.
+    struct EachRun {
+        result: Result<(), RunError>,
+        runs: Vec<(&'static str, PathBuf)>,
+        lines: Vec<String>,
+    }
+
+    impl EachRun {
+        fn profiles_run(&self) -> Vec<&'static str> {
+            self.runs.iter().map(|(name, _)| *name).collect()
+        }
+    }
+
+    /// Runs `profiles` below `/work/target`, failing each with the error `fail` gives for its
+    /// name.
+    fn run_each(profiles: &[&str], fail: impl Fn(&str) -> Option<RunError>) -> EachRun {
+        let profiles = selected_profiles(&names(profiles)).unwrap();
+        let mut runs = Vec::new();
+        let mut lines = Vec::new();
+        let result = run_each_profile(
+            &profiles,
+            Path::new("/work/target"),
+            |profile, evidence| {
+                runs.push((profile.name, evidence.to_owned()));
+                fail(profile.name).map_or(Ok(()), Err)
+            },
+            |line| lines.push(line.to_owned()),
+        );
+        EachRun {
+            result,
+            runs,
+            lines,
+        }
+    }
+
+    #[test]
+    fn each_profile_runs_in_its_evidence_folder_and_prints_ok_with_it() {
+        let each = run_each(&["tv-720", "deck-lcd"], |_| None);
+
+        each.result.unwrap();
+        assert_eq!(
+            each.runs,
+            [
+                ("tv-720", PathBuf::from("/work/target/ui-evidence/tv-720")),
+                (
+                    "deck-lcd",
+                    PathBuf::from("/work/target/ui-evidence/deck-lcd")
+                ),
+            ]
+        );
+        assert_eq!(
+            each.lines,
+            [
+                "tv-720: ok /work/target/ui-evidence/tv-720",
+                "deck-lcd: ok /work/target/ui-evidence/deck-lcd",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_run_continues_after_a_failed_profile_and_fails_naming_it() {
+        let each = run_each(&["tv-720", "deck-lcd", "tv-4k"], |name| {
+            (name == "deck-lcd").then_some(RunError::NoReportLine {
+                label: STARTUP_LABEL,
+                timeout: REPORT_LINE_TIMEOUT,
+            })
+        });
+
+        let error = each.result.as_ref().unwrap_err();
+        assert!(
+            matches!(error, RunError::ProfilesFailed { profiles } if *profiles == ["deck-lcd"]),
+            "{error:?}"
+        );
+        assert_eq!(error.to_string(), "the run failed at deck-lcd");
+        assert_eq!(each.profiles_run(), ["tv-720", "deck-lcd", "tv-4k"]);
+        assert_eq!(
+            each.lines,
+            [
+                "tv-720: ok /work/target/ui-evidence/tv-720",
+                "deck-lcd: failed: the session report gained no `startup:` line within 30 s",
+                "tv-4k: ok /work/target/ui-evidence/tv-4k",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_run_failed_at_several_profiles_names_each() {
+        let each = run_each(&["tv-720", "deck-lcd", "tv-4k"], |name| {
+            (name != "deck-lcd").then_some(RunError::NotQuit {
+                timeout: QUIT_TIMEOUT,
+            })
+        });
+
+        assert_eq!(
+            each.result.unwrap_err().to_string(),
+            "the run failed at tv-720, tv-4k"
+        );
+    }
+
+    #[test]
+    fn an_interrupted_profile_ends_the_run_as_interrupted() {
+        let each = run_each(&["tv-720", "deck-lcd", "tv-4k"], |name| {
+            (name == "deck-lcd").then(|| RunError::Step {
+                step: "02-move-down".to_owned(),
+                source: Box::new(RunError::Interrupted),
+            })
+        });
+
+        assert!(each.result.as_ref().unwrap_err().is_interrupted());
+        assert_eq!(each.profiles_run(), ["tv-720", "deck-lcd"]);
+        assert_eq!(
+            each.lines.last().unwrap(),
+            "deck-lcd: failed: step `02-move-down`: the run was interrupted"
+        );
     }
 
     #[test]
