@@ -1,6 +1,7 @@
 //! A Layer B run: the profiles it covers, the tools it needs, the Shuriken it builds, the
 //! evidence folders it prepares, and Shuriken started in headless Gamescope at each profile's
-//! size and scale, driven through the repository steps with a screenshot after each
+//! size and scale, driven through the repository steps with a screenshot after each, then quit,
+//! or stopped when the run is interrupted
 //! (`specs/003-ui-test-harness.md`, FR-10, FR-12, FR-13, FR-15, FR-16 and FR-17).
 
 use std::env;
@@ -11,6 +12,8 @@ use std::iter;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -38,6 +41,9 @@ const REPORT_LINE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a step waits for Shuriken to handle its keys and finish animating (FR-15).
 const SETTLE_TIME: Duration = Duration::from_millis(300);
 const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The key that quits Shuriken (`src/input.rs`), pressed after the last step.
+const QUIT_KEY: &str = "q";
+const QUIT_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const XDOTOOL: &str = "xdotool";
 const GAMESCOPECTL: &str = "gamescopectl";
@@ -126,6 +132,10 @@ pub enum RunError {
     Step { step: String, source: Box<RunError> },
     #[error("gamescope exited ({0})")]
     GamescopeStopped(ExitStatus),
+    #[error("gamescope still runs {} s after Shuriken was asked to quit", timeout.as_secs())]
+    NotQuit { timeout: Duration },
+    #[error("the run was interrupted")]
+    Interrupted,
     #[error("cannot start `{command}`: {source}")]
     ToolNotStarted { command: String, source: io::Error },
     #[error("`{command}` failed ({status}): {stderr}")]
@@ -162,6 +172,18 @@ pub enum RunError {
         expected_width: u32,
         expected_height: u32,
     },
+}
+
+impl RunError {
+    /// Whether the run ended because it was interrupted, also when a step reports it.
+    #[must_use]
+    pub fn is_interrupted(&self) -> bool {
+        match self {
+            Self::Interrupted => true,
+            Self::Step { source, .. } => source.is_interrupted(),
+            _ => false,
+        }
+    }
 }
 
 /// Where the build that runs this command keeps its outputs.
@@ -243,12 +265,14 @@ impl RunFolders {
 
 /// A running headless Gamescope, killed and waited for when dropped, so no run outlives its
 /// command. Gamescope's reaper then stops Shuriken. Dropping it also keeps Shuriken's session
-/// report and `mpv.log` in the evidence folder, on every exit path (FR-13).
+/// report and `mpv.log` in the evidence folder, on every exit path (FR-13). Its waits end the
+/// run once `interrupted` is set (FR-16).
 #[derive(Debug)]
 struct Gamescope {
     child: Child,
     shuriken_data: PathBuf,
     evidence: PathBuf,
+    interrupted: Arc<AtomicBool>,
 }
 
 impl Gamescope {
@@ -258,6 +282,7 @@ impl Gamescope {
         mut command: Command,
         shuriken_data: &Path,
         evidence: &Path,
+        interrupted: Arc<AtomicBool>,
     ) -> Result<Self, RunError> {
         let log = evidence.join(GAMESCOPE_LOG);
         let log_error = |source| RunError::GamescopeLog {
@@ -275,8 +300,16 @@ impl Gamescope {
                 child,
                 shuriken_data: shuriken_data.to_owned(),
                 evidence: evidence.to_owned(),
+                interrupted,
             })
             .map_err(RunError::GamescopeNotStarted)
+    }
+
+    fn ensure_not_interrupted(&self) -> Result<(), RunError> {
+        if self.interrupted.load(Ordering::Relaxed) {
+            return Err(RunError::Interrupted);
+        }
+        Ok(())
     }
 
     /// Waits until the session report at `report` holds a `label` line, for at most `timeout`.
@@ -288,6 +321,7 @@ impl Gamescope {
     ) -> Result<(), RunError> {
         let deadline = Instant::now() + timeout;
         loop {
+            self.ensure_not_interrupted()?;
             if has_report_line(&read_report(report)?, label) {
                 return Ok(());
             }
@@ -319,6 +353,7 @@ impl Gamescope {
     fn settle(&mut self, duration: Duration) -> Result<(), RunError> {
         let deadline = Instant::now() + duration;
         loop {
+            self.ensure_not_interrupted()?;
             self.ensure_running()?;
             let now = Instant::now();
             if now >= deadline {
@@ -333,6 +368,7 @@ impl Gamescope {
         let log = self.evidence.join(GAMESCOPE_LOG);
         let deadline = Instant::now() + timeout;
         loop {
+            self.ensure_not_interrupted()?;
             let text = fs::read(&log).map_err(|source| RunError::UnreadableGamescopeLog {
                 log: log.clone(),
                 source,
@@ -352,6 +388,26 @@ impl Gamescope {
                     screenshot: screenshot.to_owned(),
                     timeout,
                 });
+            }
+            thread::sleep(POLL_INTERVAL);
+        }
+    }
+
+    /// Waits until Gamescope exits, for at most `timeout`.
+    fn await_exit(&mut self, timeout: Duration) -> Result<(), RunError> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            self.ensure_not_interrupted()?;
+            if self
+                .child
+                .try_wait()
+                .map_err(RunError::GamescopeUnknown)?
+                .is_some()
+            {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(RunError::NotQuit { timeout });
             }
             thread::sleep(POLL_INTERVAL);
         }
@@ -479,10 +535,7 @@ impl Session<'_> {
     /// must have the profile's screen size (FR-15).
     fn take_step(&mut self, name: &str, keys: &[String]) -> Result<(), RunError> {
         if !keys.is_empty() {
-            self.require_shuriken_focus()?;
-            let mut arguments = vec!["key"];
-            arguments.extend(keys.iter().map(String::as_str));
-            self.xdotool(&arguments)?;
+            self.press_keys(keys)?;
         }
         self.gamescope.settle(SETTLE_TIME)?;
         let screenshot = self.gamescope.evidence.join(format!("{name}.png"));
@@ -490,6 +543,21 @@ impl Session<'_> {
         self.gamescope
             .await_screenshot(&screenshot, SCREENSHOT_TIMEOUT)?;
         require_screen_size(&screenshot, self.profile)
+    }
+
+    /// Presses `q` in Shuriken's window and waits until Gamescope exits with it, for at most
+    /// `timeout`.
+    fn quit(&mut self, timeout: Duration) -> Result<(), RunError> {
+        self.press_keys(&[QUIT_KEY])?;
+        self.gamescope.await_exit(timeout)
+    }
+
+    /// Sends `keys` in one `xdotool key` call, once Shuriken's window holds the keyboard focus.
+    fn press_keys<K: AsRef<str>>(&self, keys: &[K]) -> Result<(), RunError> {
+        self.require_shuriken_focus()?;
+        let mut arguments = vec!["key"];
+        arguments.extend(keys.iter().map(AsRef::as_ref));
+        self.xdotool(&arguments).map(drop)
     }
 
     /// Fails unless one of the windows titled `Shuriken` holds the keyboard focus, so keys reach it.
@@ -588,15 +656,16 @@ fn require_screen_size(screenshot: &Path, profile: &'static Profile) -> Result<(
 
 /// Prepares a `cargo xtask ui-evidence` run of the profiles `names`, or of every profile when
 /// `names` is empty: checks the tools, builds Shuriken and empties each profile's evidence folder.
-/// Then starts Shuriken in headless Gamescope at each profile in turn and takes the repository
-/// steps.
+/// Then starts Shuriken in headless Gamescope at each profile in turn, takes the repository
+/// steps and quits it. Once `interrupted` is set, the run stops Gamescope and ends.
 ///
 /// # Errors
 ///
 /// Returns [`RunError`] for an unknown profile name or unreadable steps before anything else,
 /// then for a missing tool before the build, then for a failed build or an evidence folder it
-/// cannot recreate, then for a profile at which Shuriken does not start or a step fails.
-pub fn evidence(names: &[String]) -> Result<(), RunError> {
+/// cannot recreate, then for a profile at which Shuriken does not start, a step fails or
+/// Shuriken does not quit, and [`RunError::Interrupted`] when `interrupted` is set during a wait.
+pub fn evidence(names: &[String], interrupted: &Arc<AtomicBool>) -> Result<(), RunError> {
     let profiles = selected_profiles(names)?;
     let steps = steps::repository()?;
     let lavapipe_icd = preflight::check(&env::var_os("PATH").unwrap_or_default())?;
@@ -609,37 +678,47 @@ pub fn evidence(names: &[String]) -> Result<(), RunError> {
     }
     for profile in profiles {
         let evidence = evidence_folder(&outputs.target, profile);
-        run_profile(profile, &outputs.shuriken, &lavapipe_icd, &evidence, &steps)?;
+        run_profile(
+            profile,
+            &outputs.shuriken,
+            &lavapipe_icd,
+            &evidence,
+            &steps,
+            interrupted,
+        )?;
         println!("{}: took {} screenshots", profile.name, steps.len());
     }
     Ok(())
 }
 
 /// Starts Shuriken in a private headless Gamescope at `profile`, waits until it has drawn its
-/// list and reported its window, and takes `steps`. Then stops it, keeping the run's logs and
-/// screenshots in `evidence`.
+/// list and reported its window, takes `steps` and quits it. Gamescope is stopped on every exit
+/// path, keeping the run's logs and screenshots in `evidence`.
 fn run_profile(
     profile: &'static Profile,
     shuriken: &Path,
     lavapipe_icd: &Path,
     evidence: &Path,
     steps: &[Step],
+    interrupted: &Arc<AtomicBool>,
 ) -> Result<(), RunError> {
     let folders = RunFolders::create()?;
     let mut gamescope = Gamescope::spawn(
         gamescope_command(profile, shuriken, &folders, lavapipe_icd),
         &folders.shuriken_data(),
         evidence,
+        Arc::clone(interrupted),
     )?;
     gamescope.await_shuriken(&folders.session_report(), REPORT_LINE_TIMEOUT)?;
-    Session {
+    let mut session = Session {
         displays: Displays::read(&folders.display_file())?,
         gamescope: &mut gamescope,
         tools: &Tools::default(),
         runtime: folders.runtime(),
         profile,
-    }
-    .take_steps(steps)
+    };
+    session.take_steps(steps)?;
+    session.quit(QUIT_TIMEOUT)
 }
 
 /// Gamescope's headless backend at the profile's size, running Shuriken through [`LAUNCHER`] at
@@ -773,7 +852,11 @@ mod tests {
 
     #[test]
     fn an_unknown_name_fails_the_run_listing_every_profile() {
-        let error = evidence(&names(&["tv-720", "nope"])).unwrap_err();
+        let error = evidence(
+            &names(&["tv-720", "nope"]),
+            &Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap_err();
 
         let RunError::UnknownProfile(unknown) = &error else {
             panic!("expected an unknown profile, got {error:?}");
@@ -1200,7 +1283,20 @@ mod tests {
         }
 
         fn spawn(&self, script: &str) -> Gamescope {
-            Gamescope::spawn(shell(script), &self.shuriken_data(), &self.evidence()).unwrap()
+            Gamescope::spawn(
+                shell(script),
+                &self.shuriken_data(),
+                &self.evidence(),
+                Arc::new(AtomicBool::new(false)),
+            )
+            .unwrap()
+        }
+
+        /// Spawns `script` as Gamescope for a run that has already been interrupted.
+        fn spawn_interrupted(&self, script: &str) -> Gamescope {
+            let gamescope = self.spawn(script);
+            gamescope.interrupted.store(true, Ordering::Relaxed);
+            gamescope
         }
     }
 
@@ -1212,6 +1308,7 @@ mod tests {
             Command::new("/nonexistent/gamescope"),
             &folders.shuriken_data(),
             &folders.evidence(),
+            Arc::new(AtomicBool::new(false)),
         )
         .unwrap_err();
 
@@ -1238,8 +1335,13 @@ mod tests {
         let folders = StandInFolders::create();
         let evidence = folders.root.path().join("missing");
 
-        let error =
-            Gamescope::spawn(shell("exit 0"), &folders.shuriken_data(), &evidence).unwrap_err();
+        let error = Gamescope::spawn(
+            shell("exit 0"),
+            &folders.shuriken_data(),
+            &evidence,
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap_err();
 
         assert!(
             matches!(&error, RunError::GamescopeLog { log, .. } if *log == evidence.join("gamescope.log")),
@@ -1923,6 +2025,133 @@ mod tests {
             "{error:?}"
         );
         assert!(calls(&folders, "gamescopectl").is_empty());
+    }
+
+    #[test]
+    fn quitting_presses_q_in_shuriken_and_waits_for_gamescope_to_exit() {
+        let folders = StandInFolders::create();
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn(&format!(
+            "until grep -qs ' key q$' '{}/xdotool.calls'; do sleep 0.05; done",
+            folders.root.path().display()
+        ));
+
+        session(&mut gamescope, &tools)
+            .quit(Duration::from_secs(10))
+            .unwrap();
+
+        assert_eq!(
+            calls(&folders, "xdotool"),
+            [
+                ":2 unset getwindowfocus",
+                ":2 unset search --name ^Shuriken$",
+                ":2 unset key q",
+            ]
+        );
+        assert!(gamescope.child.try_wait().unwrap().is_some());
+    }
+
+    #[test]
+    fn a_shuriken_that_does_not_quit_fails_the_run() {
+        let folders = StandInFolders::create();
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        let error = session(&mut gamescope, &tools)
+            .quit(Duration::from_millis(200))
+            .unwrap_err();
+
+        assert!(matches!(&error, RunError::NotQuit { .. }), "{error:?}");
+        assert!(gamescope.child.try_wait().unwrap().is_none());
+    }
+
+    /// Asserts that `wait` on an interrupted, still running Gamescope ends the run at once.
+    fn assert_interrupts(
+        wait: impl FnOnce(&mut Gamescope, &StandInFolders) -> Result<(), RunError>,
+    ) {
+        let folders = StandInFolders::create();
+        let mut gamescope = folders.spawn_interrupted("exec sleep 30");
+        let started = Instant::now();
+
+        let error = wait(&mut gamescope, &folders).unwrap_err();
+
+        assert!(matches!(&error, RunError::Interrupted), "{error:?}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn an_interruption_ends_the_report_wait() {
+        assert_interrupts(|gamescope, folders| {
+            gamescope.await_report_line(
+                &folders.session_report(),
+                "startup",
+                Duration::from_secs(10),
+            )
+        });
+    }
+
+    #[test]
+    fn an_interruption_ends_the_settling() {
+        assert_interrupts(|gamescope, _| gamescope.settle(Duration::from_secs(10)));
+    }
+
+    #[test]
+    fn an_interruption_ends_the_screenshot_wait() {
+        assert_interrupts(|gamescope, folders| {
+            gamescope.await_screenshot(
+                &folders.evidence().join("01-start.png"),
+                Duration::from_secs(10),
+            )
+        });
+    }
+
+    #[test]
+    fn an_interruption_ends_the_wait_for_shuriken_to_quit() {
+        assert_interrupts(|gamescope, _| gamescope.await_exit(Duration::from_secs(10)));
+    }
+
+    #[test]
+    fn an_interrupted_run_reports_the_interruption_when_gamescope_has_also_exited() {
+        let folders = StandInFolders::create();
+        let mut gamescope = folders.spawn_interrupted("exit 3");
+        gamescope.child.wait().unwrap();
+
+        let error = gamescope
+            .await_report_line(
+                &folders.session_report(),
+                "startup",
+                Duration::from_secs(10),
+            )
+            .unwrap_err();
+
+        assert!(matches!(&error, RunError::Interrupted), "{error:?}");
+    }
+
+    #[test]
+    fn an_interruption_during_a_step_is_an_interrupted_run() {
+        let folders = StandInFolders::create();
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn_interrupted("exec sleep 30");
+
+        let error = session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[])])
+            .unwrap_err();
+
+        assert!(
+            matches!(&error, RunError::Step { step, .. } if step == "01-start"),
+            "{error:?}"
+        );
+        assert!(error.is_interrupted());
+        assert!(!RunError::GamescopeStopped(ExitStatus::default()).is_interrupted());
+        assert!(
+            !RunError::Step {
+                step: "01-start".to_owned(),
+                source: Box::new(RunError::NotQuit {
+                    timeout: QUIT_TIMEOUT
+                }),
+            }
+            .is_interrupted()
+        );
     }
 
     #[test]
