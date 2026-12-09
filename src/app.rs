@@ -6,6 +6,10 @@ use std::time::Duration;
 use crate::library::{Video, format_size};
 use crate::shows::{self, EpisodeAt, Shows};
 
+pub mod browse;
+
+use browse::Browse;
+
 /// A second tap on the video within this time of the first is a double tap.
 const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(300);
 
@@ -104,6 +108,7 @@ pub struct App {
     videos: Option<Vec<Video>>,
     /// The same videos grouped into series; `None` until the scan finishes.
     shows: Option<Shows>,
+    browse: Browse,
     focus: Option<usize>,
     /// The index of the first visible row.
     top: usize,
@@ -122,6 +127,7 @@ impl App {
             folder: folder.to_path_buf(),
             videos: None,
             shows: None,
+            browse: Browse::default(),
             focus: None,
             top: 0,
             page_rows: 1,
@@ -133,7 +139,9 @@ impl App {
     pub fn finish_scan(&mut self, videos: Vec<Video>) {
         self.focus = if videos.is_empty() { None } else { Some(0) };
         self.top = 0;
-        self.shows = Some(shows::group(&self.folder, &videos));
+        let shows = shows::group(&self.folder, &videos);
+        self.browse = Browse::after_scan(&shows);
+        self.shows = Some(shows);
         self.videos = Some(videos);
     }
 
