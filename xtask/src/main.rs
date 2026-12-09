@@ -2,13 +2,14 @@ mod run;
 mod steel_thread;
 
 use std::env;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use run::RunError;
 use steel_thread::CheckFailure;
-use xtask::profiles::{self, DEFAULT_PROFILE};
+use xtask::profiles::{self, DEFAULT_PROFILE, Profile};
 
 const UI_CHECK: &str = "ui-check";
 const UI_EVIDENCE: &str = "ui-evidence";
@@ -33,23 +34,19 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let outcome = if command == UI_CHECK {
-        ui_check(&interrupted)
+        ui_check(|names| run::evidence(names, &interrupted))
     } else {
         run::evidence(profiles, &interrupted).map(|_| Vec::new())
     };
-    match outcome {
-        Ok(failures) if failures.is_empty() => ExitCode::SUCCESS,
+    match &outcome {
         Ok(failures) => {
-            for failure in &failures {
+            for failure in failures {
                 eprintln!("{command}: {failure}");
             }
-            ExitCode::FAILURE
         }
-        Err(error) => {
-            eprintln!("{command}: {error}");
-            ExitCode::from(exit_status(&error))
-        }
+        Err(error) => eprintln!("{command}: {error}"),
     }
+    ExitCode::from(exit_status(&outcome))
 }
 
 /// The command `arguments` name and the profiles they pass it, or `None` when they name no
@@ -62,11 +59,14 @@ fn parse_command(arguments: &[String]) -> Option<(&'static str, &[String])> {
     }
 }
 
-/// Runs the repository steps at the default profile and checks its evidence against ST-2,
-/// returning every failed check.
-fn ui_check(interrupted: &Arc<AtomicBool>) -> Result<Vec<CheckFailure>, RunError> {
+/// Runs the repository steps at the default profile through `run`, which takes profile names
+/// and returns each profile's evidence folder as [`run::evidence`] does, then checks that
+/// evidence against ST-2, returning every failed check.
+fn ui_check(
+    run: impl FnOnce(&[String]) -> Result<Vec<(&'static Profile, PathBuf)>, RunError>,
+) -> Result<Vec<CheckFailure>, RunError> {
     let default = profiles::profile(DEFAULT_PROFILE)?;
-    let evidence = run::evidence(&[default.name.to_owned()], interrupted)?;
+    let evidence = run(&[default.name.to_owned()])?;
     Ok(evidence
         .iter()
         .flat_map(|(profile, folder)| steel_thread::check(profile, folder))
@@ -76,11 +76,13 @@ fn ui_check(interrupted: &Arc<AtomicBool>) -> Result<Vec<CheckFailure>, RunError
 /// The shell's status for a run ended by SIGINT, which an interrupted run exits with.
 const INTERRUPTED_STATUS: u8 = 130;
 
-fn exit_status(error: &RunError) -> u8 {
-    if error.is_interrupted() {
-        INTERRUPTED_STATUS
-    } else {
-        1
+/// The status a command exits with: 0 when its run passed every check, [`INTERRUPTED_STATUS`]
+/// when the run was interrupted, and 1 when a check or the run failed.
+fn exit_status(outcome: &Result<Vec<CheckFailure>, RunError>) -> u8 {
+    match outcome {
+        Ok(failures) if failures.is_empty() => 0,
+        Err(error) if error.is_interrupted() => INTERRUPTED_STATUS,
+        Ok(_) | Err(_) => 1,
     }
 }
 
@@ -90,7 +92,7 @@ mod tests {
 
     #[test]
     fn an_interrupted_run_exits_with_130() {
-        assert_eq!(exit_status(&RunError::Interrupted), 130);
+        assert_eq!(exit_status(&Err(RunError::Interrupted)), 130);
     }
 
     #[test]
@@ -99,7 +101,7 @@ mod tests {
             timeout: std::time::Duration::from_secs(5),
         };
 
-        assert_eq!(exit_status(&error), 1);
+        assert_eq!(exit_status(&Err(error)), 1);
     }
 
     #[test]
@@ -108,7 +110,7 @@ mod tests {
             profiles: vec!["tv-720"],
         };
 
-        assert_eq!(exit_status(&error), 1);
+        assert_eq!(exit_status(&Err(error)), 1);
     }
 
     fn arguments(words: &[&str]) -> Vec<String> {
