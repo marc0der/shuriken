@@ -361,7 +361,11 @@ impl App {
             }
             _ => {}
         }
-        self.scroll_focus_into_view();
+        match self.browse.zone {
+            Some(Zone::Series) => self.scroll_series_row_to_selection(),
+            Some(Zone::Grid) => self.scroll_grid_to_focus(),
+            Some(Zone::Seasons) | None => {}
+        }
         Vec::new()
     }
 
@@ -522,18 +526,27 @@ impl App {
         if self.browse.zone.is_none() {
             return;
         }
-        let Layout {
-            tiles,
-            columns,
-            rows,
-        } = self.layout;
+        self.scroll_series_row_to_selection();
+        self.scroll_grid_to_focus();
+    }
+
+    fn scroll_series_row_to_selection(&mut self) {
         let browse = &self.browse;
-        let first_tile = scrolled_to(browse.first_tile, browse.series, tiles, self.series_count());
+        self.browse.first_tile = scrolled_to(
+            browse.first_tile,
+            browse.series,
+            self.layout.tiles,
+            self.series_count(),
+        );
+    }
+
+    /// Scrolls the grid to the focused card, or keeps its last page full without one.
+    fn scroll_grid_to_focus(&mut self) {
+        let Layout { columns, rows, .. } = self.layout;
+        let browse = &self.browse;
         let card_row = browse.card.map_or(browse.first_row, |card| card / columns);
         let card_rows = self.selected_episodes().len().div_ceil(columns);
-        let first_row = scrolled_to(browse.first_row, card_row, rows, card_rows);
-        self.browse.first_tile = first_tile;
-        self.browse.first_row = first_row;
+        self.browse.first_row = scrolled_to(browse.first_row, card_row, rows, card_rows);
     }
 
     /// Moves the focus from the played card to the next one, or keeps it on the season's last.
@@ -2054,6 +2067,36 @@ mod tests {
                 "{zone:?}"
             );
         }
+    }
+
+    #[test]
+    fn no_effect_controls_keep_a_dragged_grid() {
+        let [mut app, ..] = each_zone();
+        assert_eq!(app.zone(), Some(Zone::Series));
+
+        handle_all(&mut app, &[Action::ScrollGrid(1)]);
+        assert_eq!(app.first_row(), 1);
+
+        for action in [Action::Up, Action::Back, Action::ToggleInfo] {
+            assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+            assert_eq!(app.first_row(), 1, "{action:?}");
+        }
+        assert_eq!(app.zone(), Some(Zone::Series));
+    }
+
+    #[test]
+    fn pages_in_the_pills_keep_a_dragged_series_row() {
+        let [_, mut app, _] = each_zone_of_b_one_tile_across();
+        assert_eq!(app.zone(), Some(Zone::Seasons));
+
+        handle_all(&mut app, &[Action::ScrollTiles(1)]);
+        assert_eq!(app.first_tile(), 2);
+
+        for action in [Action::PageUp, Action::PageDown] {
+            assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+            assert_eq!(app.first_tile(), 2, "{action:?}");
+        }
+        assert_eq!(app.zone(), Some(Zone::Seasons));
     }
 
     #[test]
