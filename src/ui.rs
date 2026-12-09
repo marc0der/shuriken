@@ -1,10 +1,11 @@
 //! Slint bindings: the generated `AppWindow`, the code that writes `App` state into it, and the
 //! bundled fonts it draws with.
 
-use std::sync::Arc;
-
 use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, GenericFamily};
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{Model, ModelRc, SharedString, VecModel};
+use std::fmt;
+use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::app::browse::{CardView, Hint, Layout, PillView, TileView, Zone};
 use crate::app::{App, Screen};
@@ -111,20 +112,72 @@ pub fn browse_layout(tiles: i32, columns: i32, rows: i32) -> Layout {
     }
 }
 
+/// The tile, pill and card models the browse screen shows for its whole life. `sync` changes their
+/// rows in place, so Slint keeps each item and animates its focus instead of re-creating it.
+#[derive(Default)]
+pub struct BrowseModels {
+    tiles: Rc<VecModel<TileData>>,
+    pills: Rc<VecModel<PillData>>,
+    cards: Rc<VecModel<CardData>>,
+}
+
+impl fmt::Debug for BrowseModels {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("BrowseModels")
+            .field("tiles", &self.tiles.row_count())
+            .field("pills", &self.pills.row_count())
+            .field("cards", &self.cards.row_count())
+            .finish()
+    }
+}
+
+impl BrowseModels {
+    /// Gives `window` these models as its `tiles`, `pills` and `cards`.
+    pub fn show_in(&self, window: &AppWindow) {
+        window.set_tiles(ModelRc::from(Rc::clone(&self.tiles)));
+        window.set_pills(ModelRc::from(Rc::clone(&self.pills)));
+        window.set_cards(ModelRc::from(Rc::clone(&self.cards)));
+    }
+}
+
+/// Makes `model` hold `rows`, writing only the rows that differ and then pushing or removing at the end.
+fn update_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
+    let target = rows.len();
+    let kept = model.row_count().min(target);
+    let mut rows = rows.into_iter();
+    for (index, row) in rows.by_ref().take(kept).enumerate() {
+        if model.row_data(index).as_ref() != Some(&row) {
+            model.set_row_data(index, row);
+        }
+    }
+    for row in rows {
+        model.push(row);
+    }
+    while model.row_count() > target {
+        model.remove(model.row_count() - 1);
+    }
+}
+
 /// Writes the browse screen's header, message, tiles, selected series, pills, cards, hints, position,
-/// error banner text and layout, and the playback layer's visibility, from `app` into `window`.
-pub fn sync(window: &AppWindow, app: &App) {
+/// error banner text and layout, and the playback layer's visibility, from `app` into `window`, with the
+/// tiles, pills and cards going into `models`.
+pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_header_text(SharedString::from(app.header()));
     window.set_message(SharedString::from(app.message().unwrap_or_default()));
-    let tiles: Vec<TileData> = app.tiles().into_iter().map(TileData::from).collect();
-    window.set_tiles(ModelRc::new(VecModel::from(tiles)));
+    update_rows(
+        &models.tiles,
+        app.tiles().into_iter().map(TileData::from).collect(),
+    );
     window.set_selected_name(SharedString::from(app.selected_name()));
     window.set_selected_meta(SharedString::from(app.selected_meta()));
     let pills: Vec<PillData> = app.pills().into_iter().map(PillData::from).collect();
     window.set_selected_pill(selected_pill(&pills));
-    window.set_pills(ModelRc::new(VecModel::from(pills)));
-    let cards: Vec<CardData> = app.cards().into_iter().map(CardData::from).collect();
-    window.set_cards(ModelRc::new(VecModel::from(cards)));
+    update_rows(&models.pills, pills);
+    update_rows(
+        &models.cards,
+        app.cards().into_iter().map(CardData::from).collect(),
+    );
     let hints: Vec<HintData> = app.hints().iter().copied().map(HintData::from).collect();
     window.set_hints(ModelRc::new(VecModel::from(hints)));
     window.set_position(SharedString::from(app.position().unwrap_or_default()));
@@ -138,6 +191,7 @@ pub fn sync(window: &AppWindow, app: &App) {
 #[cfg(test)]
 mod tests {
     use slint::platform::Key;
+    use slint::{Model, VecModel};
 
     use super::*;
     use crate::app::Action;
@@ -336,6 +390,24 @@ mod tests {
                 rows: 0,
             }
         );
+    }
+
+    fn rows(model: &VecModel<i32>) -> Vec<i32> {
+        model.iter().collect()
+    }
+
+    #[test]
+    fn update_rows_matches_the_new_rows() {
+        let model = VecModel::from(vec![1, 2]);
+
+        update_rows(&model, vec![1, 5, 6, 7]);
+        assert_eq!(rows(&model), [1, 5, 6, 7]);
+
+        update_rows(&model, vec![8, 6]);
+        assert_eq!(rows(&model), [8, 6]);
+
+        update_rows(&model, Vec::new());
+        assert_eq!(rows(&model), [0; 0]);
     }
 
     #[test]

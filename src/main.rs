@@ -42,6 +42,7 @@ struct Shell {
     report: Report,
     player: Player,
     window: slint::Weak<AppWindow>,
+    browse_models: ui::BrowseModels,
     scan_result: Receiver<Scan>,
     pads: Pads,
     tile_gesture: DragGesture,
@@ -271,7 +272,7 @@ impl Shell {
     fn sync(&mut self) {
         self.video.playing.set(self.is_playing());
         if let Some(window) = self.window.upgrade() {
-            ui::sync(&window, &self.app);
+            ui::sync(&window, &self.app, &self.browse_models);
         }
         self.refresh_info_panel();
     }
@@ -406,6 +407,8 @@ fn main() -> ExitCode {
     };
 
     let pads = Pads::new(report.clone());
+    let browse_models = ui::BrowseModels::default();
+    browse_models.show_in(&window);
     let shell = Rc::new(RefCell::new(Shell {
         app: App::new(
             &media_folder,
@@ -414,6 +417,7 @@ fn main() -> ExitCode {
         report,
         player,
         window: window.as_weak(),
+        browse_models,
         scan_result,
         pads,
         tile_gesture: DragGesture::new(TouchStrip::Tiles),
