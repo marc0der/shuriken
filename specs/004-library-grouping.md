@@ -1,7 +1,7 @@
 ---
 id: "004"
 title: "Library Grouping"
-status: draft
+status: implemented
 created: 2026-12-08
 amends: ["001"]
 ---
