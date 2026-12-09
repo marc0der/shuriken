@@ -4,6 +4,7 @@
 mod broken;
 mod harness;
 mod layout;
+mod list;
 mod reference;
 mod screens;
 mod tree;
