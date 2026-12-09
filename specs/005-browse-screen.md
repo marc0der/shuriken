@@ -21,7 +21,9 @@ The look follows `rules/design.md` and the tokens in `ui/theme.slint`.
 picture and this spec disagree, this spec wins.
 
 This replaces FR-4 to FR-7, FR-12 and FR-13 of `specs/001-steel-thread.md`, and the list columns
-of its Controls by screen table. Playback, and the controls during playback, are unchanged.
+of its Controls by screen table. It also replaces 001's FR-3 sentences on which row has focus,
+its User flow steps 2, 3 and 5, and its Errors and edge cases rows 'Folder holds no video files'
+and 'File fails to play'. Playback, and the controls during playback, are unchanged.
 
 ## Scope
 
@@ -129,9 +131,6 @@ stick now also moves sideways on the browse screen (FR-3). Controls during playb
 
 Made in the same change as the implementation:
 
-- **`specs/001-steel-thread.md`:** mark FR-4 to FR-7, FR-12 and FR-13, the list column of Controls
-  by screen, FR-3's focus sentences, User flow steps 2, 3 and 5, and the edge-case rows 'Folder
-  holds no video files' and 'File fails to play' as replaced by this spec.
 - **`README.md`:** in Controls, "Move through the list" becomes "Move between series, seasons and
   episodes", with the touch cell "Drag the series row or the episodes, tap a series or season";
   "Jump a page" stays; "Play the selected file" becomes "Play the selected episode", with the touch

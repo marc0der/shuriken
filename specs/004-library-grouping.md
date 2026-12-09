@@ -81,8 +81,6 @@ RULE-004), and is tested from fixture folders (`rules/testing.md`, RULE-003).
 Made in the same change as the implementation, so the documents never disagree with the code on
 `main`:
 
-- **`specs/001-steel-thread.md`:** mark the out-of-scope item "Posters, metadata, series grouping
-  or episode parsing" as replaced, for grouping and episode parsing, by this spec.
 - **`docs/legion-go-2.md`:** every launch command passes `$HOME/Videos/Anime` instead of
   `$HOME/Videos`.
 - **`rules/architecture.md`:** RULE-001's module list names the module that groups the library,
