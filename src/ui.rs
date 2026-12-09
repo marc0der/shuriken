@@ -78,7 +78,7 @@ impl From<CardView> for CardData {
 
 /// The index of the selected pill, or -1 when no pill is selected.
 #[must_use]
-pub fn selected_pill(pills: &[PillData]) -> i32 {
+fn selected_pill(pills: &[PillData]) -> i32 {
     pills
         .iter()
         .position(|pill| pill.selected)
@@ -97,7 +97,7 @@ impl From<Hint> for HintData {
 
 /// Whether the browse screen uses its grid-focused layout: series row off screen, pills beside the name.
 #[must_use]
-pub fn grid_focused(zone: Option<Zone>) -> bool {
+fn grid_focused(zone: Option<Zone>) -> bool {
     zone == Some(Zone::Grid)
 }
 
