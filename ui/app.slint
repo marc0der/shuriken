@@ -53,7 +53,7 @@ export component AppWindow inherits Window {
         visible: !root.playing;
         clip: true;
 
-        for row[index] in root.rows: Rectangle {
+        for row[index] in root.rows: list-row := Rectangle {
             x: 0px;
             y: index * root.row-height;
             width: parent.width;
@@ -65,7 +65,7 @@ export component AppWindow inherits Window {
                 padding-left: root.side-padding;
                 padding-right: root.side-padding;
 
-                Text {
+                name-text := Text {
                     text: row.name;
                     color: white;
                     font-size: root.primary-font-size;
@@ -75,7 +75,7 @@ export component AppWindow inherits Window {
                 HorizontalLayout {
                     spacing: root.side-padding;
 
-                    Text {
+                    folder-text := Text {
                         horizontal-stretch: 1;
                         text: row.folder;
                         color: #c8c8c8;
@@ -83,7 +83,7 @@ export component AppWindow inherits Window {
                         overflow: elide;
                     }
 
-                    Text {
+                    size-text := Text {
                         horizontal-stretch: 0;
                         text: row.size;
                         color: #c8c8c8;
