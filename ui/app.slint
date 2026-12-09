@@ -31,6 +31,14 @@ export component AppWindow inherits Window {
     callback layout-changed(int, int, int);
     callback tap-video();
     callback back-clicked();
+    callback tiles-press <=> browse.tiles-press;
+    callback tiles-move <=> browse.tiles-move;
+    callback tiles-release <=> browse.tiles-release;
+    callback grid-press <=> browse.grid-press;
+    callback grid-move <=> browse.grid-move;
+    callback grid-release <=> browse.grid-release;
+    callback tap-season <=> browse.tap-season;
+    callback tap-series-name <=> browse.tap-series-name;
 
     // rules/design.md, RULE-002: the theme scales from the window's height.
     init => {
