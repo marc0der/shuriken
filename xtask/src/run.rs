@@ -4,7 +4,7 @@
 
 use std::env;
 use std::ffi::OsString;
-use std::fs::{self, DirBuilder};
+use std::fs::{self, DirBuilder, File};
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -24,6 +24,10 @@ const RUNTIME_FOLDER: &str = "runtime";
 const DATA_FOLDER: &str = "data";
 const LIBRARY_FOLDER: &str = "library";
 const SESSION_REPORT: &str = "session-report.txt";
+const MPV_LOG: &str = "mpv.log";
+/// The files of a run that Shuriken writes, kept as evidence (FR-13).
+const KEPT_FILES: [&str; 2] = [SESSION_REPORT, MPV_LOG];
+const GAMESCOPE_LOG: &str = "gamescope.log";
 const STARTUP_LABEL: &str = "startup";
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -62,6 +66,8 @@ pub enum RunError {
     RunFolder { folder: PathBuf, source: io::Error },
     #[error("cannot generate the test library: {0}")]
     Library(#[from] GenerateError),
+    #[error("cannot create gamescope's log {}: {source}", log.display())]
+    GamescopeLog { log: PathBuf, source: io::Error },
     #[error("cannot start gamescope: {0}")]
     GamescopeNotStarted(#[source] io::Error),
     #[error("cannot check whether gamescope still runs: {0}")]
@@ -77,6 +83,12 @@ pub enum RunError {
     NoReportLine {
         label: &'static str,
         timeout: Duration,
+    },
+    #[error("cannot keep {} as evidence in {}: {source}", file.display(), evidence.display())]
+    KeepFile {
+        file: PathBuf,
+        evidence: PathBuf,
+        source: io::Error,
     },
 }
 
@@ -142,27 +154,51 @@ impl RunFolders {
         self.root.path().join(LIBRARY_FOLDER)
     }
 
-    /// Where Shuriken writes its session report, below `XDG_DATA_HOME`.
+    /// Where Shuriken writes its session report and `mpv.log`, below `XDG_DATA_HOME`.
+    fn shuriken_data(&self) -> PathBuf {
+        self.data().join(SHURIKEN)
+    }
+
     fn session_report(&self) -> PathBuf {
-        self.data().join(SHURIKEN).join(SESSION_REPORT)
+        self.shuriken_data().join(SESSION_REPORT)
     }
 }
 
 /// A running headless Gamescope, killed and waited for when dropped, so no run outlives its
-/// command. Gamescope's reaper then stops Shuriken.
+/// command. Gamescope's reaper then stops Shuriken. Dropping it also keeps Shuriken's session
+/// report and `mpv.log` in the evidence folder, on every exit path (FR-13).
 #[derive(Debug)]
 struct Gamescope {
     child: Child,
+    shuriken_data: PathBuf,
+    evidence: PathBuf,
 }
 
 impl Gamescope {
-    fn spawn(mut command: Command) -> Result<Self, RunError> {
+    /// Spawns `command` with its output in `gamescope.log` in `evidence`, keeping the files
+    /// Shuriken writes to `shuriken_data` when dropped.
+    fn spawn(
+        mut command: Command,
+        shuriken_data: &Path,
+        evidence: &Path,
+    ) -> Result<Self, RunError> {
+        let log = evidence.join(GAMESCOPE_LOG);
+        let log_error = |source| RunError::GamescopeLog {
+            log: log.clone(),
+            source,
+        };
+        let stdout = File::create(&log).map_err(log_error)?;
+        let stderr = stdout.try_clone().map_err(log_error)?;
         command
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(stdout)
+            .stderr(stderr)
             .spawn()
-            .map(|child| Self { child })
+            .map(|child| Self {
+                child,
+                shuriken_data: shuriken_data.to_owned(),
+                evidence: evidence.to_owned(),
+            })
             .map_err(RunError::GamescopeNotStarted)
     }
 
@@ -194,6 +230,24 @@ impl Drop for Gamescope {
         // Drop cannot return an error, and nothing else here could stop Gamescope.
         let _ = self.child.kill();
         let _ = self.child.wait();
+        for name in KEPT_FILES {
+            if let Err(error) = keep_file(name, &self.shuriken_data, &self.evidence) {
+                eprintln!("ui-evidence: {error}");
+            }
+        }
+    }
+}
+
+/// Copies the file `name` from `shuriken_data` into `evidence`, unless Shuriken never wrote it.
+fn keep_file(name: &str, shuriken_data: &Path, evidence: &Path) -> Result<(), RunError> {
+    let file = shuriken_data.join(name);
+    match fs::copy(&file, evidence.join(name)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound && !file.exists() => Ok(()),
+        copied => copied.map(drop).map_err(|source| RunError::KeepFile {
+            file,
+            evidence: evidence.to_owned(),
+            source,
+        }),
     }
 }
 
@@ -217,18 +271,27 @@ pub fn evidence(names: &[String]) -> Result<(), RunError> {
         recreate_folder(&evidence_folder(&outputs.target, profile))?;
     }
     for profile in profiles {
-        start_shuriken(profile, &outputs.shuriken, &lavapipe_icd)?;
+        let evidence = evidence_folder(&outputs.target, profile);
+        start_shuriken(profile, &outputs.shuriken, &lavapipe_icd, &evidence)?;
         println!("{}: started", profile.name);
     }
     Ok(())
 }
 
 /// Starts Shuriken in a private headless Gamescope at `profile` and waits until it has drawn its
-/// list, then stops it.
-fn start_shuriken(profile: &Profile, shuriken: &Path, lavapipe_icd: &Path) -> Result<(), RunError> {
+/// list, then stops it, keeping the run's logs in `evidence`.
+fn start_shuriken(
+    profile: &Profile,
+    shuriken: &Path,
+    lavapipe_icd: &Path,
+    evidence: &Path,
+) -> Result<(), RunError> {
     let folders = RunFolders::create()?;
-    let mut gamescope =
-        Gamescope::spawn(gamescope_command(profile, shuriken, &folders, lavapipe_icd))?;
+    let mut gamescope = Gamescope::spawn(
+        gamescope_command(profile, shuriken, &folders, lavapipe_icd),
+        &folders.shuriken_data(),
+        evidence,
+    )?;
     gamescope.await_report_line(&folders.session_report(), STARTUP_LABEL, STARTUP_TIMEOUT)
 }
 
@@ -510,6 +573,7 @@ mod tests {
         }
         let first = library::entries().unwrap().remove(0);
         assert!(folders.library().join(first.path).is_file());
+        assert_eq!(folders.shuriken_data(), folders.data().join("shuriken"));
         assert_eq!(
             folders.session_report(),
             folders.data().join("shuriken/session-report.txt")
@@ -655,9 +719,48 @@ mod tests {
         );
     }
 
+    /// A folder holding Shuriken's data folder and an evidence folder, for Gamescope stand-ins.
+    struct StandInFolders {
+        root: TempDir,
+    }
+
+    impl StandInFolders {
+        fn create() -> Self {
+            let folders = Self {
+                root: TempDir::new().unwrap(),
+            };
+            fs::create_dir(folders.shuriken_data()).unwrap();
+            fs::create_dir(folders.evidence()).unwrap();
+            folders
+        }
+
+        fn shuriken_data(&self) -> PathBuf {
+            self.root.path().join("shuriken")
+        }
+
+        fn evidence(&self) -> PathBuf {
+            self.root.path().join("evidence")
+        }
+
+        fn session_report(&self) -> PathBuf {
+            self.shuriken_data().join("session-report.txt")
+        }
+
+        fn spawn(&self, script: &str) -> Gamescope {
+            Gamescope::spawn(shell(script), &self.shuriken_data(), &self.evidence()).unwrap()
+        }
+    }
+
     #[test]
     fn a_gamescope_that_cannot_start_fails_the_run() {
-        let error = Gamescope::spawn(Command::new("/nonexistent/gamescope")).unwrap_err();
+        let folders = StandInFolders::create();
+
+        let error = Gamescope::spawn(
+            Command::new("/nonexistent/gamescope"),
+            &folders.shuriken_data(),
+            &folders.evidence(),
+        )
+        .unwrap_err();
 
         assert!(
             matches!(&error, RunError::GamescopeNotStarted(_)),
@@ -666,14 +769,39 @@ mod tests {
     }
 
     #[test]
+    fn gamescope_writes_its_output_to_gamescope_log_in_the_evidence_folder() {
+        let folders = StandInFolders::create();
+        let mut gamescope = folders.spawn("echo to stdout; echo to stderr >&2");
+
+        gamescope.child.wait().unwrap();
+
+        let log = fs::read_to_string(folders.evidence().join("gamescope.log")).unwrap();
+        assert!(log.contains("to stdout"), "{log}");
+        assert!(log.contains("to stderr"), "{log}");
+    }
+
+    #[test]
+    fn a_missing_evidence_folder_fails_before_gamescope_starts() {
+        let folders = StandInFolders::create();
+        let evidence = folders.root.path().join("missing");
+
+        let error =
+            Gamescope::spawn(shell("exit 0"), &folders.shuriken_data(), &evidence).unwrap_err();
+
+        assert!(
+            matches!(&error, RunError::GamescopeLog { log, .. } if *log == evidence.join("gamescope.log")),
+            "{error:?}"
+        );
+    }
+
+    #[test]
     fn the_wait_ends_when_the_report_gains_the_line() {
-        let folder = TempDir::new().unwrap();
-        let report = folder.path().join("session-report.txt");
-        let mut gamescope = Gamescope::spawn(shell(&format!(
+        let folders = StandInFolders::create();
+        let report = folders.session_report();
+        let mut gamescope = folders.spawn(&format!(
             "sleep 0.2; echo '00:00:01 UTC  startup: files=1' > '{}'; exec sleep 30",
             report.display()
-        )))
-        .unwrap();
+        ));
 
         let waited = gamescope.await_report_line(&report, "startup", Duration::from_secs(10));
 
@@ -682,12 +810,12 @@ mod tests {
 
     #[test]
     fn the_wait_fails_when_gamescope_exits() {
-        let folder = TempDir::new().unwrap();
-        let mut gamescope = Gamescope::spawn(shell("exit 3")).unwrap();
+        let folders = StandInFolders::create();
+        let mut gamescope = folders.spawn("exit 3");
 
         let error = gamescope
             .await_report_line(
-                &folder.path().join("session-report.txt"),
+                &folders.session_report(),
                 "startup",
                 Duration::from_secs(10),
             )
@@ -701,13 +829,13 @@ mod tests {
 
     #[test]
     fn the_wait_fails_after_its_timeout() {
-        let folder = TempDir::new().unwrap();
-        let mut gamescope = Gamescope::spawn(shell("sleep 30")).unwrap();
+        let folders = StandInFolders::create();
+        let mut gamescope = folders.spawn("exec sleep 30");
         let started = Instant::now();
 
         let error = gamescope
             .await_report_line(
-                &folder.path().join("session-report.txt"),
+                &folders.session_report(),
                 "startup",
                 Duration::from_millis(200),
             )
@@ -728,13 +856,86 @@ mod tests {
 
     #[test]
     fn dropping_gamescope_stops_and_reaps_it() {
-        let gamescope = Gamescope::spawn(shell("sleep 30")).unwrap();
+        let folders = StandInFolders::create();
+        let gamescope = folders.spawn("exec sleep 30");
         let process = PathBuf::from(format!("/proc/{}", gamescope.child.id()));
         assert!(process.exists());
 
         drop(gamescope);
 
         assert!(!process.exists());
+    }
+
+    #[test]
+    fn dropping_gamescope_keeps_the_session_report_and_mpv_log() {
+        let folders = StandInFolders::create();
+        let report = folders.session_report();
+        let mut gamescope = folders.spawn(&format!(
+            "echo 'mpv says hello' > '{}'; echo '00:00:01 UTC  startup: files=1' > '{}'; exec sleep 30",
+            folders.shuriken_data().join("mpv.log").display(),
+            report.display()
+        ));
+        gamescope
+            .await_report_line(&report, "startup", Duration::from_secs(10))
+            .unwrap();
+
+        drop(gamescope);
+
+        let evidence = folders.evidence();
+        assert_eq!(
+            fs::read_to_string(evidence.join("session-report.txt")).unwrap(),
+            "00:00:01 UTC  startup: files=1\n"
+        );
+        assert_eq!(
+            fs::read_to_string(evidence.join("mpv.log")).unwrap(),
+            "mpv says hello\n"
+        );
+    }
+
+    #[test]
+    fn the_session_report_is_kept_when_the_startup_wait_fails() {
+        let folders = StandInFolders::create();
+        let report = folders.session_report();
+        let mut gamescope = folders.spawn(&format!(
+            "echo '00:00:01 UTC  error: message=crash' > '{}'; exit 3",
+            report.display()
+        ));
+        let waited = gamescope.await_report_line(&report, "startup", Duration::from_secs(10));
+        assert!(
+            matches!(waited, Err(RunError::GamescopeExited { .. })),
+            "{waited:?}"
+        );
+
+        drop(gamescope);
+
+        assert_eq!(
+            fs::read_to_string(folders.evidence().join("session-report.txt")).unwrap(),
+            "00:00:01 UTC  error: message=crash\n"
+        );
+    }
+
+    #[test]
+    fn keep_file_skips_a_file_shuriken_never_wrote() {
+        let folders = StandInFolders::create();
+
+        keep_file("mpv.log", &folders.shuriken_data(), &folders.evidence()).unwrap();
+
+        assert!(!folders.evidence().join("mpv.log").exists());
+    }
+
+    #[test]
+    fn keep_file_names_a_file_it_cannot_copy() {
+        let folders = StandInFolders::create();
+        fs::write(folders.shuriken_data().join("mpv.log"), "log").unwrap();
+        let evidence = folders.root.path().join("missing");
+
+        let error = keep_file("mpv.log", &folders.shuriken_data(), &evidence).unwrap_err();
+
+        assert!(
+            matches!(&error, RunError::KeepFile { file, evidence: named, .. }
+                if *file == folders.shuriken_data().join("mpv.log") && *named == evidence),
+            "{error:?}"
+        );
     }
 
     #[test]
