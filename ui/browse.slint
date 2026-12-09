@@ -160,6 +160,8 @@ export component BrowseScreen inherits Rectangle {
     property <length> name-room-for-pills: root.grid-focused && root.pills.length > 0 ? root.pills-beside-name-width + Theme.tile-gap : 0px;
     // Scrolls the pill line left just far enough to show the selected pill's right edge.
     property <length> pill-offset: max(0px, selected-pill-end.span-width - root.pill-window-width);
+    // Absorbs float rounding between pill-line's pill positions and PillSpan's span-width.
+    property <length> pill-fit-slack: 1px;
     // How far a pill's touch area reaches above and below the pill.
     property <length> pill-touch-inset: max(0px, (Theme.touch-target - Theme.pill-height) / 2);
 
@@ -370,6 +372,8 @@ export component BrowseScreen inherits Rectangle {
             }
 
             for pill[index] in root.pills: Pill {
+                // Outside the pill window the pill would reach into the page margins.
+                visible: self.x - root.pill-offset >= -root.pill-fit-slack && self.x - root.pill-offset + self.width <= root.pill-window-width + root.pill-fit-slack;
                 z: pill.focused ? 1 : 0;
                 pill: pill;
                 line-width: root.content-width;
