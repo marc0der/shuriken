@@ -2,10 +2,16 @@
 
 use std::fmt;
 
+use xtask::profiles::Profile;
+
 use crate::tree::{ElementTree, Node, Rect};
 
 /// How far, in logical pixels, a rect may pass a bound before a check counts it.
 const TOLERANCE: f32 = 0.01;
+
+/// The smallest width and height of an element that takes taps, in logical pixels
+/// (`rules/ui.md`, RULE-101).
+const MIN_TOUCH_TARGET: f32 = 48.0;
 
 /// A layout check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,6 +20,10 @@ pub enum Check {
     Clipped,
     /// Two siblings in a layout cover each other.
     Overlap,
+    /// A must-fit text is cut short, wrapped, or drawn by no element.
+    Elided,
+    /// An element that takes taps is smaller than `MIN_TOUCH_TARGET`.
+    TouchTarget,
 }
 
 impl fmt::Display for Check {
@@ -21,27 +31,87 @@ impl fmt::Display for Check {
         formatter.write_str(match self {
             Self::Clipped => "clipped",
             Self::Overlap => "overlap",
+            Self::Elided => "elided",
+            Self::TouchTarget => "touch target",
         })
     }
 }
 
-/// A layout fault: the check that found it and the names of the elements involved.
+/// A layout fault: the check that found it, the names of the elements involved and, for the
+/// elided check, the must-fit text.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Violation {
     pub check: Check,
     pub elements: Vec<String>,
+    pub text: Option<String>,
 }
 
-/// Runs the layout checks on `tree`. An element whose id ends with one of `allowed_cut`, such as
-/// `::list-row`, may extend outside its parent when that parent clips, and so may its children.
-pub fn check_layout(
-    tree: &ElementTree,
-    _must_fit: &[&str],
-    allowed_cut: &[&str],
-) -> Vec<Violation> {
+impl fmt::Display for Violation {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}: ", self.check)?;
+        if self.elements.is_empty() {
+            formatter.write_str("no element")?;
+        } else {
+            formatter.write_str(&self.elements.join(", "))?;
+        }
+        if let Some(text) = &self.text {
+            write!(formatter, " holding {text:?}")?;
+        }
+        Ok(())
+    }
+}
+
+/// Runs the layout checks on `tree`. Each of `must_fit` must be drawn whole by a visible text
+/// element. An element whose id ends with one of `allowed_cut`, such as `::list-row`, may extend
+/// outside its parent when that parent clips, and so may its children.
+pub fn check_layout(tree: &ElementTree, must_fit: &[&str], allowed_cut: &[&str]) -> Vec<Violation> {
     let mut violations = clipped(tree, allowed_cut);
     violations.extend(overlaps(tree));
+    violations.extend(elided(tree, must_fit));
+    violations.extend(small_touch_targets(tree));
     violations
+}
+
+/// Panics, naming `profile`, `screen`, each check and the elements involved, when `tree` is empty
+/// or breaks a layout check of `check_layout`.
+pub fn assert_layout(
+    tree: &ElementTree,
+    profile: &Profile,
+    screen: &str,
+    must_fit: &[&str],
+    allowed_cut: &[&str],
+) {
+    if let Some(failure) = layout_failure(tree, profile, screen, must_fit, allowed_cut) {
+        panic!("{failure}");
+    }
+}
+
+fn layout_failure(
+    tree: &ElementTree,
+    profile: &Profile,
+    screen: &str,
+    must_fit: &[&str],
+    allowed_cut: &[&str],
+) -> Option<String> {
+    let profile = profile.name;
+    if tree.nodes.is_empty() {
+        return Some(format!(
+            "the {screen} screen at {profile} has an empty element tree: \
+             compile it with Slint element debug info"
+        ));
+    }
+    let violations = check_layout(tree, must_fit, allowed_cut);
+    if violations.is_empty() {
+        return None;
+    }
+    let lines: Vec<_> = violations
+        .iter()
+        .map(|violation| format!("  {violation}"))
+        .collect();
+    Some(format!(
+        "the {screen} screen at {profile} fails the layout checks:\n{}",
+        lines.join("\n")
+    ))
 }
 
 fn clipped(tree: &ElementTree, allowed_cut: &[&str]) -> Vec<Violation> {
@@ -60,6 +130,7 @@ fn clipped(tree: &ElementTree, allowed_cut: &[&str]) -> Vec<Violation> {
             Some(Violation {
                 check: Check::Clipped,
                 elements: vec![node.name.clone(), bound.name.clone()],
+                text: None,
             })
         })
         .collect()
@@ -78,12 +149,65 @@ fn overlaps(tree: &ElementTree) -> Vec<Violation> {
                     violations.push(Violation {
                         check: Check::Overlap,
                         elements: vec![first.name.clone(), second.name.clone()],
+                        text: None,
                     });
                 }
             }
         }
     }
     violations
+}
+
+fn elided(tree: &ElementTree, must_fit: &[&str]) -> Vec<Violation> {
+    let mut violations = Vec::new();
+    for &text in must_fit {
+        let holders: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter(|node| node.visible && node.text.as_deref() == Some(text))
+            .collect();
+        if holders.is_empty() {
+            violations.push(Violation {
+                check: Check::Elided,
+                elements: Vec::new(),
+                text: Some(text.into()),
+            });
+        }
+        violations.extend(
+            holders
+                .into_iter()
+                .filter(|node| is_cut_short(node))
+                .map(|node| Violation {
+                    check: Check::Elided,
+                    elements: vec![node.name.clone()],
+                    text: Some(text.into()),
+                }),
+        );
+    }
+    violations
+}
+
+/// Whether `node` needs more room than its rect to draw its text on one uncut line.
+fn is_cut_short(node: &Node) -> bool {
+    node.natural_size.is_some_and(|natural| {
+        natural.width > node.rect.width + TOLERANCE || natural.height > node.rect.height + TOLERANCE
+    })
+}
+
+fn small_touch_targets(tree: &ElementTree) -> Vec<Violation> {
+    tree.nodes
+        .iter()
+        .filter(|node| node.visible && node.taps)
+        .filter(|node| {
+            node.rect.width < MIN_TOUCH_TARGET - TOLERANCE
+                || node.rect.height < MIN_TOUCH_TARGET - TOLERANCE
+        })
+        .map(|node| Violation {
+            check: Check::TouchTarget,
+            elements: vec![node.name.clone()],
+            text: None,
+        })
+        .collect()
 }
 
 /// Whether `node` is an item the Slint compiler adds around an element, such as the `Clip` that
@@ -138,6 +262,7 @@ fn intersect(first: Rect, second: Rect) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tree::Size;
 
     /// Adds a visible node named `name` at `[x, y, width, height]` under `parent`, and returns its
     /// index.
@@ -185,10 +310,39 @@ mod tests {
         names.iter().map(|&name| name.into()).collect()
     }
 
+    /// Adds a visible text node named `name` that draws `text` and needs `natural` room.
+    fn add_text(
+        tree: &mut ElementTree,
+        name: &str,
+        text: &str,
+        rect: [f32; 4],
+        natural: [f32; 2],
+    ) -> usize {
+        let index = add(tree, name, Some(0), rect);
+        let [width, height] = natural;
+        tree.nodes[index].text = Some(text.into());
+        tree.nodes[index].natural_size = Some(Size { width, height });
+        index
+    }
+
+    fn elided(elements: &[&str], text: &str) -> Violation {
+        Violation {
+            check: Check::Elided,
+            elements: names(elements),
+            text: Some(text.into()),
+        }
+    }
+
+    fn tv_720() -> &'static Profile {
+        xtask::profiles::profile("tv-720").unwrap()
+    }
+
     #[test]
     fn checks_are_named_as_in_the_spec() {
         assert_eq!(Check::Clipped.to_string(), "clipped");
         assert_eq!(Check::Overlap.to_string(), "overlap");
+        assert_eq!(Check::Elided.to_string(), "elided");
+        assert_eq!(Check::TouchTarget.to_string(), "touch target");
     }
 
     #[test]
@@ -438,5 +592,173 @@ mod tests {
     #[test]
     fn an_empty_tree_has_no_violation_to_report() {
         assert_eq!(checked(&ElementTree::default(), &["::list-row"]), []);
+    }
+
+    #[test]
+    fn elided_flags_a_must_fit_text_wider_or_taller_than_its_rect() {
+        let mut tree = window();
+        add_text(
+            &mut tree,
+            "Test::wide",
+            "Wide",
+            [0.0, 0.0, 40.0, 20.0],
+            [40.02, 20.0],
+        );
+        add_text(
+            &mut tree,
+            "Test::tall",
+            "Tall",
+            [0.0, 20.0, 40.0, 20.0],
+            [40.0, 20.02],
+        );
+
+        assert_eq!(
+            check_layout(&tree, &["Wide", "Tall"], &[]),
+            [
+                elided(&["Test::wide"], "Wide"),
+                elided(&["Test::tall"], "Tall")
+            ]
+        );
+    }
+
+    #[test]
+    fn elided_passes_a_must_fit_text_within_its_rect_by_the_tolerance_and_other_texts() {
+        let mut tree = window();
+        add_text(
+            &mut tree,
+            "Test::fits",
+            "Fits",
+            [0.0, 0.0, 40.0, 20.0],
+            [40.005, 20.005],
+        );
+        add_text(
+            &mut tree,
+            "Test::free",
+            "Free to cut",
+            [0.0, 20.0, 10.0, 10.0],
+            [90.0, 20.0],
+        );
+
+        assert_eq!(check_layout(&tree, &["Fits"], &[]), []);
+    }
+
+    #[test]
+    fn elided_flags_a_must_fit_text_that_no_visible_node_holds() {
+        let mut tree = window();
+        let hidden = add_text(
+            &mut tree,
+            "Test::hidden",
+            "Hidden",
+            [0.0, 0.0, 40.0, 20.0],
+            [30.0, 20.0],
+        );
+        tree.nodes[hidden].visible = false;
+
+        assert_eq!(
+            check_layout(&tree, &["Hidden", "Absent"], &[]),
+            [elided(&[], "Hidden"), elided(&[], "Absent")]
+        );
+    }
+
+    #[test]
+    fn touch_target_flags_a_visible_tap_area_under_48_px_either_way() {
+        let mut tree = window();
+        let narrow = add(&mut tree, "Test::narrow", Some(0), [0.0, 0.0, 47.98, 48.0]);
+        let low = add(&mut tree, "Test::low", Some(0), [50.0, 0.0, 48.0, 47.98]);
+        tree.nodes[narrow].taps = true;
+        tree.nodes[low].taps = true;
+
+        assert_eq!(
+            checked(&tree, &[]),
+            [
+                (Check::TouchTarget, names(&["Test::narrow"])),
+                (Check::TouchTarget, names(&["Test::low"]))
+            ]
+        );
+    }
+
+    #[test]
+    fn touch_target_passes_48_px_tap_areas_and_skips_hidden_or_tapless_ones() {
+        let mut tree = window();
+        let button = add(&mut tree, "Test::button", Some(0), [0.0, 0.0, 47.995, 48.0]);
+        let hidden = add(&mut tree, "Test::hidden", Some(0), [50.0, 0.0, 10.0, 10.0]);
+        add(&mut tree, "Test::small", Some(0), [50.0, 50.0, 10.0, 10.0]);
+        tree.nodes[button].taps = true;
+        tree.nodes[hidden].taps = true;
+        tree.nodes[hidden].visible = false;
+
+        assert_eq!(checked(&tree, &[]), []);
+    }
+
+    #[test]
+    fn a_violation_names_its_check_its_elements_and_its_text() {
+        let overlap = Violation {
+            check: Check::Overlap,
+            elements: names(&["Test::first", "Test::second"]),
+            text: None,
+        };
+
+        assert_eq!(overlap.to_string(), "overlap: Test::first, Test::second");
+        assert_eq!(
+            elided(&["Test::label"], "Label").to_string(),
+            "elided: Test::label holding \"Label\""
+        );
+        assert_eq!(
+            elided(&[], "Label").to_string(),
+            "elided: no element holding \"Label\""
+        );
+    }
+
+    #[test]
+    fn the_layout_failure_names_the_profile_the_screen_and_every_violation() {
+        let mut tree = window();
+        let button = add(&mut tree, "Test::button", Some(0), [0.0, 0.0, 30.0, 30.0]);
+        tree.nodes[button].taps = true;
+        add_text(
+            &mut tree,
+            "Test::label",
+            "Label",
+            [0.0, 40.0, 20.0, 20.0],
+            [30.0, 20.0],
+        );
+
+        assert_eq!(
+            layout_failure(&tree, tv_720(), "test", &["Label"], &[]).as_deref(),
+            Some(
+                "the test screen at tv-720 fails the layout checks:\n  \
+                 elided: Test::label holding \"Label\"\n  \
+                 touch target: Test::button"
+            )
+        );
+    }
+
+    #[test]
+    fn assert_layout_passes_a_tree_without_violations() {
+        let mut tree = window();
+        add_text(
+            &mut tree,
+            "Test::label",
+            "Label",
+            [0.0, 0.0, 30.0, 20.0],
+            [30.0, 20.0],
+        );
+
+        assert_layout(&tree, tv_720(), "test", &["Label"], &[]);
+    }
+
+    #[test]
+    #[should_panic(expected = "touch target: Test::button")]
+    fn assert_layout_panics_on_a_violation() {
+        let mut tree = window();
+        let button = add(&mut tree, "Test::button", Some(0), [0.0, 0.0, 30.0, 30.0]);
+        tree.nodes[button].taps = true;
+
+        assert_layout(&tree, tv_720(), "test", &[], &[]);
+    }
+
+    #[test]
+    #[should_panic(expected = "the test screen at tv-720 has an empty element tree")]
+    fn assert_layout_panics_on_an_empty_tree() {
+        assert_layout(&ElementTree::default(), tv_720(), "test", &[], &[]);
     }
 }
