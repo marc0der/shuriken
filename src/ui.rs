@@ -6,7 +6,7 @@ use std::sync::Arc;
 use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, GenericFamily};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::app::browse::{Hint, Layout, TileView};
+use crate::app::browse::{Hint, Layout, PillView, TileView};
 use crate::app::{App, Screen};
 
 slint::include_modules!();
@@ -54,6 +54,26 @@ impl From<TileView> for TileData {
     }
 }
 
+impl From<PillView> for PillData {
+    fn from(pill: PillView) -> Self {
+        Self {
+            name: SharedString::from(pill.name),
+            selected: pill.selected,
+            focused: pill.focused,
+        }
+    }
+}
+
+/// The index of the selected pill, or -1 when no pill is selected.
+#[must_use]
+pub fn selected_pill(pills: &[PillData]) -> i32 {
+    pills
+        .iter()
+        .position(|pill| pill.selected)
+        .and_then(|index| i32::try_from(index).ok())
+        .unwrap_or(-1)
+}
+
 impl From<Hint> for HintData {
     fn from(hint: Hint) -> Self {
         Self {
@@ -74,8 +94,8 @@ pub fn browse_layout(tiles: i32, columns: i32, rows: i32) -> Layout {
     }
 }
 
-/// Writes the browse screen's header, message, tiles, selected series, hints, position and
-/// error banner text, and the playback layer's visibility, from `app` into `window`.
+/// Writes the browse screen's header, message, tiles, selected series, pills, hints, position
+/// and error banner text, and the playback layer's visibility, from `app` into `window`.
 pub fn sync(window: &AppWindow, app: &App) {
     window.set_header_text(SharedString::from(app.header()));
     window.set_message(SharedString::from(app.message().unwrap_or_default()));
@@ -83,6 +103,9 @@ pub fn sync(window: &AppWindow, app: &App) {
     window.set_tiles(ModelRc::new(VecModel::from(tiles)));
     window.set_selected_name(SharedString::from(app.selected_name()));
     window.set_selected_meta(SharedString::from(app.selected_meta()));
+    let pills: Vec<PillData> = app.pills().into_iter().map(PillData::from).collect();
+    window.set_selected_pill(selected_pill(&pills));
+    window.set_pills(ModelRc::new(VecModel::from(pills)));
     let hints: Vec<HintData> = app.hints().iter().copied().map(HintData::from).collect();
     window.set_hints(ModelRc::new(VecModel::from(hints)));
     window.set_position(SharedString::from(app.position().unwrap_or_default()));
@@ -98,7 +121,7 @@ mod tests {
 
     use super::*;
     use crate::app::Action;
-    use crate::app::browse::{Hint, Layout, TileView};
+    use crate::app::browse::{Hint, Layout, PillView, TileView};
     use crate::input::map_key;
     use crate::shows;
 
@@ -197,6 +220,44 @@ mod tests {
         assert_eq!(tile.meta, "2 seasons");
         assert_eq!(tile.tint, 5);
         assert!(tile.focused);
+    }
+
+    #[test]
+    fn pill_data_keeps_every_pill_field() {
+        let pill = PillData::from(PillView {
+            name: "Season 2".to_owned(),
+            selected: true,
+            focused: false,
+        });
+
+        assert_eq!(pill.name, "Season 2");
+        assert!(pill.selected);
+        assert!(!pill.focused);
+    }
+
+    fn pill(name: &str, selected: bool) -> PillData {
+        PillData::from(PillView {
+            name: name.to_owned(),
+            selected,
+            focused: false,
+        })
+    }
+
+    #[test]
+    fn selected_pill_is_the_index_of_the_selected_pill() {
+        let pills = [
+            pill("Season 1", false),
+            pill("Season 2", false),
+            pill("Season 3", true),
+        ];
+
+        assert_eq!(selected_pill(&pills), 2);
+    }
+
+    #[test]
+    fn selected_pill_is_minus_one_without_a_selected_pill() {
+        assert_eq!(selected_pill(&[]), -1);
+        assert_eq!(selected_pill(&[pill("Season 1", false)]), -1);
     }
 
     #[test]

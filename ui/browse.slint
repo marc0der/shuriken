@@ -9,6 +9,53 @@ export struct TileData {
     focused: bool,
 }
 
+export struct PillData {
+    name: string,
+    selected: bool,
+    focused: bool,
+}
+
+// A season pill: filled while focused or selected, else only its name (specs/004-browse-screen.md, FR-2).
+component Pill inherits Rectangle {
+    in property <PillData> pill;
+    in property <length> line-width;
+    out property <length> natural-width: min(label.preferred-width + 2 * Theme.pill-padding-x, root.line-width);
+
+    width: root.natural-width;
+    height: Theme.pill-height;
+    transform-scale: root.pill.focused ? Theme.focus-scale : 1.0;
+    animate transform-scale {
+        duration: Theme.focus-duration;
+        easing: ease-out;
+    }
+
+    Rectangle {
+        visible: root.pill.focused || root.pill.selected;
+        background: root.pill.focused ? Theme.focus-fill : Theme.surface-raised;
+        border-radius: self.height / 2;
+        drop-shadow-blur: root.pill.focused ? Theme.focus-shadow-blur : 0px;
+        drop-shadow-offset-y: root.pill.focused ? Theme.focus-shadow-y : 0px;
+        drop-shadow-color: Theme.shadow;
+        animate drop-shadow-blur, drop-shadow-offset-y {
+            duration: Theme.focus-duration;
+            easing: ease-out;
+        }
+    }
+
+    label := Text {
+        x: Theme.pill-padding-x;
+        width: parent.width - 2 * Theme.pill-padding-x;
+        height: parent.height;
+        text: root.pill.name;
+        color: root.pill.focused ? Theme.focus-ink : root.pill.selected ? Theme.text : Theme.text-secondary;
+        font-size: Theme.control-size;
+        font-weight: Theme.control-weight;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
 // The browse screen of specs/004-browse-screen.md.
 export component BrowseScreen inherits Rectangle {
     in property <string> header-text;
@@ -16,6 +63,9 @@ export component BrowseScreen inherits Rectangle {
     in property <[TileData]> tiles;
     in property <string> selected-name;
     in property <string> selected-meta;
+    in property <[PillData]> pills;
+    // The index of the selected pill in pills, or -1 without pills.
+    in property <int> selected-pill;
     in property <[HintData]> hints;
     in property <string> position;
     in property <string> error-text;
@@ -30,6 +80,8 @@ export component BrowseScreen inherits Rectangle {
     property <length> focused-grid-y: header.y + header.height + Theme.section-gap + selected.preferred-height + Theme.tile-gap;
     // The full card rows that fit above the error banner and the hint bar while the grid has focus.
     out property <int> grid-rows: max(0, floor((root.hint-bar-y - root.banner-height - root.focused-grid-y + Theme.tile-gap) / (Theme.card-height + Theme.tile-gap)));
+    // Scrolls the pill line left just far enough to show the selected pill's right edge.
+    property <length> pill-offset: max(0px, selected-pill-end.preferred-width - root.content-width);
 
     header := HorizontalLayout {
         x: Theme.page-x;
@@ -141,6 +193,43 @@ export component BrowseScreen inherits Rectangle {
             font-size: Theme.body-size;
             font-weight: Theme.body-weight;
             overflow: elide;
+        }
+    }
+
+    // Never drawn: its preferred width is where the selected pill ends on the pill line.
+    selected-pill-end := HorizontalLayout {
+        visible: false;
+        x: 0px;
+        y: 0px;
+        width: self.preferred-width;
+        height: Theme.pill-height;
+
+        for pill[index] in root.pills: Rectangle {
+            width: index < root.selected-pill ? measured.natural-width + Theme.pill-gap : index == root.selected-pill ? measured.natural-width : 0px;
+
+            measured := Pill {
+                pill: pill;
+                line-width: root.content-width;
+            }
+        }
+    }
+
+    HorizontalLayout {
+        visible: root.message == "";
+        x: Theme.page-x - root.pill-offset;
+        y: selected.y + selected.preferred-height + Theme.tile-gap;
+        height: Theme.pill-height;
+        alignment: start;
+        spacing: Theme.pill-gap;
+        animate x {
+            duration: Theme.focus-duration;
+            easing: ease-out;
+        }
+
+        for pill in root.pills: Pill {
+            z: pill.focused ? 1 : 0;
+            pill: pill;
+            line-width: root.content-width;
         }
     }
 
