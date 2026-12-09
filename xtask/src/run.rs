@@ -30,13 +30,13 @@ const RUNTIME_FOLDER: &str = "runtime";
 const DATA_FOLDER: &str = "data";
 const LIBRARY_FOLDER: &str = "library";
 const DISPLAY_FILE: &str = "display";
-const SESSION_REPORT: &str = "session-report.txt";
+pub const SESSION_REPORT: &str = "session-report.txt";
 const MPV_LOG: &str = "mpv.log";
 /// The files of a run that Shuriken writes, kept as evidence (FR-13).
 const KEPT_FILES: [&str; 2] = [SESSION_REPORT, MPV_LOG];
 const GAMESCOPE_LOG: &str = "gamescope.log";
 const STARTUP_LABEL: &str = "startup";
-const WINDOW_LABEL: &str = "window";
+pub const WINDOW_LABEL: &str = "window";
 const REPORT_LINE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a step waits for Shuriken to handle its keys and finish animating (FR-15).
 const SETTLE_TIME: Duration = Duration::from_millis(300);
@@ -660,7 +660,7 @@ fn require_screen_size(screenshot: &Path, profile: &'static Profile) -> Result<(
 /// `names` is empty: checks the tools, builds Shuriken and empties each profile's evidence folder.
 /// Then starts Shuriken in headless Gamescope at each profile in turn, takes the repository
 /// steps and quits it, printing each profile's result. Once `interrupted` is set, the run stops
-/// Gamescope and ends.
+/// Gamescope and ends. Returns each profile with its evidence folder, in the run's order.
 ///
 /// # Errors
 ///
@@ -669,7 +669,10 @@ fn require_screen_size(screenshot: &Path, profile: &'static Profile) -> Result<(
 /// cannot recreate. After the last profile, returns [`RunError::ProfilesFailed`] when the run
 /// failed at any profile, and [`RunError::Interrupted`] at once when `interrupted` is set during
 /// a wait.
-pub fn evidence(names: &[String], interrupted: &Arc<AtomicBool>) -> Result<(), RunError> {
+pub fn evidence(
+    names: &[String],
+    interrupted: &Arc<AtomicBool>,
+) -> Result<Vec<(&'static Profile, PathBuf)>, RunError> {
     let profiles = selected_profiles(names)?;
     let steps = steps::repository()?;
     let lavapipe_icd = preflight::check(&env::var_os("PATH").unwrap_or_default())?;
@@ -694,7 +697,11 @@ pub fn evidence(names: &[String], interrupted: &Arc<AtomicBool>) -> Result<(), R
             )
         },
         |line| println!("{line}"),
-    )
+    )?;
+    Ok(profiles
+        .into_iter()
+        .map(|profile| (profile, evidence_folder(&outputs.target, profile)))
+        .collect())
 }
 
 /// Runs `run` at each of `profiles` with its evidence folder below `target`, and passes one
@@ -807,10 +814,17 @@ fn read_report(report: &Path) -> Result<String, RunError> {
 
 /// Whether a line of `report`, after its `HH:MM:SS UTC  ` timestamp, starts with `label:`.
 fn has_report_line(report: &str, label: &str) -> bool {
-    report.lines().any(|line| {
-        line.split_once("  ")
-            .and_then(|(_, entry)| entry.strip_prefix(label))
-            .is_some_and(|rest| rest.starts_with(':'))
+    report_entry(report, label).is_some()
+}
+
+/// What follows `label:` on the first line of `report` that starts with it after its
+/// `HH:MM:SS UTC  ` timestamp.
+pub fn report_entry<'report>(report: &'report str, label: &str) -> Option<&'report str> {
+    report.lines().find_map(|line| {
+        line.split_once("  ")?
+            .1
+            .strip_prefix(label)?
+            .strip_prefix(':')
     })
 }
 
@@ -1380,6 +1394,16 @@ mod tests {
         assert!(has_report_line(report, "startup"));
         assert!(has_report_line(report, "scan"));
         assert!(!has_report_line(report, "window"));
+    }
+
+    #[test]
+    fn a_report_entry_is_the_text_after_the_first_line_with_its_label() {
+        let report = "22:25:21 UTC  scan: files=1 errors=0\n\
+                      22:25:21 UTC  window: screen=1280x720\n\
+                      22:25:22 UTC  window: screen=1920x1080\n";
+
+        assert_eq!(report_entry(report, "window"), Some(" screen=1280x720"));
+        assert_eq!(report_entry(report, "startup"), None);
     }
 
     #[test]
