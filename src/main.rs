@@ -224,8 +224,8 @@ impl Shell {
         self.gesture(strip).press(along, across);
     }
 
-    fn touch_move(&mut self, strip: TouchStrip, along: f32) {
-        if let Some(action) = self.gesture(strip).moved(along) {
+    fn touch_move(&mut self, strip: TouchStrip, along: f32, across: f32) {
+        if let Some(action) = self.gesture(strip).moved(along, across) {
             self.dispatch(action, Source::Touch);
         }
     }
@@ -458,10 +458,10 @@ fn main() -> ExitCode {
             .touch_press(TouchStrip::Tiles, along, across);
     });
     let tiles_moved_shell = Rc::clone(&shell);
-    window.on_tiles_move(move |along| {
+    window.on_tiles_move(move |along, across| {
         tiles_moved_shell
             .borrow_mut()
-            .touch_move(TouchStrip::Tiles, along);
+            .touch_move(TouchStrip::Tiles, along, across);
     });
     let tiles_released_shell = Rc::clone(&shell);
     window.on_tiles_release(move || {
@@ -476,10 +476,10 @@ fn main() -> ExitCode {
             .touch_press(TouchStrip::Grid, row, column);
     });
     let grid_moved_shell = Rc::clone(&shell);
-    window.on_grid_move(move |row| {
+    window.on_grid_move(move |row, column| {
         grid_moved_shell
             .borrow_mut()
-            .touch_move(TouchStrip::Grid, row);
+            .touch_move(TouchStrip::Grid, row, column);
     });
     let grid_released_shell = Rc::clone(&shell);
     window.on_grid_release(move || {

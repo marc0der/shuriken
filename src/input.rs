@@ -210,14 +210,18 @@ impl DragGesture {
     }
 
     /// Returns a scroll by the whole items the pointer moved back along the strip since the last
-    /// scroll, positive towards later items.
+    /// scroll, positive towards later items. A press that moves across the strip before it drags
+    /// is cancelled, so its release taps nothing.
     #[must_use]
-    pub fn moved(&mut self, along: f32) -> Option<Action> {
+    pub fn moved(&mut self, along: f32, across: f32) -> Option<Action> {
         let press = self.press.as_mut()?;
         if !press.dragging && (along - press.along).abs() > DRAG_THRESHOLD_PITCHES {
             press.dragging = true;
         }
         if !press.dragging {
+            if (across - press.across).abs() > DRAG_THRESHOLD_PITCHES {
+                self.press = None;
+            }
             return None;
         }
         let items = (press.scrolled_from - along).trunc();
@@ -315,9 +319,31 @@ mod tests {
         for ((strip, ..), tap) in STRIPS.into_iter().zip(taps) {
             let mut gesture = DragGesture::new(strip);
             gesture.press(1.5, 2.5);
-            assert_eq!(gesture.moved(1.75), None, "{strip:?}");
-            assert_eq!(gesture.moved(1.25), None, "{strip:?}");
+            assert_eq!(gesture.moved(1.75, 2.75), None, "{strip:?}");
+            assert_eq!(gesture.moved(1.25, 2.25), None, "{strip:?}");
             assert_eq!(gesture.release(), Some(tap), "{strip:?}");
+        }
+    }
+
+    #[test]
+    fn move_across_the_strip_cancels_the_tap() {
+        for (strip, ..) in STRIPS {
+            let mut gesture = DragGesture::new(strip);
+            gesture.press(1.5, 2.5);
+            assert_eq!(gesture.moved(1.5, 2.8), None, "{strip:?}");
+            assert_eq!(gesture.moved(4.0, 2.8), None, "{strip:?}");
+            assert_eq!(gesture.release(), None, "{strip:?}");
+        }
+    }
+
+    #[test]
+    fn move_across_the_strip_after_a_drag_keeps_the_drag() {
+        for (strip, scroll, drag_ended) in STRIPS {
+            let mut gesture = DragGesture::new(strip);
+            gesture.press(5.0, 0.5);
+            assert_eq!(gesture.moved(3.9, 0.5), Some(scroll(1)), "{strip:?}");
+            assert_eq!(gesture.moved(2.9, 3.0), Some(scroll(1)), "{strip:?}");
+            assert_eq!(gesture.release(), Some(drag_ended), "{strip:?}");
         }
     }
 
@@ -326,7 +352,7 @@ mod tests {
         for (strip, _, drag_ended) in STRIPS {
             let mut gesture = DragGesture::new(strip);
             gesture.press(1.5, 0.5);
-            assert_eq!(gesture.moved(1.8), None, "{strip:?}");
+            assert_eq!(gesture.moved(1.8, 0.5), None, "{strip:?}");
             assert_eq!(gesture.release(), Some(drag_ended), "{strip:?}");
         }
     }
@@ -336,10 +362,10 @@ mod tests {
         for (strip, scroll, _) in STRIPS {
             let mut gesture = DragGesture::new(strip);
             gesture.press(5.0, 0.5);
-            assert_eq!(gesture.moved(4.5), None, "{strip:?}");
-            assert_eq!(gesture.moved(3.9), Some(scroll(1)), "{strip:?}");
-            assert_eq!(gesture.moved(3.5), None, "{strip:?}");
-            assert_eq!(gesture.moved(1.0), Some(scroll(3)), "{strip:?}");
+            assert_eq!(gesture.moved(4.5, 0.5), None, "{strip:?}");
+            assert_eq!(gesture.moved(3.9, 0.5), Some(scroll(1)), "{strip:?}");
+            assert_eq!(gesture.moved(3.5, 0.5), None, "{strip:?}");
+            assert_eq!(gesture.moved(1.0, 0.5), Some(scroll(3)), "{strip:?}");
         }
     }
 
@@ -348,8 +374,8 @@ mod tests {
         for (strip, scroll, _) in STRIPS {
             let mut gesture = DragGesture::new(strip);
             gesture.press(1.0, 0.5);
-            assert_eq!(gesture.moved(2.5), Some(scroll(-1)), "{strip:?}");
-            assert_eq!(gesture.moved(4.0), Some(scroll(-2)), "{strip:?}");
+            assert_eq!(gesture.moved(2.5, 0.5), Some(scroll(-1)), "{strip:?}");
+            assert_eq!(gesture.moved(4.0, 0.5), Some(scroll(-2)), "{strip:?}");
         }
     }
 
@@ -358,8 +384,8 @@ mod tests {
         for (strip, scroll, _) in STRIPS {
             let mut gesture = DragGesture::new(strip);
             gesture.press(5.0, 0.5);
-            assert_eq!(gesture.moved(3.0), Some(scroll(2)), "{strip:?}");
-            assert_eq!(gesture.moved(4.0), Some(scroll(-1)), "{strip:?}");
+            assert_eq!(gesture.moved(3.0, 0.5), Some(scroll(2)), "{strip:?}");
+            assert_eq!(gesture.moved(4.0, 0.5), Some(scroll(-1)), "{strip:?}");
         }
     }
 
@@ -368,7 +394,7 @@ mod tests {
         for (strip, _, drag_ended) in STRIPS {
             let mut gesture = DragGesture::new(strip);
             gesture.press(5.0, 0.5);
-            let _ = gesture.moved(2.0);
+            let _ = gesture.moved(2.0, 0.5);
             assert_eq!(gesture.release(), Some(drag_ended), "{strip:?}");
         }
     }
@@ -379,7 +405,7 @@ mod tests {
         for ((strip, ..), tap) in STRIPS.into_iter().zip(taps) {
             let mut gesture = DragGesture::new(strip);
             gesture.press(5.0, 0.5);
-            let _ = gesture.moved(2.0);
+            let _ = gesture.moved(2.0, 0.5);
             gesture.press(3.2, 1.7);
             assert_eq!(gesture.release(), Some(tap), "{strip:?}");
         }
@@ -389,7 +415,7 @@ mod tests {
     fn move_and_release_without_a_press_do_nothing() {
         for (strip, ..) in STRIPS {
             let mut gesture = DragGesture::new(strip);
-            assert_eq!(gesture.moved(3.0), None, "{strip:?}");
+            assert_eq!(gesture.moved(3.0, 0.5), None, "{strip:?}");
             assert_eq!(gesture.release(), None, "{strip:?}");
         }
     }
@@ -400,7 +426,7 @@ mod tests {
             let mut gesture = DragGesture::new(strip);
             gesture.press(1.0, 0.5);
             let _ = gesture.release();
-            assert_eq!(gesture.moved(4.0), None, "{strip:?}");
+            assert_eq!(gesture.moved(4.0, 0.5), None, "{strip:?}");
             assert_eq!(gesture.release(), None, "{strip:?}");
         }
     }
