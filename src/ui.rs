@@ -36,6 +36,12 @@ pub fn font_collection(system_fonts: bool) -> Collection {
     collection
 }
 
+/// Makes Slint draw with `font_collection`, the system's fonts last. Must run before any Slint
+/// window or platform exists.
+pub fn install_fonts() -> Result<(), slint::PlatformError> {
+    slint::fontique_012::set_shared_collection(font_collection(true))
+}
+
 impl From<Row> for RowData {
     fn from(row: Row) -> Self {
         Self {
@@ -101,6 +107,36 @@ mod tests {
                 .collect();
             assert_eq!(names, ["Inter", "Noto Sans JP"], "{generic:?}");
         }
+    }
+
+    struct WindowlessPlatform;
+
+    impl slint::platform::Platform for WindowlessPlatform {
+        fn create_window_adapter(
+            &self,
+        ) -> Result<std::rc::Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
+            Err(slint::PlatformError::NoPlatform)
+        }
+    }
+
+    // Slint keeps its context per thread, so each case runs on a fresh one.
+    fn on_fresh_thread<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::spawn(run).join().unwrap()
+    }
+
+    #[test]
+    fn install_fonts_succeeds_before_slint_starts() {
+        assert!(on_fresh_thread(|| install_fonts().is_ok()));
+    }
+
+    #[test]
+    fn install_fonts_fails_once_slint_has_started() {
+        let installed = on_fresh_thread(|| {
+            slint::platform::set_platform(Box::new(WindowlessPlatform)).unwrap();
+            install_fonts().is_ok()
+        });
+
+        assert!(!installed);
     }
 
     #[test]
