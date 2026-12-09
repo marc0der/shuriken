@@ -8,7 +8,7 @@ use crate::shows::{self, EpisodeAt, Shows};
 
 pub mod browse;
 
-use browse::Browse;
+use browse::{Browse, Layout};
 
 /// A second tap on the video within this time of the first is a double tap.
 const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(300);
@@ -102,6 +102,8 @@ pub struct App {
     shows: Option<Shows>,
     /// The browse screen's focus, kept through playback so that it returns to the played card.
     browse: Browse,
+    /// What the browse screen shows at once, kept through every scan.
+    layout: Layout,
     /// `None` in `Screen::Browse`.
     playback: Option<Playback>,
     /// Why the last playback failed, shown on the browse screen until the next playback starts.
@@ -116,6 +118,7 @@ impl App {
             videos: None,
             shows: None,
             browse: Browse::default(),
+            layout: Layout::default(),
             playback: None,
             error: None,
         }

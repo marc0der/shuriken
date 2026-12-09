@@ -12,7 +12,25 @@ pub enum Zone {
     Grid,
 }
 
-/// Which zone has the focus, and the series, season and card it selected.
+/// How many series tiles, card columns and fully visible card rows the browse screen shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Layout {
+    pub tiles: usize,
+    pub columns: usize,
+    pub rows: usize,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self {
+            tiles: 1,
+            columns: 1,
+            rows: 1,
+        }
+    }
+}
+
+/// Which zone has the focus, the series, season and card it selected, and how far each scrolled.
 #[derive(Debug, Default)]
 pub(super) struct Browse {
     /// `None` while scanning and for an empty library.
@@ -21,6 +39,10 @@ pub(super) struct Browse {
     season: usize,
     /// The card last focused in the selected season, if any.
     card: Option<usize>,
+    /// The series shown on the series row's first tile.
+    first_tile: usize,
+    /// The card row shown at the grid's top.
+    first_row: usize,
 }
 
 impl Browse {
@@ -32,11 +54,12 @@ impl Browse {
         }
     }
 
-    /// Selects `series` with its first season, and no card focused yet.
+    /// Selects `series` with its first season, no card focused yet and its grid at the top.
     fn select_series(&mut self, series: usize) {
         self.series = series;
         self.season = 0;
         self.card = None;
+        self.first_row = 0;
     }
 
     /// Focuses the card last focused in the selected season, or its first card.
@@ -70,7 +93,34 @@ impl App {
         self.browse.card
     }
 
+    /// The series shown on the series row's first tile.
+    #[must_use]
+    pub fn first_tile(&self) -> usize {
+        self.browse.first_tile
+    }
+
+    /// The card row shown at the grid's top.
+    #[must_use]
+    pub fn first_row(&self) -> usize {
+        self.browse.first_row
+    }
+
+    /// Takes the counts the browse screen shows, each at least 1, and keeps the focus in view.
+    pub fn set_layout(&mut self, layout: Layout) {
+        self.layout = Layout {
+            tiles: layout.tiles.max(1),
+            columns: layout.columns.max(1),
+            rows: layout.rows.max(1),
+        };
+        self.scroll_focus_into_view();
+    }
+
     pub(super) fn handle_browse(&mut self, action: Action) -> Vec<Command> {
+        let action = match action {
+            Action::MoveUp => Action::Up,
+            Action::MoveDown => Action::Down,
+            other => other,
+        };
         match (self.browse.zone, action) {
             (Some(Zone::Series), Action::Left) => {
                 if let Some(previous) = self.browse.series.checked_sub(1) {
@@ -90,10 +140,52 @@ impl App {
                     self.browse.enter_grid();
                 }
             }
+            (Some(Zone::Grid), Action::Left | Action::Right | Action::Up | Action::Down) => {
+                self.move_in_grid(action);
+            }
             (Some(Zone::Grid), Action::Confirm) => return self.play_focused_card(),
             _ => {}
         }
+        self.scroll_focus_into_view();
         Vec::new()
+    }
+
+    /// Moves the focused card one step, stopping at the ends of its row and column.
+    fn move_in_grid(&mut self, action: Action) {
+        let Some(card) = self.browse.card else {
+            return;
+        };
+        let Some(last) = self.selected_episodes().len().checked_sub(1) else {
+            return;
+        };
+        let columns = self.layout.columns;
+        let column = card % columns;
+        self.browse.card = Some(match action {
+            Action::Left if column > 0 => card - 1,
+            Action::Right if column + 1 < columns && card < last => card + 1,
+            Action::Up if card >= columns => card - columns,
+            Action::Down if card / columns < last / columns => (card + columns).min(last),
+            _ => card,
+        });
+    }
+
+    /// Scrolls the series row to the selected tile and the grid to the focused card.
+    fn scroll_focus_into_view(&mut self) {
+        if self.browse.zone.is_none() {
+            return;
+        }
+        let Layout {
+            tiles,
+            columns,
+            rows,
+        } = self.layout;
+        let browse = &self.browse;
+        let first_tile = scrolled_to(browse.first_tile, browse.series, tiles, self.series_count());
+        let card_row = browse.card.map_or(browse.first_row, |card| card / columns);
+        let card_rows = self.selected_episodes().len().div_ceil(columns);
+        let first_row = scrolled_to(browse.first_row, card_row, rows, card_rows);
+        self.browse.first_tile = first_tile;
+        self.browse.first_row = first_row;
     }
 
     /// Moves the focus from the played card to the next one, or keeps it on the season's last.
@@ -104,6 +196,7 @@ impl App {
         if let Some(card) = self.browse.card {
             self.browse.card = Some((card + 1).min(last));
         }
+        self.scroll_focus_into_view();
     }
 
     fn play_focused_card(&mut self) -> Vec<Command> {
@@ -136,6 +229,14 @@ impl App {
     }
 }
 
+/// The first of `count` items to show, `visible` at a time, so that item `focus` shows in full
+/// and the last page is full.
+fn scrolled_to(first: usize, focus: usize, visible: usize, count: usize) -> usize {
+    first
+        .clamp((focus + 1).saturating_sub(visible), focus)
+        .min(count.saturating_sub(visible))
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
@@ -164,6 +265,35 @@ mod tests {
             "/media/B/Season 2/B - 01.mkv",
             "/media/C/C - 01.mkv",
         ])
+    }
+
+    /// One series, `S`, with one season of `episodes` episodes, its grid focused on card 0.
+    fn grid(episodes: usize, columns: usize, rows: usize) -> App {
+        let paths: Vec<String> = (1..=episodes)
+            .map(|number| format!("/media/S/S - {number:02}.mkv"))
+            .collect();
+        let mut app = scanned(&paths.iter().map(String::as_str).collect::<Vec<_>>());
+        app.set_layout(Layout {
+            tiles: 1,
+            columns,
+            rows,
+        });
+        handle_all(&mut app, &[Action::Down]);
+        app
+    }
+
+    /// `count` series of one episode each, `tiles` tiles across, focused on the first tile.
+    fn series_row(count: usize, tiles: usize) -> App {
+        let paths: Vec<String> = (0..count)
+            .map(|series| format!("/media/S{series:02}.mkv"))
+            .collect();
+        let mut app = scanned(&paths.iter().map(String::as_str).collect::<Vec<_>>());
+        app.set_layout(Layout {
+            tiles,
+            columns: 1,
+            rows: 1,
+        });
+        app
     }
 
     fn handle_all(app: &mut App, actions: &[Action]) {
@@ -327,14 +457,287 @@ mod tests {
     #[test]
     fn moves_without_a_zone_have_no_effect() {
         for mut app in [App::new(Path::new("/media")), scanned(&[])] {
+            app.set_layout(Layout {
+                tiles: 3,
+                columns: 2,
+                rows: 2,
+            });
             handle_all(
                 &mut app,
-                &[Action::Left, Action::Right, Action::Down, Action::Confirm],
+                &[
+                    Action::Left,
+                    Action::Right,
+                    Action::Up,
+                    Action::Down,
+                    Action::MoveUp,
+                    Action::MoveDown,
+                    Action::Confirm,
+                ],
             );
 
             assert_eq!(app.zone(), None);
             assert_eq!(app.card(), None);
+            assert_eq!(app.first_tile(), 0);
+            assert_eq!(app.first_row(), 0);
             assert_eq!(app.screen(), Screen::Browse);
         }
+    }
+
+    #[test]
+    fn right_in_the_grid_moves_one_card_and_stops_at_the_end_of_its_row() {
+        let mut app = grid(9, 3, 3);
+
+        handle_all(&mut app, &[Action::Right]);
+        assert_eq!(app.card(), Some(1));
+
+        handle_all(&mut app, &[Action::Right, Action::Right]);
+        assert_eq!(app.card(), Some(2));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+    }
+
+    #[test]
+    fn left_in_the_grid_moves_one_card_and_stops_at_the_start_of_its_row() {
+        let mut app = grid(9, 3, 3);
+        app.browse.card = Some(5);
+
+        handle_all(&mut app, &[Action::Left]);
+        assert_eq!(app.card(), Some(4));
+
+        handle_all(&mut app, &[Action::Left, Action::Left]);
+        assert_eq!(app.card(), Some(3));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+    }
+
+    #[test]
+    fn right_on_the_last_card_of_a_shorter_row_has_no_effect() {
+        let mut app = grid(7, 3, 3);
+        app.browse.card = Some(6);
+
+        handle_all(&mut app, &[Action::Right]);
+
+        assert_eq!(app.card(), Some(6));
+    }
+
+    #[test]
+    fn down_in_the_grid_moves_one_row_in_the_same_column() {
+        let mut app = grid(9, 3, 3);
+        app.browse.card = Some(1);
+
+        handle_all(&mut app, &[Action::Down]);
+        assert_eq!(app.card(), Some(4));
+
+        handle_all(&mut app, &[Action::Down]);
+        assert_eq!(app.card(), Some(7));
+    }
+
+    #[test]
+    fn up_in_the_grid_moves_one_row_in_the_same_column() {
+        let mut app = grid(9, 3, 3);
+        app.browse.card = Some(8);
+
+        handle_all(&mut app, &[Action::Up]);
+        assert_eq!(app.card(), Some(5));
+
+        handle_all(&mut app, &[Action::Up]);
+        assert_eq!(app.card(), Some(2));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+    }
+
+    #[test]
+    fn down_on_the_last_row_has_no_effect() {
+        let mut app = grid(9, 3, 3);
+        app.browse.card = Some(7);
+
+        handle_all(&mut app, &[Action::Down]);
+
+        assert_eq!(app.card(), Some(7));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+    }
+
+    #[test]
+    fn down_to_a_shorter_row_takes_its_last_card() {
+        let mut app = grid(7, 3, 3);
+        app.browse.card = Some(5);
+
+        handle_all(&mut app, &[Action::Down]);
+        assert_eq!(app.card(), Some(6));
+
+        handle_all(&mut app, &[Action::Up]);
+        assert_eq!(app.card(), Some(3));
+    }
+
+    #[test]
+    fn stick_moves_act_as_up_and_down_on_the_browse_screen() {
+        let mut app = grid(9, 3, 3);
+
+        handle_all(&mut app, &[Action::MoveDown, Action::MoveDown]);
+        assert_eq!(app.card(), Some(6));
+
+        handle_all(&mut app, &[Action::MoveUp]);
+        assert_eq!(app.card(), Some(3));
+    }
+
+    #[test]
+    fn stick_down_in_the_series_row_enters_the_grid() {
+        let mut app = library();
+
+        handle_all(&mut app, &[Action::MoveDown]);
+
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.card(), Some(0));
+    }
+
+    #[test]
+    fn down_past_the_last_visible_row_scrolls_the_grid() {
+        let mut app = grid(12, 2, 2);
+
+        handle_all(&mut app, &[Action::Down]);
+        assert_eq!(app.first_row(), 0);
+
+        handle_all(&mut app, &[Action::Down]);
+        assert_eq!(app.card(), Some(4));
+        assert_eq!(app.first_row(), 1);
+
+        handle_all(&mut app, &[Action::Down, Action::Down]);
+        assert_eq!(app.card(), Some(8));
+        assert_eq!(app.first_row(), 3);
+    }
+
+    #[test]
+    fn up_above_the_first_visible_row_scrolls_the_grid_back() {
+        let mut app = grid(12, 2, 2);
+        handle_all(&mut app, &[Action::Down, Action::Down, Action::Down]);
+        assert_eq!(app.first_row(), 2);
+
+        handle_all(&mut app, &[Action::Up]);
+        assert_eq!(app.first_row(), 2);
+
+        handle_all(&mut app, &[Action::Up]);
+        assert_eq!(app.card(), Some(2));
+        assert_eq!(app.first_row(), 1);
+    }
+
+    #[test]
+    fn right_past_the_last_visible_tile_scrolls_the_series_row() {
+        let mut app = series_row(6, 3);
+
+        handle_all(&mut app, &[Action::Right, Action::Right]);
+        assert_eq!(app.first_tile(), 0);
+
+        handle_all(&mut app, &[Action::Right]);
+        assert_eq!(app.selected_series(), Some(3));
+        assert_eq!(app.first_tile(), 1);
+    }
+
+    #[test]
+    fn left_before_the_first_visible_tile_scrolls_the_series_row_back() {
+        let mut app = series_row(6, 3);
+        handle_all(&mut app, &[Action::Right; 5]);
+        assert_eq!(app.first_tile(), 3);
+
+        handle_all(&mut app, &[Action::Left, Action::Left]);
+        assert_eq!(app.first_tile(), 3);
+
+        handle_all(&mut app, &[Action::Left]);
+        assert_eq!(app.selected_series(), Some(2));
+        assert_eq!(app.first_tile(), 2);
+    }
+
+    #[test]
+    fn a_new_series_shows_its_grid_from_the_top() {
+        let mut app = library();
+        app.browse.first_row = 1;
+
+        handle_all(&mut app, &[Action::Right]);
+
+        assert_eq!(app.first_row(), 0);
+    }
+
+    #[test]
+    fn end_of_an_episode_scrolls_the_next_card_into_view() {
+        let mut app = grid(6, 2, 1);
+        app.browse.card = Some(1);
+        let _ = app.handle(Action::Confirm);
+
+        let _ = app.playback_ended();
+
+        assert_eq!(app.card(), Some(2));
+        assert_eq!(app.first_row(), 1);
+    }
+
+    #[test]
+    fn set_layout_keeps_the_focused_card_visible() {
+        let mut app = grid(12, 2, 4);
+        handle_all(&mut app, &[Action::Down; 3]);
+        assert_eq!((app.card(), app.first_row()), (Some(6), 0));
+
+        app.set_layout(Layout {
+            tiles: 1,
+            columns: 2,
+            rows: 2,
+        });
+        assert_eq!(app.first_row(), 2);
+
+        app.set_layout(Layout {
+            tiles: 1,
+            columns: 4,
+            rows: 1,
+        });
+        assert_eq!(app.card(), Some(6));
+        assert_eq!(app.first_row(), 1);
+    }
+
+    #[test]
+    fn set_layout_keeps_the_last_page_full() {
+        let mut app = grid(12, 2, 2);
+        handle_all(&mut app, &[Action::Down; 5]);
+        assert_eq!((app.card(), app.first_row()), (Some(10), 4));
+
+        app.set_layout(Layout {
+            tiles: 1,
+            columns: 2,
+            rows: 4,
+        });
+
+        assert_eq!(app.first_row(), 2);
+    }
+
+    #[test]
+    fn set_layout_keeps_the_selected_tile_visible() {
+        let mut app = series_row(8, 4);
+        handle_all(&mut app, &[Action::Right; 6]);
+        assert_eq!(app.first_tile(), 3);
+
+        app.set_layout(Layout {
+            tiles: 2,
+            columns: 1,
+            rows: 1,
+        });
+        assert_eq!(app.first_tile(), 5);
+
+        app.set_layout(Layout {
+            tiles: 6,
+            columns: 1,
+            rows: 1,
+        });
+        assert_eq!(app.selected_series(), Some(6));
+        assert_eq!(app.first_tile(), 2);
+    }
+
+    #[test]
+    fn set_layout_keeps_each_count_at_least_one() {
+        let mut app = grid(3, 2, 2);
+        app.set_layout(Layout {
+            tiles: 0,
+            columns: 0,
+            rows: 0,
+        });
+
+        handle_all(&mut app, &[Action::Down]);
+        assert_eq!(app.card(), Some(1));
+        assert_eq!(app.first_row(), 1);
+
+        handle_all(&mut app, &[Action::Right]);
+        assert_eq!(app.card(), Some(1));
     }
 }
