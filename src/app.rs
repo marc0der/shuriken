@@ -113,6 +113,8 @@ struct Playback {
 #[derive(Debug)]
 pub struct App {
     folder: PathBuf,
+    /// The user's home folder, shown as `~` at the start of `folder`.
+    home: Option<PathBuf>,
     /// `None` until the background scan hands over its result.
     videos: Option<Vec<Video>>,
     /// The same videos grouped into series; `None` until the scan finishes.
@@ -129,9 +131,10 @@ pub struct App {
 
 impl App {
     #[must_use]
-    pub fn new(folder: &Path) -> Self {
+    pub fn new(folder: &Path, home: Option<&Path>) -> Self {
         Self {
             folder: folder.to_path_buf(),
+            home: home.map(Path::to_path_buf),
             videos: None,
             shows: None,
             browse: Browse::default(),
@@ -298,11 +301,35 @@ impl App {
     #[must_use]
     pub fn message(&self) -> Option<String> {
         match &self.videos {
-            None => Some(format!("Scanning {}…", self.folder.display())),
+            None => Some(format!("Scanning {}…", self.folder_label())),
             Some(videos) if videos.is_empty() => {
-                Some(format!("No videos were found in {}", self.folder.display()))
+                Some(format!("No videos were found in {}", self.folder_label()))
             }
             Some(_) => None,
+        }
+    }
+
+    /// The media folder, then its series count once a scan has finished.
+    #[must_use]
+    pub fn header(&self) -> String {
+        let folder = self.folder_label();
+        match &self.shows {
+            None => folder,
+            Some(shows) => format!("{folder} · {} series", shows.series.len()),
+        }
+    }
+
+    /// The media folder with a leading home folder written as `~`.
+    fn folder_label(&self) -> String {
+        let below_home = self
+            .home
+            .as_deref()
+            .filter(|home| home.is_absolute() && home.parent().is_some())
+            .and_then(|home| self.folder.strip_prefix(home).ok());
+        match below_home {
+            Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+            Some(rest) => format!("~/{}", rest.display()),
+            None => self.folder.display().to_string(),
         }
     }
 }
@@ -318,7 +345,7 @@ mod tests {
 
     /// One series, `Show`, with one season of `episodes` episodes, focused on its tile.
     fn browsing(episodes: usize) -> App {
-        let mut app = App::new(Path::new("/media"));
+        let mut app = App::new(Path::new("/media"), None);
         app.finish_scan(
             (1..=episodes)
                 .map(|number| video(&format!("Show/Show - {number:02}.mkv")))
@@ -353,7 +380,7 @@ mod tests {
 
     #[test]
     fn confirm_without_a_zone_does_not_play() {
-        let mut scanning = App::new(Path::new("/media"));
+        let mut scanning = App::new(Path::new("/media"), None);
         let mut empty = browsing(0);
 
         for app in [&mut scanning, &mut empty] {
@@ -444,7 +471,7 @@ mod tests {
 
     #[test]
     fn back_while_playing_keeps_the_played_series_and_season_selected() {
-        let mut app = App::new(Path::new("/media"));
+        let mut app = App::new(Path::new("/media"), None);
         app.finish_scan(vec![video("A.mkv"), video("B/B - 01.mkv")]);
         let _ = app.handle(Action::Right);
         let _ = app.handle(Action::Down);
@@ -732,7 +759,7 @@ mod tests {
 
     #[test]
     fn scanning_shows_message_without_focus() {
-        let app = App::new(Path::new("/media"));
+        let app = App::new(Path::new("/media"), None);
 
         assert_eq!(app.message().as_deref(), Some("Scanning /media…"));
         assert_eq!(app.zone(), None);
@@ -741,7 +768,7 @@ mod tests {
 
     #[test]
     fn finished_scan_shows_no_message() {
-        let mut app = App::new(Path::new("/media"));
+        let mut app = App::new(Path::new("/media"), None);
 
         app.finish_scan(vec![video("A.mkv"), video("B.mkv")]);
 
@@ -750,7 +777,7 @@ mod tests {
 
     #[test]
     fn empty_scan_shows_no_videos_message() {
-        let mut app = App::new(Path::new("/media"));
+        let mut app = App::new(Path::new("/media"), None);
 
         app.finish_scan(Vec::new());
 
@@ -761,16 +788,92 @@ mod tests {
         assert_eq!(app.zone(), None);
     }
 
+    fn in_home(folder: &str, home: &str) -> App {
+        App::new(Path::new(folder), Some(Path::new(home)))
+    }
+
+    #[test]
+    fn header_shows_home_as_tilde_and_the_series_count() {
+        let mut app = in_home("/home/me/Videos", "/home/me");
+        app.finish_scan(vec![
+            Video::new(
+                Path::new("/home/me/Videos"),
+                PathBuf::from("/home/me/Videos/A.mkv"),
+                0,
+            ),
+            Video::new(
+                Path::new("/home/me/Videos"),
+                PathBuf::from("/home/me/Videos/B/B - 01.mkv"),
+                0,
+            ),
+        ]);
+
+        assert_eq!(app.header(), "~/Videos · 2 series");
+    }
+
+    #[test]
+    fn header_shows_only_the_folder_while_scanning() {
+        assert_eq!(in_home("/home/me/Videos", "/home/me").header(), "~/Videos");
+    }
+
+    #[test]
+    fn header_counts_no_series_after_an_empty_scan() {
+        let mut app = App::new(Path::new("/media"), None);
+
+        app.finish_scan(Vec::new());
+
+        assert_eq!(app.header(), "/media · 0 series");
+    }
+
+    #[test]
+    fn home_itself_shows_as_tilde() {
+        assert_eq!(in_home("/home/me", "/home/me").header(), "~");
+        assert_eq!(in_home("/home/me/", "/home/me").header(), "~");
+    }
+
+    #[test]
+    fn root_as_home_keeps_the_folder() {
+        assert_eq!(in_home("/media", "/").header(), "/media");
+    }
+
+    #[test]
+    fn a_relative_or_empty_home_keeps_the_folder() {
+        assert_eq!(in_home("/media", "").header(), "/media");
+        assert_eq!(in_home("me/media", "me").header(), "me/media");
+    }
+
+    #[test]
+    fn a_folder_outside_home_keeps_its_path() {
+        assert_eq!(
+            in_home("/home/mel/Videos", "/home/me").header(),
+            "/home/mel/Videos"
+        );
+        assert_eq!(in_home("/media", "/home/me").header(), "/media");
+    }
+
+    #[test]
+    fn messages_show_home_as_tilde() {
+        let mut app = in_home("/home/me/Videos", "/home/me");
+        assert_eq!(app.message().as_deref(), Some("Scanning ~/Videos…"));
+
+        app.finish_scan(Vec::new());
+
+        assert_eq!(
+            app.message().as_deref(),
+            Some("No videos were found in ~/Videos"),
+        );
+    }
+
     #[test]
     fn scanning_has_no_shows() {
-        let app = App::new(Path::new("/media"));
+        let app = App::new(Path::new("/media"), None);
 
         assert_eq!(app.shows(), None);
     }
 
     #[test]
     fn empty_scan_has_no_series() {
-        let mut app = App::new(Path::new("/media"));
+        let mut app = App::new(Path::new("/media"), None);
 
         app.finish_scan(Vec::new());
 
@@ -786,7 +889,7 @@ mod tests {
 
     #[test]
     fn finished_scan_groups_the_videos() {
-        let mut app = App::new(Path::new("/media"));
+        let mut app = App::new(Path::new("/media"), None);
 
         app.finish_scan(vec![
             sized_video("/media/Gantz/Season 2/Gantz - 01.mkv", 1536),
@@ -848,7 +951,7 @@ mod tests {
     #[test]
     fn playing_episode_locates_the_played_video() {
         let paths = ["/media/Show/b.mkv", "/media/Movie.mkv", "/media/Show/a.mkv"];
-        let mut app = App::new(Path::new("/media"));
+        let mut app = App::new(Path::new("/media"), None);
         app.finish_scan(paths.iter().map(|path| sized_video(path, 0)).collect());
         let _ = app.handle(Action::Right);
         let _ = app.handle(Action::Down);
