@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { HintBar, HintData } from "hints.slint";
 
 export struct TileData {
     name: string,
@@ -15,11 +16,15 @@ export component BrowseScreen inherits Rectangle {
     in property <[TileData]> tiles;
     in property <string> selected-name;
     in property <string> selected-meta;
+    in property <[HintData]> hints;
+    in property <string> position;
+    in property <string> error-text;
 
     property <length> content-width: root.width - 2 * Theme.page-x;
     property <length> tile-width: (root.content-width - (Theme.tiles-per-row - 1) * Theme.tile-gap) / Theme.tiles-per-row;
     property <length> tile-height: root.tile-width * Theme.tile-aspect;
     property <length> tiles-y: header.y + header.height + Theme.section-gap;
+    property <length> hint-bar-y: root.height - Theme.page-y - Theme.glyph-size;
 
     header := HorizontalLayout {
         x: Theme.page-x;
@@ -130,6 +135,49 @@ export component BrowseScreen inherits Rectangle {
             font-size: Theme.body-size;
             font-weight: Theme.body-weight;
             overflow: elide;
+        }
+    }
+
+    if root.message == "" && root.error-text != "": Rectangle {
+        x: Theme.page-x;
+        y: root.hint-bar-y - self.height;
+        width: root.content-width;
+        height: Theme.glyph-size;
+        background: Theme.error;
+
+        Text {
+            x: Theme.glyph-padding-x;
+            width: parent.width - 2 * Theme.glyph-padding-x;
+            height: parent.height;
+            text: root.error-text;
+            color: Theme.text;
+            font-size: Theme.caption-size;
+            font-weight: Theme.caption-weight;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    if root.message == "": HorizontalLayout {
+        x: Theme.page-x;
+        y: root.hint-bar-y;
+        width: root.content-width;
+        height: Theme.glyph-size;
+        spacing: Theme.hint-gap;
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.position;
+            color: Theme.text-secondary;
+            font-size: Theme.caption-size;
+            font-weight: Theme.caption-weight;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        HintBar {
+            horizontal-stretch: 0;
+            hints: root.hints;
         }
     }
 

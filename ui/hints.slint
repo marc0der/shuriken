@@ -1,0 +1,52 @@
+import { Theme } from "theme.slint";
+
+export struct HintData {
+    glyph: string,
+    label: string,
+}
+
+// A controller button: a circle for one letter, else a pill (rules/design.md, RULE-104).
+export component Glyph inherits Rectangle {
+    in property <string> text;
+
+    width: self.text.character-count == 1 ? Theme.glyph-size : max(Theme.glyph-size, label.preferred-width + 2 * Theme.glyph-padding-x);
+    height: Theme.glyph-size;
+    background: Theme.surface-raised;
+    border-radius: self.height / 2;
+
+    label := Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: Theme.text;
+        font-size: Theme.caption-size;
+        font-weight: Theme.caption-strong-weight;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// The hint bar's controls, each a glyph followed by its label.
+export component HintBar inherits HorizontalLayout {
+    in property <[HintData]> hints;
+
+    alignment: end;
+    spacing: Theme.hint-gap;
+    height: Theme.glyph-size;
+
+    for hint in root.hints: HorizontalLayout {
+        spacing: Theme.glyph-label-gap;
+
+        Glyph {
+            text: hint.glyph;
+        }
+
+        Text {
+            text: hint.label;
+            color: Theme.text-secondary;
+            font-size: Theme.caption-size;
+            font-weight: Theme.caption-weight;
+            vertical-alignment: center;
+        }
+    }
+}

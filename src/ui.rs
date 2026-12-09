@@ -6,7 +6,7 @@ use std::sync::Arc;
 use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, GenericFamily};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::app::browse::TileView;
+use crate::app::browse::{Hint, TileView};
 use crate::app::{App, Screen};
 
 slint::include_modules!();
@@ -54,8 +54,17 @@ impl From<TileView> for TileData {
     }
 }
 
-/// Writes the browse screen's header, message, tiles and selected series, the error banner
-/// text and the playback layer's visibility from `app` into `window`.
+impl From<Hint> for HintData {
+    fn from(hint: Hint) -> Self {
+        Self {
+            glyph: SharedString::from(hint.glyph),
+            label: SharedString::from(hint.label),
+        }
+    }
+}
+
+/// Writes the browse screen's header, message, tiles, selected series, hints, position and
+/// error banner text, and the playback layer's visibility, from `app` into `window`.
 pub fn sync(window: &AppWindow, app: &App) {
     window.set_header_text(SharedString::from(app.header()));
     window.set_message(SharedString::from(app.message().unwrap_or_default()));
@@ -63,6 +72,9 @@ pub fn sync(window: &AppWindow, app: &App) {
     window.set_tiles(ModelRc::new(VecModel::from(tiles)));
     window.set_selected_name(SharedString::from(app.selected_name()));
     window.set_selected_meta(SharedString::from(app.selected_meta()));
+    let hints: Vec<HintData> = app.hints().iter().copied().map(HintData::from).collect();
+    window.set_hints(ModelRc::new(VecModel::from(hints)));
+    window.set_position(SharedString::from(app.position().unwrap_or_default()));
     window.set_error_text(SharedString::from(app.error().unwrap_or_default()));
     window.set_playing(app.screen() == Screen::Playing);
     window.set_info_visible(app.info_visible());
@@ -75,7 +87,7 @@ mod tests {
 
     use super::*;
     use crate::app::Action;
-    use crate::app::browse::TileView;
+    use crate::app::browse::{Hint, TileView};
     use crate::input::map_key;
     use crate::shows;
 
@@ -174,6 +186,17 @@ mod tests {
         assert_eq!(tile.meta, "2 seasons");
         assert_eq!(tile.tint, 5);
         assert!(tile.focused);
+    }
+
+    #[test]
+    fn hint_data_keeps_glyph_and_label() {
+        let hint = HintData::from(Hint {
+            glyph: "LB RB",
+            label: "Page",
+        });
+
+        assert_eq!(hint.glyph, "LB RB");
+        assert_eq!(hint.label, "Page");
     }
 
     #[test]
