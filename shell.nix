@@ -29,9 +29,13 @@ pkgs.mkShell {
 
   packages = with pkgs; [
     rustup # reads rust-toolchain.toml
-    gamescope # nested Gaming Mode tests
+    gamescope # nested Gaming Mode tests, and gamescopectl for Layer B screenshots
     libva-utils # vainfo: check the hardware decoder
+    xdotool # Layer B key presses
+    xrdb # Layer B sets Xft.dpi to each profile's scale
+    mesa # lavapipe: Layer B's software Vulkan driver
   ];
 
   LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtimeLibs;
+  SHURIKEN_LAVAPIPE_ICD = "${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.x86_64.json";
 }
