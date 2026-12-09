@@ -64,6 +64,31 @@ component Pill inherits Rectangle {
     }
 }
 
+// Never drawn: span-width is the width of the pills up to and including last, with their gaps.
+component PillSpan {
+    in property <[PillData]> pills;
+    in property <int> last;
+    in property <length> line-width;
+    out property <length> span-width: line.preferred-width;
+
+    line := HorizontalLayout {
+        visible: false;
+        x: 0px;
+        y: 0px;
+        width: self.preferred-width;
+        height: Theme.pill-height;
+
+        for pill[index] in root.pills: Rectangle {
+            width: index < root.last ? measured.natural-width + Theme.pill-gap : index == root.last ? measured.natural-width : 0px;
+
+            measured := Pill {
+                pill: pill;
+                line-width: root.line-width;
+            }
+        }
+    }
+}
+
 // The browse screen of specs/004-browse-screen.md.
 export component BrowseScreen inherits Rectangle {
     in property <string> header-text;
@@ -78,6 +103,8 @@ export component BrowseScreen inherits Rectangle {
     in property <[HintData]> hints;
     in property <string> position;
     in property <string> error-text;
+    // The grid has focus: the page scrolls the series row off screen and moves the pills beside the name.
+    in property <bool> grid-focused;
 
     property <length> content-width: root.width - 2 * Theme.page-x;
     property <length> tile-width: (root.content-width - (Theme.tiles-per-row - 1) * Theme.tile-gap) / Theme.tiles-per-row;
@@ -87,15 +114,29 @@ export component BrowseScreen inherits Rectangle {
     property <length> banner-height: root.error-text != "" ? Theme.glyph-size : 0px;
     // Card rows end at or above this: the error banner's top, or the hint bar's.
     property <length> grid-bottom: root.hint-bar-y - root.banner-height;
-    property <length> below-selected-y: selected.y + selected.preferred-height + Theme.tile-gap;
-    property <length> grid-y: root.pills.length > 0 ? root.below-selected-y + Theme.pill-height + Theme.tile-gap : root.below-selected-y;
-    property <length> card-width: (root.content-width - (Theme.episode-columns - 1) * Theme.tile-gap) / Theme.episode-columns;
+    // How far the page scrolls up while the grid has focus: the series row and the gap below it.
+    property <length> scroll-height: root.tile-height + Theme.section-gap;
+    property <length> page-scroll: root.grid-focused ? root.scroll-height : 0px;
+    property <length> below-selected: selected.preferred-height + Theme.tile-gap;
     // The grid's top in the layout used while the grid has focus: the name and meta under the header.
-    property <length> focused-grid-y: header.y + header.height + Theme.section-gap + selected.preferred-height + Theme.tile-gap;
+    property <length> focused-grid-y: root.tiles-y + root.below-selected;
+    property <length> series-grid-y: root.focused-grid-y + root.scroll-height + (root.pills.length > 0 ? Theme.pill-height + Theme.tile-gap : 0px);
+    property <length> grid-y: root.grid-focused ? root.focused-grid-y : root.series-grid-y;
+    property <length> card-width: (root.content-width - (Theme.episode-columns - 1) * Theme.tile-gap) / Theme.episode-columns;
     // The full card rows that fit above the error banner and the hint bar while the grid has focus.
     out property <int> grid-rows: max(0, floor((root.grid-bottom - root.focused-grid-y + Theme.tile-gap) / (Theme.card-height + Theme.tile-gap)));
+    // Beside the name, the pills take what the name leaves, but at least room for three pills.
+    property <length> pills-beside-name-width: min(root.content-width, pill-line.preferred-width, max(first-three-pills.span-width, root.content-width - Theme.tile-gap - name.preferred-width));
+    property <length> pill-window-width: root.grid-focused ? root.pills-beside-name-width : root.content-width;
+    // The width the name gives up to the pills on its line.
+    property <length> name-room-for-pills: root.grid-focused && root.pills.length > 0 ? root.pills-beside-name-width + Theme.tile-gap : 0px;
     // Scrolls the pill line left just far enough to show the selected pill's right edge.
-    property <length> pill-offset: max(0px, selected-pill-end.preferred-width - root.content-width);
+    property <length> pill-offset: max(0px, selected-pill-end.span-width - root.pill-window-width);
+
+    animate page-scroll, grid-y {
+        duration: Theme.focus-duration;
+        easing: ease-out;
+    }
 
     header := HorizontalLayout {
         x: Theme.page-x;
@@ -139,49 +180,58 @@ export component BrowseScreen inherits Rectangle {
         }
     }
 
-    for tile[index] in root.message == "" ? root.tiles : []: Rectangle {
-        x: Theme.page-x + index * (root.tile-width + Theme.tile-gap);
-        y: root.tiles-y;
-        z: tile.focused ? 1 : 0;
-        width: root.tile-width;
-        height: root.tile-height;
-        background: Theme.series-tints[tile.tint];
-        border-radius: Theme.tile-radius;
-        border-width: tile.focused ? Theme.focus-ring : 0px;
-        border-color: Theme.focus-fill;
-        transform-scale: tile.focused ? Theme.focus-scale : 1.0;
-        // Offset 0px too when unfocused, so no hard shadow peeks out below the tile.
-        drop-shadow-blur: tile.focused ? Theme.focus-shadow-blur : 0px;
-        drop-shadow-offset-y: tile.focused ? Theme.focus-shadow-y : 0px;
-        drop-shadow-color: Theme.shadow;
-        animate transform-scale, drop-shadow-blur, drop-shadow-offset-y {
-            duration: Theme.focus-duration;
-            easing: ease-out;
-        }
+    // Clips the series row at the header's bottom as the page scrolls it off screen.
+    Rectangle {
+        x: 0px;
+        y: header.y + header.height;
+        width: root.width;
+        height: root.height - self.y;
+        clip: true;
 
-        VerticalLayout {
-            alignment: end;
-            padding-left: Theme.card-padding-x;
-            padding-right: Theme.card-padding-x;
-            padding-top: Theme.card-padding-y;
-            padding-bottom: Theme.card-padding-y;
-
-            Text {
-                text: tile.name;
-                color: Theme.text;
-                font-size: Theme.headline-size;
-                font-weight: Theme.headline-weight;
-                wrap: word-wrap;
-                max-lines: 3;
-                overflow: elide;
+        for tile[index] in root.message == "" ? root.tiles : []: Rectangle {
+            x: Theme.page-x + index * (root.tile-width + Theme.tile-gap);
+            y: root.tiles-y - parent.y - root.page-scroll;
+            z: tile.focused ? 1 : 0;
+            width: root.tile-width;
+            height: root.tile-height;
+            background: Theme.series-tints[tile.tint];
+            border-radius: Theme.tile-radius;
+            border-width: tile.focused ? Theme.focus-ring : 0px;
+            border-color: Theme.focus-fill;
+            transform-scale: tile.focused ? Theme.focus-scale : 1.0;
+            // Offset 0px too when unfocused, so no hard shadow peeks out below the tile.
+            drop-shadow-blur: tile.focused ? Theme.focus-shadow-blur : 0px;
+            drop-shadow-offset-y: tile.focused ? Theme.focus-shadow-y : 0px;
+            drop-shadow-color: Theme.shadow;
+            animate transform-scale, drop-shadow-blur, drop-shadow-offset-y {
+                duration: Theme.focus-duration;
+                easing: ease-out;
             }
 
-            Text {
-                text: tile.meta;
-                color: Theme.text-on-tile;
-                font-size: Theme.caption-size;
-                font-weight: Theme.caption-weight;
-                overflow: elide;
+            VerticalLayout {
+                alignment: end;
+                padding-left: Theme.card-padding-x;
+                padding-right: Theme.card-padding-x;
+                padding-top: Theme.card-padding-y;
+                padding-bottom: Theme.card-padding-y;
+
+                Text {
+                    text: tile.name;
+                    color: Theme.text;
+                    font-size: Theme.headline-size;
+                    font-weight: Theme.headline-weight;
+                    wrap: word-wrap;
+                    max-lines: 3;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: tile.meta;
+                    color: Theme.text-on-tile;
+                    font-size: Theme.caption-size;
+                    font-weight: Theme.caption-weight;
+                    overflow: elide;
+                }
             }
         }
     }
@@ -189,16 +239,20 @@ export component BrowseScreen inherits Rectangle {
     selected := VerticalLayout {
         visible: root.message == "";
         x: Theme.page-x;
-        y: root.tiles-y + root.tile-height + Theme.section-gap;
+        y: root.tiles-y + root.scroll-height - root.page-scroll;
         width: root.content-width;
 
-        Text {
-            text: root.selected-name;
-            color: Theme.text;
-            font-size: Theme.display-size;
-            font-weight: Theme.display-weight;
-            letter-spacing: Theme.display-tracking;
-            overflow: elide;
+        HorizontalLayout {
+            padding-right: root.name-room-for-pills;
+
+            name := Text {
+                text: root.selected-name;
+                color: Theme.text;
+                font-size: Theme.display-size;
+                font-weight: Theme.display-weight;
+                letter-spacing: Theme.display-tracking;
+                overflow: elide;
+            }
         }
 
         Text {
@@ -210,40 +264,48 @@ export component BrowseScreen inherits Rectangle {
         }
     }
 
-    // Never drawn: its preferred width is where the selected pill ends on the pill line.
-    selected-pill-end := HorizontalLayout {
-        visible: false;
-        x: 0px;
-        y: 0px;
-        width: self.preferred-width;
-        height: Theme.pill-height;
-
-        for pill[index] in root.pills: Rectangle {
-            width: index < root.selected-pill ? measured.natural-width + Theme.pill-gap : index == root.selected-pill ? measured.natural-width : 0px;
-
-            measured := Pill {
-                pill: pill;
-                line-width: root.content-width;
-            }
-        }
+    selected-pill-end := PillSpan {
+        pills: root.pills;
+        last: root.selected-pill;
+        line-width: root.content-width;
     }
 
-    HorizontalLayout {
+    first-three-pills := PillSpan {
+        pills: root.pills;
+        last: 2;
+        line-width: root.content-width;
+    }
+
+    // Below the meta, or right-aligned on the name's line while the grid has focus.
+    Rectangle {
         visible: root.message == "";
-        x: Theme.page-x - root.pill-offset;
-        y: root.below-selected-y;
+        x: root.grid-focused ? Theme.page-x + root.content-width - root.pill-window-width : Theme.page-x;
+        y: root.grid-focused ? root.tiles-y + (name.preferred-height - Theme.pill-height) / 2 : root.tiles-y + root.scroll-height + root.below-selected;
+        width: root.pill-window-width;
         height: Theme.pill-height;
-        alignment: start;
-        spacing: Theme.pill-gap;
-        animate x {
+        // Only while no pill has focus, so the clip never cuts a focused pill's scale or shadow.
+        clip: root.grid-focused;
+        animate x, y {
             duration: Theme.focus-duration;
             easing: ease-out;
         }
 
-        for pill in root.pills: Pill {
-            z: pill.focused ? 1 : 0;
-            pill: pill;
-            line-width: root.content-width;
+        pill-line := HorizontalLayout {
+            x: -root.pill-offset;
+            y: 0px;
+            width: self.preferred-width;
+            height: Theme.pill-height;
+            spacing: Theme.pill-gap;
+            animate x {
+                duration: Theme.focus-duration;
+                easing: ease-out;
+            }
+
+            for pill in root.pills: Pill {
+                z: pill.focused ? 1 : 0;
+                pill: pill;
+                line-width: root.content-width;
+            }
         }
     }
 
