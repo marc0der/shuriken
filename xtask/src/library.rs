@@ -109,6 +109,7 @@ fn is_below_root(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::os::unix::fs::MetadataExt;
 
     const MIN_SIZE: u64 = 100_000_000;
@@ -116,6 +117,152 @@ mod tests {
     const MIB: u64 = 1024 * 1024;
     /// `st_blocks` counts 512-byte units whatever the file system's block size.
     const STAT_BLOCK_BYTES: u64 = 512;
+
+    const MIN_SERIES: usize = 20;
+    const LONG_NAME_CHARS: usize = 200;
+    const LARGE_SEASON_FILES: usize = 50;
+
+    /// The listed paths below each top-level folder, keyed by that folder's name.
+    fn top_level_folders() -> BTreeMap<PathBuf, Vec<PathBuf>> {
+        let mut folders: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+        for entry in entries().unwrap() {
+            let mut components = entry.path.components();
+            let top = PathBuf::from(components.next().unwrap().as_os_str());
+            let below = components.as_path().to_owned();
+            if !below.as_os_str().is_empty() {
+                folders.entry(top).or_default().push(below);
+            }
+        }
+        folders
+    }
+
+    fn file_names() -> Vec<String> {
+        entries()
+            .unwrap()
+            .iter()
+            .map(|entry| {
+                entry
+                    .path
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect()
+    }
+
+    fn is_kana_or_kanji(character: char) -> bool {
+        matches!(character, '\u{3040}'..='\u{30FF}' | '\u{4E00}'..='\u{9FFF}')
+    }
+
+    fn is_accented_latin_letter(character: char) -> bool {
+        character.is_alphabetic() && matches!(character, '\u{00C0}'..='\u{024F}')
+    }
+
+    #[test]
+    fn at_least_20_top_level_folders_hold_2_or_more_files() {
+        let series: Vec<_> = top_level_folders()
+            .into_iter()
+            .filter(|(_, files)| files.len() >= 2)
+            .map(|(folder, _)| folder)
+            .collect();
+
+        assert!(series.len() >= MIN_SERIES, "{series:?}");
+    }
+
+    #[test]
+    fn a_top_level_folder_holds_2_or_more_season_folders() {
+        let has_seasons = top_level_folders().values().any(|files| {
+            let seasons: BTreeSet<_> = files
+                .iter()
+                .filter(|file| file.components().count() > 1)
+                .filter_map(|file| file.components().next())
+                .filter(|season| season.as_os_str().to_string_lossy().starts_with("Season "))
+                .collect();
+            seasons.len() >= 2
+        });
+
+        assert!(has_seasons);
+    }
+
+    #[test]
+    fn a_folder_holds_more_than_50_files() {
+        let mut files_per_folder: BTreeMap<PathBuf, usize> = BTreeMap::new();
+        for entry in entries().unwrap() {
+            let folder = entry.path.parent().unwrap().to_owned();
+            *files_per_folder.entry(folder).or_default() += 1;
+        }
+
+        let largest = files_per_folder.values().max().unwrap();
+        assert!(*largest > LARGE_SEASON_FILES, "{files_per_folder:?}");
+    }
+
+    #[test]
+    fn a_film_has_a_top_level_folder_with_one_file_and_no_folder() {
+        let films: Vec<_> = top_level_folders()
+            .into_iter()
+            .filter(|(_, files)| files.len() == 1 && files[0].components().count() == 1)
+            .collect();
+
+        assert!(!films.is_empty());
+    }
+
+    #[test]
+    fn files_lie_at_the_top_of_the_library() {
+        let loose = entries()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry.path.components().count() == 1)
+            .count();
+
+        assert!(loose >= 2, "{loose} loose files");
+    }
+
+    #[test]
+    fn a_name_has_200_or_more_characters() {
+        let longest = file_names()
+            .iter()
+            .map(|name| name.chars().count())
+            .max()
+            .unwrap();
+
+        assert!(longest >= LONG_NAME_CHARS, "the longest name has {longest}");
+    }
+
+    #[test]
+    fn a_name_has_no_spaces() {
+        assert!(file_names().iter().any(|name| !name.contains(' ')));
+    }
+
+    #[test]
+    fn a_name_has_kana_or_kanji() {
+        assert!(
+            file_names()
+                .iter()
+                .any(|name| name.chars().any(is_kana_or_kanji))
+        );
+    }
+
+    #[test]
+    fn a_name_has_an_accented_latin_letter() {
+        assert!(
+            file_names()
+                .iter()
+                .any(|name| name.chars().any(is_accented_latin_letter))
+        );
+    }
+
+    #[test]
+    fn the_character_classes_tell_scripts_apart() {
+        assert!(is_kana_or_kanji('ぼ'));
+        assert!(is_kana_or_kanji('ロ'));
+        assert!(is_kana_or_kanji('葬'));
+        assert!(!is_kana_or_kanji('！'));
+        assert!(!is_kana_or_kanji('e'));
+        assert!(is_accented_latin_letter('é'));
+        assert!(!is_accented_latin_letter('e'));
+        assert!(!is_accented_latin_letter('×'));
+    }
 
     fn generated() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
