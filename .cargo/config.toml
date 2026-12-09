@@ -1,2 +1,5 @@
 [alias]
 xtask = "run --package xtask --"
+
+[env]
+SLINT_EMIT_DEBUG_INFO = "1"
