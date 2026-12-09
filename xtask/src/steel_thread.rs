@@ -156,7 +156,7 @@ fn window_fields(report: &str) -> Option<BTreeMap<&str, &str>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use tempfile::TempDir;
     use xtask::profiles::{self, DEFAULT_PROFILE};
@@ -165,7 +165,7 @@ mod tests {
         profiles::profile("legion-go-2").unwrap()
     }
 
-    fn default_profile() -> &'static Profile {
+    pub(crate) fn default_profile() -> &'static Profile {
         profiles::profile(DEFAULT_PROFILE).unwrap()
     }
 
@@ -317,7 +317,7 @@ mod tests {
 
     /// An evidence folder with the four steel-thread screenshots, each filled with its value, and
     /// a session report at the default profile.
-    fn evidence(values: [u8; 4]) -> TempDir {
+    pub(crate) fn evidence(values: [u8; 4]) -> TempDir {
         let folder = TempDir::new().unwrap();
         let names = ["01-start", "02-move-down", "03-page-down", "04-move-up"];
         for (name, value) in names.iter().zip(values) {
