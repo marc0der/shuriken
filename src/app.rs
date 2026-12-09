@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::library::{Video, format_size};
+use crate::library::Video;
 use crate::shows::{self, EpisodeAt, Shows};
 
 pub mod browse;
@@ -81,19 +81,11 @@ pub enum Screen {
     Playing,
 }
 
-/// One list row as the UI shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Row {
-    pub name: String,
-    pub folder: String,
-    pub size: String,
-    pub focused: bool,
-}
-
 /// The state of the video being played, created fresh for every playback.
 #[derive(Debug)]
 struct Playback {
-    row: usize,
+    /// The index of the played video in the scanned videos.
+    video: usize,
     paused: bool,
     info_visible: bool,
     /// The time of a tap on the video that a second tap can still turn into a double tap.
@@ -108,15 +100,11 @@ pub struct App {
     videos: Option<Vec<Video>>,
     /// The same videos grouped into series; `None` until the scan finishes.
     shows: Option<Shows>,
+    /// The browse screen's focus, kept through playback so that it returns to the played card.
     browse: Browse,
-    focus: Option<usize>,
-    /// The index of the first visible row.
-    top: usize,
-    /// The number of fully visible rows.
-    page_rows: usize,
     /// `None` in `Screen::Browse`.
     playback: Option<Playback>,
-    /// Why the last playback failed, shown with the list until the next playback starts.
+    /// Why the last playback failed, shown on the browse screen until the next playback starts.
     error: Option<String>,
 }
 
@@ -128,17 +116,12 @@ impl App {
             videos: None,
             shows: None,
             browse: Browse::default(),
-            focus: None,
-            top: 0,
-            page_rows: 1,
             playback: None,
             error: None,
         }
     }
 
     pub fn finish_scan(&mut self, videos: Vec<Video>) {
-        self.focus = if videos.is_empty() { None } else { Some(0) };
-        self.top = 0;
         let shows = shows::group(&self.folder, &videos);
         self.browse = Browse::after_scan(&shows);
         self.shows = Some(shows);
@@ -148,22 +131,6 @@ impl App {
     #[must_use]
     pub fn shows(&self) -> Option<&Shows> {
         self.shows.as_ref()
-    }
-
-    pub fn set_page_rows(&mut self, page_rows: usize) {
-        self.page_rows = page_rows.max(1);
-        self.scroll_focus_into_view();
-        self.top = self.top.min(self.last_top());
-    }
-
-    #[must_use]
-    pub fn focus(&self) -> Option<usize> {
-        self.focus
-    }
-
-    #[must_use]
-    pub fn top(&self) -> usize {
-        self.top
     }
 
     #[must_use]
@@ -177,14 +144,14 @@ impl App {
 
     #[must_use]
     pub fn playing(&self) -> Option<&Video> {
-        let row = self.playback.as_ref()?.row;
-        self.videos.as_ref()?.get(row)
+        let video = self.playback.as_ref()?.video;
+        self.videos.as_ref()?.get(video)
     }
 
     #[must_use]
     pub fn playing_episode(&self) -> Option<EpisodeAt> {
-        let row = self.playback.as_ref()?.row;
-        self.shows.as_ref()?.locate(row)
+        let video = self.playback.as_ref()?.video;
+        self.shows.as_ref()?.locate(video)
     }
 
     #[must_use]
@@ -206,40 +173,22 @@ impl App {
         self.paused()
     }
 
-    /// The fully visible rows plus the partly visible row below them.
-    #[must_use]
-    pub fn visible_rows(&self) -> Vec<Row> {
-        let videos = self.videos.as_deref().unwrap_or_default();
-        let end = (self.top + self.page_rows + 1).min(videos.len());
-        let start = self.top.min(end);
-        videos[start..end]
-            .iter()
-            .enumerate()
-            .map(|(offset, video)| Row {
-                name: video.name.clone(),
-                folder: video.folder.clone(),
-                size: format_size(video.size),
-                focused: self.focus == Some(start + offset),
-            })
-            .collect()
-    }
-
     #[must_use]
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
 
-    /// The played file reached its end: focus the next row in the list.
+    /// The played file reached its end: focus the next card in its season.
     #[must_use]
     pub fn playback_ended(&mut self) -> Vec<Command> {
-        let Some(playback) = self.playback.take() else {
+        if self.playback.take().is_none() {
             return Vec::new();
-        };
-        let last_row = self.row_count().saturating_sub(1);
-        self.return_to_list((playback.row + 1).min(last_row))
+        }
+        self.focus_next_card();
+        vec![Command::Stop]
     }
 
-    /// The played file could not be loaded or played: keep its row focused and show why.
+    /// The played file could not be loaded or played: keep its card focused and show why.
     #[must_use]
     pub fn playback_failed(&mut self, reason: &str) -> Vec<Command> {
         let Some(playback) = self.playback.take() else {
@@ -248,54 +197,47 @@ impl App {
         let name = self
             .videos
             .as_ref()
-            .and_then(|videos| videos.get(playback.row))
+            .and_then(|videos| videos.get(playback.video))
             .map_or("", |video| video.name.as_str());
         self.error = Some(format!("Could not play {name}: {reason}"));
-        self.return_to_list(playback.row)
+        vec![Command::Stop]
     }
 
     #[must_use]
     pub fn handle(&mut self, action: Action) -> Vec<Command> {
         match (self.screen(), action) {
-            (_, Action::Snapshot) => return vec![Command::Snapshot],
-            (_, Action::Quit) => return vec![Command::Quit],
-            (Screen::Browse, Action::Up | Action::MoveUp) => self.move_focus_up(1),
-            (Screen::Browse, Action::Down | Action::MoveDown) => self.move_focus_down(1),
-            (Screen::Browse, Action::PageUp) => self.move_focus_up(self.page_rows),
-            (Screen::Browse, Action::PageDown) => self.move_focus_down(self.page_rows),
-            (Screen::Browse, Action::Confirm) => {
-                if let Some(row) = self.focus {
-                    return self.start_playback(row);
-                }
-            }
-            (Screen::Browse, Action::TapRow(offset)) => return self.tap_row(offset),
-            (Screen::Browse, Action::Scroll(rows)) => self.scroll(rows),
-            (Screen::Browse, Action::DragEnded) => self.focus_middle_row_if_offscreen(),
-            (Screen::Playing, Action::Up) => return vec![Command::Seek(60)],
-            (Screen::Playing, Action::Down) => return vec![Command::Seek(-60)],
-            (Screen::Playing, Action::Left) => return vec![Command::Seek(-10)],
-            (Screen::Playing, Action::Right) => return vec![Command::Seek(10)],
-            (Screen::Playing, Action::Confirm) => return self.toggle_pause(),
+            (_, Action::Snapshot) => vec![Command::Snapshot],
+            (_, Action::Quit) => vec![Command::Quit],
+            (Screen::Browse, _) => self.handle_browse(action),
+            (Screen::Playing, Action::Up) => vec![Command::Seek(60)],
+            (Screen::Playing, Action::Down) => vec![Command::Seek(-60)],
+            (Screen::Playing, Action::Left) => vec![Command::Seek(-10)],
+            (Screen::Playing, Action::Right) => vec![Command::Seek(10)],
+            (Screen::Playing, Action::Confirm) => self.toggle_pause(),
             (Screen::Playing, Action::ToggleInfo) => {
                 if let Some(playback) = &mut self.playback {
                     playback.info_visible = !playback.info_visible;
                 }
+                Vec::new()
             }
-            (Screen::Playing, Action::Back) => return self.stop_playback(),
-            (Screen::Playing, Action::TapVideo(at)) => return self.tap_video(at),
-            _ => {}
+            (Screen::Playing, Action::Back) => self.stop_playback(),
+            (Screen::Playing, Action::TapVideo(at)) => self.tap_video(at),
+            (Screen::Playing, _) => Vec::new(),
         }
-        Vec::new()
     }
 
-    fn start_playback(&mut self, row: usize) -> Vec<Command> {
-        let Some(video) = self.videos.as_ref().and_then(|videos| videos.get(row)) else {
+    fn start_playback(&mut self, video: usize) -> Vec<Command> {
+        let Some(path) = self
+            .videos
+            .as_ref()
+            .and_then(|videos| videos.get(video))
+            .map(|video| video.path.clone())
+        else {
             return Vec::new();
         };
-        let path = video.path.clone();
         self.error = None;
         self.playback = Some(Playback {
-            row,
+            video,
             paused: false,
             info_visible: false,
             pending_tap: None,
@@ -326,78 +268,13 @@ impl App {
     }
 
     fn stop_playback(&mut self) -> Vec<Command> {
-        let Some(playback) = self.playback.take() else {
+        if self.playback.take().is_none() {
             return Vec::new();
-        };
-        self.return_to_list(playback.row)
-    }
-
-    fn return_to_list(&mut self, focus: usize) -> Vec<Command> {
-        self.focus = Some(focus);
-        self.scroll_focus_into_view();
+        }
         vec![Command::Stop]
     }
 
-    fn tap_row(&mut self, offset: usize) -> Vec<Command> {
-        let row = self.top + offset;
-        if row >= self.row_count() {
-            return Vec::new();
-        }
-        self.focus = Some(row);
-        self.scroll_focus_into_view();
-        self.start_playback(row)
-    }
-
-    fn scroll(&mut self, rows: i32) {
-        self.top = self
-            .top
-            .saturating_add_signed(rows as isize)
-            .min(self.last_top());
-    }
-
-    fn focus_middle_row_if_offscreen(&mut self) {
-        let Some(focus) = self.focus else { return };
-        if (self.top..self.top + self.page_rows).contains(&focus) {
-            return;
-        }
-        let last_row = self.row_count().saturating_sub(1);
-        self.focus = Some((self.top + (self.page_rows - 1) / 2).min(last_row));
-    }
-
-    fn move_focus_up(&mut self, rows: usize) {
-        if let Some(focus) = self.focus {
-            self.focus = Some(focus.saturating_sub(rows));
-            self.scroll_focus_into_view();
-        }
-    }
-
-    fn move_focus_down(&mut self, rows: usize) {
-        let last_row = self.row_count().saturating_sub(1);
-        if let Some(focus) = self.focus {
-            self.focus = Some(focus.saturating_add(rows).min(last_row));
-            self.scroll_focus_into_view();
-        }
-    }
-
-    fn scroll_focus_into_view(&mut self) {
-        let Some(focus) = self.focus else { return };
-        if focus < self.top {
-            self.top = focus;
-        } else if focus >= self.top + self.page_rows {
-            self.top = focus + 1 - self.page_rows;
-        }
-    }
-
-    fn row_count(&self) -> usize {
-        self.videos.as_ref().map_or(0, Vec::len)
-    }
-
-    /// The `top` that shows the last row at the bottom of a full page.
-    fn last_top(&self) -> usize {
-        self.row_count().saturating_sub(self.page_rows)
-    }
-
-    /// The text shown in place of the list, if any.
+    /// The text shown in place of the browse screen, if any.
     #[must_use]
     pub fn message(&self) -> Option<String> {
         match &self.videos {
@@ -413,251 +290,32 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::browse::Zone;
 
     fn video(name: &str) -> Video {
         Video::new(Path::new("/media"), Path::new("/media").join(name), 0)
     }
 
-    fn browsing(rows: usize, page_rows: usize) -> App {
+    /// One series, `Show`, with one season of `episodes` episodes, focused on its tile.
+    fn browsing(episodes: usize) -> App {
         let mut app = App::new(Path::new("/media"));
-        app.finish_scan((0..rows).map(|row| video(&format!("{row}.mkv"))).collect());
-        app.set_page_rows(page_rows);
+        app.finish_scan(
+            (1..=episodes)
+                .map(|number| video(&format!("Show/Show - {number:02}.mkv")))
+                .collect(),
+        );
         app
     }
 
-    fn focus_after(app: &mut App, actions: &[Action]) -> Option<usize> {
-        for &action in actions {
-            assert_eq!(app.handle(action), Vec::new());
-        }
-        app.focus()
-    }
-
-    #[test]
-    fn down_moves_focus_one_row() {
-        let mut app = browsing(5, 3);
-
-        assert_eq!(focus_after(&mut app, &[Action::Down]), Some(1));
-        assert_eq!(app.screen(), Screen::Browse);
-    }
-
-    #[test]
-    fn up_moves_focus_one_row() {
-        let mut app = browsing(5, 3);
-
-        assert_eq!(
-            focus_after(&mut app, &[Action::Down, Action::Down, Action::Up]),
-            Some(1)
-        );
-    }
-
-    #[test]
-    fn move_down_moves_focus_one_row() {
-        let mut app = browsing(5, 3);
-
-        assert_eq!(focus_after(&mut app, &[Action::MoveDown]), Some(1));
-    }
-
-    #[test]
-    fn move_up_moves_focus_one_row() {
-        let mut app = browsing(5, 3);
-
-        assert_eq!(
-            focus_after(
-                &mut app,
-                &[Action::MoveDown, Action::MoveDown, Action::MoveUp]
-            ),
-            Some(1),
-        );
-    }
-
-    #[test]
-    fn up_at_first_row_does_not_wrap() {
-        let mut app = browsing(5, 3);
-
-        assert_eq!(
-            focus_after(&mut app, &[Action::Up, Action::MoveUp]),
-            Some(0)
-        );
-    }
-
-    #[test]
-    fn down_at_last_row_does_not_wrap() {
-        let mut app = browsing(3, 3);
-
-        assert_eq!(
-            focus_after(
-                &mut app,
-                &[Action::Down, Action::Down, Action::Down, Action::MoveDown]
-            ),
-            Some(2),
-        );
-    }
-
-    #[test]
-    fn page_down_moves_focus_one_page() {
-        let mut app = browsing(10, 3);
-
-        assert_eq!(focus_after(&mut app, &[Action::PageDown]), Some(3));
-    }
-
-    #[test]
-    fn page_up_moves_focus_one_page() {
-        let mut app = browsing(10, 3);
-
-        assert_eq!(
-            focus_after(
-                &mut app,
-                &[Action::PageDown, Action::PageDown, Action::PageUp]
-            ),
-            Some(3),
-        );
-    }
-
-    #[test]
-    fn page_down_stops_at_last_row() {
-        let mut app = browsing(5, 3);
-
-        assert_eq!(
-            focus_after(&mut app, &[Action::PageDown, Action::PageDown]),
-            Some(4)
-        );
-    }
-
-    #[test]
-    fn page_up_stops_at_first_row() {
-        let mut app = browsing(10, 3);
-
-        assert_eq!(
-            focus_after(&mut app, &[Action::Down, Action::PageUp]),
-            Some(0)
-        );
-    }
-
-    #[test]
-    fn moves_while_scanning_leave_no_focus() {
-        let mut app = App::new(Path::new("/media"));
-
-        assert_eq!(
-            focus_after(
-                &mut app,
-                &[Action::Down, Action::PageDown, Action::Up, Action::PageUp]
-            ),
-            None,
-        );
-    }
-
-    #[test]
-    fn down_past_last_visible_row_scrolls_it_into_view() {
-        let mut app = browsing(10, 3);
-
-        let _ = focus_after(&mut app, &[Action::Down, Action::Down]);
-        assert_eq!(app.top(), 0);
-
-        let _ = focus_after(&mut app, &[Action::Down]);
-        assert_eq!(app.top(), 1);
-    }
-
-    #[test]
-    fn up_above_first_visible_row_scrolls_it_into_view() {
-        let mut app = browsing(10, 3);
-        let _ = focus_after(&mut app, &[Action::PageDown, Action::PageDown]);
-        assert_eq!(app.top(), 4);
-
-        let _ = focus_after(&mut app, &[Action::PageUp]);
-        assert_eq!(app.top(), 3);
-    }
-
-    #[test]
-    fn set_page_rows_keeps_focused_row_visible() {
-        let mut app = browsing(10, 5);
-        let _ = focus_after(&mut app, &[Action::PageDown]);
-        assert_eq!(app.top(), 1);
-
-        app.set_page_rows(2);
-
-        assert_eq!(app.top(), 4);
-        assert_eq!(app.focus(), Some(5));
-    }
-
-    #[test]
-    fn page_growth_keeps_the_last_page_full() {
-        let mut app = browsing(10, 9);
-        let _ = focus_after(&mut app, &[Action::PageDown, Action::PageDown]);
-        assert_eq!(app.focus(), Some(9));
-
-        app.set_page_rows(8);
-        assert_eq!(app.top(), 2);
-        app.set_page_rows(9);
-
-        assert_eq!(app.top(), 1);
-    }
-
-    #[test]
-    fn set_page_rows_stores_at_least_one_row() {
-        let mut app = browsing(10, 0);
-
-        assert_eq!(focus_after(&mut app, &[Action::PageDown]), Some(1));
-        assert_eq!(app.top(), 1);
-    }
-
-    #[test]
-    fn visible_rows_show_one_page_plus_the_partial_row() {
-        let mut app = App::new(Path::new("/media"));
-        app.finish_scan(vec![
-            Video::new(Path::new("/media"), PathBuf::from("/media/A.mkv"), 512),
-            Video::new(
-                Path::new("/media"),
-                PathBuf::from("/media/Show/B.mkv"),
-                2048,
-            ),
-            video("C.mkv"),
-            video("D.mkv"),
-        ]);
-        app.set_page_rows(2);
+    /// Plays card `card` of `browsing(episodes)`, reached by ending each card before it.
+    fn playing_card(episodes: usize, card: usize) -> App {
+        let mut app = browsing(episodes);
         let _ = app.handle(Action::Down);
-
-        assert_eq!(
-            app.visible_rows(),
-            vec![
-                Row {
-                    name: "A.mkv".into(),
-                    folder: String::new(),
-                    size: "512 B".into(),
-                    focused: false,
-                },
-                Row {
-                    name: "B.mkv".into(),
-                    folder: "Show".into(),
-                    size: "2.0 KB".into(),
-                    focused: true,
-                },
-                Row {
-                    name: "C.mkv".into(),
-                    folder: String::new(),
-                    size: "0 B".into(),
-                    focused: false,
-                },
-            ],
-        );
-    }
-
-    #[test]
-    fn visible_rows_start_at_top_and_stop_at_last_row() {
-        let mut app = browsing(4, 2);
-        let _ = focus_after(&mut app, &[Action::PageDown, Action::PageDown]);
-
-        let names: Vec<String> = app.visible_rows().into_iter().map(|row| row.name).collect();
-
-        assert_eq!(app.top(), 2);
-        assert_eq!(names, ["2.mkv", "3.mkv"]);
-    }
-
-    fn playing_row(rows: usize, row: usize) -> App {
-        let mut app = browsing(rows, 3);
-        for _ in 0..row {
-            let _ = app.handle(Action::Down);
-        }
         let _ = app.handle(Action::Confirm);
+        for _ in 0..card {
+            let _ = app.playback_ended();
+            let _ = app.handle(Action::Confirm);
+        }
         app
     }
 
@@ -666,21 +324,17 @@ mod tests {
     }
 
     #[test]
-    fn confirm_in_list_plays_focused_video() {
-        let mut app = browsing(5, 3);
-        let _ = focus_after(&mut app, &[Action::Down, Action::Down]);
+    fn playing_card_plays_the_card_it_names() {
+        let app = playing_card(5, 3);
 
-        let commands = app.handle(Action::Confirm);
-
-        assert_eq!(commands, vec![Command::Play(PathBuf::from("/media/2.mkv"))]);
-        assert_eq!(app.screen(), Screen::Playing);
-        assert_eq!(playing_name(&app), Some("2.mkv"));
+        assert_eq!(playing_name(&app), Some("Show - 04.mkv"));
+        assert_eq!(app.card(), Some(3));
     }
 
     #[test]
-    fn confirm_without_rows_does_not_play() {
+    fn confirm_without_a_zone_does_not_play() {
         let mut scanning = App::new(Path::new("/media"));
-        let mut empty = browsing(0, 3);
+        let mut empty = browsing(0);
 
         for app in [&mut scanning, &mut empty] {
             assert_eq!(app.handle(Action::Confirm), Vec::new());
@@ -691,14 +345,14 @@ mod tests {
 
     #[test]
     fn playback_starts_unpaused() {
-        let app = playing_row(3, 0);
+        let app = playing_card(3, 0);
 
         assert!(!app.paused());
     }
 
     #[test]
     fn confirm_while_playing_pauses_and_resumes() {
-        let mut app = playing_row(3, 0);
+        let mut app = playing_card(3, 0);
 
         assert_eq!(app.handle(Action::Confirm), vec![Command::Pause(true)]);
         assert!(app.paused());
@@ -710,7 +364,7 @@ mod tests {
 
     #[test]
     fn toggle_info_while_playing_shows_and_hides_panel() {
-        let mut app = playing_row(3, 0);
+        let mut app = playing_card(3, 0);
 
         assert_eq!(app.handle(Action::ToggleInfo), Vec::new());
         assert!(app.info_visible());
@@ -721,19 +375,20 @@ mod tests {
     }
 
     #[test]
-    fn toggle_info_in_list_has_no_effect() {
-        let mut app = browsing(3, 3);
-        let _ = focus_after(&mut app, &[Action::Down]);
+    fn toggle_info_on_the_browse_screen_has_no_effect() {
+        let mut app = browsing(3);
+        let _ = app.handle(Action::Down);
 
         assert_eq!(app.handle(Action::ToggleInfo), Vec::new());
         assert!(!app.info_visible());
         assert_eq!(app.screen(), Screen::Browse);
-        assert_eq!(app.focus(), Some(1));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.card(), Some(0));
     }
 
     #[test]
     fn info_panel_hidden_when_playback_starts() {
-        let mut app = playing_row(3, 0);
+        let mut app = playing_card(3, 0);
         let _ = app.handle(Action::ToggleInfo);
         assert!(app.info_visible());
 
@@ -746,7 +401,7 @@ mod tests {
 
     #[test]
     fn pause_is_cleared_when_playback_starts() {
-        let mut app = playing_row(3, 0);
+        let mut app = playing_card(3, 0);
         let _ = app.handle(Action::Confirm);
         assert!(app.paused());
 
@@ -757,39 +412,47 @@ mod tests {
     }
 
     #[test]
-    fn back_while_playing_stops_and_keeps_played_row_focused() {
-        let mut app = playing_row(5, 3);
+    fn back_while_playing_stops_and_keeps_the_played_card_focused() {
+        let mut app = playing_card(5, 3);
 
         assert_eq!(app.handle(Action::Back), vec![Command::Stop]);
         assert_eq!(app.screen(), Screen::Browse);
         assert_eq!(app.playing(), None);
-        assert_eq!(app.focus(), Some(3));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.card(), Some(3));
     }
 
     #[test]
-    fn back_scrolls_played_row_into_view() {
-        let mut app = browsing(10, 3);
-        let _ = app.handle(Action::Scroll(5));
+    fn back_while_playing_keeps_the_played_series_and_season_selected() {
+        let mut app = App::new(Path::new("/media"));
+        app.finish_scan(vec![video("A.mkv"), video("B/B - 01.mkv")]);
+        let _ = app.handle(Action::Right);
+        let _ = app.handle(Action::Down);
         let _ = app.handle(Action::Confirm);
+        assert_eq!(playing_name(&app), Some("B - 01.mkv"));
 
-        assert_eq!(app.handle(Action::Back), vec![Command::Stop]);
-        assert_eq!(app.focus(), Some(0));
-        assert_eq!(app.top(), 0);
+        let _ = app.handle(Action::Back);
+
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.selected_series(), Some(1));
+        assert_eq!(app.selected_season(), Some(0));
+        assert_eq!(app.card(), Some(0));
     }
 
     #[test]
-    fn back_in_list_has_no_effect() {
-        let mut app = browsing(3, 3);
-        let _ = focus_after(&mut app, &[Action::Down]);
+    fn back_in_the_series_row_has_no_effect() {
+        let mut app = browsing(3);
 
         assert_eq!(app.handle(Action::Back), Vec::new());
         assert_eq!(app.screen(), Screen::Browse);
-        assert_eq!(app.focus(), Some(1));
+        assert_eq!(app.zone(), Some(Zone::Series));
+        assert_eq!(app.selected_series(), Some(0));
     }
 
     #[test]
     fn back_button_shows_only_while_paused() {
-        let mut app = browsing(3, 3);
+        let mut app = browsing(3);
+        let _ = app.handle(Action::Down);
         assert!(!app.back_visible());
 
         let _ = app.handle(Action::Confirm);
@@ -805,9 +468,11 @@ mod tests {
 
     #[test]
     fn snapshot_returns_snapshot_command_on_both_screens() {
-        let mut app = browsing(3, 3);
+        let mut app = browsing(3);
+        let _ = app.handle(Action::Down);
         assert_eq!(app.handle(Action::Snapshot), vec![Command::Snapshot]);
         assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.card(), Some(0));
 
         let _ = app.handle(Action::Confirm);
         assert_eq!(app.handle(Action::Snapshot), vec![Command::Snapshot]);
@@ -816,21 +481,21 @@ mod tests {
 
     #[test]
     fn quit_returns_quit_command_on_both_screens() {
-        let mut app = browsing(3, 3);
+        let mut app = browsing(3);
         let _ = app.handle(Action::Down);
         assert_eq!(app.handle(Action::Quit), vec![Command::Quit]);
         assert_eq!(app.screen(), Screen::Browse);
-        assert_eq!(app.focus(), Some(1));
+        assert_eq!(app.zone(), Some(Zone::Grid));
 
         let _ = app.handle(Action::Confirm);
         assert_eq!(app.handle(Action::Quit), vec![Command::Quit]);
         assert_eq!(app.screen(), Screen::Playing);
-        assert_eq!(playing_name(&app), Some("1.mkv"));
+        assert_eq!(playing_name(&app), Some("Show - 01.mkv"));
     }
 
     #[test]
     fn up_while_playing_seeks_60_forward() {
-        let mut app = playing_row(3, 1);
+        let mut app = playing_card(3, 1);
 
         assert_eq!(app.handle(Action::Up), vec![Command::Seek(60)]);
         assert_eq!(app.screen(), Screen::Playing);
@@ -838,7 +503,7 @@ mod tests {
 
     #[test]
     fn down_while_playing_seeks_60_back() {
-        let mut app = playing_row(3, 1);
+        let mut app = playing_card(3, 1);
 
         assert_eq!(app.handle(Action::Down), vec![Command::Seek(-60)]);
         assert_eq!(app.screen(), Screen::Playing);
@@ -846,7 +511,7 @@ mod tests {
 
     #[test]
     fn left_while_playing_seeks_10_back() {
-        let mut app = playing_row(3, 1);
+        let mut app = playing_card(3, 1);
 
         assert_eq!(app.handle(Action::Left), vec![Command::Seek(-10)]);
         assert_eq!(app.screen(), Screen::Playing);
@@ -854,28 +519,30 @@ mod tests {
 
     #[test]
     fn right_while_playing_seeks_10_forward() {
-        let mut app = playing_row(3, 1);
+        let mut app = playing_card(3, 1);
 
         assert_eq!(app.handle(Action::Right), vec![Command::Seek(10)]);
         assert_eq!(app.screen(), Screen::Playing);
     }
 
     #[test]
-    fn seeking_keeps_the_played_row_and_pause_state() {
-        let mut app = playing_row(3, 1);
+    fn seeking_keeps_the_played_card_and_pause_state() {
+        let mut app = playing_card(3, 1);
         let _ = app.handle(Action::Confirm);
 
         for action in [Action::Up, Action::Down, Action::Left, Action::Right] {
             let _ = app.handle(action);
         }
 
-        assert_eq!(playing_name(&app), Some("1.mkv"));
+        assert_eq!(playing_name(&app), Some("Show - 02.mkv"));
         assert!(app.paused());
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.card(), Some(1));
     }
 
     #[test]
     fn stick_and_page_moves_while_playing_have_no_effect() {
-        let mut app = playing_row(10, 1);
+        let mut app = playing_card(10, 1);
 
         for action in [
             Action::MoveUp,
@@ -885,170 +552,22 @@ mod tests {
         ] {
             assert_eq!(app.handle(action), Vec::new(), "{action:?}");
             assert_eq!(app.screen(), Screen::Playing, "{action:?}");
-            assert_eq!(playing_name(&app), Some("1.mkv"), "{action:?}");
-            assert_eq!(app.focus(), Some(1), "{action:?}");
-            assert_eq!(app.top(), 0, "{action:?}");
+            assert_eq!(playing_name(&app), Some("Show - 02.mkv"), "{action:?}");
+            assert_eq!(app.card(), Some(1), "{action:?}");
         }
     }
 
     #[test]
-    fn left_in_list_has_no_effect() {
-        let mut app = browsing(3, 3);
-        let _ = focus_after(&mut app, &[Action::Down]);
+    fn list_touch_has_no_effect() {
+        let mut app = browsing(10);
+        let _ = app.handle(Action::Down);
 
-        assert_eq!(app.handle(Action::Left), Vec::new());
-        assert_eq!(app.screen(), Screen::Browse);
-        assert_eq!(app.focus(), Some(1));
-    }
-
-    #[test]
-    fn right_in_list_has_no_effect() {
-        let mut app = browsing(3, 3);
-        let _ = focus_after(&mut app, &[Action::Down]);
-
-        assert_eq!(app.handle(Action::Right), Vec::new());
-        assert_eq!(app.screen(), Screen::Browse);
-        assert_eq!(app.focus(), Some(1));
-    }
-
-    #[test]
-    fn tap_row_plays_the_tapped_row() {
-        let mut app = browsing(10, 3);
-        let _ = app.handle(Action::Scroll(2));
-
-        let commands = app.handle(Action::TapRow(1));
-
-        assert_eq!(commands, vec![Command::Play(PathBuf::from("/media/3.mkv"))]);
-        assert_eq!(app.screen(), Screen::Playing);
-        assert_eq!(playing_name(&app), Some("3.mkv"));
-        assert_eq!(app.focus(), Some(3));
-    }
-
-    #[test]
-    fn tap_on_partly_visible_row_scrolls_it_into_view() {
-        let mut app = browsing(10, 3);
-
-        let _ = app.handle(Action::TapRow(3));
-
-        assert_eq!(app.focus(), Some(3));
-        assert_eq!(app.top(), 1);
-    }
-
-    #[test]
-    fn tap_below_last_row_has_no_effect() {
-        let mut app = browsing(2, 3);
-
-        assert_eq!(app.handle(Action::TapRow(2)), Vec::new());
-        assert_eq!(app.screen(), Screen::Browse);
-        assert_eq!(app.focus(), Some(0));
-    }
-
-    #[test]
-    fn list_touch_while_scanning_has_no_effect() {
-        let mut app = App::new(Path::new("/media"));
-
-        for action in [Action::TapRow(0), Action::Scroll(1), Action::DragEnded] {
+        for action in [Action::TapRow(2), Action::Scroll(3), Action::DragEnded] {
             assert_eq!(app.handle(action), Vec::new(), "{action:?}");
             assert_eq!(app.screen(), Screen::Browse, "{action:?}");
-            assert_eq!(app.focus(), None, "{action:?}");
-            assert_eq!(app.top(), 0, "{action:?}");
+            assert_eq!(app.zone(), Some(Zone::Grid), "{action:?}");
+            assert_eq!(app.card(), Some(0), "{action:?}");
         }
-    }
-
-    #[test]
-    fn tap_row_while_playing_has_no_effect() {
-        let mut app = playing_row(5, 1);
-
-        assert_eq!(app.handle(Action::TapRow(3)), Vec::new());
-        assert_eq!(app.screen(), Screen::Playing);
-        assert_eq!(playing_name(&app), Some("1.mkv"));
-        assert_eq!(app.focus(), Some(1));
-    }
-
-    #[test]
-    fn scroll_keeps_focus() {
-        let mut app = browsing(10, 3);
-
-        assert_eq!(focus_after(&mut app, &[Action::Scroll(2)]), Some(0));
-        assert_eq!(app.top(), 2);
-
-        assert_eq!(focus_after(&mut app, &[Action::Scroll(-1)]), Some(0));
-        assert_eq!(app.top(), 1);
-    }
-
-    #[test]
-    fn scroll_stops_at_first_and_last_page() {
-        let mut app = browsing(10, 3);
-
-        let _ = focus_after(&mut app, &[Action::Scroll(-5)]);
-        assert_eq!(app.top(), 0);
-
-        let _ = focus_after(&mut app, &[Action::Scroll(100)]);
-        assert_eq!(app.top(), 7);
-    }
-
-    #[test]
-    fn scroll_with_fewer_rows_than_a_page_stays_at_top() {
-        let mut app = browsing(2, 3);
-
-        let _ = focus_after(&mut app, &[Action::Scroll(1)]);
-
-        assert_eq!(app.top(), 0);
-    }
-
-    #[test]
-    fn scroll_while_playing_has_no_effect() {
-        let mut app = playing_row(10, 1);
-
-        assert_eq!(app.handle(Action::Scroll(3)), Vec::new());
-        assert_eq!(app.top(), 0);
-        assert_eq!(app.screen(), Screen::Playing);
-    }
-
-    #[test]
-    fn drag_end_moves_offscreen_focus_to_middle_row() {
-        let mut app = browsing(20, 5);
-
-        assert_eq!(
-            focus_after(&mut app, &[Action::Scroll(6), Action::DragEnded]),
-            Some(8),
-        );
-        assert_eq!(app.top(), 6);
-    }
-
-    #[test]
-    fn drag_end_moves_partly_visible_focus_to_middle_row() {
-        let mut app = browsing(20, 4);
-        let _ = focus_after(&mut app, &[Action::PageDown]);
-        assert_eq!(app.top(), 1);
-
-        assert_eq!(
-            focus_after(&mut app, &[Action::Scroll(-1), Action::DragEnded]),
-            Some(1),
-        );
-        assert_eq!(app.top(), 0);
-    }
-
-    #[test]
-    fn drag_end_keeps_visible_focus() {
-        let mut app = browsing(20, 5);
-        let _ = focus_after(&mut app, &[Action::Down, Action::Down]);
-
-        assert_eq!(
-            focus_after(&mut app, &[Action::Scroll(2), Action::DragEnded]),
-            Some(2),
-        );
-    }
-
-    #[test]
-    fn drag_end_while_playing_has_no_effect() {
-        let mut app = browsing(10, 3);
-        let _ = app.handle(Action::Scroll(5));
-        let _ = app.handle(Action::Confirm);
-
-        assert_eq!(app.handle(Action::DragEnded), Vec::new());
-        assert_eq!(app.focus(), Some(0));
-        assert_eq!(app.screen(), Screen::Playing);
     }
 
     fn tap_video_at(app: &mut App, millis: u64) -> Vec<Command> {
@@ -1057,7 +576,7 @@ mod tests {
 
     #[test]
     fn tap_video_toggles_info_panel() {
-        let mut app = playing_row(3, 0);
+        let mut app = playing_card(3, 0);
 
         assert_eq!(tap_video_at(&mut app, 1_000), Vec::new());
         assert!(app.info_visible());
@@ -1066,7 +585,7 @@ mod tests {
 
     #[test]
     fn double_tap_restores_panel_and_toggles_pause() {
-        let mut app = playing_row(3, 0);
+        let mut app = playing_card(3, 0);
 
         let _ = tap_video_at(&mut app, 1_000);
         assert_eq!(tap_video_at(&mut app, 1_300), vec![Command::Pause(true)]);
@@ -1082,7 +601,7 @@ mod tests {
 
     #[test]
     fn tap_after_300_ms_toggles_panel_again() {
-        let mut app = playing_row(3, 0);
+        let mut app = playing_card(3, 0);
 
         let _ = tap_video_at(&mut app, 1_000);
         assert_eq!(tap_video_at(&mut app, 1_301), Vec::new());
@@ -1092,7 +611,7 @@ mod tests {
 
     #[test]
     fn tap_after_double_tap_starts_a_new_tap() {
-        let mut app = playing_row(3, 0);
+        let mut app = playing_card(3, 0);
         let _ = tap_video_at(&mut app, 1_000);
         let _ = tap_video_at(&mut app, 1_100);
 
@@ -1102,20 +621,20 @@ mod tests {
     }
 
     #[test]
-    fn tap_video_in_list_has_no_effect() {
-        let mut app = browsing(3, 3);
-        let _ = focus_after(&mut app, &[Action::Down]);
+    fn tap_video_on_the_browse_screen_has_no_effect() {
+        let mut app = browsing(3);
+        let _ = app.handle(Action::Down);
 
         assert_eq!(tap_video_at(&mut app, 1_000), Vec::new());
         assert_eq!(tap_video_at(&mut app, 1_100), Vec::new());
         assert_eq!(app.screen(), Screen::Browse);
-        assert_eq!(app.focus(), Some(1));
+        assert_eq!(app.card(), Some(0));
         assert!(!app.info_visible());
     }
 
     #[test]
     fn pending_tap_is_cleared_when_playback_starts() {
-        let mut app = playing_row(3, 0);
+        let mut app = playing_card(3, 0);
         let _ = tap_video_at(&mut app, 1_000);
         let _ = app.handle(Action::Back);
         let _ = app.handle(Action::Confirm);
@@ -1126,39 +645,30 @@ mod tests {
     }
 
     #[test]
-    fn end_of_file_focuses_next_row() {
-        let mut app = playing_row(5, 1);
+    fn end_of_an_episode_focuses_the_next_card() {
+        let mut app = playing_card(5, 1);
 
         assert_eq!(app.playback_ended(), vec![Command::Stop]);
         assert_eq!(app.screen(), Screen::Browse);
         assert_eq!(app.playing(), None);
-        assert_eq!(app.focus(), Some(2));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.card(), Some(2));
         assert_eq!(app.error(), None);
     }
 
     #[test]
-    fn end_of_last_file_keeps_focus_on_it() {
-        let mut app = playing_row(3, 2);
+    fn end_of_last_episode_keeps_its_card_focused() {
+        let mut app = playing_card(3, 2);
 
         assert_eq!(app.playback_ended(), vec![Command::Stop]);
         assert_eq!(app.screen(), Screen::Browse);
-        assert_eq!(app.focus(), Some(2));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.card(), Some(2));
     }
 
     #[test]
-    fn end_of_file_scrolls_next_row_into_view() {
-        let mut app = playing_row(5, 2);
-        assert_eq!(app.top(), 0);
-
-        let _ = app.playback_ended();
-
-        assert_eq!(app.focus(), Some(3));
-        assert_eq!(app.top(), 1);
-    }
-
-    #[test]
-    fn failed_file_shows_error_in_list() {
-        let mut app = playing_row(5, 1);
+    fn failed_file_shows_error_and_keeps_its_card_focused() {
+        let mut app = playing_card(5, 1);
 
         assert_eq!(
             app.playback_failed("unsupported codec"),
@@ -1166,29 +676,24 @@ mod tests {
         );
         assert_eq!(app.screen(), Screen::Browse);
         assert_eq!(app.playing(), None);
-        assert_eq!(app.focus(), Some(1));
-        assert_eq!(app.error(), Some("Could not play 1.mkv: unsupported codec"));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.card(), Some(1));
+        assert_eq!(
+            app.error(),
+            Some("Could not play Show - 02.mkv: unsupported codec")
+        );
     }
 
     #[test]
-    fn failed_file_scrolls_played_row_into_view() {
-        let mut app = browsing(10, 3);
-        let _ = app.handle(Action::Scroll(5));
-        let _ = app.handle(Action::Confirm);
-
-        let _ = app.playback_failed("unsupported codec");
-
-        assert_eq!(app.focus(), Some(0));
-        assert_eq!(app.top(), 0);
-    }
-
-    #[test]
-    fn error_stays_in_list_until_next_playback_starts() {
-        let mut app = playing_row(5, 1);
+    fn error_stays_on_the_browse_screen_until_next_playback_starts() {
+        let mut app = playing_card(5, 1);
         let _ = app.playback_failed("unsupported codec");
 
         let _ = app.handle(Action::Down);
-        assert_eq!(app.error(), Some("Could not play 1.mkv: unsupported codec"));
+        assert_eq!(
+            app.error(),
+            Some("Could not play Show - 02.mkv: unsupported codec")
+        );
 
         let _ = app.handle(Action::Confirm);
         assert_eq!(app.screen(), Screen::Playing);
@@ -1196,23 +701,23 @@ mod tests {
     }
 
     #[test]
-    fn playback_ended_in_list_has_no_effect() {
-        let mut app = browsing(5, 3);
-        let _ = focus_after(&mut app, &[Action::Down]);
+    fn playback_ended_on_the_browse_screen_has_no_effect() {
+        let mut app = browsing(5);
+        let _ = app.handle(Action::Down);
 
         assert_eq!(app.playback_ended(), Vec::new());
         assert_eq!(app.screen(), Screen::Browse);
-        assert_eq!(app.focus(), Some(1));
+        assert_eq!(app.card(), Some(0));
     }
 
     #[test]
-    fn playback_failed_in_list_has_no_effect() {
-        let mut app = browsing(5, 3);
-        let _ = focus_after(&mut app, &[Action::Down]);
+    fn playback_failed_on_the_browse_screen_has_no_effect() {
+        let mut app = browsing(5);
+        let _ = app.handle(Action::Down);
 
         assert_eq!(app.playback_failed("unsupported codec"), Vec::new());
         assert_eq!(app.screen(), Screen::Browse);
-        assert_eq!(app.focus(), Some(1));
+        assert_eq!(app.card(), Some(0));
         assert_eq!(app.error(), None);
     }
 
@@ -1221,17 +726,16 @@ mod tests {
         let app = App::new(Path::new("/media"));
 
         assert_eq!(app.message().as_deref(), Some("Scanning /media…"));
-        assert_eq!(app.focus(), None);
+        assert_eq!(app.zone(), None);
         assert_eq!(app.screen(), Screen::Browse);
     }
 
     #[test]
-    fn finish_scan_focuses_first_row() {
+    fn finished_scan_shows_no_message() {
         let mut app = App::new(Path::new("/media"));
 
         app.finish_scan(vec![video("A.mkv"), video("B.mkv")]);
 
-        assert_eq!(app.focus(), Some(0));
         assert_eq!(app.message(), None);
     }
 
@@ -1245,7 +749,7 @@ mod tests {
             app.message().as_deref(),
             Some("No videos were found in /media"),
         );
-        assert_eq!(app.focus(), None);
+        assert_eq!(app.zone(), None);
     }
 
     #[test]
@@ -1334,35 +838,40 @@ mod tests {
 
     #[test]
     fn playing_episode_locates_the_played_video() {
-        let paths = [
-            "/media/Show/Season 2/a.mkv",
-            "/media/Movie.mkv",
-            "/media/Show/Season 1/b.mkv",
-        ];
+        let paths = ["/media/Show/b.mkv", "/media/Movie.mkv", "/media/Show/a.mkv"];
         let mut app = App::new(Path::new("/media"));
         app.finish_scan(paths.iter().map(|path| sized_video(path, 0)).collect());
-        app.set_page_rows(3);
-        let at = |series, season, episode| EpisodeAt {
-            series,
-            season,
-            episode,
-        };
-        let expected = [at(1, 1, 0), at(0, 0, 0), at(1, 0, 0)];
-
+        let _ = app.handle(Action::Right);
+        let _ = app.handle(Action::Down);
         assert_eq!(app.playing_episode(), None);
-        for (row, expected) in expected.into_iter().enumerate() {
-            let commands = app.handle(Action::Confirm);
 
-            assert_eq!(commands, vec![Command::Play(PathBuf::from(paths[row]))]);
-            assert_eq!(app.playing_episode(), Some(expected), "row {row}");
-            let episode = &app.shows().unwrap().series[expected.series].seasons[expected.season]
-                .episodes[expected.episode];
-            assert_eq!(episode.video, row);
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![Command::Play(PathBuf::from(paths[2]))]
+        );
+        assert_eq!(
+            app.playing_episode(),
+            Some(EpisodeAt {
+                series: 1,
+                season: 0,
+                episode: 0,
+            })
+        );
 
-            let _ = app.handle(Action::Back);
-            assert_eq!(app.playing_episode(), None);
-            let _ = app.handle(Action::Down);
-        }
+        let _ = app.playback_ended();
+        assert_eq!(app.playing_episode(), None);
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![Command::Play(PathBuf::from(paths[0]))]
+        );
+        assert_eq!(
+            app.playing_episode(),
+            Some(EpisodeAt {
+                series: 1,
+                season: 0,
+                episode: 1,
+            })
+        );
     }
 
     #[test]
