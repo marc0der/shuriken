@@ -255,11 +255,23 @@ fn a_long_media_folder_is_cut_short_and_the_series_count_shows_whole() {
     );
 }
 
-#[test]
-fn a_long_series_name_keeps_a_third_of_the_line() {
+/// The selected series' line while the grid has focus, with the pills beside the name.
+struct NameLine {
+    /// The width of the line.
+    line: f32,
+    /// The series name as drawn.
+    name: Node,
+    /// The width the name needs to show whole.
+    natural: f32,
+    /// The width the pills need on one line.
+    pills: f32,
+}
+
+/// The name line of a series named `series` with 12 season folders, its grid focused, at
+/// `tv-1080`.
+fn name_line_beside_twelve_pills(series: &str) -> NameLine {
     let tv_1080 = profile("tv-1080").unwrap();
     let root = Path::new("/media");
-    let series = ["A series name far too long for its line"; 4].join(" ");
     let videos: Vec<_> = (1..=12)
         .map(|season| {
             let path = root.join(format!("{series}/Season {season}/Episode 01.mkv"));
@@ -282,17 +294,30 @@ fn a_long_series_name_keeps_a_third_of_the_line() {
         assert_eq!(nodes.len(), 1, "one element named {suffix}: {nodes:#?}");
         nodes[0]
     };
-    let line = only("::selected").rect.width;
     let name = only("::name");
-    let pill_line = only("::pill-line").rect.width;
-    let natural = name
-        .natural_size
-        .expect("the series name has a natural size");
-    assert!(natural.width > line / 3.0, "the name is short: {name:?}");
-    assert!(
-        pill_line > line * 2.0 / 3.0,
-        "the pills are few: {pill_line}"
-    );
+    NameLine {
+        line: only("::selected").rect.width,
+        name: name.clone(),
+        natural: name
+            .natural_size
+            .expect("the series name has a natural size")
+            .width,
+        pills: only("::pill-line").rect.width,
+    }
+}
+
+#[test]
+fn a_long_series_name_keeps_a_third_of_the_line() {
+    let series = ["A series name far too long for its line"; 4].join(" ");
+    let NameLine {
+        line,
+        name,
+        natural,
+        pills,
+    } = name_line_beside_twelve_pills(&series);
+
+    assert!(natural > line / 3.0, "the name is short: {name:?}");
+    assert!(pills > line * 2.0 / 3.0, "the pills are few: {pills}");
     assert!(
         name.rect.width >= line / 3.0 - TOLERANCE,
         "the name is less than a third of its {line} px line: {name:?}"
