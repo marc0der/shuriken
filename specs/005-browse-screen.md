@@ -54,7 +54,7 @@ way of taking a step (UI tests).
 ## Layout
 
 Every size is the 1280×800 reference of `rules/design.md` scaled to the screen's height (FR-14),
-so every display profile shows the same layout, in the same proportions as the mockups.
+so profiles of the same aspect ratio show the same layout, in the same proportions as the mockups.
 
 Top to bottom, inside `Theme.page-x` and `Theme.page-y`:
 
@@ -90,7 +90,7 @@ focus returns to the pills or the series row, the page scrolls back.
 | FR-3 | Move | Left and Right move one item within the series row, the pills, or the current grid row. Up and Down move one row within the grid, keeping the column, or to the last card when the row below is shorter. Focus stops at the ends of every row and column, and never wraps. On the browse screen the left stick moves the focus in all four directions, as the D-pad does; during playback it still does nothing. On a diagonal, only the direction pushed farther counts. It auto-repeats as in `rules/ui.md`, RULE-102, and a change of direction starts the repeat again. Up and Down use the focused card's own column; a column left behind by moving to a shorter row's last card is not remembered. |
 | FR-4 | Between zones | Down from the series row goes to the selected pill, or to the grid when there are no pills. Down from the pills goes to the grid. Up from the grid's top row goes to the selected pill, or to the series row when there are no pills. Up from the pills goes to the selected series tile. Up from the series row and Down from the grid's last row have no effect. |
 | FR-5 | Entering the grid | Entering the grid focuses the card last focused in the selected season, or its first card if none has been focused since the season was selected. |
-| FR-6 | Page | LB / RB move one page: `tiles-per-row` tiles in the series row, or the number of fully visible grid rows in the grid, keeping the column. They have no effect on the pills. Moves and pages always use the tiles, grid rows and columns actually on screen in the layout used while the grid has focus, from startup on and whenever they change, including when the error banner shows or hides. A page that would pass the first or last row stops on that row, in the same column, or on its last card when the row is shorter. |
+| FR-6 | Page | LB / RB move one page: `tiles-per-row` tiles in the series row, or the number of fully visible grid rows in the grid, keeping the column. They have no effect on the pills. Pages in the series row move `tiles-per-row` tiles; moves and pages in the grid use the columns and fully visible rows of the layout used while the grid has focus, from startup on and whenever they change, including when the error banner shows or hides. A page that would pass the first or last row stops on that row, in the same column, or on its last card when the row is shorter. |
 | FR-7 | Confirm | A on a series tile or a pill moves the focus into the grid (FR-5). A on a card plays that episode. |
 | FR-8 | Back | B in the grid or the pills moves the focus to the selected series tile. B in the series row has no effect. |
 | FR-9 | Touch | A tap on a tile selects and focuses that series; a tap on a pill selects and focuses that season; a tap on a card plays it; a tap on the selected series' name moves the focus to its tile, as B does. Dragging the series row sideways, or the grid up and down, scrolls it without moving the focus. When a drag ends with the focused item off screen, the focus moves to the visible item nearest the middle of that zone, as 001 FR-5 did for the list. In the grid, the item nearest the middle is in the middle visible row (the upper one when two tie), in the focused card's column, or that row's last card when it is shorter. In the series row, it is the left of the two middle tiles. |
@@ -98,9 +98,9 @@ focus returns to the pills or the series row, the page scrolls back.
 | FR-11 | End | When an episode ends, the browse screen returns with the next episode in the same season focused. After the season's last episode, the focus stays on it. |
 | FR-12 | Hints | Series row: A Episodes, LB RB Page, Start Quit. Pills: A Episodes, B Back. Grid: A Play, LB RB Page, B Back. |
 | FR-13 | Messages | While scanning, and when a scan finds no videos, the page shows only the header and 001's message, centred, in body and `text-secondary`. The error banner of 001 is an `error` fill directly above the hint bar, as tall as the hint bar, with caption text in `text`. It takes its height from the grid, so fewer grid rows show (FR-6). |
-| FR-14 | Sizing | `Theme.scale` is the window's height in logical pixels divided by 800, with no lower or upper bound, so every size is the 1280×800 reference scaled to the screen's physical height. The OS scale factor changes only how sharp the screen is, never its layout: at every profile, six tiles fit across, and the same items show in the same places. |
-| FR-15 | Text | Wrapped text breaks only between words. A word too wide for its line ends in "…" and is never split across lines. Tile names wrap to at most three lines and card titles to at most two, then end in "…"; the selected series' name and every meta line take one line and end in "…" when too long. |
-| FR-16 | Test redraw | When `SHURIKEN_TEST_REDRAW` is set, Shuriken redraws its whole window on request from the UI tests, so the frame shown is drawn after the request (UI tests, Layer B). Without it, the hook does nothing. It is in every build, and the session report records whether it is on (`rules/platform.md`, RULE-103). |
+| FR-14 | Sizing | `Theme.scale` is the window's height in logical pixels divided by 800, with no lower or upper bound, so every size is the 1280×800 reference scaled to the screen's physical height. Heights, type, gaps and radii are the reference scaled to the screen's height. Tile and card widths share the width inside `page-x` (`rules/design.md`, RULE-102), so a 16:9 screen shows the same items as a 16:10 one with tiles about 14 % larger. While the error banner shows on a 16:9 screen, the layout used while the series row has focus may show no card row. |
+| FR-15 | Text | Wrapped text breaks only between words. A name holding a word too wide for its line is drawn on one line and ends in "…", so no word is ever split across lines. Tile names wrap to at most three lines and card titles to at most two, then end in "…"; the selected series' name and every meta line take one line and end in "…" when too long. A word is the text between two places where Unicode's line-breaking rules (UAX #14) allow a break, so Japanese text may wrap between kana or kanji. UT-2 uses the same definition. |
+| FR-16 | Test redraw | When `SHURIKEN_TEST_REDRAW` is set, the key F12 makes Shuriken redraw its whole window and, after that frame, write a `redraw` report line with `count=<n>`. Without the variable, F12 does nothing. The `window` line gains `test_redraw=yes` or `test_redraw=no`. |
 
 ### Controls by screen
 
@@ -117,7 +117,7 @@ focus returns to the pills or the series row, the page scrolls back.
 | X, x | Snapshot | Snapshot | Snapshot |
 | Start, q | Quit | Quit | Quit |
 | Tap | Select the series | Select the season; the series name: to the selected series | Play; the series name: to the selected series |
-| Double tap | No effect | No effect | No effect |
+| Double tap | Two taps | Two taps | Two taps: the first plays the card |
 
 The gamepad and keyboard columns of `rules/ui.md`, RULE-002 are unchanged, except that the left
 stick now also moves sideways on the browse screen (FR-3). Controls during playback stay as in 001.
@@ -132,7 +132,7 @@ stick now also moves sideways on the browse screen (FR-3). Controls during playb
 | A very long series or episode name | Elided after its line limit (`rules/design.md`, RULE-103); the type never shrinks. |
 | The played file fails | 001's behaviour: back to the browse screen with the error banner, the failed episode focused. |
 | A scan finds no videos | FR-13's message; no zone has focus, and every move has no effect. |
-| More pills than fit on their line | The pills stay on one line, which scrolls sideways so the focused pill is always fully visible. With the grid focused, the series name elides first, leaving room for at least three pills. |
+| More pills than fit on their line | The pills stay on one line, which scrolls sideways so the focused pill is always fully visible. With the grid focused, the series name elides first, but keeps at least a third of the line; the pills take the rest and scroll as above. |
 
 ## Non-functional requirements
 
@@ -154,21 +154,26 @@ library unchanged except where this section overrides it.
   the check compares against 48 × `Theme.scale` logical pixels, not 48 logical pixels
   (`rules/ui.md`, RULE-101).
 - **FR-15, taking a step:** a step sends its keys one per `xdotool key` call, with no wait between
-  them. After the last key it waits until Xwayland has freed its idle buffers (1.5 s), asks
-  Shuriken to redraw (FR-16) and takes the screenshot once that frame shows. The screenshot shows
+  them. After the last key, or for `start` after the session report gains its `startup` line, it waits until Xwayland has freed its idle buffers (1.5 s), presses
+  F12 (FR-16) and takes the screenshot once the session report gains the `redraw` line that this
+  press caused. The screenshot shows
   the state after the step's keys, however many frames they drew. The 300 ms settle after the last
   key still holds, and the animations stay on.
 - **ST-1, ST-2 and HT-4** are replaced by UT-1 to UT-5 below.
 
 ### Steel-thread states and steps
 
-Layer A draws three states from the test library through the testable core:
+Layer A draws these states from the test library through the testable core:
 
 | State | What it shows |
 | --- | --- |
 | `series` | The series row with the first series focused, as after a scan. |
 | `seasons` | Attack on Titan selected, its season pills focused. |
 | `long-season` | One Piece's 52-episode grid focused, one page down. |
+| `last-page` | The last series, 葬送のフリーレン, focused: the series row shows Steins;Gate to 葬送のフリーレン, and the grid shows titles taken from Japanese file names. |
+| `scanning` | The scanning message. |
+| `empty` | The no-videos message after an empty scan. |
+| `failed` | Attack on Titan's tile focused after one of its episodes failed to play, the error banner showing. |
 
 Layer B's steps, in `xtask/ui-steps.txt`, replacing 003's:
 
@@ -181,6 +186,7 @@ Layer B's steps, in `xtask/ui-steps.txt`, replacing 003's:
 | `back` | Escape | Attack on Titan's tile focused, the page scrolled back. |
 | `to-long-season` | Page_Down Page_Down Right Return | One Piece's grid focused. |
 | `page-down` | Page_Down | One Piece's grid a page further. |
+| `to-last-page` | Escape Page_Down Page_Down | 葬送のフリーレン focused, Steins;Gate to 葬送のフリーレン on screen. |
 
 The keys assume the series order of the test library; if it changes, the keys change with it so
 that each step still shows what this table says.
@@ -193,18 +199,17 @@ Every layout check of 003 FR-8 runs with these:
   card overlines, pill names and "Shuriken".
 - **May end in "…", never split mid-word (FR-15):** tile names after three lines, card titles
   after two, meta lines, the media folder, and the selected series' name.
-- **May be cut by scrolling:** tiles at the ends of the series row and cards at the top and bottom
-  of the grid. The focused item, with its focus ring, scale and shadow, is never cut.
+- **May be cut by scrolling:** tiles at the ends of the series row. Card rows are never cut (Decisions, 'Only whole card rows show'). The focused item is never cut: the clipped check tests its rectangle grown by `Theme.focus-scale` and by `focus-shadow-blur` and `focus-shadow-y`.
 
 ### Tests
 
 | ID | Layer | Test |
 | --- | --- | --- |
-| UT-1 | A | Each of the three states, drawn at every profile of 003, passes every layout check with the fit rules above and matches its reference image at that profile. |
+| UT-1 | A | Each state above, drawn at every profile of 003, passes every layout check with the fit rules above and matches its reference image at that profile. |
 | UT-2 | A | A check finds a word split across two lines: it fails on a window built with a word broken mid-word, and passes on the same window with the word ending in "…". It runs on every wrapped text in UT-1. |
 | UT-3 | A | The touch-target check fails on a tap area of 47 reference pixels and passes on one of 48, at `tv-1080` and at `deck-lcd`. |
-| UT-4 | A | `Theme.scale` follows FR-14: the same state drawn at `tv-4k` and `tv-4k-2x` gives the same picture, and at `deck-lcd` and `tv-720` it places the same number of tiles across. |
-| UT-5 | B | `cargo xtask ui-check` passes: at the default profile each step leaves a PNG of the profile's screen size, each differs from the step before it, and the session report's `window` line holds the profile's size and scale. A stand-in test shows a step's screenshot is taken only after the buffer wait and the redraw request of the overridden FR-15. |
+| UT-4 | A | `Theme.scale` follows FR-14: the same state drawn at `deck-lcd` and `deck-oled` (1280×800 at scales 2.25 and 2.0833) gives the same picture, as do `legion-go-2` and `legion-go-s` (1920×1200 at 2.6667 and 2.9167), within `rules/ui-testing.md`, RULE-103's tolerance. |
+| UT-5 | B | `cargo xtask ui-check` passes: at the default profile each step leaves a PNG of the profile's screen size, no two steps leave the same PNG, and the session report's `window` line holds the profile's size and scale. A stand-in test shows a step's screenshot is taken only after the buffer wait and the redraw request of the overridden FR-15. |
 
 ## Changes to other documents
 
@@ -235,6 +240,7 @@ Made in the same change as the implementation:
   call, then waits `BUFFER_EXPIRY_TIME` (1.5 s), asks Shuriken to redraw through
   `SHURIKEN_TEST_REDRAW` and takes its screenshot of that frame; never shorten the wait or skip the
   redraw. Its edge case on keys that draw more than one frame is replaced by this.
+- **`rules/ui-testing.md`:** Core Principle 2 becomes 'a screen must work at each target's resolution; its layout follows the physical size, never the scale factor'; RULE-102's second sentence becomes 'A screen that breaks at one profile and not at another of the same aspect ratio usually has a size that does not come from `Theme`'; the example's '(row height ignored the scale factor)' becomes '(row height did not come from `Theme`)'; remove the waiver for the list of `specs/001-steel-thread.md`.
 - **`rules/design.md`:** narrow the `ui/app.slint` waiver to the playback overlays, or remove it if
   `specs/006-playback-overlays.md` is already implemented.
 
@@ -302,4 +308,4 @@ Made in the same change as the implementation:
   003's single `tv-1080` steel thread is not enough (`rules/ui-testing.md`, RULE-007).
 - **Assumptions:** Shuriken's window always fills the screen, so a window too small to read never
   occurs. `cargo xtask ui-check` stays out of CI, as Gamescope cannot run on the hosted runners
-  (no `udmabuf`). With FR-14, `tv-4k` and `tv-4k-2x` draw alike, which UT-4 relies on.
+  (no `udmabuf`). With FR-14, `tv-4k` and `tv-4k-2x` draw alike.
