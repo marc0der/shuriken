@@ -34,7 +34,8 @@ impl FocusGrowth {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Check {
     /// An element extends outside its parent or the window, or a focused element, as drawn at its
-    /// scale with its shadow, extends outside the window or an ancestor that clips.
+    /// scale with its shadow, extends outside the window or an ancestor that clips. Layouts and
+    /// tap areas draw nothing, so the check skips them, but they still bound the elements in them.
     Clipped,
     /// Two siblings in a layout cover each other.
     Overlap,
@@ -155,7 +156,7 @@ fn clipped(tree: &ElementTree, allowed_cut: &[&str]) -> Vec<Violation> {
     };
     tree.nodes
         .iter()
-        .filter(|node| node.visible && !is_wrapper(node))
+        .filter(|node| node.visible && !is_wrapper(node) && !draws_nothing(node))
         .filter(|node| !is_allowed_cut(tree, node, allowed_cut))
         .filter_map(|node| {
             let window_bound = (!lies_in_allowed_cut(tree, node, allowed_cut)).then_some(window);
@@ -323,6 +324,12 @@ fn split_words(tree: &ElementTree) -> Vec<Violation> {
 /// `visible:` becomes: it has no name and no size, so it bounds nothing.
 fn is_wrapper(node: &Node) -> bool {
     node.name.is_empty() && node.rect.width <= 0.0 && node.rect.height <= 0.0
+}
+
+/// Whether `node` is a layout, which only places the elements in it, or a tap area, which only
+/// takes taps.
+fn draws_nothing(node: &Node) -> bool {
+    node.layout || node.taps
 }
 
 /// The nearest ancestor of `node` that is no wrapper.
@@ -591,6 +598,44 @@ mod tests {
         assert_eq!(
             checked(&tree, &[]),
             [(Check::Clipped, names(&["Test::label", "Test::card"]))]
+        );
+    }
+
+    #[test]
+    fn clipped_skips_a_layout_and_a_tap_area_outside_their_parents() {
+        let mut tree = window();
+        let card = add(&mut tree, "Test::card", Some(0), [10.0, 10.0, 40.0, 40.0]);
+        let layout = add(
+            &mut tree,
+            "HorizontalLayout",
+            Some(card),
+            [10.0, 10.0, 60.0, 40.0],
+        );
+        tree.nodes[layout].layout = true;
+        let label = add(
+            &mut tree,
+            "Test::label",
+            Some(layout),
+            [10.0, 10.0, 65.0, 20.0],
+        );
+        let tap_area = add(
+            &mut tree,
+            "Test::tap-area",
+            Some(card),
+            [5.0, 5.0, 50.0, 50.0],
+        );
+        tree.nodes[tap_area].taps = true;
+
+        assert_eq!(
+            checked(&tree, &[]),
+            [(Check::Clipped, names(&["Test::label", "HorizontalLayout"]))]
+        );
+
+        tree.nodes[label].rect.width = 60.0;
+        assert_eq!(
+            checked(&tree, &[]),
+            [],
+            "the label lies in its layout, which leaves the card"
         );
     }
 
