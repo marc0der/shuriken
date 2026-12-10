@@ -281,10 +281,11 @@ fn element_tree_of_the_list() {
         Rect {
             x: 0.0,
             y: 0.0,
-            width: 1920.0,
-            height: 1080.0,
+            width: tv_1080.width as f32 / tv_1080.scale(),
+            height: tv_1080.height as f32 / tv_1080.scale(),
         }
     );
+    let row_height = list.get_row_height();
     let names: Vec<_> = tree.named("::name-text").collect();
     assert_eq!(names.len(), 11, "{tree:#?}");
     for (row, name) in names.iter().enumerate() {
@@ -293,7 +294,7 @@ fn element_tree_of_the_list() {
             .find(|ancestor| ancestor.name.ends_with("::list-row"))
             .unwrap_or_else(|| panic!("name text {row} lies in no list row"));
         assert!(
-            (list_row.rect.y - 108.0 * row as f32).abs() < 0.01,
+            (list_row.rect.y - row_height * row as f32).abs() < 0.01,
             "list row {row} is at {:?}",
             list_row.rect
         );

@@ -913,6 +913,8 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    use crate::steel_thread::tests::size_text;
+
     fn names(names: &[&str]) -> Vec<String> {
         names.iter().map(|name| (*name).to_owned()).collect()
     }
@@ -1283,9 +1285,10 @@ mod tests {
     #[test]
     fn gamescope_runs_headless_at_the_profiles_size_on_the_test_library() {
         let folders = RunFolders::create().unwrap();
+        let profile = legion_go_2();
 
         let command = gamescope_command(
-            legion_go_2(),
+            profile,
             Path::new("/work/target/debug/shuriken"),
             &folders,
             Path::new("/mesa/lvp_icd.x86_64.json"),
@@ -1294,24 +1297,27 @@ mod tests {
         assert_eq!(command.get_program(), "gamescope");
         let library = folders.library();
         let display_file = folders.display_file();
+        let width = profile.width.to_string();
+        let height = profile.height.to_string();
+        let xft_dpi = profile.xft_dpi().to_string();
         let expected = [
             "--backend",
             "headless",
             "-W",
-            "1920",
+            &width,
             "-H",
-            "1200",
+            &height,
             "-w",
-            "1920",
+            &width,
             "-h",
-            "1200",
+            &height,
             "--",
             "sh",
             "-c",
             LAUNCHER,
             "shuriken-launcher",
             display_file.to_str().unwrap(),
-            "256",
+            &xft_dpi,
             "/work/target/debug/shuriken",
             library.to_str().unwrap(),
         ];
@@ -1387,7 +1393,10 @@ mod tests {
         assert!(status.success(), "{status}");
         let read = |name: &str| fs::read_to_string(record.path().join(name)).unwrap();
         assert_eq!(read("xrdb.args"), "-nocpp -merge\n");
-        assert_eq!(read("xrdb.input"), "Xft.dpi: 256\n");
+        assert_eq!(
+            read("xrdb.input"),
+            format!("Xft.dpi: {}\n", legion_go_2().xft_dpi())
+        );
         assert_eq!(
             read("shuriken.args"),
             format!("{}\n", folders.library().display())
@@ -1493,12 +1502,18 @@ mod tests {
 
     #[test]
     fn a_report_entry_is_the_text_after_the_first_line_with_its_label() {
-        let report = "22:25:21 UTC  scan: files=1 errors=0\n\
-                      22:25:21 UTC  window: screen=1280x720\n\
-                      22:25:22 UTC  window: screen=1920x1080\n";
+        let (first, second) = (size_text(tv_720()), size_text(legion_go_2()));
+        let report = format!(
+            "22:25:21 UTC  scan: files=1 errors=0\n\
+             22:25:21 UTC  window: screen={first}\n\
+             22:25:22 UTC  window: screen={second}\n"
+        );
 
-        assert_eq!(report_entry(report, "window"), Some(" screen=1280x720"));
-        assert_eq!(report_entry(report, "startup"), None);
+        assert_eq!(
+            report_entry(&report, "window"),
+            Some(format!(" screen={first}").as_str())
+        );
+        assert_eq!(report_entry(&report, "startup"), None);
     }
 
     #[test]
@@ -1692,8 +1707,9 @@ mod tests {
         let report = folders.session_report();
         let mut gamescope = folders.spawn(&format!(
             "echo '00:00:01 UTC  startup: files=1' > '{0}'; sleep 0.2; \
-             echo '00:00:01 UTC  window: scale=2.6667' >> '{0}'; exec sleep 30",
-            report.display()
+             echo '00:00:01 UTC  window: scale={1}' >> '{0}'; exec sleep 30",
+            report.display(),
+            legion_go_2().scale_text()
         ));
 
         let waited = gamescope.await_shuriken(&report, Duration::from_secs(10));
@@ -1731,7 +1747,8 @@ mod tests {
         let folders = StandInFolders::create();
         let report = folders.session_report();
         let mut gamescope = folders.spawn(&format!(
-            "echo '00:00:01 UTC  window: scale=2.6667' > '{}'; exec sleep 30",
+            "echo '00:00:01 UTC  window: scale={}' > '{}'; exec sleep 30",
+            legion_go_2().scale_text(),
             report.display()
         ));
 
@@ -1947,8 +1964,9 @@ mod tests {
         profiles::profile("tv-720").unwrap()
     }
 
-    /// Writes a black PNG of `width` by `height` pixels to `path`.
-    fn write_png(path: &Path, width: u32, height: u32) {
+    /// Writes a black PNG of `profile`'s screen size to `path`.
+    fn write_png(path: &Path, profile: &Profile) {
+        let (width, height) = (profile.width, profile.height);
         let mut encoder = png::Encoder::new(File::create(path).unwrap(), width, height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
@@ -1959,11 +1977,17 @@ mod tests {
         writer.finish().unwrap();
     }
 
+    /// Writes the `frame.png` the stand-in `gamescopectl` saves as each screenshot, at `profile`'s
+    /// screen size.
+    fn write_frame(folders: &StandInFolders, profile: &Profile) {
+        write_png(&folders.root.path().join("frame.png"), profile);
+    }
+
     #[test]
     fn a_screenshot_of_the_profiles_screen_size_passes() {
         let folder = TempDir::new().unwrap();
         let screenshot = folder.path().join("01-start.png");
-        write_png(&screenshot, 1280, 720);
+        write_png(&screenshot, tv_720());
 
         let checked = require_screen_size(&screenshot, tv_720());
 
@@ -1974,26 +1998,30 @@ mod tests {
     fn a_screenshot_of_another_size_fails_naming_both_sizes() {
         let folder = TempDir::new().unwrap();
         let screenshot = folder.path().join("01-start.png");
-        write_png(&screenshot, 1280, 800);
+        let (expected, other) = (tv_720(), legion_go_2());
+        write_png(&screenshot, other);
 
-        let error = require_screen_size(&screenshot, tv_720()).unwrap_err();
+        let error = require_screen_size(&screenshot, expected).unwrap_err();
 
-        assert!(
-            matches!(
-                &error,
-                RunError::ScreenshotSize {
-                    width: 1280,
-                    height: 800,
-                    profile: "tv-720",
-                    expected_width: 1280,
-                    expected_height: 720,
-                    ..
-                }
-            ),
-            "{error:?}"
+        let RunError::ScreenshotSize {
+            width,
+            height,
+            profile,
+            expected_width,
+            expected_height,
+            ..
+        } = &error
+        else {
+            panic!("expected a screenshot size error, got {error:?}");
+        };
+        assert_eq!((*width, *height), (other.width, other.height));
+        assert_eq!(*profile, expected.name);
+        assert_eq!(
+            (*expected_width, *expected_height),
+            (expected.width, expected.height)
         );
-        assert!(error.to_string().contains("1280x800"), "{error}");
-        assert!(error.to_string().contains("1280x720"), "{error}");
+        assert!(error.to_string().contains(&size_text(other)), "{error}");
+        assert!(error.to_string().contains(&size_text(expected)), "{error}");
     }
 
     #[test]
@@ -2173,7 +2201,7 @@ mod tests {
     #[test]
     fn each_step_leaves_a_numbered_screenshot_in_the_evidence_folder() {
         let folders = StandInFolders::create();
-        write_png(&folders.root.path().join("frame.png"), 1280, 720);
+        write_frame(&folders, tv_720());
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2202,7 +2230,7 @@ mod tests {
     #[test]
     fn a_steps_keys_go_to_the_focused_shuriken_window_one_call_per_key() {
         let folders = StandInFolders::create();
-        write_png(&folders.root.path().join("frame.png"), 1280, 720);
+        write_frame(&folders, tv_720());
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2238,7 +2266,7 @@ mod tests {
     #[test]
     fn a_steps_keys_wait_until_xwayland_frees_its_idle_buffers() {
         let folders = StandInFolders::create();
-        write_png(&folders.root.path().join("frame.png"), 1280, 720);
+        write_frame(&folders, tv_720());
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2257,7 +2285,7 @@ mod tests {
     #[test]
     fn a_steps_keys_each_wait_until_xwayland_frees_its_idle_buffers() {
         let folders = StandInFolders::create();
-        write_png(&folders.root.path().join("frame.png"), 1280, 720);
+        write_frame(&folders, tv_720());
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2281,12 +2309,7 @@ mod tests {
     #[test]
     fn a_steps_screenshot_waits_for_shuriken_to_settle_after_its_last_key() {
         let folders = StandInFolders::create();
-        let profile = tv_720();
-        write_png(
-            &folders.root.path().join("frame.png"),
-            profile.width,
-            profile.height,
-        );
+        write_frame(&folders, tv_720());
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2305,12 +2328,7 @@ mod tests {
     #[test]
     fn the_start_screenshot_waits_for_shuriken_to_settle() {
         let folders = StandInFolders::create();
-        let profile = tv_720();
-        write_png(
-            &folders.root.path().join("frame.png"),
-            profile.width,
-            profile.height,
-        );
+        write_frame(&folders, tv_720());
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2333,7 +2351,7 @@ mod tests {
     #[test]
     fn no_key_is_sent_when_shuriken_lacks_the_focus() {
         let folders = StandInFolders::create();
-        write_png(&folders.root.path().join("frame.png"), 1280, 720);
+        write_frame(&folders, tv_720());
         let tools = stand_in_tools(&folders, "5", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2363,7 +2381,7 @@ mod tests {
     #[test]
     fn a_failing_key_press_fails_its_step() {
         let folders = StandInFolders::create();
-        write_png(&folders.root.path().join("frame.png"), 1280, 720);
+        write_frame(&folders, tv_720());
         let tools = stand_in_tools(&folders, "9", 1);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2384,7 +2402,7 @@ mod tests {
     #[test]
     fn a_screenshot_not_of_the_screen_size_fails_its_step() {
         let folders = StandInFolders::create();
-        write_png(&folders.root.path().join("frame.png"), 1280, 800);
+        write_frame(&folders, legion_go_2());
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2402,7 +2420,7 @@ mod tests {
     #[test]
     fn a_step_fails_when_gamescope_has_exited() {
         let folders = StandInFolders::create();
-        write_png(&folders.root.path().join("frame.png"), 1280, 720);
+        write_frame(&folders, tv_720());
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exit 3");
         gamescope.child.wait().unwrap();
