@@ -1,5 +1,5 @@
 ---
-id: "005"
+id: "006"
 title: "Playback Overlays"
 status: draft
 created: 2026-12-08
@@ -16,8 +16,8 @@ Playback gets an on-screen display that matches the browse screen. Pausing shows
 its tracks, a scrubber and the controls in a panel over the video; the info panel becomes a
 tidy table of label and value rows; and the Back button joins the same look.
 
-It uses the series, season and episode labels of `specs/003-library-grouping.md`, which must be
-implemented first. It does not depend on `specs/004-browse-screen.md`; the two can land in either
+It uses the series, season and episode labels of `specs/004-library-grouping.md`, which must be
+implemented first. It does not depend on `specs/005-browse-screen.md`; the two can land in either
 order.
 
 The look follows `rules/design.md` and the tokens in `ui/theme.slint`.
@@ -55,7 +55,7 @@ during playback are unchanged.
 | FR-2 | Back button | The Back button sits top left, `overlay-inset` from the edges: a pill `back-height` tall holding a left chevron and "Back" in body. It still shows only while paused (001 FR-11), and a tap on it still goes back. |
 | FR-3 | Paused glyph | A circle `paused-glyph-size` across, centred on the screen, holding a play icon in `text`. It is not a button. |
 | FR-4 | Bottom panel | A panel along the bottom, `overlay-inset` from the left, right and bottom edges, `panel-radius` corners. Its first line holds the heading on the left and the track chips on the right; its second line the scrubber; its third the hints. A tap on the bottom panel does nothing: it neither toggles the info panel nor pauses or resumes. |
-| FR-5 | Heading | The series and season in caption and `text-on-overlay` (`Frieren · Season 1`), above the episode's title (003 FR-5) in the title role. A season named `Episodes` of a series with one season shows the series name alone. When the series name equals the episode's title, the first line is left out. |
+| FR-5 | Heading | The series and season in caption and `text-on-overlay` (`Frieren · Season 1`), above the episode's title (004 FR-5) in the title role. A season named `Episodes` of a series with one season shows the series name alone. When the series name equals the episode's title, the first line is left out. |
 | FR-6 | Track chips | One chip for audio, showing the audio row's language alone (`Japanese`), and one for subtitles, showing the subtitles row (`English · Full Subtitles`), both from the values of 002 FR-11. No subtitle chip when no subtitles play or when the Subtitles row has no known value; no audio chip when the audio track has no language tag or the tag `und`. Chips are `chip-height` tall, `overlay-chip` filled, caption text. A chip is at most a third of the panel's inner width, and longer text elides; the heading takes the rest of the row. |
 | FR-7 | Scrubber | The position on the left and the remaining time, with a leading minus sign (`−14:38`), on the right, both in caption strong with a fixed width. Between them, a rail `rail-height` tall in `track`, filled with `text` up to the position, and a knob `knob-size` across at the position. Both times use `h:mm:ss` when the duration is 3600 s or more, and `m:ss` otherwise; with the duration unknown, the position uses `h:mm:ss` from 3600 s. Times are whole seconds: the position rounded down, and the remaining time the duration rounded down minus that position. |
 | FR-8 | Position | Position and duration come from mpv's `time-pos` and `duration`, observed like the other playback properties, never read with a waiting call (001 Decisions, "mpv calls on the UI thread"). While the duration is unknown, the rail, knob and remaining time are hidden and the position shows alone. While the OSD shows, it always shows the latest position, duration and tracks: a seek while paused moves the knob and both times as soon as mpv reports the new position, and the chips appear as soon as the tracks are known. |
@@ -88,14 +88,14 @@ during playback are unchanged.
 
 Made in the same change as the implementation:
 
-- **`specs/001-steel-thread.md`:** note on FR-11 and FR-15 that `specs/005-playback-overlays.md`
+- **`specs/001-steel-thread.md`:** note on FR-11 and FR-15 that `specs/006-playback-overlays.md`
   sets their look.
-- **`specs/002-track-selection.md`:** note on FR-11 that `specs/005-playback-overlays.md` sets the
+- **`specs/002-track-selection.md`:** note on FR-11 that `specs/006-playback-overlays.md` sets the
   look of the Audio and Subtitles rows.
 - **`specs/001-steel-thread.md` FR-19 and `rules/diagnostics.md`, RULE-004:** add the keys
   `avg_ui_render_ms` and `max_ui_render_ms` (NFR-1).
 - **`rules/design.md`:** narrow the `ui/app.slint` waiver to the browse screen, or remove it if
-  `specs/004-browse-screen.md` is already implemented.
+  `specs/005-browse-screen.md` is already implemented.
 
 ## Acceptance criteria
 
