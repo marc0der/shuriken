@@ -2769,7 +2769,7 @@ mod tests {
             ),
         ] {
             assert!(
-                wait >= BUFFER_EXPIRY_TIME.as_nanos(),
+                wait >= RULE_008_BUFFER_WAIT.as_nanos(),
                 "the {step} redraw key came {} ms after its step's keys",
                 wait / 1_000_000
             );
@@ -2808,6 +2808,9 @@ mod tests {
             );
         }
     }
+
+    /// RULE-008's least wait before a step's first redraw, written out so that a shorter wait fails.
+    const RULE_008_BUFFER_WAIT: Duration = Duration::from_millis(1500);
 
     /// RULE-008's least wait after a step's last redraw, written out so that a shorter wait fails.
     const RULE_008_WAIT_AFTER_REDRAW: Duration = Duration::from_secs(1);
