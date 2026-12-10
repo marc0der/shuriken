@@ -277,6 +277,13 @@ mod tests {
     }
 
     #[test]
+    fn update_is_requested_by_1_alone() {
+        assert!(update_requested(Some(OsStr::new("1"))));
+        assert!(!update_requested(Some(OsStr::new("0"))));
+        assert!(!update_requested(None));
+    }
+
+    #[test]
     fn a_render_of_another_size_fails() {
         let mismatch = compare_with_reference(&grey(10, 10), &grey(10, 11)).unwrap_err();
 
@@ -300,6 +307,15 @@ mod tests {
         let reference = grey(10, 100);
 
         compare_with_reference(&with_pixels_off_by_one(&reference, 1), &reference).unwrap();
+    }
+
+    #[test]
+    fn a_pixel_off_by_2_in_one_channel_passes() {
+        let reference = grey(10, 100);
+        let mut changed = reference.clone();
+        changed.make_mut_slice()[0].r += 2;
+
+        compare_with_reference(&changed, &reference).unwrap();
     }
 
     #[test]

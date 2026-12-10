@@ -368,6 +368,23 @@ mod tests {
     }
 
     #[test]
+    fn clipped_flags_a_child_that_rises_above_the_top_of_its_parent() {
+        let mut tree = window();
+        let card = add(&mut tree, "Test::card", Some(0), [10.0, 10.0, 40.0, 40.0]);
+        add(
+            &mut tree,
+            "Test::label",
+            Some(card),
+            [10.0, 9.98, 40.0, 20.0],
+        );
+
+        assert_eq!(
+            checked(&tree, &[]),
+            [(Check::Clipped, names(&["Test::label", "Test::card"]))]
+        );
+    }
+
+    #[test]
     fn clipped_passes_a_child_within_its_parent_by_the_tolerance() {
         let mut tree = window();
         let card = add(&mut tree, "Test::card", Some(0), [10.0, 10.0, 40.0, 40.0]);
