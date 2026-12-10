@@ -9,6 +9,7 @@ use std::any::Any;
 use std::env;
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, BufReader};
 use std::iter;
 use std::os::unix::fs::DirBuilderExt;
@@ -24,6 +25,8 @@ use xtask::library::{self, GenerateError};
 use xtask::preflight::{self, PreflightError};
 use xtask::profiles::{self, PROFILES, Profile, UnknownProfile};
 use xtask::steps::{self, Step, StepsError};
+
+use crate::steel_thread;
 
 const EVIDENCE_FOLDER: &str = "ui-evidence";
 const SHURIKEN: &str = "shuriken";
@@ -59,6 +62,9 @@ const REDRAW_TIMEOUT: Duration = Duration::from_secs(10);
 /// shows a frame some time after Shuriken has written its `redraw` line.
 const DISPLAY_TIME: Duration = Duration::from_secs(1);
 const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How many times a step takes its screenshot again while it has the pixels of an earlier step's:
+/// at times headless Gamescope still shows an earlier step's frame after both redraws.
+const STALE_RETAKES: usize = 2;
 /// The key that quits Shuriken (`src/input.rs`), pressed after the last step.
 const QUIT_KEY: &str = "q";
 const QUIT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -185,6 +191,21 @@ pub enum RunError {
     UnreadableScreenshot {
         screenshot: PathBuf,
         source: png::DecodingError,
+    },
+    #[error(
+        "the screenshot {} still has the pixels of `{earlier}` after {retakes} retakes",
+        screenshot.display()
+    )]
+    StaleScreenshot {
+        screenshot: PathBuf,
+        earlier: String,
+        retakes: usize,
+    },
+    #[error("cannot move the retaken screenshot {} to {}: {source}", retake.display(), screenshot.display())]
+    RetakeNotKept {
+        retake: PathBuf,
+        screenshot: PathBuf,
+        source: io::Error,
     },
     #[error(
         "the screenshot {} is {width}x{height}, not the {profile} screen size {expected_width}x{expected_height}",
@@ -570,6 +591,8 @@ struct Session<'run> {
     runtime: PathBuf,
     report: PathBuf,
     profile: &'static Profile,
+    /// The name of each step taken, with the hash of its screenshot's pixels.
+    screens: Vec<(String, u64)>,
 }
 
 impl Session<'_> {
@@ -586,21 +609,68 @@ impl Session<'_> {
         Ok(())
     }
 
-    /// Presses `keys` in Shuriken's window one key per call, waits until Xwayland has freed its
-    /// idle buffers, has Shuriken redraw twice, so that Gamescope shows the first redraw's frame,
-    /// waits until it is on screen, then takes a screenshot that must have the profile's screen
-    /// size (FR-15 as `specs/005-browse-screen.md` overrides it).
+    /// Presses `keys` in Shuriken's window one key per call, then shoots the step's screenshot.
+    /// While it has the pixels of an earlier step's screenshot, shoots it again, at most
+    /// [`STALE_RETAKES`] times, then fails.
     fn take_step(&mut self, name: &str, keys: &[String]) -> Result<(), RunError> {
         self.press_keys(keys)?;
+        let screenshot = self.gamescope.evidence.join(format!("{name}.png"));
+        let mut screen = self.shoot(&screenshot)?;
+        let mut retakes = 0;
+        while let Some(earlier) = self.step_showing(screen) {
+            if retakes == STALE_RETAKES {
+                return Err(RunError::StaleScreenshot {
+                    screenshot,
+                    earlier: earlier.to_owned(),
+                    retakes,
+                });
+            }
+            retakes += 1;
+            screen = self.retake(name, retakes, &screenshot)?;
+        }
+        self.screens.push((name.to_owned(), screen));
+        Ok(())
+    }
+
+    /// The name of the earlier step whose screenshot's pixels have the hash `screen`.
+    fn step_showing(&self, screen: u64) -> Option<&str> {
+        self.screens
+            .iter()
+            .find(|(_, shown)| *shown == screen)
+            .map(|(name, _)| name.as_str())
+    }
+
+    /// Shoots the step `name`'s screenshot again into a path of its own, as Gamescope's log names
+    /// each screenshot it saves by its path, then moves it to `screenshot`. Returns the hash of
+    /// its pixels.
+    fn retake(&mut self, name: &str, retake: usize, screenshot: &Path) -> Result<u64, RunError> {
+        let retaken = self
+            .gamescope
+            .evidence
+            .join(format!("{name}-retake-{retake}.png"));
+        let screen = self.shoot(&retaken)?;
+        fs::rename(&retaken, screenshot).map_err(|source| RunError::RetakeNotKept {
+            retake: retaken,
+            screenshot: screenshot.to_owned(),
+            source,
+        })?;
+        Ok(screen)
+    }
+
+    /// Waits until Xwayland has freed its idle buffers, has Shuriken redraw twice, so that
+    /// Gamescope shows the first redraw's frame, waits until it is on screen, then takes the
+    /// screenshot `screenshot`, which must have the profile's screen size (FR-15 as
+    /// `specs/005-browse-screen.md` overrides it). Returns the hash of its pixels.
+    fn shoot(&mut self, screenshot: &Path) -> Result<u64, RunError> {
         self.gamescope.settle(BUFFER_EXPIRY_TIME)?;
         self.redraw()?;
         self.redraw()?;
         self.gamescope.settle(DISPLAY_TIME)?;
-        let screenshot = self.gamescope.evidence.join(format!("{name}.png"));
-        self.request_screenshot(&screenshot)?;
+        self.request_screenshot(screenshot)?;
         self.gamescope
-            .await_screenshot(&screenshot, SCREENSHOT_TIMEOUT)?;
-        require_screen_size(&screenshot, self.profile)
+            .await_screenshot(screenshot, SCREENSHOT_TIMEOUT)?;
+        require_screen_size(screenshot, self.profile)?;
+        pixels_hash(screenshot)
     }
 
     /// Presses `q` in Shuriken's window and waits until Gamescope exits with it, for at most
@@ -696,6 +766,18 @@ fn run_tool(mut command: Command) -> Result<String, RunError> {
         });
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The [`DefaultHasher`] hash of the pixels of the PNG at `screenshot`.
+fn pixels_hash(screenshot: &Path) -> Result<u64, RunError> {
+    let pixels =
+        steel_thread::pixels(screenshot).map_err(|source| RunError::UnreadableScreenshot {
+            screenshot: screenshot.to_owned(),
+            source,
+        })?;
+    let mut hasher = DefaultHasher::new();
+    pixels.hash(&mut hasher);
+    Ok(hasher.finish())
 }
 
 /// Fails unless the PNG at `screenshot` has the profile's screen size.
@@ -885,6 +967,7 @@ fn run_profile(
         runtime: folders.runtime(),
         report: folders.session_report(),
         profile,
+        screens: Vec::new(),
     };
     session.take_steps(steps)?;
     session.quit(QUIT_TIMEOUT)
@@ -2284,30 +2367,34 @@ mod tests {
         profiles::profile("tv-720").unwrap()
     }
 
-    /// Writes a black PNG of `profile`'s screen size to `path`.
-    fn write_png(path: &Path, profile: &Profile) {
+    /// Writes a PNG of `profile`'s screen size to `path`, with every channel of every pixel at
+    /// `value`.
+    fn write_png(path: &Path, profile: &Profile, value: u8) {
         let (width, height) = (profile.width, profile.height);
         let mut encoder = png::Encoder::new(File::create(path).unwrap(), width, height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder.write_header().unwrap();
         writer
-            .write_image_data(&vec![0; (width * height * 4) as usize])
+            .write_image_data(&vec![value; (width * height * 4) as usize])
             .unwrap();
         writer.finish().unwrap();
     }
 
-    /// Writes the `frame.png` the stand-in `gamescopectl` saves as each screenshot, at `profile`'s
-    /// screen size.
-    fn write_frame(folders: &StandInFolders, profile: &Profile) {
-        write_png(&folders.root.path().join("frame.png"), profile);
+    /// Writes the `frame-<n>.png` the stand-in `gamescopectl` saves as its n-th screenshot, from
+    /// 1, at `profile`'s screen size, with the n-th of `values` in every channel.
+    fn write_frames(folders: &StandInFolders, profile: &Profile, values: &[u8]) {
+        for (index, value) in values.iter().enumerate() {
+            let frame = folders.root.path().join(format!("frame-{}.png", index + 1));
+            write_png(&frame, profile, *value);
+        }
     }
 
     #[test]
     fn a_screenshot_of_the_profiles_screen_size_passes() {
         let folder = TempDir::new().unwrap();
         let screenshot = folder.path().join("01-start.png");
-        write_png(&screenshot, tv_720());
+        write_png(&screenshot, tv_720(), 0);
 
         let checked = require_screen_size(&screenshot, tv_720());
 
@@ -2319,7 +2406,7 @@ mod tests {
         let folder = TempDir::new().unwrap();
         let screenshot = folder.path().join("01-start.png");
         let (expected, other) = (tv_720(), legion_go_2());
-        write_png(&screenshot, other);
+        write_png(&screenshot, other, 0);
 
         let error = require_screen_size(&screenshot, expected).unwrap_err();
 
@@ -2456,8 +2543,8 @@ mod tests {
     /// `redraw.times` and of screenshots in `screenshot.times`. `xdotool` reports `focused` as
     /// the focused window and 7 and 9 as Shuriken's, and exits `key_status` on `key`. On `key F12`
     /// it appends `redraw: count=<n>` to the session report 0.3 s later, as Shuriken does once the
-    /// redraw's frame is drawn. `gamescopectl` copies `frame.png` to the screenshot path and logs
-    /// it as saved.
+    /// redraw's frame is drawn. On its n-th call, `gamescopectl` copies `frame-<n>.png` to the
+    /// screenshot path and logs it as saved.
     fn stand_in_tools(folders: &StandInFolders, focused: &str, key_status: u8) -> Tools {
         let root = folders.root.path();
         let xdotool = write_script(
@@ -2493,7 +2580,8 @@ mod tests {
                 "echo \"$XDG_RUNTIME_DIR $GAMESCOPE_WAYLAND_DISPLAY ${{DISPLAY-unset}} $*\" \
                  >> '{0}/gamescopectl.calls'\n\
                  date +%s%N >> '{0}/screenshot.times'\n\
-                 cp '{0}/frame.png' \"$2\"\n\
+                 n=$(grep -c '' '{0}/gamescopectl.calls')\n\
+                 cp \"{0}/frame-$n.png\" \"$2\"\n\
                  echo \"xwm: Screenshot saved to $2\" >> '{1}'",
                 root.display(),
                 folders.evidence().join("gamescope.log").display()
@@ -2517,6 +2605,7 @@ mod tests {
             runtime: PathBuf::from("/run/runtime"),
             report,
             profile: tv_720(),
+            screens: Vec::new(),
         }
     }
 
@@ -2539,7 +2628,7 @@ mod tests {
     #[test]
     fn each_step_leaves_a_numbered_screenshot_in_the_evidence_folder() {
         let folders = StandInFolders::create();
-        write_frame(&folders, tv_720());
+        write_frames(&folders, tv_720(), &[1, 2]);
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2568,7 +2657,7 @@ mod tests {
     #[test]
     fn a_steps_keys_go_to_the_focused_shuriken_window_one_call_per_key() {
         let folders = StandInFolders::create();
-        write_frame(&folders, tv_720());
+        write_frames(&folders, tv_720(), &[1, 2]);
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2624,7 +2713,7 @@ mod tests {
     #[test]
     fn a_steps_keys_go_one_after_another_without_waits() {
         let folders = StandInFolders::create();
-        write_frame(&folders, tv_720());
+        write_frames(&folders, tv_720(), &[1]);
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2645,7 +2734,7 @@ mod tests {
     #[test]
     fn a_steps_redraw_key_waits_until_xwayland_frees_its_idle_buffers() {
         let folders = StandInFolders::create();
-        write_frame(&folders, tv_720());
+        write_frames(&folders, tv_720(), &[1, 2]);
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2674,7 +2763,7 @@ mod tests {
     #[test]
     fn a_steps_screenshot_is_taken_after_its_own_redraw() {
         let folders = StandInFolders::create();
-        write_frame(&folders, tv_720());
+        write_frames(&folders, tv_720(), &[1, 2]);
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2710,7 +2799,7 @@ mod tests {
     #[test]
     fn a_steps_screenshot_waits_display_time_after_its_last_redraw() {
         let folders = StandInFolders::create();
-        write_frame(&folders, tv_720());
+        write_frames(&folders, tv_720(), &[1, 2]);
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2737,7 +2826,7 @@ mod tests {
     #[test]
     fn a_steps_screenshot_waits_for_shuriken_to_settle_after_its_last_key() {
         let folders = StandInFolders::create();
-        write_frame(&folders, tv_720());
+        write_frames(&folders, tv_720(), &[1, 2]);
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2756,7 +2845,7 @@ mod tests {
     #[test]
     fn the_start_screenshot_waits_for_shuriken_to_settle() {
         let folders = StandInFolders::create();
-        write_frame(&folders, tv_720());
+        write_frames(&folders, tv_720(), &[1]);
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2776,7 +2865,7 @@ mod tests {
     #[test]
     fn no_key_is_sent_when_shuriken_lacks_the_focus() {
         let folders = StandInFolders::create();
-        write_frame(&folders, tv_720());
+        write_frames(&folders, tv_720(), &[1]);
         let tools = stand_in_tools(&folders, "5", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2806,7 +2895,7 @@ mod tests {
     #[test]
     fn a_failing_key_press_fails_its_step() {
         let folders = StandInFolders::create();
-        write_frame(&folders, tv_720());
+        write_frames(&folders, tv_720(), &[1]);
         let tools = stand_in_tools(&folders, "9", 1);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2827,7 +2916,7 @@ mod tests {
     #[test]
     fn a_screenshot_not_of_the_screen_size_fails_its_step() {
         let folders = StandInFolders::create();
-        write_frame(&folders, legion_go_2());
+        write_frames(&folders, legion_go_2(), &[1]);
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2842,10 +2931,122 @@ mod tests {
         );
     }
 
+    /// The names of the PNG files in `folder`, in name order.
+    fn png_names(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".png"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_stale_screenshot_is_taken_again() {
+        let folders = StandInFolders::create();
+        write_frames(&folders, tv_720(), &[1, 1, 2]);
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[]), step("move-down", &["Down"])])
+            .unwrap();
+
+        let evidence = folders.evidence();
+        assert_eq!(
+            calls(&folders, "gamescopectl").last().unwrap(),
+            &format!(
+                "/run/runtime gamescope-0 unset screenshot {}",
+                evidence.join("02-move-down-retake-1.png").display()
+            )
+        );
+        assert_eq!(
+            times(&folders, "f12").len(),
+            6,
+            "the retake redraws twice, as each take does"
+        );
+        assert_eq!(
+            fs::read(evidence.join("02-move-down.png")).unwrap(),
+            fs::read(folders.root.path().join("frame-3.png")).unwrap(),
+            "the step keeps its retaken screenshot"
+        );
+        assert_eq!(png_names(&evidence), ["01-start.png", "02-move-down.png"]);
+    }
+
+    #[test]
+    fn a_screenshot_that_stays_stale_fails_its_step() {
+        let folders = StandInFolders::create();
+        write_frames(&folders, tv_720(), &[1, 2, 1, 2, 1]);
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        let error = session(&mut gamescope, &tools)
+            .take_steps(&[
+                step("start", &[]),
+                step("move-down", &["Down"]),
+                step("move-up", &["Up"]),
+            ])
+            .unwrap_err();
+
+        let RunError::Step { step, source } = &error else {
+            panic!("expected a failed step, got {error:?}");
+        };
+        assert_eq!(step, "03-move-up");
+        assert!(
+            matches!(&**source, RunError::StaleScreenshot { screenshot, earlier, retakes: 2 }
+                if *screenshot == folders.evidence().join("03-move-up.png")
+                    && earlier == "01-start"),
+            "{source:?}"
+        );
+        assert_eq!(
+            calls(&folders, "gamescopectl").len(),
+            5,
+            "one take each of start and move-down, then a take and two retakes of move-up"
+        );
+    }
+
+    #[test]
+    fn a_retake_that_cannot_replace_its_screenshot_fails_its_step() {
+        let folders = StandInFolders::create();
+        write_frames(&folders, tv_720(), &[1, 1, 2]);
+        let stand_ins = stand_in_tools(&folders, "9", 0);
+        let tools = Tools {
+            gamescopectl: write_script(
+                folders.root.path(),
+                "blocking-gamescopectl",
+                &format!(
+                    "'{}' \"$@\"\n\
+                     case \"$2\" in\n\
+                       *-retake-1.png)\n\
+                         screenshot=\"${{2%-retake-1.png}}.png\"\n\
+                         rm \"$screenshot\" && mkdir -p \"$screenshot/blocked\" ;;\n\
+                     esac",
+                    stand_ins.gamescopectl.display()
+                ),
+            ),
+            xdotool: stand_ins.xdotool,
+        };
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        let error = session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[]), step("move-down", &["Down"])])
+            .unwrap_err();
+
+        let evidence = folders.evidence();
+        assert!(
+            matches!(&error, RunError::Step { step, source } if step == "02-move-down"
+                && matches!(&**source, RunError::RetakeNotKept { retake, screenshot, .. }
+                    if *retake == evidence.join("02-move-down-retake-1.png")
+                        && *screenshot == evidence.join("02-move-down.png"))),
+            "{error:?}"
+        );
+    }
+
     #[test]
     fn a_step_fails_when_gamescope_has_exited() {
         let folders = StandInFolders::create();
-        write_frame(&folders, tv_720());
+        write_frames(&folders, tv_720(), &[1]);
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exit 3");
         gamescope.child.wait().unwrap();
