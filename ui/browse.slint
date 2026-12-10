@@ -244,7 +244,9 @@ export component BrowseScreen inherits Rectangle {
     }
 
     // Clips the series row at the header's bottom as the page scrolls it off screen.
-    Rectangle {
+    series-row := Rectangle {
+        // Hidden once scrolled off, or the tiles' bottom edges show as a faint line under the header.
+        visible: root.page-scroll < root.scroll-height;
         x: 0px;
         y: header.y + header.height;
         width: root.width;
