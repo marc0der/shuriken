@@ -320,11 +320,16 @@ mod tests {
         index
     }
 
+    /// A window of `width` by `height` logical pixels, `Test::root`.
+    fn window_of(width: f32, height: f32) -> ElementTree {
+        let mut tree = ElementTree::default();
+        add(&mut tree, "Test::root", None, [0.0, 0.0, width, height]);
+        tree
+    }
+
     /// A 100x100 window, `Test::root`.
     fn window() -> ElementTree {
-        let mut tree = ElementTree::default();
-        add(&mut tree, "Test::root", None, [0.0, 0.0, 100.0, 100.0]);
-        tree
+        window_of(100.0, 100.0)
     }
 
     fn checked(tree: &ElementTree, allowed_cut: &[&str]) -> Vec<(Check, Vec<String>)> {
