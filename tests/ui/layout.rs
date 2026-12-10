@@ -24,6 +24,9 @@ pub enum Check {
     Elided,
     /// An element that takes taps is smaller than `MIN_TOUCH_TARGET`.
     TouchTarget,
+    /// A text that wraps holds a word wider than its box, so the word breaks across lines
+    /// (`specs/005-browse-screen.md`, FR-15).
+    SplitWord,
 }
 
 impl fmt::Display for Check {
@@ -33,12 +36,13 @@ impl fmt::Display for Check {
             Self::Overlap => "overlap",
             Self::Elided => "elided",
             Self::TouchTarget => "touch target",
+            Self::SplitWord => "split word",
         })
     }
 }
 
 /// A layout fault: the check that found it, the names of the elements involved and, for the
-/// elided check, the must-fit text.
+/// elided and split word checks, the text.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Violation {
     pub check: Check,
@@ -70,6 +74,7 @@ pub fn check_layout(tree: &ElementTree, must_fit: &[&str], allowed_cut: &[&str])
     violations.extend(overlaps(tree));
     violations.extend(elided(tree, must_fit));
     violations.extend(small_touch_targets(tree));
+    violations.extend(split_words(tree));
     violations
 }
 
@@ -212,6 +217,22 @@ fn small_touch_targets(tree: &ElementTree) -> Vec<Violation> {
         .collect()
 }
 
+fn split_words(tree: &ElementTree) -> Vec<Violation> {
+    tree.nodes
+        .iter()
+        .filter(|node| node.visible && node.wraps)
+        .filter(|node| {
+            node.longest_word
+                .is_some_and(|word| word > node.rect.width + TOLERANCE)
+        })
+        .map(|node| Violation {
+            check: Check::SplitWord,
+            elements: vec![node.name.clone()],
+            text: node.text.clone(),
+        })
+        .collect()
+}
+
 /// Whether `node` is an item the Slint compiler adds around an element, such as the `Clip` that
 /// `visible:` becomes: it has no name and no size, so it bounds nothing.
 fn is_wrapper(node: &Node) -> bool {
@@ -332,6 +353,23 @@ mod tests {
         index
     }
 
+    /// Adds a visible text node named `name`, 40 px wide, that draws `text`, wraps it, and holds a
+    /// longest word of `longest_word` px.
+    fn add_wrapped(tree: &mut ElementTree, name: &str, text: &str, longest_word: f32) -> usize {
+        let index = add_text(tree, name, text, [0.0, 0.0, 40.0, 60.0], [80.0, 20.0]);
+        tree.nodes[index].wraps = true;
+        tree.nodes[index].longest_word = Some(longest_word);
+        index
+    }
+
+    fn split_word(element: &str, text: &str) -> Violation {
+        Violation {
+            check: Check::SplitWord,
+            elements: names(&[element]),
+            text: Some(text.into()),
+        }
+    }
+
     fn elided(elements: &[&str], text: &str) -> Violation {
         Violation {
             check: Check::Elided,
@@ -350,6 +388,7 @@ mod tests {
         assert_eq!(Check::Overlap.to_string(), "overlap");
         assert_eq!(Check::Elided.to_string(), "elided");
         assert_eq!(Check::TouchTarget.to_string(), "touch target");
+        assert_eq!(Check::SplitWord.to_string(), "split word");
     }
 
     #[test]
@@ -742,6 +781,31 @@ mod tests {
     }
 
     #[test]
+    fn split_word_flags_a_wrapped_text_whose_longest_word_passes_its_width() {
+        let mut tree = window();
+        add_wrapped(&mut tree, "Test::split", "Unbreakable word", 40.02);
+        add_wrapped(&mut tree, "Test::fits", "Fitting word", 40.005);
+
+        assert_eq!(
+            check_layout(&tree, &[], &[]),
+            [split_word("Test::split", "Unbreakable word")]
+        );
+    }
+
+    #[test]
+    fn split_word_skips_an_unwrapped_a_hidden_and_an_unmeasured_text() {
+        let mut tree = window();
+        let unwrapped = add_wrapped(&mut tree, "Test::unwrapped", "Elided word", 80.0);
+        tree.nodes[unwrapped].wraps = false;
+        let hidden = add_wrapped(&mut tree, "Test::hidden", "Hidden word", 80.0);
+        tree.nodes[hidden].visible = false;
+        let unmeasured = add_wrapped(&mut tree, "Test::unmeasured", "Unmeasured", 80.0);
+        tree.nodes[unmeasured].longest_word = None;
+
+        assert_eq!(check_layout(&tree, &[], &[]), []);
+    }
+
+    #[test]
     fn a_violation_names_its_check_its_elements_and_its_text() {
         let overlap = Violation {
             check: Check::Overlap,
@@ -757,6 +821,10 @@ mod tests {
         assert_eq!(
             elided(&[], "Label").to_string(),
             "elided: no element holding \"Label\""
+        );
+        assert_eq!(
+            split_word("Test::name", "Name").to_string(),
+            "split word: Test::name holding \"Name\""
         );
     }
 
