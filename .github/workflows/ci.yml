@@ -10,14 +10,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: Verify
+  check:
+    name: Check
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      # shell.nix provides libmpv, Gamescope, xdotool, Mesa (lavapipe) and rustup.
+      # shell.nix provides libmpv and rustup, as it does locally.
       - uses: cachix/install-nix-action@v31
         with:
           nix_path: nixpkgs=channel:nixos-unstable
@@ -44,20 +44,8 @@ jobs:
       - name: Test
         run: nix-shell --run "cargo test --workspace"
 
-      # Lavapipe shares buffers through /dev/udmabuf; without it Gamescope cannot allocate
-      # its textures and aborts.
-      - name: Load udmabuf
-        run: |
-          sudo modprobe udmabuf || {
-            sudo apt-get update -q
-            sudo apt-get install -yq "linux-modules-extra-$(uname -r)"
-            sudo modprobe udmabuf
-          }
-          sudo chmod 666 /dev/udmabuf
-          ls -l /dev/udmabuf
-
-      - name: UI check
-        run: nix-shell --run "cargo xtask ui-check"
+      # No `cargo xtask ui-check` here: Gamescope under lavapipe needs /dev/udmabuf, which the
+      # hosted runners' Azure kernel lacks, so it aborts. Run it locally (AGENTS.md, Verify).
 
       - name: Save the cargo cache
         if: always() && steps.cargo-cache.outputs.cache-hit != 'true'
@@ -69,11 +57,3 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
-
-      - name: Keep the UI evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ui-evidence
-          path: target/ui-evidence/
-          if-no-files-found: ignore
