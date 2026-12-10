@@ -2809,6 +2809,42 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_redraw_line_written_before_its_key_returns_ends_the_wait() {
+        let folders = StandInFolders::create();
+        write_frames(&folders, tv_720(), &[1]);
+        let stand_ins = stand_in_tools(&folders, "9", 0);
+        let report = folders.session_report();
+        let tools = Tools {
+            xdotool: write_script(
+                folders.root.path(),
+                "early-redraw-xdotool",
+                &format!(
+                    "if [ \"$*\" = 'key F12' ]; then\n\
+                       count=$(( $(cat '{0}' 2>/dev/null | grep -c '  redraw: ') + 1 ))\n\
+                       echo \"00:00:01 UTC  redraw: count=$count\" >> '{0}'\n\
+                       exit 0\n\
+                     fi\n\
+                     exec '{1}' \"$@\"",
+                    report.display(),
+                    stand_ins.xdotool.display()
+                ),
+            ),
+            gamescopectl: stand_ins.gamescopectl,
+        };
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        let taken = session(&mut gamescope, &tools).take_steps(&[step("start", &[])]);
+
+        assert!(taken.is_ok(), "{taken:?}");
+        assert_eq!(
+            count_report_lines(&read_report(&report).unwrap(), REDRAW_LABEL),
+            2,
+            "the stand-in wrote a redraw line for each of the step's two redraw keys"
+        );
+        assert!(folders.evidence().join("01-start.png").is_file());
+    }
+
     /// RULE-008's least wait before a step's first redraw, written out so that a shorter wait fails.
     const RULE_008_BUFFER_WAIT: Duration = Duration::from_millis(1500);
 
