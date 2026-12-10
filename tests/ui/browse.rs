@@ -2,13 +2,13 @@
 
 use std::path::Path;
 
-use shuriken::app::App;
 use shuriken::app::browse::Zone;
+use shuriken::app::{Action, App};
 use shuriken::library::Video;
 use xtask::profiles::profile;
 
 use crate::harness;
-use crate::layout::assert_layout;
+use crate::layout::{TOLERANCE, assert_layout};
 use crate::reference::assert_matches_reference;
 use crate::screens::{self, State};
 use crate::tree::ElementTree;
@@ -61,6 +61,54 @@ fn a_long_media_folder_is_cut_short_and_the_series_count_shows_whole() {
     assert!(
         natural.width > folder_node.rect.width,
         "the media folder is drawn whole: {folder_node:?}"
+    );
+}
+
+#[test]
+fn a_long_series_name_keeps_a_third_of_the_line() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let root = Path::new("/media");
+    let series = ["A series name far too long for its line"; 4].join(" ");
+    let videos: Vec<_> = (1..=12)
+        .map(|season| {
+            let path = root.join(format!("{series}/Season {season}/Episode 01.mkv"));
+            Video::new(root, path, 1_400_000_000)
+        })
+        .collect();
+    let mut app = App::new(root, None);
+    let window = screens::browse(&mut app, tv_1080, |app| {
+        app.finish_scan(videos);
+        for action in [Action::Down, Action::Down] {
+            let _ = app.handle(action);
+        }
+    });
+    assert_eq!(app.zone(), Some(Zone::Grid));
+    assert_eq!(app.pills().len(), 12);
+    let tree = ElementTree::read(&window);
+
+    let only = |suffix| {
+        let nodes: Vec<_> = tree.named(suffix).collect();
+        assert_eq!(nodes.len(), 1, "one element named {suffix}: {nodes:#?}");
+        nodes[0]
+    };
+    let line = only("::selected").rect.width;
+    let name = only("::name");
+    let pill_line = only("::pill-line").rect.width;
+    let natural = name
+        .natural_size
+        .expect("the series name has a natural size");
+    assert!(natural.width > line / 3.0, "the name is short: {name:?}");
+    assert!(
+        pill_line > line * 2.0 / 3.0,
+        "the pills are few: {pill_line}"
+    );
+    assert!(
+        name.rect.width >= line / 3.0 - TOLERANCE,
+        "the name is less than a third of its {line} px line: {name:?}"
+    );
+    assert!(
+        name.rect.width <= line / 3.0 + TOLERANCE,
+        "the name keeps room the pills need on its {line} px line: {name:?}"
     );
 }
 
