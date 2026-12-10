@@ -2,9 +2,9 @@
 //! (`specs/003-ui-test-harness.md`).
 
 mod broken;
+mod browse;
 mod harness;
 mod layout;
-mod list;
 mod reference;
 mod screens;
 mod tree;
@@ -12,10 +12,11 @@ mod tree;
 use std::path::Path;
 
 use layout::{Check, Violation, assert_layout, check_layout};
+use shuriken::app::App;
 use shuriken::library::Video;
 use shuriken::ui::AppWindow;
 use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
-use tree::{ElementTree, Rect};
+use tree::{ElementTree, Node, Rect};
 use xtask::profiles::profile;
 
 slint::slint! {
@@ -293,22 +294,36 @@ fn episodes(count: usize) -> Vec<Video> {
         .collect()
 }
 
-/// The list of 12 episodes at `tv-1080`, and its element tree.
-fn list_of_12_episodes_at_tv_1080() -> (AppWindow, ElementTree) {
-    let list = screens::list(episodes(12), profile("tv-1080").unwrap());
-    let tree = ElementTree::read(&list);
-    (list, tree)
+/// The browse screen of 12 episodes at `tv-1080`, the series row focused, and its element tree.
+fn browse_of_12_episodes_at_tv_1080() -> (AppWindow, ElementTree) {
+    let mut app = App::new(Path::new("/media"), None);
+    app.finish_scan(episodes(12));
+    let window = screens::browse(&mut app, profile("tv-1080").unwrap(), |_| {});
+    let tree = ElementTree::read(&window);
+    (window, tree)
+}
+
+/// The card titles of `tree`, in card order.
+fn card_titles(tree: &ElementTree) -> Vec<&Node> {
+    tree.nodes
+        .iter()
+        .filter(|node| {
+            node.text
+                .as_deref()
+                .is_some_and(|text| text.starts_with("Episode "))
+        })
+        .collect()
 }
 
 #[test]
 fn element_tree_links_each_child_to_its_parent_below_a_window_sized_root() {
     let tv_1080 = profile("tv-1080").unwrap();
-    let (_, tree) = list_of_12_episodes_at_tv_1080();
+    let (_, tree) = browse_of_12_episodes_at_tv_1080();
 
     let root = tree
         .nodes
         .first()
-        .expect("the list's element tree has a root");
+        .expect("the browse screen's element tree has a root");
     assert_eq!(root.parent, None);
     assert_eq!(
         root.rect,
@@ -327,48 +342,56 @@ fn element_tree_links_each_child_to_its_parent_below_a_window_sized_root() {
 }
 
 #[test]
-fn element_tree_reads_each_row_name_with_its_text_place_and_natural_size() {
-    let (list, tree) = list_of_12_episodes_at_tv_1080();
+fn element_tree_reads_each_card_title_with_its_text_place_and_natural_size() {
+    let (window, tree) = browse_of_12_episodes_at_tv_1080();
 
-    let row_height = list.get_row_height();
-    let names: Vec<_> = tree.named("::name-text").collect();
-    assert_eq!(names.len(), 11, "{tree:#?}");
-    for (row, name) in names.iter().enumerate() {
-        let list_row = tree
-            .ancestors(name)
-            .find(|ancestor| ancestor.name.ends_with("::list-row"))
-            .unwrap_or_else(|| panic!("name text {row} lies in no list row"));
+    let columns = usize::try_from(window.get_grid_columns()).unwrap();
+    let titles = card_titles(&tree);
+    assert_eq!(titles.len(), 12, "{tree:#?}");
+    let first = titles[0].rect;
+    let pitch_x = titles[1].rect.x - first.x;
+    let pitch_y = titles[columns].rect.y - first.y;
+    assert!(pitch_x >= first.width, "cards are {pitch_x} px apart");
+    assert!(pitch_y >= first.height, "card rows are {pitch_y} px apart");
+    for (index, title) in titles.iter().enumerate() {
+        let (row, column) = (index / columns, index % columns);
         assert!(
-            (list_row.rect.y - row_height * row as f32).abs() < 0.01,
-            "list row {row} is at {:?}",
-            list_row.rect
+            (title.rect.x - (first.x + pitch_x * column as f32)).abs() < 0.01
+                && (title.rect.y - (first.y + pitch_y * row as f32)).abs() < 0.01,
+            "the title of card {index} is at {:?}, not in row {row} and column {column}",
+            title.rect
         );
         assert_eq!(
-            name.text.as_deref(),
-            Some(format!("Episode {:02}.mkv", row + 1).as_str()),
-            "{name:?}"
+            title.text.as_deref(),
+            Some(format!("Episode {}", index + 1).as_str()),
+            "{title:?}"
         );
-        let natural_size = name.natural_size.expect("a name text has a natural size");
-        assert!(natural_size.width > 0.0, "{name:?}");
-        assert!(natural_size.height > 0.0, "{name:?}");
+        let natural_size = title.natural_size.expect("a card title has a natural size");
+        assert!(natural_size.width > 0.0, "{title:?}");
+        assert!(natural_size.height > 0.0, "{title:?}");
     }
 }
 
 #[test]
-fn element_tree_marks_the_first_page_visible_and_the_11th_row_hidden() {
-    let (_, tree) = list_of_12_episodes_at_tv_1080();
+fn element_tree_marks_the_first_card_row_visible_and_the_rows_below_it_hidden() {
+    let (window, tree) = browse_of_12_episodes_at_tv_1080();
 
-    let names: Vec<_> = tree.named("::name-text").collect();
+    let columns = usize::try_from(window.get_grid_columns()).unwrap();
+    let titles = card_titles(&tree);
+    assert_eq!(titles.len(), 12, "{tree:#?}");
     assert!(
-        names[..10].iter().all(|name| name.visible),
-        "the first page's names are visible: {names:#?}"
+        titles[..columns].iter().all(|title| title.visible),
+        "the first row's titles are visible: {titles:#?}"
     );
-    assert!(!names[10].visible, "{:?}", names[10]);
+    assert!(
+        titles[columns..].iter().all(|title| !title.visible),
+        "the titles below the first row are hidden: {titles:#?}"
+    );
 }
 
 #[test]
 fn element_tree_flags_layouts_taps_and_clips_and_sizes_only_texts() {
-    let (_, tree) = list_of_12_episodes_at_tv_1080();
+    let (_, tree) = browse_of_12_episodes_at_tv_1080();
 
     assert!(tree.nodes.iter().any(|node| node.layout), "{tree:#?}");
     assert!(tree.nodes.iter().any(|node| node.taps), "{tree:#?}");
