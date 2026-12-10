@@ -158,8 +158,8 @@ export component BrowseScreen inherits Rectangle {
     out property <int> grid-rows: root.rows-fitting-below(root.focused-grid-y);
     // The card rows drawn: only whole rows, and only rows that hold cards.
     property <int> shown-card-rows: min(ceil(root.cards.length / Theme.episode-columns), root.rows-fitting-below(root.grid-y));
-    // Beside the name, the pills take what the name leaves, but at least room for three pills.
-    property <length> pills-beside-name-width: min(root.content-width, pill-line.preferred-width, max(first-three-pills.span-width, root.content-width - Theme.tile-gap - name.preferred-width));
+    // Beside the name, the pills take what the name leaves, and the name keeps at least a third of the line.
+    property <length> pills-beside-name-width: min(pill-line.preferred-width, root.content-width - Theme.tile-gap - min(name.preferred-width, root.content-width / 3));
     property <length> pill-window-width: root.grid-focused ? root.pills-beside-name-width : root.content-width;
     // The width the name gives up to the pills on its line.
     property <length> name-room-for-pills: root.grid-focused && root.pills.length > 0 ? root.pills-beside-name-width + Theme.tile-gap : 0px;
@@ -360,12 +360,6 @@ export component BrowseScreen inherits Rectangle {
     selected-pill-end := PillSpan {
         pills: root.pills;
         last: root.selected-pill;
-        line-width: root.content-width;
-    }
-
-    first-three-pills := PillSpan {
-        pills: root.pills;
-        last: 2;
         line-width: root.content-width;
     }
 

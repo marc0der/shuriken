@@ -7,7 +7,7 @@ use xtask::profiles::Profile;
 use crate::tree::{ElementTree, Node, Rect};
 
 /// How far, in logical pixels, a rect may pass a bound before a check counts it.
-const TOLERANCE: f32 = 0.01;
+pub const TOLERANCE: f32 = 0.01;
 
 /// The smallest width and height of an element that takes taps, in logical pixels
 /// (`rules/ui.md`, RULE-101).
