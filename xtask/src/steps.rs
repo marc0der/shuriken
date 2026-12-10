@@ -114,14 +114,21 @@ mod tests {
     }
 
     #[test]
-    fn repository_holds_the_four_steel_thread_steps_in_order() {
+    fn repository_holds_the_eight_browse_screen_steps_in_order() {
         assert_eq!(
             repository().unwrap(),
             [
                 step("start", &[]),
-                step("move-down", &["Down"]),
+                step("move-right", &["Right"]),
+                step("to-seasons", &["Right", "Right", "Down"]),
+                step("into-grid", &["Down"]),
+                step("back", &["Escape"]),
+                step(
+                    "to-long-season",
+                    &["Page_Down", "Page_Down", "Right", "Return"]
+                ),
                 step("page-down", &["Page_Down"]),
-                step("move-up", &["Up"]),
+                step("to-last-page", &["Escape", "Page_Down", "Page_Down"]),
             ]
         );
     }
