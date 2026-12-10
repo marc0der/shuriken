@@ -14,9 +14,7 @@ use crate::tree::ElementTree;
 fn the_series_row_draws_correctly_at_tv_1080() {
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();
-    let mut app = App::new(&library.folder, Some(library.home.path()));
-    app.finish_scan(library.videos);
-    let window = screens::browse(&mut app, tv_1080, |_| {});
+    let (window, app) = screens::draw(State::Series, &library, tv_1080);
     let image = harness::snapshot(&window);
     let tree = ElementTree::read(&window);
 
