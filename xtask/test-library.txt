@@ -96,8 +96,19 @@
 374292089	One Piece/Season 1/One Piece - S01E50.mkv
 394236350	One Piece/Season 1/One Piece - S01E51.mkv
 153821983	One Piece/Season 1/One Piece - S01E52.mkv
-881271276	Pokémon/Pokémon - S01E01 - Pokémon, I Choose You!.mkv
-831106485	Pokémon/Pokémon - S01E02 - Pokémon Emergency!.mkv
+881271276	Pokémon/Season 1/Pokémon - S01E01 - Pokémon, I Choose You!.mkv
+831106485	Pokémon/Season 1/Pokémon - S01E02 - Pokémon Emergency!.mkv
+742915603	Pokémon/Season 2/Pokémon - S02E01.mkv
+688204317	Pokémon/Season 3/Pokémon - S03E01.mkv
+805331962	Pokémon/Season 4/Pokémon - S04E01.mkv
+713590248	Pokémon/Season 5/Pokémon - S05E01.mkv
+659872413	Pokémon/Season 6/Pokémon - S06E01.mkv
+774106835	Pokémon/Season 7/Pokémon - S07E01.mkv
+821457690	Pokémon/Season 8/Pokémon - S08E01.mkv
+697318524	Pokémon/Season 9/Pokémon - S09E01.mkv
+748260139	Pokémon/Season 10/Pokémon - S10E01.mkv
+836914072	Pokémon/Season 11/Pokémon - S11E01.mkv
+702583961	Pokémon/Season 12/Pokémon - S12E01.mkv
 690212298	Spy x Family/Spy x Family - S01E01 - Operation Strix.mkv
 1048055099	Spy x Family/Spy x Family - S01E02 - Secure a Wife.mkv
 1091665496	Steins;Gate/Steins.Gate.S01E01.Turning.Point.1080p.BluRay.x265.mkv
