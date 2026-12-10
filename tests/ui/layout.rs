@@ -9,9 +9,13 @@ use crate::tree::{ElementTree, Node, Rect};
 /// How far, in logical pixels, a rect may pass a bound before a check counts it.
 pub const TOLERANCE: f32 = 0.01;
 
-/// The smallest width and height of an element that takes taps, in logical pixels
-/// (`rules/ui.md`, RULE-101).
+/// The smallest width and height of an element that takes taps, in reference pixels at 1280×800,
+/// which scale with the window's height (`rules/ui.md`, RULE-101, and
+/// `specs/005-browse-screen.md`, the FR-8 override of 003).
 const MIN_TOUCH_TARGET: f32 = 48.0;
+
+/// The window height, in logical pixels, at which one reference pixel is one logical pixel.
+pub const REFERENCE_HEIGHT: f32 = 800.0;
 
 /// A layout check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,7 +26,7 @@ pub enum Check {
     Overlap,
     /// A must-fit text is cut short, wrapped, or drawn by no element.
     Elided,
-    /// An element that takes taps is smaller than `MIN_TOUCH_TARGET`.
+    /// An element that takes taps is smaller than `MIN_TOUCH_TARGET` reference pixels.
     TouchTarget,
     /// A text that wraps holds a word wider than its box, so the word breaks across lines
     /// (`specs/005-browse-screen.md`, FR-15).
@@ -202,12 +206,16 @@ fn is_cut_short(node: &Node) -> bool {
 }
 
 fn small_touch_targets(tree: &ElementTree) -> Vec<Violation> {
+    let Some(window) = tree.nodes.first() else {
+        return Vec::new();
+    };
+    let min_touch_target = MIN_TOUCH_TARGET * window.rect.height / REFERENCE_HEIGHT;
     tree.nodes
         .iter()
         .filter(|node| node.visible && node.taps)
         .filter(|node| {
-            node.rect.width < MIN_TOUCH_TARGET - TOLERANCE
-                || node.rect.height < MIN_TOUCH_TARGET - TOLERANCE
+            node.rect.width < min_touch_target - TOLERANCE
+                || node.rect.height < min_touch_target - TOLERANCE
         })
         .map(|node| Violation {
             check: Check::TouchTarget,
@@ -330,6 +338,11 @@ mod tests {
     /// A 100x100 window, `Test::root`.
     fn window() -> ElementTree {
         window_of(100.0, 100.0)
+    }
+
+    /// A 1280x800 window, `Test::root`, in which a reference pixel is a logical pixel.
+    fn reference_window() -> ElementTree {
+        window_of(1280.0, REFERENCE_HEIGHT)
     }
 
     fn checked(tree: &ElementTree, allowed_cut: &[&str]) -> Vec<(Check, Vec<String>)> {
@@ -756,8 +769,8 @@ mod tests {
     }
 
     #[test]
-    fn touch_target_flags_a_visible_tap_area_under_48_px_either_way() {
-        let mut tree = window();
+    fn touch_target_flags_a_visible_tap_area_under_48_reference_pixels_either_way() {
+        let mut tree = reference_window();
         let narrow = add(&mut tree, "Test::narrow", Some(0), [0.0, 0.0, 47.98, 48.0]);
         let low = add(&mut tree, "Test::low", Some(0), [50.0, 0.0, 48.0, 47.98]);
         tree.nodes[narrow].taps = true;
@@ -773,8 +786,8 @@ mod tests {
     }
 
     #[test]
-    fn touch_target_passes_48_px_tap_areas_and_skips_hidden_or_tapless_ones() {
-        let mut tree = window();
+    fn touch_target_passes_48_reference_pixel_tap_areas_and_skips_hidden_or_tapless_ones() {
+        let mut tree = reference_window();
         let button = add(&mut tree, "Test::button", Some(0), [0.0, 0.0, 47.995, 48.0]);
         let hidden = add(&mut tree, "Test::hidden", Some(0), [50.0, 0.0, 10.0, 10.0]);
         add(&mut tree, "Test::small", Some(0), [50.0, 50.0, 10.0, 10.0]);
@@ -783,6 +796,20 @@ mod tests {
         tree.nodes[hidden].visible = false;
 
         assert_eq!(checked(&tree, &[]), []);
+    }
+
+    #[test]
+    fn touch_target_scales_48_reference_pixels_with_the_window_height() {
+        let mut tree = window_of(1280.0, REFERENCE_HEIGHT / 2.0);
+        let button = add(&mut tree, "Test::button", Some(0), [0.0, 0.0, 24.0, 24.0]);
+        let narrow = add(&mut tree, "Test::narrow", Some(0), [50.0, 0.0, 23.98, 24.0]);
+        tree.nodes[button].taps = true;
+        tree.nodes[narrow].taps = true;
+
+        assert_eq!(
+            checked(&tree, &[]),
+            [(Check::TouchTarget, names(&["Test::narrow"]))]
+        );
     }
 
     #[test]
@@ -835,7 +862,7 @@ mod tests {
 
     #[test]
     fn the_layout_failure_names_the_profile_the_screen_and_every_violation() {
-        let mut tree = window();
+        let mut tree = reference_window();
         let button = add(&mut tree, "Test::button", Some(0), [0.0, 0.0, 30.0, 30.0]);
         tree.nodes[button].taps = true;
         add_text(
@@ -873,7 +900,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "touch target: Test::button")]
     fn assert_layout_panics_on_a_violation() {
-        let mut tree = window();
+        let mut tree = reference_window();
         let button = add(&mut tree, "Test::button", Some(0), [0.0, 0.0, 30.0, 30.0]);
         tree.nodes[button].taps = true;
 
