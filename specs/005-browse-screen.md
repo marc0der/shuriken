@@ -3,10 +3,10 @@ id: "005"
 title: "Browse Screen"
 status: draft
 created: 2026-12-08
-amends: ["001"]
+amends: ["001", "003"]
 ---
 
-# 004: Browse Screen
+# 005: Browse Screen
 
 Dec 8, 2026 · @Marco Vermeulen
 
@@ -25,6 +25,11 @@ of its Controls by screen table. It also replaces 001's FR-3 sentences on which 
 its User flow steps 2, 3 and 5, and its Errors and edge cases rows 'Folder holds no video files'
 and 'File fails to play'. Playback, and the controls during playback, are unchanged.
 
+It also sizes the screen from the physical screen at every display profile of
+`specs/003-ui-test-harness.md`, and replaces 003's steel-thread tests ST-1, ST-2 and HT-4 with the
+browse screen's own UI tests. For those, it overrides 003's FR-8 touch-target threshold and FR-15's
+way of taking a step (UI tests).
+
 ## Scope
 
 **In scope**
@@ -35,6 +40,8 @@ and 'File fails to play'. Playback, and the controls during playback, are unchan
 - Where the focus lands after playback stops or an episode ends.
 - The scanning and empty-folder messages, and the error banner, in the new look.
 - Building the browse screen only from `Theme` (`rules/design.md`, RULE-001).
+- Sizing from the physical screen, so every display profile shows the same layout.
+- The browse screen's Layer A and Layer B tests, and the Layer B changes they need.
 
 **Out of scope**
 
@@ -46,12 +53,16 @@ and 'File fails to play'. Playback, and the controls during playback, are unchan
 
 ## Layout
 
+Every size is the 1280×800 reference of `rules/design.md` scaled to the screen's height (FR-14),
+so every display profile shows the same layout, in the same proportions as the mockups.
+
 Top to bottom, inside `Theme.page-x` and `Theme.page-y`:
 
 1. **Header:** on the left, the wordmark: a four-point star icon and "Shuriken", in the control
    role. On the right, in caption: the media folder, with the home folder shown as `~`, then
    ` · <n> series` once a scan has finished, and nothing after the folder while scanning. 001's
-   messages show the folder in the same `~` form.
+   messages show the folder in the same `~` form. When the line runs out of room, the folder is
+   cut short with "…" at its end; ` · <n> series` always shows whole.
 2. **Series row:** one tile per series, `tiles-per-row` across, in a row that scrolls sideways.
    A tile is 2:3, filled with the series' tint (004 FR-7), with its name (headline, at most three
    lines, then elided) above its short meta (004 FR-6, caption) at the bottom left
@@ -87,6 +98,9 @@ focus returns to the pills or the series row, the page scrolls back.
 | FR-11 | End | When an episode ends, the browse screen returns with the next episode in the same season focused. After the season's last episode, the focus stays on it. |
 | FR-12 | Hints | Series row: A Episodes, LB RB Page, Start Quit. Pills: A Episodes, B Back. Grid: A Play, LB RB Page, B Back. |
 | FR-13 | Messages | While scanning, and when a scan finds no videos, the page shows only the header and 001's message, centred, in body and `text-secondary`. The error banner of 001 is an `error` fill directly above the hint bar, as tall as the hint bar, with caption text in `text`. It takes its height from the grid, so fewer grid rows show (FR-6). |
+| FR-14 | Sizing | `Theme.scale` is the window's height in logical pixels divided by 800, with no lower or upper bound, so every size is the 1280×800 reference scaled to the screen's physical height. The OS scale factor changes only how sharp the screen is, never its layout: at every profile, six tiles fit across, and the same items show in the same places. |
+| FR-15 | Text | Wrapped text breaks only between words. A word too wide for its line ends in "…" and is never split across lines. Tile names wrap to at most three lines and card titles to at most two, then end in "…"; the selected series' name and every meta line take one line and end in "…" when too long. |
+| FR-16 | Test redraw | When `SHURIKEN_TEST_REDRAW` is set, Shuriken redraws its whole window on request from the UI tests, so the frame shown is drawn after the request (UI tests, Layer B). Without it, the hook does nothing. It is in every build, and the session report records whether it is on (`rules/platform.md`, RULE-103). |
 
 ### Controls by screen
 
@@ -126,6 +140,71 @@ stick now also moves sideways on the browse screen (FR-3). Controls during playb
 | --- | --- | --- |
 | NFR-1 | Responsiveness | Press X, move the focus through a 500-file library for 60 s, and press X again: the second `snapshot` line shows `ui_ticks/s` of 100 or more. |
 | NFR-2 | Startup | 001 NFR-6 still holds: the finished browse screen shows within `list_ready_ms` under 1000 for a 500-file folder. |
+| NFR-3 | UI evidence | 003 NFR-1 still holds with this spec's steps: `cargo xtask ui-evidence` finishes all 10 profiles within 3 minutes. |
+
+## UI tests
+
+The browse screen replaces the list that `specs/003-ui-test-harness.md`'s steel thread was built
+on. These tests replace 003's ST-1, ST-2 and HT-4, and use 003's harness, profiles and test
+library unchanged except where this section overrides it.
+
+### Overrides of 003
+
+- **FR-8, touch target:** a touch target is at least 48 reference pixels in both directions, so
+  the check compares against 48 × `Theme.scale` logical pixels, not 48 logical pixels
+  (`rules/ui.md`, RULE-101).
+- **FR-15, taking a step:** a step sends its keys one per `xdotool key` call, with no wait between
+  them. After the last key it waits until Xwayland has freed its idle buffers (1.5 s), asks
+  Shuriken to redraw (FR-16) and takes the screenshot once that frame shows. The screenshot shows
+  the state after the step's keys, however many frames they drew. The 300 ms settle after the last
+  key still holds, and the animations stay on.
+- **ST-1, ST-2 and HT-4** are replaced by UT-1 to UT-5 below.
+
+### Steel-thread states and steps
+
+Layer A draws three states from the test library through the testable core:
+
+| State | What it shows |
+| --- | --- |
+| `series` | The series row with the first series focused, as after a scan. |
+| `seasons` | Attack on Titan selected, its season pills focused. |
+| `long-season` | One Piece's 52-episode grid focused, one page down. |
+
+Layer B's steps, in `xtask/ui-steps.txt`, replacing 003's:
+
+| Step | Keys | Shows |
+| --- | --- | --- |
+| `start` | none | The `series` state. |
+| `move-right` | Right | Akira selected: a one-card grid. |
+| `to-seasons` | Right Right Down | Attack on Titan's season pills focused. |
+| `into-grid` | Down | The grid focused, the page scrolled. |
+| `back` | Escape | Attack on Titan's tile focused, the page scrolled back. |
+| `to-long-season` | Page_Down Page_Down Right Return | One Piece's grid focused. |
+| `page-down` | Page_Down | One Piece's grid a page further. |
+
+The keys assume the series order of the test library; if it changes, the keys change with it so
+that each step still shows what this table says.
+
+### Fit rules
+
+Every layout check of 003 FR-8 runs with these:
+
+- **Must fit whole:** the hint glyphs and labels, ` · <n> series`, the grid position (`5 of 28`),
+  card overlines, pill names and "Shuriken".
+- **May end in "…", never split mid-word (FR-15):** tile names after three lines, card titles
+  after two, meta lines, the media folder, and the selected series' name.
+- **May be cut by scrolling:** tiles at the ends of the series row and cards at the top and bottom
+  of the grid. The focused item, with its focus ring, scale and shadow, is never cut.
+
+### Tests
+
+| ID | Layer | Test |
+| --- | --- | --- |
+| UT-1 | A | Each of the three states, drawn at every profile of 003, passes every layout check with the fit rules above and matches its reference image at that profile. |
+| UT-2 | A | A check finds a word split across two lines: it fails on a window built with a word broken mid-word, and passes on the same window with the word ending in "…". It runs on every wrapped text in UT-1. |
+| UT-3 | A | The touch-target check fails on a tap area of 47 reference pixels and passes on one of 48, at `tv-1080` and at `deck-lcd`. |
+| UT-4 | A | `Theme.scale` follows FR-14: the same state drawn at `tv-4k` and `tv-4k-2x` gives the same picture, and at `deck-lcd` and `tv-720` it places the same number of tiles across. |
+| UT-5 | B | `cargo xtask ui-check` passes: at the default profile each step leaves a PNG of the profile's screen size, each differs from the step before it, and the session report's `window` line holds the profile's size and scale. A stand-in test shows a step's screenshot is taken only after the buffer wait and the redraw request of the overridden FR-15. |
 
 ## Changes to other documents
 
@@ -147,12 +226,25 @@ Made in the same change as the implementation:
   visible focus".
 - **`rules/ui.md`:** RULE-102 covers both stick directions; on a diagonal the one pushed farther
   wins.
+- **`rules/ui.md`:** RULE-006 becomes "Layout follows the window's physical size. Never hard-code a
+  screen size, aspect ratio or scale; the OS scale factor changes only how sharp the screen is,
+  never its layout, and the UI must read correctly at every display profile in
+  `rules/ui-testing.md`." RULE-101 says its sizes are reference pixels at 1280×800, which scale with
+  the screen (`rules/design.md`, RULE-002).
+- **`rules/ui-testing.md`:** RULE-008 becomes: a Layer B step sends its keys one per `xdotool key`
+  call, then waits `BUFFER_EXPIRY_TIME` (1.5 s), asks Shuriken to redraw through
+  `SHURIKEN_TEST_REDRAW` and takes its screenshot of that frame; never shorten the wait or skip the
+  redraw. Its edge case on keys that draw more than one frame is replaced by this.
 - **`rules/design.md`:** narrow the `ui/app.slint` waiver to the playback overlays, or remove it if
   `specs/006-playback-overlays.md` is already implemented.
 
 ## Acceptance criteria
 
-**Automated** (`cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`)
+**Automated** (`cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo xtask ui-check`)
+
+- UT-1 to UT-5 pass, and `cargo xtask ui-evidence` gives, at every profile, one screenshot per step
+  that shows what its row of the steps table says, opened and recorded as `rules/ui-testing.md`,
+  RULE-002 and RULE-003 require.
 
 - Every cell of Controls by screen has a test through `App::handle`, including each zone's ends,
   the one-season case and the empty library.
@@ -193,3 +285,21 @@ Made in the same change as the implementation:
   the error banner while it shows, is not drawn and cannot be tapped, in either layout, as
   `docs/design/browse-series.png` shows. Assumption: a cut-off row reads as clutter, and a tap
   must never play a card the screen does not show.
+- **Sized from the physical screen.** The design is drawn for a 1280×800 screen, and every profile
+  shows it scaled to its height. Honouring the OS scale factor would show about three tiles across
+  on a Legion Go 2 at 2.67× the mockups; sizing from the screen shows the mockups at 1.5×, and its
+  extra resolution makes them sharper. The old `max(1.0, …)` lower bound is what squeezed the
+  1280×800 layout into the 356 logical pixels of a Steam Deck at scale 2.25.
+- **Minimums in reference pixels.** RULE-101's sizes are measured at the 1280×800 reference, so a
+  touch target is 48 physical pixels on a Steam Deck (about 5.6 mm) and 72 on a Legion Go 2.
+- **A redraw hook in every build.** Gamescope shows a stale frame when a key draws more than one,
+  even with the animations off, so the harness cannot rely on waits alone. The hook is inert
+  unless its variable is set, so the shipped and tested binaries are the same.
+- **One wait per step, animations on.** Waiting once per step, then redrawing, keeps all 10
+  profiles within 003's 3 minutes. Turning the animations off under test would not shorten the
+  wait or remove the stale frames, and would make the evidence differ from the device.
+- **Checks and references at every profile.** The browse screen is built for handhelds first, so
+  003's single `tv-1080` steel thread is not enough (`rules/ui-testing.md`, RULE-007).
+- **Assumptions:** Shuriken's window always fills the screen, so a window too small to read never
+  occurs. `cargo xtask ui-check` stays out of CI, as Gamescope cannot run on the hosted runners
+  (no `udmabuf`). With FR-14, `tv-4k` and `tv-4k-2x` draw alike, which UT-4 relies on.
