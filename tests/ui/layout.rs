@@ -290,6 +290,8 @@ mod tests {
             visible: true,
             text: None,
             natural_size: None,
+            wraps: false,
+            longest_word: None,
         });
         if let Some(parent) = parent {
             tree.nodes[parent].children.push(index);

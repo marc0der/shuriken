@@ -390,17 +390,25 @@ fn element_tree_marks_the_first_card_row_visible_and_the_rows_below_it_hidden() 
 }
 
 #[test]
-fn element_tree_flags_layouts_taps_and_clips_and_sizes_only_texts() {
+fn element_tree_flags_layouts_taps_clips_and_wraps_and_sizes_only_texts() {
     let (_, tree) = browse_of_12_episodes_at_tv_1080();
 
     assert!(tree.nodes.iter().any(|node| node.layout), "{tree:#?}");
     assert!(tree.nodes.iter().any(|node| node.taps), "{tree:#?}");
     assert!(tree.nodes.iter().any(|node| node.clips), "{tree:#?}");
+    assert!(tree.nodes.iter().any(|node| node.wraps), "{tree:#?}");
     assert!(
         tree.nodes
             .iter()
             .filter(|node| node.text.is_none())
-            .all(|node| node.natural_size.is_none()),
+            .all(|node| node.natural_size.is_none() && node.longest_word.is_none() && !node.wraps),
+        "{tree:#?}"
+    );
+    assert!(
+        tree.nodes
+            .iter()
+            .filter(|node| node.text.is_some())
+            .all(|node| node.longest_word.is_some()),
         "{tree:#?}"
     );
 }
