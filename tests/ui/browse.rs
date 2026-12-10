@@ -8,10 +8,10 @@ use shuriken::app::{Action, App};
 use shuriken::library::Video;
 use shuriken::ui::{AppWindow, Theme};
 use slint::ComponentHandle;
-use xtask::profiles::profile;
+use xtask::profiles::{PROFILES, profile};
 
 use crate::harness;
-use crate::layout::{Check, FocusGrowth, TOLERANCE, assert_layout, check_layout};
+use crate::layout::{Check, FocusGrowth, REFERENCE_HEIGHT, TOLERANCE, assert_layout, check_layout};
 use crate::reference::assert_matches_reference;
 use crate::screens::{self, State};
 use crate::tree::{ElementTree, Node};
@@ -52,6 +52,23 @@ fn the_series_row_draws_correctly_at_tv_1080() {
         focus_growth(&window),
     );
     assert_matches_reference(&image, tv_1080, "series");
+}
+
+#[test]
+fn theme_scale_is_the_logical_window_height_over_800_at_every_profile() {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (window, _) = screens::draw(State::Scanning, &library, profile);
+
+        let logical_height = profile.height as f32 / profile.scale();
+        let scale = window.global::<Theme>().get_scale();
+        assert!(
+            (scale - logical_height / REFERENCE_HEIGHT).abs() < 1e-4,
+            "Theme.scale is {scale} at {}, not {logical_height} / 800",
+            profile.name
+        );
+    }
 }
 
 fn shown_in_series_row(tree: &ElementTree) -> Vec<&Node> {

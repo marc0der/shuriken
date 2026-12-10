@@ -11,8 +11,10 @@ export global Theme {
     // Written by AppWindow from its own height. Everything below scales from it.
     in-out property <length> window-height: 800px;
 
-    // 1.0 at 800 px tall, 1.35 at 1080, 1.5 at 1200. Never below 1, so rules/ui.md, RULE-101 holds.
-    out property <float> scale: max(1.0, root.window-height / 800px);
+    // The 1280×800 reference scaled to the window's height, with no bound, so screens of one aspect
+    // ratio show one layout: 1.0 at 800 px tall, 1.35 at 1080 px, 0.44 on a Steam Deck LCD, whose
+    // window is 355.6 px tall at scale 2.25.
+    out property <float> scale: root.window-height / 800px;
 
     // Colour. Dark only (rules/ui.md, RULE-104); the UI is monochrome and colour comes from content.
     out property <color> background: #0a0a0c;
