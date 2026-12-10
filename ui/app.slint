@@ -24,7 +24,7 @@ export component AppWindow inherits Window {
     in property <string> info-text;
     in property <bool> back-visible;
     property <length> row-height: max(48px, root.height / 10);
-    // The counts the core pages and scrolls by (specs/004-browse-screen.md, FR-6).
+    // The counts the core pages and scrolls by (specs/005-browse-screen.md, FR-6).
     out property <int> tiles-visible: Theme.tiles-per-row;
     out property <int> grid-columns: Theme.episode-columns;
     out property <int> grid-rows: browse.grid-rows;

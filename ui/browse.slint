@@ -23,7 +23,7 @@ export struct CardData {
     focused: bool,
 }
 
-// A season pill: filled while focused or selected, else only its name (specs/004-browse-screen.md, FR-2).
+// A season pill: filled while focused or selected, else only its name (specs/005-browse-screen.md, FR-2).
 component Pill inherits Rectangle {
     in property <PillData> pill;
     in property <length> line-width;
@@ -102,7 +102,7 @@ component PillSpan {
     }
 }
 
-// The browse screen of specs/004-browse-screen.md.
+// The browse screen of specs/005-browse-screen.md.
 export component BrowseScreen inherits Rectangle {
     in property <string> header-text;
     in property <string> message;
