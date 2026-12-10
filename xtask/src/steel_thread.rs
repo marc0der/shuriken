@@ -50,6 +50,7 @@ pub enum CheckFailure {
 }
 
 /// Checks the evidence a run left in `evidence` at `profile`, returning every failed check.
+#[must_use]
 pub fn check(profile: &Profile, evidence: &Path) -> Vec<CheckFailure> {
     let mut failures = Vec::new();
     let mut screens = Vec::new();
