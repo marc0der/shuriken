@@ -840,6 +840,7 @@ fn has_report_line(report: &str, label: &str) -> bool {
 
 /// What follows `label:` on the first line of `report` that starts with it after its
 /// `HH:MM:SS UTC  ` timestamp.
+#[must_use]
 pub fn report_entry<'report>(report: &'report str, label: &str) -> Option<&'report str> {
     report.lines().find_map(|line| {
         line.split_once("  ")?
