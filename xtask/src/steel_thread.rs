@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
+use std::hash::{Hash, Hasher};
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
 
@@ -46,9 +47,13 @@ pub fn check(profile: &Profile, steps: &[Step], evidence: &Path) -> Vec<CheckFai
     let mut screens = Vec::new();
     for (index, step) in steps.iter().enumerate() {
         let screenshot = format!("{}.png", run::step_name(index + 1, &step.name));
-        match pixels(&evidence.join(&screenshot)) {
+        let path = evidence.join(&screenshot);
+        match pixels(&path) {
             Ok(pixels) => screens.push((screenshot, pixels)),
-            Err(failure) => failures.push(failure),
+            Err(source) => failures.push(CheckFailure::UnreadableScreenshot {
+                screenshot: path,
+                source,
+            }),
         }
     }
     failures.extend(unchanged_screens(&screens));
@@ -78,7 +83,7 @@ fn unchanged_screens(screens: &[(String, Pixels)]) -> Vec<CheckFailure> {
 
 /// A decoded image: what two screenshots must share to show the same screen.
 #[derive(Debug, PartialEq, Eq)]
-struct Pixels {
+pub struct Pixels {
     width: u32,
     height: u32,
     color_type: png::ColorType,
@@ -86,23 +91,23 @@ struct Pixels {
     data: Vec<u8>,
 }
 
-fn pixels(screenshot: &Path) -> Result<Pixels, CheckFailure> {
-    let unreadable = |source| CheckFailure::UnreadableScreenshot {
-        screenshot: screenshot.to_owned(),
-        source,
-    };
-    let file = File::open(screenshot)
-        .map_err(png::DecodingError::from)
-        .map_err(unreadable)?;
-    let mut reader = png::Decoder::new(BufReader::new(file))
-        .read_info()
-        .map_err(unreadable)?;
+impl Hash for Pixels {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // `png` derives no `Hash` for these `repr(u8)` enums.
+        let (color_type, bit_depth) = (self.color_type as u8, self.bit_depth as u8);
+        (self.width, self.height, color_type, bit_depth, &self.data).hash(state);
+    }
+}
+
+/// The decoded image of the PNG at `screenshot`.
+pub fn pixels(screenshot: &Path) -> Result<Pixels, png::DecodingError> {
+    let file = File::open(screenshot)?;
+    let mut reader = png::Decoder::new(BufReader::new(file)).read_info()?;
     let size = reader
         .output_buffer_size()
-        .ok_or(png::DecodingError::LimitsExceeded)
-        .map_err(unreadable)?;
+        .ok_or(png::DecodingError::LimitsExceeded)?;
     let mut data = vec![0; size];
-    let frame = reader.next_frame(&mut data).map_err(unreadable)?;
+    let frame = reader.next_frame(&mut data)?;
     data.truncate(frame.buffer_size());
     Ok(Pixels {
         width: frame.width,
