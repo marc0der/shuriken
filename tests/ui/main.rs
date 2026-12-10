@@ -11,7 +11,10 @@ mod tree;
 
 use std::path::Path;
 
-use layout::{Check, REFERENCE_HEIGHT, TOLERANCE, Violation, assert_layout, check_layout};
+use layout::{
+    Check, FocusGrowth, REFERENCE_HEIGHT, TOLERANCE, Violation, assert_layout, check_layout,
+    contains,
+};
 use shuriken::app::App;
 use shuriken::library::Video;
 use shuriken::ui::AppWindow;
@@ -215,7 +218,12 @@ fn ht2_the_clipped_check_fails_on_a_text_outside_its_parent_and_passes_it_fixed(
     let window = broken::ClippedText::new().unwrap();
 
     assert_eq!(
-        check_layout(&rendered_at_tv_720(&window), &[], &[]),
+        check_layout(
+            &rendered_at_tv_720(&window),
+            &[],
+            &[],
+            FocusGrowth::NO_SHADOW
+        ),
         [violation(
             Check::Clipped,
             &["ClippedText::label", "ClippedText::card"],
@@ -225,7 +233,14 @@ fn ht2_the_clipped_check_fails_on_a_text_outside_its_parent_and_passes_it_fixed(
 
     window.set_fixed(true);
     let tree = rendered_at_tv_720(&window);
-    assert_layout(&tree, profile("tv-720").unwrap(), "clipped", &[], &[]);
+    assert_layout(
+        &tree,
+        profile("tv-720").unwrap(),
+        "clipped",
+        &[],
+        &[],
+        FocusGrowth::NO_SHADOW,
+    );
 }
 
 #[test]
@@ -234,7 +249,12 @@ fn ht2_the_overlap_check_fails_on_overlapping_layout_siblings_and_passes_them_fi
     let window = broken::OverlappingSiblings::new().unwrap();
 
     assert_eq!(
-        check_layout(&rendered_at_tv_720(&window), &[], &[]),
+        check_layout(
+            &rendered_at_tv_720(&window),
+            &[],
+            &[],
+            FocusGrowth::NO_SHADOW
+        ),
         [violation(
             Check::Overlap,
             &["OverlappingSiblings::first", "OverlappingSiblings::second"],
@@ -244,7 +264,14 @@ fn ht2_the_overlap_check_fails_on_overlapping_layout_siblings_and_passes_them_fi
 
     window.set_fixed(true);
     let tree = rendered_at_tv_720(&window);
-    assert_layout(&tree, profile("tv-720").unwrap(), "overlap", &[], &[]);
+    assert_layout(
+        &tree,
+        profile("tv-720").unwrap(),
+        "overlap",
+        &[],
+        &[],
+        FocusGrowth::NO_SHADOW,
+    );
 }
 
 #[test]
@@ -256,7 +283,12 @@ fn ht2_the_elided_check_fails_on_a_must_fit_text_too_long_for_its_box_and_passes
     let must_fit = [label_text.as_str()];
 
     assert_eq!(
-        check_layout(&rendered_at_tv_720(&window), &must_fit, &[]),
+        check_layout(
+            &rendered_at_tv_720(&window),
+            &must_fit,
+            &[],
+            FocusGrowth::NO_SHADOW
+        ),
         [violation(
             Check::Elided,
             &["ElidedLabel::label"],
@@ -266,7 +298,14 @@ fn ht2_the_elided_check_fails_on_a_must_fit_text_too_long_for_its_box_and_passes
 
     window.set_fixed(true);
     let tree = rendered_at_tv_720(&window);
-    assert_layout(&tree, profile("tv-720").unwrap(), "elided", &must_fit, &[]);
+    assert_layout(
+        &tree,
+        profile("tv-720").unwrap(),
+        "elided",
+        &must_fit,
+        &[],
+        FocusGrowth::NO_SHADOW,
+    );
 }
 
 #[test]
@@ -275,7 +314,12 @@ fn ht2_the_touch_target_check_fails_on_a_small_tap_area_and_passes_it_fixed() {
     let window = broken::SmallTapArea::new().unwrap();
 
     assert_eq!(
-        check_layout(&rendered_at_tv_720(&window), &[], &[]),
+        check_layout(
+            &rendered_at_tv_720(&window),
+            &[],
+            &[],
+            FocusGrowth::NO_SHADOW
+        ),
         [violation(
             Check::TouchTarget,
             &["SmallTapArea::tap-area"],
@@ -285,7 +329,14 @@ fn ht2_the_touch_target_check_fails_on_a_small_tap_area_and_passes_it_fixed() {
 
     window.set_fixed(true);
     let tree = rendered_at_tv_720(&window);
-    assert_layout(&tree, profile("tv-720").unwrap(), "touch target", &[], &[]);
+    assert_layout(
+        &tree,
+        profile("tv-720").unwrap(),
+        "touch target",
+        &[],
+        &[],
+        FocusGrowth::NO_SHADOW,
+    );
 }
 
 /// Asserts that the tap area of a `SmallTapArea` tree is `side` reference pixels wide and tall.
@@ -315,7 +366,7 @@ fn ut3_the_touch_target_check_fails_at_47_and_passes_at_48_reference_pixels() {
         let tree = rendered_at(&window, profile);
         assert_tap_area_side(&tree, 47.0, profile);
         assert_eq!(
-            check_layout(&tree, &[], &[]),
+            check_layout(&tree, &[], &[], FocusGrowth::NO_SHADOW),
             [violation(
                 Check::TouchTarget,
                 &["SmallTapArea::tap-area"],
@@ -327,7 +378,14 @@ fn ut3_the_touch_target_check_fails_at_47_and_passes_at_48_reference_pixels() {
         window.set_fixed(true);
         let tree = rendered_at(&window, profile);
         assert_tap_area_side(&tree, 48.0, profile);
-        assert_layout(&tree, profile, "touch target", &[], &[]);
+        assert_layout(
+            &tree,
+            profile,
+            "touch target",
+            &[],
+            &[],
+            FocusGrowth::NO_SHADOW,
+        );
     }
 }
 
@@ -345,7 +403,7 @@ fn ut2_the_split_word_check_fails_on_a_word_broken_mid_word_and_passes_it_elided
     let tree = rendered_at_tv_720(&window);
     let broken = label(&tree);
     assert_eq!(
-        check_layout(&tree, &[], &[]),
+        check_layout(&tree, &[], &[], FocusGrowth::NO_SHADOW),
         [violation(
             Check::SplitWord,
             &["SplitWord::label"],
@@ -356,7 +414,14 @@ fn ut2_the_split_word_check_fails_on_a_word_broken_mid_word_and_passes_it_elided
     window.set_fixed(true);
     let tree = rendered_at_tv_720(&window);
     let elided = label(&tree);
-    assert_layout(&tree, profile("tv-720").unwrap(), "split word", &[], &[]);
+    assert_layout(
+        &tree,
+        profile("tv-720").unwrap(),
+        "split word",
+        &[],
+        &[],
+        FocusGrowth::NO_SHADOW,
+    );
 
     let broken_height = broken.natural_size.unwrap().height;
     let line_height = elided.natural_size.unwrap().height;
@@ -367,6 +432,52 @@ fn ut2_the_split_word_check_fails_on_a_word_broken_mid_word_and_passes_it_elided
     assert!(
         elided.natural_size.unwrap().width > elided.rect.width,
         "the word fits whole, so nothing ends in \"…\": {elided:?}"
+    );
+}
+
+#[test]
+fn fit_rules_the_clipped_check_fails_on_a_cut_focused_item_and_passes_it_fixed() {
+    harness::init();
+    let window = broken::CutFocus::new().unwrap();
+    let focus_growth = FocusGrowth {
+        blur: window.get_shadow_blur(),
+        y: window.get_shadow_y(),
+    };
+
+    let tree = rendered_at_tv_720(&window);
+    let scaled: Vec<_> = tree.nodes.iter().filter(|node| node.scale != 1.0).collect();
+    assert_eq!(scaled.len(), 1, "{tree:#?}");
+    let focused = scaled[0];
+    assert_eq!(
+        (focused.name.as_str(), focused.scale),
+        ("CutFocus::focused", window.get_focus_scale())
+    );
+    let clip_box = tree
+        .named("CutFocus::clip-box")
+        .find(|node| node.clips)
+        .expect("the clip box clips");
+    assert!(
+        contains(clip_box.rect, focused.rect),
+        "the focused item, unscaled, does not lie in its clip: {tree:#?}"
+    );
+    assert_eq!(
+        check_layout(&tree, &[], &[], focus_growth),
+        [violation(
+            Check::Clipped,
+            &["CutFocus::focused", "CutFocus::clip-box"],
+            None
+        )]
+    );
+
+    window.set_fixed(true);
+    let tree = rendered_at_tv_720(&window);
+    assert_layout(
+        &tree,
+        profile("tv-720").unwrap(),
+        "cut focus",
+        &[],
+        &[],
+        focus_growth,
     );
 }
 

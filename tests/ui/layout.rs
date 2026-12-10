@@ -17,10 +17,24 @@ const MIN_TOUCH_TARGET: f32 = 48.0;
 /// The window height, in logical pixels, at which one reference pixel is one logical pixel.
 pub const REFERENCE_HEIGHT: f32 = 800.0;
 
+/// How far a focused element's drop shadow reaches beyond the element, in logical pixels: moved
+/// down by `y`, and `blur` beyond that on every side (`specs/005-browse-screen.md`, Fit rules).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FocusGrowth {
+    pub blur: f32,
+    pub y: f32,
+}
+
+impl FocusGrowth {
+    /// For a window whose scaled elements draw no shadow.
+    pub const NO_SHADOW: Self = Self { blur: 0.0, y: 0.0 };
+}
+
 /// A layout check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Check {
-    /// An element extends outside its parent or the window.
+    /// An element extends outside its parent or the window, or a focused element, as drawn at its
+    /// scale with its shadow, extends outside the window or an ancestor that clips.
     Clipped,
     /// Two siblings in a layout cover each other.
     Overlap,
@@ -72,9 +86,16 @@ impl fmt::Display for Violation {
 /// Runs the layout checks on `tree`. Each of `must_fit` must be drawn whole by a visible text
 /// element. An element whose id ends with one of `allowed_cut`, such as `::list-row`, may extend
 /// outside its parent and the window when that parent clips. Its children may extend outside the
-/// window with it, but must fit their parents.
-pub fn check_layout(tree: &ElementTree, must_fit: &[&str], allowed_cut: &[&str]) -> Vec<Violation> {
+/// window with it, but must fit their parents. A focused element, one scaled above 1, grows by
+/// its scale and by `focus_growth` and is never cut, even when it is allowed to be.
+pub fn check_layout(
+    tree: &ElementTree,
+    must_fit: &[&str],
+    allowed_cut: &[&str],
+    focus_growth: FocusGrowth,
+) -> Vec<Violation> {
     let mut violations = clipped(tree, allowed_cut);
+    violations.extend(cut_focus(tree, focus_growth));
     violations.extend(overlaps(tree));
     violations.extend(elided(tree, must_fit));
     violations.extend(small_touch_targets(tree));
@@ -90,8 +111,11 @@ pub fn assert_layout(
     screen: &str,
     must_fit: &[&str],
     allowed_cut: &[&str],
+    focus_growth: FocusGrowth,
 ) {
-    if let Some(failure) = layout_failure(tree, profile, screen, must_fit, allowed_cut) {
+    if let Some(failure) =
+        layout_failure(tree, profile, screen, must_fit, allowed_cut, focus_growth)
+    {
         panic!("{failure}");
     }
 }
@@ -102,6 +126,7 @@ fn layout_failure(
     screen: &str,
     must_fit: &[&str],
     allowed_cut: &[&str],
+    focus_growth: FocusGrowth,
 ) -> Option<String> {
     let profile = profile.name;
     if tree.nodes.is_empty() {
@@ -110,7 +135,7 @@ fn layout_failure(
              compile it with Slint element debug info"
         ));
     }
-    let violations = check_layout(tree, must_fit, allowed_cut);
+    let violations = check_layout(tree, must_fit, allowed_cut, focus_growth);
     if violations.is_empty() {
         return None;
     }
@@ -145,6 +170,59 @@ fn clipped(tree: &ElementTree, allowed_cut: &[&str]) -> Vec<Violation> {
             })
         })
         .collect()
+}
+
+fn cut_focus(tree: &ElementTree, focus_growth: FocusGrowth) -> Vec<Violation> {
+    let Some(window) = tree.nodes.first() else {
+        return Vec::new();
+    };
+    tree.nodes
+        .iter()
+        .filter(|node| node.visible && node.scale > 1.0)
+        .filter_map(|node| {
+            let drawn = drawn_with_focus(node.rect, node.scale, focus_growth);
+            let bound = tree
+                .ancestors(node)
+                .filter(|ancestor| ancestor.clips)
+                .chain([window])
+                .find(|bound| !contains(bound.rect, drawn))?;
+            Some(Violation {
+                check: Check::Clipped,
+                elements: vec![node.name.clone(), bound.name.clone()],
+                text: None,
+            })
+        })
+        .collect()
+}
+
+/// The rect a focused element draws in: `rect` scaled about its centre, Slint's default
+/// `transform-origin`, united with its drop shadow.
+fn drawn_with_focus(rect: Rect, scale: f32, focus_growth: FocusGrowth) -> Rect {
+    let scaled = Rect {
+        x: rect.x - rect.width * (scale - 1.0) / 2.0,
+        y: rect.y - rect.height * (scale - 1.0) / 2.0,
+        width: rect.width * scale,
+        height: rect.height * scale,
+    };
+    let FocusGrowth { blur, y } = focus_growth;
+    let shadow = Rect {
+        x: scaled.x - blur,
+        y: scaled.y + y - blur,
+        width: scaled.width + 2.0 * blur,
+        height: scaled.height + 2.0 * blur,
+    };
+    union(scaled, shadow)
+}
+
+fn union(first: Rect, second: Rect) -> Rect {
+    let x = first.x.min(second.x);
+    let y = first.y.min(second.y);
+    Rect {
+        x,
+        y,
+        width: (first.x + first.width).max(second.x + second.width) - x,
+        height: (first.y + first.height).max(second.y + second.height) - y,
+    }
 }
 
 fn overlaps(tree: &ElementTree) -> Vec<Violation> {
@@ -321,6 +399,7 @@ mod tests {
             natural_size: None,
             wraps: false,
             longest_word: None,
+            scale: 1.0,
         });
         if let Some(parent) = parent {
             tree.nodes[parent].children.push(index);
@@ -346,7 +425,15 @@ mod tests {
     }
 
     fn checked(tree: &ElementTree, allowed_cut: &[&str]) -> Vec<(Check, Vec<String>)> {
-        check_layout(tree, &[], allowed_cut)
+        checked_with_shadow(tree, allowed_cut, FocusGrowth::NO_SHADOW)
+    }
+
+    fn checked_with_shadow(
+        tree: &ElementTree,
+        allowed_cut: &[&str],
+        focus_growth: FocusGrowth,
+    ) -> Vec<(Check, Vec<String>)> {
+        check_layout(tree, &[], allowed_cut, focus_growth)
             .into_iter()
             .map(|violation| (violation.check, violation.elements))
             .collect()
@@ -567,6 +654,138 @@ mod tests {
     }
 
     #[test]
+    fn clipped_flags_a_focused_item_that_its_scale_about_its_centre_takes_past_a_clip() {
+        let mut tree = window();
+        let clip = add(&mut tree, "Test::clip", Some(0), [10.0, 10.0, 80.0, 80.0]);
+        tree.nodes[clip].clips = true;
+        let focused = add(
+            &mut tree,
+            "Test::focused",
+            Some(clip),
+            [10.0, 30.0, 40.0, 20.0],
+        );
+
+        assert_eq!(checked(&tree, &[]), [], "unscaled, on the clip's edge");
+
+        tree.nodes[focused].scale = 1.06;
+        assert_eq!(
+            checked(&tree, &[]),
+            [(Check::Clipped, names(&["Test::focused", "Test::clip"]))]
+        );
+
+        tree.nodes[focused].rect.x = 11.2;
+        assert_eq!(
+            checked(&tree, &[]),
+            [],
+            "scaled, 1.2 px from the clip's edge"
+        );
+    }
+
+    /// A window holding `Test::focused` at `rect`, scaled by 1.1.
+    fn focused_in_window(rect: [f32; 4]) -> ElementTree {
+        let mut tree = window();
+        let focused = add(&mut tree, "Test::focused", Some(0), rect);
+        tree.nodes[focused].scale = 1.1;
+        tree
+    }
+
+    #[test]
+    fn clipped_grows_a_focused_item_by_its_shadow_blurred_on_every_side_and_moved_down() {
+        // Scaled by 1.1, each item lies 4 px from the window's edge nearest it.
+        let top = [40.0, 5.0, 20.0, 20.0];
+        let bottom = [40.0, 75.0, 20.0, 20.0];
+        let left = [5.0, 40.0, 20.0, 20.0];
+        let right = [75.0, 40.0, 20.0, 20.0];
+        let shadow = |blur, y| FocusGrowth { blur, y };
+        let cases = [
+            (top, shadow(4.0, 0.0), false),
+            (top, shadow(4.5, 0.0), true),
+            (top, shadow(4.5, 4.5), false),
+            (bottom, shadow(4.0, 0.0), false),
+            (bottom, shadow(4.5, 0.0), true),
+            (bottom, shadow(0.0, 4.5), true),
+            (left, shadow(4.0, 0.0), false),
+            (left, shadow(4.5, 0.0), true),
+            (right, shadow(4.0, 0.0), false),
+            (right, shadow(4.5, 0.0), true),
+        ];
+
+        for (rect, focus_growth, cut) in cases {
+            let expected = if cut {
+                vec![(Check::Clipped, names(&["Test::focused", "Test::root"]))]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(
+                checked_with_shadow(&focused_in_window(rect), &[], focus_growth),
+                expected,
+                "{rect:?} with {focus_growth:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn clipped_bounds_a_focused_item_by_its_ancestors_that_clip_alone() {
+        let mut tree = window();
+        let clip = add(&mut tree, "Test::clip", Some(0), [10.0, 10.0, 80.0, 80.0]);
+        tree.nodes[clip].clips = true;
+        let card = add(
+            &mut tree,
+            "Test::card",
+            Some(clip),
+            [10.0, 30.0, 40.0, 40.0],
+        );
+        let focused = add(
+            &mut tree,
+            "Test::focused",
+            Some(card),
+            [30.0, 40.0, 20.0, 20.0],
+        );
+        tree.nodes[focused].scale = 1.1;
+
+        assert_eq!(checked(&tree, &[]), [], "scaled past the card's right edge");
+
+        tree.nodes[focused].rect.x = 10.0;
+        assert_eq!(
+            checked(&tree, &[]),
+            [(Check::Clipped, names(&["Test::focused", "Test::clip"]))]
+        );
+    }
+
+    #[test]
+    fn clipped_flags_a_cut_focused_item_even_when_it_is_allowed_to_be_cut() {
+        let mut tree = window();
+        let list = add(&mut tree, "Test::list", Some(0), [0.0, 0.0, 100.0, 80.0]);
+        tree.nodes[list].clips = true;
+        let row = add(
+            &mut tree,
+            "Test::list-row",
+            Some(list),
+            [0.0, 60.0, 100.0, 60.0],
+        );
+
+        assert_eq!(checked(&tree, &["::list-row"]), [], "unfocused");
+
+        tree.nodes[row].scale = 1.06;
+        assert_eq!(
+            checked(&tree, &["::list-row"]),
+            [(Check::Clipped, names(&["Test::list-row", "Test::list"]))]
+        );
+    }
+
+    #[test]
+    fn clipped_skips_a_hidden_focused_item() {
+        let mut tree = focused_in_window([0.0, 0.0, 20.0, 20.0]);
+        assert_eq!(
+            checked(&tree, &[]),
+            [(Check::Clipped, names(&["Test::focused", "Test::root"]))]
+        );
+
+        tree.nodes[1].visible = false;
+        assert_eq!(checked(&tree, &[]), []);
+    }
+
+    #[test]
     fn overlap_flags_two_visible_children_of_a_layout_that_cover_each_other() {
         let mut tree = window();
         let layout = add(
@@ -721,7 +940,7 @@ mod tests {
         );
 
         assert_eq!(
-            check_layout(&tree, &["Wide", "Tall"], &[]),
+            check_layout(&tree, &["Wide", "Tall"], &[], FocusGrowth::NO_SHADOW),
             [
                 elided(&["Test::wide"], "Wide"),
                 elided(&["Test::tall"], "Tall")
@@ -747,7 +966,10 @@ mod tests {
             [90.0, 20.0],
         );
 
-        assert_eq!(check_layout(&tree, &["Fits"], &[]), []);
+        assert_eq!(
+            check_layout(&tree, &["Fits"], &[], FocusGrowth::NO_SHADOW),
+            []
+        );
     }
 
     #[test]
@@ -763,7 +985,7 @@ mod tests {
         tree.nodes[hidden].visible = false;
 
         assert_eq!(
-            check_layout(&tree, &["Hidden", "Absent"], &[]),
+            check_layout(&tree, &["Hidden", "Absent"], &[], FocusGrowth::NO_SHADOW),
             [elided(&[], "Hidden"), elided(&[], "Absent")]
         );
     }
@@ -819,7 +1041,7 @@ mod tests {
         add_wrapped(&mut tree, "Test::fits", "Fitting word", 40.005);
 
         assert_eq!(
-            check_layout(&tree, &[], &[]),
+            check_layout(&tree, &[], &[], FocusGrowth::NO_SHADOW),
             [split_word("Test::split", "Unbreakable word")]
         );
     }
@@ -834,7 +1056,7 @@ mod tests {
         let unmeasured = add_wrapped(&mut tree, "Test::unmeasured", "Unmeasured", 80.0);
         tree.nodes[unmeasured].longest_word = None;
 
-        assert_eq!(check_layout(&tree, &[], &[]), []);
+        assert_eq!(check_layout(&tree, &[], &[], FocusGrowth::NO_SHADOW), []);
     }
 
     #[test]
@@ -874,7 +1096,15 @@ mod tests {
         );
 
         assert_eq!(
-            layout_failure(&tree, tv_720(), "test", &["Label"], &[]).as_deref(),
+            layout_failure(
+                &tree,
+                tv_720(),
+                "test",
+                &["Label"],
+                &[],
+                FocusGrowth::NO_SHADOW
+            )
+            .as_deref(),
             Some(
                 "the test screen at tv-720 fails the layout checks:\n  \
                  elided: Test::label holding \"Label\"\n  \
@@ -894,7 +1124,14 @@ mod tests {
             [30.0, 20.0],
         );
 
-        assert_layout(&tree, tv_720(), "test", &["Label"], &[]);
+        assert_layout(
+            &tree,
+            tv_720(),
+            "test",
+            &["Label"],
+            &[],
+            FocusGrowth::NO_SHADOW,
+        );
     }
 
     #[test]
@@ -904,12 +1141,19 @@ mod tests {
         let button = add(&mut tree, "Test::button", Some(0), [0.0, 0.0, 30.0, 30.0]);
         tree.nodes[button].taps = true;
 
-        assert_layout(&tree, tv_720(), "test", &[], &[]);
+        assert_layout(&tree, tv_720(), "test", &[], &[], FocusGrowth::NO_SHADOW);
     }
 
     #[test]
     #[should_panic(expected = "the test screen at tv-720 has an empty element tree")]
     fn assert_layout_panics_on_an_empty_tree() {
-        assert_layout(&ElementTree::default(), tv_720(), "test", &[], &[]);
+        assert_layout(
+            &ElementTree::default(),
+            tv_720(),
+            "test",
+            &[],
+            &[],
+            FocusGrowth::NO_SHADOW,
+        );
     }
 }

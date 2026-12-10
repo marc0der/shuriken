@@ -1,5 +1,6 @@
 //! Test-only windows that each break one layout check, and pass it once `fixed` is set
-//! (`specs/003-ui-test-harness.md`, HT-2, and `specs/005-browse-screen.md`, UT-2 and UT-3).
+//! (`specs/003-ui-test-harness.md`, HT-2, and `specs/005-browse-screen.md`, UT-2, UT-3 and the
+//! fit rules).
 
 slint::slint! {
     #[edition = "1.19"]
@@ -96,6 +97,38 @@ slint::slint! {
             y: 10px;
             width: (root.fixed ? 48px : 47px) * (root.height / 800px);
             height: self.width;
+        }
+    }
+}
+
+slint::slint! {
+    #[edition = "1.19"]
+    export component CutFocus inherits Window {
+        in property <bool> fixed;
+        out property <float> focus-scale: 1.06;
+        out property <length> shadow-blur: 8px;
+        out property <length> shadow-y: 4px;
+        background: black;
+
+        clip-box := Rectangle {
+            x: 10px;
+            y: 10px;
+            width: 200px;
+            height: 100px;
+            background: #333;
+            clip: true;
+
+            focused := Rectangle {
+                x: root.fixed ? 20px : 0px;
+                y: 20px;
+                width: 100px;
+                height: 50px;
+                background: white;
+                transform-scale: root.focus-scale;
+                drop-shadow-blur: root.shadow-blur;
+                drop-shadow-offset-y: root.shadow-y;
+                drop-shadow-color: #00000099;
+            }
         }
     }
 }
