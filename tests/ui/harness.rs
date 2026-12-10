@@ -43,7 +43,13 @@ pub fn init() {
 /// Moves Slint's clock past the end of every running animation, then lets Slint run its timers,
 /// animations and change handlers up to that time.
 pub fn finish_animations() {
-    CLOCK.set(CLOCK.get() + ANIMATION_STEP);
+    advance_animations(ANIMATION_STEP);
+}
+
+/// Moves Slint's clock on by `step`, then lets Slint run its timers, animations and change
+/// handlers up to that time.
+pub fn advance_animations(step: Duration) {
+    CLOCK.set(CLOCK.get() + step);
     slint::platform::update_timers_and_animations();
 }
 
