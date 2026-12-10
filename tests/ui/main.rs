@@ -283,6 +283,45 @@ fn ht2_the_touch_target_check_fails_on_a_small_tap_area_and_passes_it_fixed() {
     assert_layout(&tree, profile("tv-720").unwrap(), "touch target", &[], &[]);
 }
 
+#[test]
+fn ut2_the_split_word_check_fails_on_a_word_broken_mid_word_and_passes_it_elided() {
+    harness::init();
+    let window = broken::SplitWord::new().unwrap();
+    let word = window.get_word();
+    let label = |tree: &ElementTree| -> Node {
+        let labels: Vec<_> = tree.named("SplitWord::label").collect();
+        assert_eq!(labels.len(), 1, "{tree:#?}");
+        labels[0].clone()
+    };
+
+    let tree = rendered_at_tv_720(&window);
+    let broken = label(&tree);
+    assert_eq!(
+        check_layout(&tree, &[], &[]),
+        [violation(
+            Check::SplitWord,
+            &["SplitWord::label"],
+            Some(&word)
+        )]
+    );
+
+    window.set_fixed(true);
+    let tree = rendered_at_tv_720(&window);
+    let elided = label(&tree);
+    assert_layout(&tree, profile("tv-720").unwrap(), "split word", &[], &[]);
+
+    let broken_height = broken.natural_size.unwrap().height;
+    let line_height = elided.natural_size.unwrap().height;
+    assert!(
+        broken_height >= 2.0 * line_height,
+        "the wrapped word takes {broken_height} px, not two lines of {line_height} px"
+    );
+    assert!(
+        elided.natural_size.unwrap().width > elided.rect.width,
+        "the word fits whole, so nothing ends in \"…\": {elided:?}"
+    );
+}
+
 /// `count` videos named `Episode 01.mkv` and up, in `/media/Series`.
 fn episodes(count: usize) -> Vec<Video> {
     let root = Path::new("/media");

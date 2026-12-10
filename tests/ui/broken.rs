@@ -1,5 +1,5 @@
 //! Test-only windows that each break one layout check, and pass it once `fixed` is set
-//! (`specs/003-ui-test-harness.md`, HT-2).
+//! (`specs/003-ui-test-harness.md`, HT-2, and `specs/005-browse-screen.md`, UT-2).
 
 slint::slint! {
     #[edition = "1.19"]
@@ -60,6 +60,27 @@ slint::slint! {
             height: 40px;
             text: root.label-text;
             color: white;
+        }
+    }
+}
+
+slint::slint! {
+    #[edition = "1.19"]
+    export component SplitWord inherits Window {
+        in property <bool> fixed;
+        out property <string> word: "Unbreakable";
+        background: black;
+
+        label := Text {
+            x: 10px;
+            y: 10px;
+            width: 60px;
+            height: 80px;
+            text: root.word;
+            font-size: 20px;
+            color: white;
+            wrap: root.fixed ? no-wrap : word-wrap;
+            overflow: elide;
         }
     }
 }
