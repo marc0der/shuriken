@@ -1,11 +1,12 @@
 //! Slint bindings: the generated `AppWindow`, the code that writes `App` state into it, and the
 //! bundled fonts it draws with.
 
-use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, GenericFamily};
-use slint::{Model, ModelRc, SharedString, VecModel};
 use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
+
+use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, GenericFamily};
+use slint::{Model, ModelRc, SharedString, VecModel};
 
 use crate::app::browse::{CardView, Hint, Layout, PillView, TileView, Zone};
 use crate::app::{App, Screen};
