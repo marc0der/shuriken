@@ -25,6 +25,112 @@ fn focus_growth(window: &AppWindow) -> FocusGrowth {
     }
 }
 
+/// Elements that scrolling may cut: tiles at the ends of the series row and pills at the ends of
+/// the pill line (`specs/005-browse-screen.md`, Fit rules).
+const CUT_BY_SCROLLING: [&str; 2] = ["::series-tile", "::season-pill"];
+
+/// The texts `app` hands the browse screen that must fit whole (`specs/005-browse-screen.md`, Fit
+/// rules): the hint glyphs and labels, the grid position, ` · <n> series` and the wordmark.
+fn must_fit_of(app: &App) -> Vec<String> {
+    app.hints()
+        .iter()
+        .flat_map(|hint| [hint.glyph, hint.label])
+        .map(String::from)
+        .chain(app.position())
+        .chain(app.header_count())
+        .chain(["Shuriken".into()])
+        .collect()
+}
+
+/// The drawn texts of `tree` that must fit whole: the names of the pills shown, as a pill cut by
+/// scrolling is hidden, and the overlines of the cards shown.
+fn must_fit_as_drawn(tree: &ElementTree) -> Vec<String> {
+    tree.nodes
+        .iter()
+        .filter(|node| node.visible)
+        .filter(|node| node.name == "Pill::label" || node.name.ends_with("::overline"))
+        .filter_map(|node| node.text.clone())
+        .filter(|text| !text.is_empty())
+        .collect()
+}
+
+/// Draws `state` at every profile and runs every layout check with the fit rules of
+/// `specs/005-browse-screen.md` (UT-1).
+fn check_state(state: State) {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, app) = screens::draw(state, &library, profile);
+        let tree = ElementTree::read(&window);
+
+        let drawn = must_fit_as_drawn(&tree);
+        let shown_pill = app.pills().into_iter().find(|pill| pill.selected);
+        if let Some(pill) = shown_pill {
+            assert!(
+                drawn.contains(&pill.name),
+                "the {} state at {} shows no selected pill {:?}: {drawn:?}",
+                state.name(),
+                profile.name,
+                pill.name
+            );
+        }
+        let texts: Vec<_> = must_fit_of(&app).into_iter().chain(drawn).collect();
+        let must_fit: Vec<_> = texts.iter().map(String::as_str).collect();
+        assert_layout(
+            &tree,
+            profile,
+            state.name(),
+            &must_fit,
+            &CUT_BY_SCROLLING,
+            focus_growth(&window),
+        );
+    }
+}
+
+#[test]
+fn ut1_series() {
+    check_state(State::Series);
+}
+
+#[test]
+fn ut1_seasons() {
+    check_state(State::Seasons);
+}
+
+#[test]
+fn ut1_seasons_grid() {
+    check_state(State::SeasonsGrid);
+}
+
+#[test]
+fn ut1_many_seasons() {
+    check_state(State::ManySeasons);
+}
+
+#[test]
+fn ut1_long_season() {
+    check_state(State::LongSeason);
+}
+
+#[test]
+fn ut1_last_page() {
+    check_state(State::LastPage);
+}
+
+#[test]
+fn ut1_scanning() {
+    check_state(State::Scanning);
+}
+
+#[test]
+fn ut1_empty() {
+    check_state(State::Empty);
+}
+
+#[test]
+fn ut1_failed() {
+    check_state(State::Failed);
+}
+
 #[test]
 fn the_series_row_draws_correctly_at_tv_1080() {
     let tv_1080 = profile("tv-1080").unwrap();
@@ -33,16 +139,13 @@ fn the_series_row_draws_correctly_at_tv_1080() {
     let image = harness::snapshot(&window);
     let tree = ElementTree::read(&window);
 
-    let hints: Vec<_> = app
-        .hints()
-        .iter()
-        .flat_map(|hint| [hint.glyph, hint.label])
-        .collect();
-    assert!(!hints.is_empty(), "the series row shows no hints");
-    let count = app
-        .header_count()
-        .expect("the header counts the series after a scan");
-    let must_fit: Vec<_> = hints.into_iter().chain([count.as_str()]).collect();
+    assert!(!app.hints().is_empty(), "the series row shows no hints");
+    assert!(
+        app.header_count().is_some(),
+        "the header counts no series after a scan"
+    );
+    let texts = must_fit_of(&app);
+    let must_fit: Vec<_> = texts.iter().map(String::as_str).collect();
     assert_layout(
         &tree,
         tv_1080,
