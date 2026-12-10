@@ -44,6 +44,18 @@ jobs:
       - name: Test
         run: nix-shell --run "cargo test --workspace"
 
+      # Lavapipe shares buffers through /dev/udmabuf; without it Gamescope cannot allocate
+      # its textures and aborts.
+      - name: Load udmabuf
+        run: |
+          sudo modprobe udmabuf || {
+            sudo apt-get update -q
+            sudo apt-get install -yq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chmod 666 /dev/udmabuf
+          ls -l /dev/udmabuf
+
       - name: UI check
         run: nix-shell --run "cargo xtask ui-check"
 
