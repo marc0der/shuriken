@@ -342,10 +342,11 @@ fn browse_of_12_episodes_at_tv_1080() -> (AppWindow, ElementTree) {
     (window, tree)
 }
 
-/// The card titles of `tree`, in card order.
+/// The card titles of `tree`, in card order, without the hidden texts that measure them.
 fn card_titles(tree: &ElementTree) -> Vec<&Node> {
     tree.nodes
         .iter()
+        .filter(|node| !node.name.ends_with("::title-measure"))
         .filter(|node| {
             node.text
                 .as_deref()

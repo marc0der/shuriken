@@ -137,6 +137,7 @@ export component BrowseScreen inherits Rectangle {
     property <length> content-width: root.width - 2 * Theme.page-x;
     property <length> tile-width: (root.content-width - (Theme.tiles-per-row - 1) * Theme.tile-gap) / Theme.tiles-per-row;
     property <length> tile-height: root.tile-width * Theme.tile-aspect;
+    property <length> tile-text-width: root.tile-width - 2 * Theme.card-padding-x;
     property <length> tile-pitch: root.tile-width + Theme.tile-gap;
     property <length> tiles-y: header.y + header.height + Theme.section-gap;
     property <length> hint-bar-y: root.height - Theme.page-y - Theme.glyph-size;
@@ -152,6 +153,7 @@ export component BrowseScreen inherits Rectangle {
     property <length> series-grid-y: root.focused-grid-y + root.scroll-height + (root.pills.length > 0 ? Theme.pill-height + Theme.tile-gap : 0px);
     property <length> grid-y: root.grid-focused ? root.focused-grid-y : root.series-grid-y;
     property <length> card-width: (root.content-width - (Theme.episode-columns - 1) * Theme.tile-gap) / Theme.episode-columns;
+    property <length> card-text-width: root.card-width - 2 * Theme.card-padding-x;
     property <length> card-pitch-x: root.card-width + Theme.tile-gap;
     property <length> card-pitch-y: Theme.card-height + Theme.tile-gap;
     // The full card rows that fit above the error banner and the hint bar while the grid has focus.
@@ -269,6 +271,15 @@ export component BrowseScreen inherits Rectangle {
                 easing: ease-out;
             }
 
+            // Never drawn: a wrapping text's min-width is the width of its longest word, rounded up to a whole pixel.
+            name-measure := Text {
+                visible: false;
+                text: tile.name;
+                font-size: Theme.headline-size;
+                font-weight: Theme.headline-weight;
+                wrap: word-wrap;
+            }
+
             VerticalLayout {
                 alignment: end;
                 padding-left: Theme.card-padding-x;
@@ -281,8 +292,9 @@ export component BrowseScreen inherits Rectangle {
                     color: Theme.text;
                     font-size: Theme.headline-size;
                     font-weight: Theme.headline-weight;
-                    wrap: word-wrap;
-                    max-lines: 3;
+                    // Breaks only between words, so a word too wide for the line elides the name on one line (specs/005-browse-screen.md, FR-15).
+                    wrap: name-measure.min-width <= root.tile-text-width ? TextWrap.word-wrap : TextWrap.no-wrap;
+                    max-lines: self.wrap == TextWrap.word-wrap ? 3 : 1;
                     overflow: elide;
                 }
 
@@ -432,6 +444,15 @@ export component BrowseScreen inherits Rectangle {
             overflow: elide;
         }
 
+        // Never drawn: a wrapping text's min-width is the width of its longest word, rounded up to a whole pixel.
+        title-measure := Text {
+            visible: false;
+            text: card.title;
+            font-size: Theme.headline-size;
+            font-weight: Theme.headline-weight;
+            wrap: word-wrap;
+        }
+
         if card.focused: Path {
             x: parent.width - Theme.card-padding-x - self.width;
             y: overline.y + (overline.height - self.height) / 2;
@@ -455,8 +476,9 @@ export component BrowseScreen inherits Rectangle {
                 color: card.focused ? Theme.focus-ink : Theme.text;
                 font-size: Theme.headline-size;
                 font-weight: Theme.headline-weight;
-                wrap: word-wrap;
-                max-lines: 2;
+                // Breaks only between words, so a word too wide for the line elides the title on one line (specs/005-browse-screen.md, FR-15).
+                wrap: title-measure.min-width <= root.card-text-width ? TextWrap.word-wrap : TextWrap.no-wrap;
+                max-lines: self.wrap == TextWrap.word-wrap ? 2 : 1;
                 overflow: elide;
             }
 
