@@ -54,12 +54,13 @@ fn must_fit_as_drawn(tree: &ElementTree) -> Vec<String> {
         .collect()
 }
 
-/// Draws `state` at every profile and runs every layout check with the fit rules of
-/// `specs/005-browse-screen.md` (UT-1).
+/// Draws `state` at every profile, runs every layout check with the fit rules of
+/// `specs/005-browse-screen.md`, and compares the render with its reference image (UT-1).
 fn check_state(state: State) {
     let library = screens::test_library();
     for profile in PROFILES {
         let (window, app) = screens::draw(state, &library, profile);
+        let image = harness::snapshot(&window);
         let tree = ElementTree::read(&window);
 
         let drawn = must_fit_as_drawn(&tree);
@@ -83,6 +84,7 @@ fn check_state(state: State) {
             &CUT_BY_SCROLLING,
             focus_growth(&window),
         );
+        assert_matches_reference(&image, profile, state.name());
     }
 }
 
@@ -129,32 +131,6 @@ fn ut1_empty() {
 #[test]
 fn ut1_failed() {
     check_state(State::Failed);
-}
-
-#[test]
-fn the_series_row_draws_correctly_at_tv_1080() {
-    let tv_1080 = profile("tv-1080").unwrap();
-    let library = screens::test_library();
-    let (window, app) = screens::draw(State::Series, &library, tv_1080);
-    let image = harness::snapshot(&window);
-    let tree = ElementTree::read(&window);
-
-    assert!(!app.hints().is_empty(), "the series row shows no hints");
-    assert!(
-        app.header_count().is_some(),
-        "the header counts no series after a scan"
-    );
-    let texts = must_fit_of(&app);
-    let must_fit: Vec<_> = texts.iter().map(String::as_str).collect();
-    assert_layout(
-        &tree,
-        tv_1080,
-        "series",
-        &must_fit,
-        &[],
-        focus_growth(&window),
-    );
-    assert_matches_reference(&image, tv_1080, "series");
 }
 
 #[test]
