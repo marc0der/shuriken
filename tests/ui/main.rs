@@ -31,6 +31,18 @@ slint::slint! {
             background: white;
         }
     }
+
+    export component SlidingSquare inherits Window {
+        in property <bool> moved;
+        out property <length> square-x: square.x;
+
+        square := Rectangle {
+            x: root.moved ? 100px : 0px;
+            width: 30px;
+            height: 30px;
+            animate x { duration: 100ms; }
+        }
+    }
 }
 
 /// The width of the bounding box of the image's light pixels, in physical pixels.
@@ -158,6 +170,22 @@ fn ht3_the_scale_reaches_the_render() {
         "the square is {at_legion_go_2} px wide at legion-go-2 and {at_tv_1080} px at tv-1080; \
          expected {expected} px at legion-go-2"
     );
+}
+
+#[test]
+fn finish_animations_ends_a_running_animation() {
+    harness::init();
+    let window = SlidingSquare::new().unwrap();
+    harness::show_at(&window, profile("tv-720").unwrap());
+    assert_eq!(window.get_square_x(), 0.0);
+    harness::finish_animations();
+
+    window.set_moved(true);
+    let at_start = window.get_square_x();
+    harness::finish_animations();
+
+    assert_eq!(at_start, 0.0, "the square slides instead of jumping");
+    assert_eq!(window.get_square_x(), 100.0);
 }
 
 /// The element tree of `window` after drawing it at `tv-720`.

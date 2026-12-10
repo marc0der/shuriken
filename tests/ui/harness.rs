@@ -1,18 +1,33 @@
 //! Draws Slint windows off screen with the software renderer, at a display profile's size and
 //! scale, with the bundled fonts alone (`specs/003-ui-test-harness.md`, FR-4 and FR-5).
 
+use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, PhysicalSize, Rgba8Pixel, SharedPixelBuffer};
 use xtask::profiles::Profile;
 
+/// Longer than any animation of the UI, so one step of the clock finishes them all.
+const ANIMATION_STEP: Duration = Duration::from_secs(1);
+
+thread_local! {
+    /// Slint's clock on this thread, which moves only in `finish_animations`, so a render never
+    /// catches an animation part way.
+    static CLOCK: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+}
+
 struct OffScreenPlatform;
 
 impl Platform for OffScreenPlatform {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
         Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+    }
+
+    fn duration_since_start(&self) -> Duration {
+        CLOCK.get()
     }
 }
 
@@ -23,6 +38,13 @@ pub fn init() {
         slint::platform::set_platform(Box::new(OffScreenPlatform))
             .expect("no Slint platform exists on a thread that accepts a font collection");
     }
+}
+
+/// Moves Slint's clock past the end of every running animation, then lets Slint run its timers,
+/// animations and change handlers up to that time.
+pub fn finish_animations() {
+    CLOCK.set(CLOCK.get() + ANIMATION_STEP);
+    slint::platform::update_timers_and_animations();
 }
 
 /// Shows `component` at `profile`'s screen size and scale factor.
