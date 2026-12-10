@@ -57,7 +57,7 @@ const TEST_REDRAW_KEY: &str = "F12";
 const REDRAW_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a step waits after its last `redraw` line before its screenshot: at 4K, Gamescope
 /// shows a frame some time after Shuriken has written its `redraw` line.
-const DISPLAY_TIME: Duration = Duration::from_secs(2);
+const DISPLAY_TIME: Duration = Duration::from_secs(1);
 const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The key that quits Shuriken (`src/input.rs`), pressed after the last step.
 const QUIT_KEY: &str = "q";
@@ -2704,6 +2704,9 @@ mod tests {
         }
     }
 
+    /// RULE-008's least wait after a step's last redraw, written out so that a shorter wait fails.
+    const RULE_008_WAIT_AFTER_REDRAW: Duration = Duration::from_secs(1);
+
     #[test]
     fn a_steps_screenshot_waits_display_time_after_its_last_redraw() {
         let folders = StandInFolders::create();
@@ -2721,7 +2724,7 @@ mod tests {
         for (step, screenshot) in screenshots.iter().enumerate() {
             let wait = screenshot.saturating_sub(redraws[2 * step + 1]);
             assert!(
-                wait >= DISPLAY_TIME.as_nanos(),
+                wait >= RULE_008_WAIT_AFTER_REDRAW.as_nanos(),
                 "step {step}'s screenshot came {} ms after its last redraw line",
                 wait / 1_000_000
             );

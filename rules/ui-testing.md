@@ -43,7 +43,7 @@ images, and the `xtask` commands `cargo xtask ui-check` and `cargo xtask ui-evid
   image at every profile that spec says the screen must support.
 - *RULE-008:* A Layer B step sends its keys one per `xdotool key` call, then waits
   `BUFFER_EXPIRY_TIME` (1.5 s), asks Shuriken to redraw through `SHURIKEN_TEST_REDRAW` twice,
-  waiting for each redraw's `redraw` report line, then waits `DISPLAY_TIME` (2 s) and takes its
+  waiting for each redraw's `redraw` report line, then waits `DISPLAY_TIME` (1 s) and takes its
   screenshot. Never shorten either wait or skip a redraw. *Why:* without a GPU, Xwayland draws
   into shared-memory buffers, reuses them and frees one only after 1 s idle, while Gamescope keeps
   the texture it copied from a buffer when it first saw it. A frame drawn into a reused buffer
