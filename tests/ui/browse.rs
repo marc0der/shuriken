@@ -329,6 +329,26 @@ fn a_long_series_name_keeps_a_third_of_the_line() {
 }
 
 #[test]
+fn a_short_series_name_stays_whole_beside_many_pills() {
+    let NameLine {
+        line,
+        name,
+        natural,
+        pills,
+    } = name_line_beside_twelve_pills("Bleach");
+
+    assert!(natural < line / 3.0, "the name is long: {name:?}");
+    assert!(
+        pills > line - natural,
+        "the pills fit beside the name: {pills}"
+    );
+    assert!(
+        (name.rect.width - natural).abs() <= TOLERANCE,
+        "the name is not drawn at the {natural} px it needs on its {line} px line: {name:?}"
+    );
+}
+
+#[test]
 fn ut2_no_browse_text_splits_a_word() {
     let library = screens::test_library();
     for profile_name in ["deck-lcd", "tv-1080"] {
