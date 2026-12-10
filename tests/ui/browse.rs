@@ -5,13 +5,24 @@ use std::path::Path;
 use shuriken::app::browse::Zone;
 use shuriken::app::{Action, App};
 use shuriken::library::Video;
+use shuriken::ui::{AppWindow, Theme};
+use slint::ComponentHandle;
 use xtask::profiles::profile;
 
 use crate::harness;
-use crate::layout::{Check, TOLERANCE, assert_layout, check_layout};
+use crate::layout::{Check, FocusGrowth, TOLERANCE, assert_layout, check_layout};
 use crate::reference::assert_matches_reference;
 use crate::screens::{self, State};
 use crate::tree::{ElementTree, Node};
+
+/// How far the focused item's shadow reaches on `window`, from its `Theme`.
+fn focus_growth(window: &AppWindow) -> FocusGrowth {
+    let theme = window.global::<Theme>();
+    FocusGrowth {
+        blur: theme.get_focus_shadow_blur(),
+        y: theme.get_focus_shadow_y(),
+    }
+}
 
 #[test]
 fn the_series_row_draws_correctly_at_tv_1080() {
@@ -31,7 +42,14 @@ fn the_series_row_draws_correctly_at_tv_1080() {
         .header_count()
         .expect("the header counts the series after a scan");
     let must_fit: Vec<_> = hints.into_iter().chain([count.as_str()]).collect();
-    assert_layout(&tree, tv_1080, "series", &must_fit, &[]);
+    assert_layout(
+        &tree,
+        tv_1080,
+        "series",
+        &must_fit,
+        &[],
+        focus_growth(&window),
+    );
     assert_matches_reference(&image, tv_1080, "series");
 }
 
@@ -48,7 +66,14 @@ fn a_long_media_folder_is_cut_short_and_the_series_count_shows_whole() {
     let count = app
         .header_count()
         .expect("the header counts the series after a scan");
-    assert_layout(&tree, tv_1080, "long folder", &["Shuriken", &count], &[]);
+    assert_layout(
+        &tree,
+        tv_1080,
+        "long folder",
+        &["Shuriken", &count],
+        &[],
+        focus_growth(&window),
+    );
     let folder_text = app.header_folder();
     let folder_node = tree
         .nodes
@@ -121,7 +146,7 @@ fn ut2_no_browse_text_splits_a_word() {
             let (window, _) = screens::draw(state, &library, profile);
             let tree = ElementTree::read(&window);
 
-            let split: Vec<_> = check_layout(&tree, &[], &[])
+            let split: Vec<_> = check_layout(&tree, &[], &[], focus_growth(&window))
                 .into_iter()
                 .filter(|violation| violation.check == Check::SplitWord)
                 .collect();

@@ -8,7 +8,7 @@ use i_slint_core::accessibility::AccessibleStringProperty;
 use i_slint_core::item_rendering::RenderText;
 use i_slint_core::item_tree::ItemRc;
 use i_slint_core::items::{
-    AccessibleRole, Clip, ComplexText, SimpleText, StyledTextItem, TextWrap, TouchArea,
+    AccessibleRole, Clip, ComplexText, SimpleText, StyledTextItem, TextWrap, TouchArea, Transform,
 };
 use i_slint_core::layout::Orientation;
 use i_slint_core::window::{WindowAdapter, WindowInner};
@@ -33,7 +33,8 @@ pub struct Size {
 /// One item of the window.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Node {
-    /// The element's id, such as `AppWindow::name-text`, else its type, such as `Rectangle`.
+    /// The element's id, such as `AppWindow::name-text`, else its type, such as `Rectangle`. The
+    /// items Slint adds for an element's `transform-scale` and `clip` take that element's name.
     pub name: String,
     /// The index of the parent node in `ElementTree::nodes`; `None` for the root.
     pub parent: Option<usize>,
@@ -56,6 +57,9 @@ pub struct Node {
     /// line-breaking rules allow no break in. `None` for every other item, and for a text item
     /// the renderer cannot measure.
     pub longest_word: Option<f32>,
+    /// How much a `Transform` item, which Slint adds around an element that sets
+    /// `transform-scale`, scales that element; 1 for every other item.
+    pub scale: f32,
 }
 
 /// Every item of a window, the root first, each parent before its children.
@@ -93,8 +97,12 @@ impl ElementTree {
             (render_text.wrap() != TextWrap::NoWrap, longest_word)
         });
         let (wraps, longest_word) = wrapping.unwrap_or_default();
+        let name = match parent {
+            Some(parent) if clips_its_parent(item) => self.nodes[parent].name.clone(),
+            _ => name_of(item),
+        };
         self.nodes.push(Node {
-            name: name_of(item),
+            name,
             parent,
             children: Vec::new(),
             rect: Rect {
@@ -113,6 +121,9 @@ impl ElementTree {
             text: text.map(Into::into),
             wraps,
             longest_word,
+            scale: item
+                .downcast::<Transform>()
+                .map_or(1.0, |transform| transform.as_pin_ref().transform_scale_x()),
         });
         if let Some(parent) = parent {
             self.nodes[parent].children.push(index);
@@ -137,6 +148,13 @@ impl ElementTree {
             node.parent.map(|parent| &self.nodes[parent])
         })
     }
+}
+
+/// Whether `item` is the `Clip` that Slint adds inside an element with `clip: true`, as opposed to
+/// the one it adds around an element with `visible:`.
+fn clips_its_parent(item: &ItemRc) -> bool {
+    item.downcast::<Clip>()
+        .is_some_and(|clip| !clip.as_pin_ref().is_visibility_clip())
 }
 
 /// Calls `read` with `item` as a text item, when it is one of Slint's text items.
@@ -166,6 +184,13 @@ fn natural_size(item: &ItemRc, adapter: &Rc<dyn WindowAdapter>) -> Size {
 }
 
 fn name_of(item: &ItemRc) -> String {
+    if item.downcast::<Transform>().is_some() {
+        // Slint also puts the element's drop shadow, which has no name, under the `Transform`.
+        return std::iter::successors(item.first_child(), ItemRc::next_sibling)
+            .map(|child| name_of(&child))
+            .find(|name| !name.is_empty())
+            .unwrap_or_default();
+    }
     let Some((type_name, id)) = item
         .element_type_names_and_ids(0)
         .and_then(|names| names.into_iter().next())
