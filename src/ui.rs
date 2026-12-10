@@ -91,6 +91,13 @@ mod tests {
         assert_eq!(mapped(Key::Backspace), Some(Action::Back));
     }
 
+    fn family_names(collection: &mut Collection, generic: GenericFamily) -> Vec<String> {
+        let ids: Vec<_> = collection.generic_families(generic).collect();
+        ids.into_iter()
+            .map(|id| collection.family_name(id).unwrap_or_default().to_owned())
+            .collect()
+    }
+
     #[test]
     fn font_collection_without_system_fonts_draws_sans_serif_with_inter_then_noto_sans_jp() {
         let mut collection = font_collection(false);
@@ -100,11 +107,7 @@ mod tests {
             GenericFamily::SystemUi,
             GenericFamily::UiSansSerif,
         ] {
-            let ids: Vec<_> = collection.generic_families(generic).collect();
-            let names: Vec<_> = ids
-                .into_iter()
-                .map(|id| collection.family_name(id).unwrap_or_default().to_owned())
-                .collect();
+            let names = family_names(&mut collection, generic);
             assert_eq!(names, ["Inter", "Noto Sans JP"], "{generic:?}");
         }
     }
@@ -127,6 +130,19 @@ mod tests {
     #[test]
     fn install_fonts_succeeds_before_slint_starts() {
         assert!(on_fresh_thread(|| install_fonts().is_ok()));
+    }
+
+    #[test]
+    fn install_fonts_makes_slint_draw_sans_serif_with_inter_then_noto_sans_jp() {
+        let names = on_fresh_thread(|| {
+            install_fonts().unwrap();
+            slint::platform::set_platform(Box::new(WindowlessPlatform)).unwrap();
+            let mut collection = slint::fontique_012::shared_collection();
+            family_names(&mut collection, GenericFamily::SansSerif)
+        });
+
+        let leading: Vec<_> = names.iter().take(2).collect();
+        assert_eq!(leading, ["Inter", "Noto Sans JP"]);
     }
 
     #[test]
