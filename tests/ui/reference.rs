@@ -70,6 +70,7 @@ pub fn compare(
         return Ok(());
     }
     let (expected, problem) = match read_png(reference) {
+        Ok(expected) if same_pixels(image, &expected) => return Ok(()),
         Ok(expected) => {
             let problem = tolerance_problem(image, &expected);
             (Some(expected), problem)
@@ -95,6 +96,13 @@ pub fn compare(
             diff: diff_path,
         }),
     }
+}
+
+/// Whether `image` and `expected` hold the same pixels. It compares bytes, because the per-pixel
+/// comparison is slow in unoptimised test builds (`specs/003-ui-test-harness.md`, NFR-1).
+fn same_pixels(image: &Image, expected: &Image) -> bool {
+    (image.width(), image.height()) == (expected.width(), expected.height())
+        && image.as_bytes() == expected.as_bytes()
 }
 
 /// Says how `image` breaks the tolerance against `expected`, if it does.
@@ -289,6 +297,16 @@ mod tests {
 
         assert!(
             mismatch.problem.contains("10x10, the reference 10x11"),
+            "{mismatch}"
+        );
+    }
+
+    #[test]
+    fn a_render_of_the_same_bytes_in_another_shape_fails() {
+        let mismatch = compare_with_reference(&grey(3, 2), &grey(2, 3)).unwrap_err();
+
+        assert!(
+            mismatch.problem.contains("3x2, the reference 2x3"),
             "{mismatch}"
         );
     }
