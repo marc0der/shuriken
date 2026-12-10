@@ -1,11 +1,15 @@
 //! The element tree of a rendered window, read from Slint's item tree, for the layout checks
 //! (`specs/003-ui-test-harness.md`, FR-8).
 
+use std::pin::Pin;
 use std::rc::Rc;
 
 use i_slint_core::accessibility::AccessibleStringProperty;
+use i_slint_core::item_rendering::RenderText;
 use i_slint_core::item_tree::ItemRc;
-use i_slint_core::items::{AccessibleRole, Clip, TouchArea};
+use i_slint_core::items::{
+    AccessibleRole, Clip, ComplexText, SimpleText, StyledTextItem, TextWrap, TouchArea,
+};
 use i_slint_core::layout::Orientation;
 use i_slint_core::window::{WindowAdapter, WindowInner};
 use slint::ComponentHandle;
@@ -46,6 +50,12 @@ pub struct Node {
     pub text: Option<String>,
     /// The size a text item needs to draw its text uncut; `None` for every other item.
     pub natural_size: Option<Size>,
+    /// Whether a text item breaks its text onto more lines when it runs out of width.
+    pub wraps: bool,
+    /// The width of a text item's longest word: the widest run of its text that Unicode's
+    /// line-breaking rules allow no break in. `None` for every other item, and for a text item
+    /// the renderer cannot measure.
+    pub longest_word: Option<f32>,
 }
 
 /// Every item of a window, the root first, each parent before its children.
@@ -75,6 +85,14 @@ impl ElementTree {
         let text = (item.accessible_role() == AccessibleRole::Text)
             .then(|| item.accessible_string_property(AccessibleStringProperty::Label))
             .flatten();
+        let wrapping = with_render_text(item, |render_text| {
+            let longest_word = adapter
+                .renderer()
+                .text_content_widths(render_text, item)
+                .map(|widths| widths.min.get());
+            (render_text.wrap() != TextWrap::NoWrap, longest_word)
+        });
+        let (wraps, longest_word) = wrapping.unwrap_or_default();
         self.nodes.push(Node {
             name: name_of(item),
             parent,
@@ -93,6 +111,8 @@ impl ElementTree {
             visible: item.is_visible(),
             natural_size: text.is_some().then(|| natural_size(item, adapter)),
             text: text.map(Into::into),
+            wraps,
+            longest_word,
         });
         if let Some(parent) = parent {
             self.nodes[parent].children.push(index);
@@ -117,6 +137,18 @@ impl ElementTree {
             node.parent.map(|parent| &self.nodes[parent])
         })
     }
+}
+
+/// Calls `read` with `item` as a text item, when it is one of Slint's text items.
+fn with_render_text<R>(item: &ItemRc, read: impl FnOnce(Pin<&dyn RenderText>) -> R) -> Option<R> {
+    if let Some(text) = item.downcast::<ComplexText>() {
+        return Some(read(text.as_pin_ref()));
+    }
+    if let Some(text) = item.downcast::<SimpleText>() {
+        return Some(read(text.as_pin_ref()));
+    }
+    item.downcast::<StyledTextItem>()
+        .map(|text| read(text.as_pin_ref()))
 }
 
 /// The preferred size of `item`, with no constraint on the other axis.
