@@ -1,5 +1,5 @@
 //! Test-only windows that each break one layout check, and pass it once `fixed` is set
-//! (`specs/003-ui-test-harness.md`, HT-2, and `specs/005-browse-screen.md`, UT-2).
+//! (`specs/003-ui-test-harness.md`, HT-2, and `specs/005-browse-screen.md`, UT-2 and UT-3).
 
 slint::slint! {
     #[edition = "1.19"]
@@ -94,8 +94,8 @@ slint::slint! {
         tap-area := TouchArea {
             x: 10px;
             y: 10px;
-            width: root.fixed ? 48px : 30px;
-            height: root.fixed ? 48px : 30px;
+            width: (root.fixed ? 48px : 47px) * (root.height / 800px);
+            height: self.width;
         }
     }
 }

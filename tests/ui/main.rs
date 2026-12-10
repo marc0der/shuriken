@@ -11,7 +11,7 @@ mod tree;
 
 use std::path::Path;
 
-use layout::{Check, Violation, assert_layout, check_layout};
+use layout::{Check, REFERENCE_HEIGHT, TOLERANCE, Violation, assert_layout, check_layout};
 use shuriken::app::App;
 use shuriken::library::Video;
 use shuriken::ui::AppWindow;
@@ -286,6 +286,49 @@ fn ht2_the_touch_target_check_fails_on_a_small_tap_area_and_passes_it_fixed() {
     window.set_fixed(true);
     let tree = rendered_at_tv_720(&window);
     assert_layout(&tree, profile("tv-720").unwrap(), "touch target", &[], &[]);
+}
+
+/// Asserts that the tap area of a `SmallTapArea` tree is `side` reference pixels wide and tall.
+fn assert_tap_area_side(tree: &ElementTree, side: f32, profile: &Profile) {
+    let window = tree.nodes.first().expect("the tree has a root");
+    let tap_areas: Vec<_> = tree.named("SmallTapArea::tap-area").collect();
+    assert_eq!(tap_areas.len(), 1, "{tree:#?}");
+    let rect = tap_areas[0].rect;
+    let logical_side = side * window.rect.height / REFERENCE_HEIGHT;
+    assert!(
+        [rect.width, rect.height]
+            .iter()
+            .all(|length| (length - logical_side).abs() < TOLERANCE),
+        "at {}, the tap area is {rect:?}, not {logical_side} logical pixels ({side} reference \
+         pixels) both ways",
+        profile.name
+    );
+}
+
+#[test]
+fn ut3_the_touch_target_check_fails_at_47_and_passes_at_48_reference_pixels() {
+    harness::init();
+    for profile_name in ["tv-1080", "deck-lcd"] {
+        let profile = profile(profile_name).unwrap();
+        let window = broken::SmallTapArea::new().unwrap();
+
+        let tree = rendered_at(&window, profile);
+        assert_tap_area_side(&tree, 47.0, profile);
+        assert_eq!(
+            check_layout(&tree, &[], &[]),
+            [violation(
+                Check::TouchTarget,
+                &["SmallTapArea::tap-area"],
+                None
+            )],
+            "{profile_name}"
+        );
+
+        window.set_fixed(true);
+        let tree = rendered_at(&window, profile);
+        assert_tap_area_side(&tree, 48.0, profile);
+        assert_layout(&tree, profile, "touch target", &[], &[]);
+    }
 }
 
 #[test]
