@@ -1,7 +1,10 @@
 //! The browse screen of `specs/005-browse-screen.md`, drawn from the test library.
 
+use std::path::Path;
+
 use shuriken::app::App;
 use shuriken::app::browse::Zone;
+use shuriken::library::Video;
 use xtask::profiles::profile;
 
 use crate::harness;
@@ -24,8 +27,41 @@ fn the_series_row_draws_correctly_at_tv_1080() {
         .flat_map(|hint| [hint.glyph, hint.label])
         .collect();
     assert!(!hints.is_empty(), "the series row shows no hints");
-    assert_layout(&tree, tv_1080, "series", &hints, &[]);
+    let count = app
+        .header_count()
+        .expect("the header counts the series after a scan");
+    let must_fit: Vec<_> = hints.into_iter().chain([count.as_str()]).collect();
+    assert_layout(&tree, tv_1080, "series", &must_fit, &[]);
     assert_matches_reference(&image, tv_1080, "series");
+}
+
+#[test]
+fn a_long_media_folder_is_cut_short_and_the_series_count_shows_whole() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let folder =
+        Path::new("/media").join(["A folder name far too long for the header"; 6].join(" "));
+    let video = Video::new(&folder, folder.join("Series/Episode 01.mkv"), 1_400_000_000);
+    let mut app = App::new(&folder, None);
+    let window = screens::browse(&mut app, tv_1080, |app| app.finish_scan(vec![video]));
+    let tree = ElementTree::read(&window);
+
+    let count = app
+        .header_count()
+        .expect("the header counts the series after a scan");
+    assert_layout(&tree, tv_1080, "long folder", &["Shuriken", &count], &[]);
+    let folder_text = app.header_folder();
+    let folder_node = tree
+        .nodes
+        .iter()
+        .find(|node| node.visible && node.text.as_deref() == Some(folder_text.as_str()))
+        .expect("a visible element holds the media folder");
+    let natural = folder_node
+        .natural_size
+        .expect("the media folder has a natural size");
+    assert!(
+        natural.width > folder_node.rect.width,
+        "the media folder is drawn whole: {folder_node:?}"
+    );
 }
 
 /// What the browse screen shows of a state, as its `App` reports it.
