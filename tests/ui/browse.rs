@@ -8,7 +8,7 @@ use shuriken::library::Video;
 use xtask::profiles::profile;
 
 use crate::harness;
-use crate::layout::{TOLERANCE, assert_layout};
+use crate::layout::{Check, TOLERANCE, assert_layout, check_layout};
 use crate::reference::assert_matches_reference;
 use crate::screens::{self, State};
 use crate::tree::ElementTree;
@@ -110,6 +110,28 @@ fn a_long_series_name_keeps_a_third_of_the_line() {
         name.rect.width <= line / 3.0 + TOLERANCE,
         "the name keeps room the pills need on its {line} px line: {name:?}"
     );
+}
+
+#[test]
+fn ut2_no_browse_text_splits_a_word() {
+    let library = screens::test_library();
+    for profile_name in ["deck-lcd", "tv-1080"] {
+        let profile = profile(profile_name).unwrap();
+        for state in [State::Series, State::LastPage] {
+            let (window, _) = screens::draw(state, &library, profile);
+            let tree = ElementTree::read(&window);
+
+            let split: Vec<_> = check_layout(&tree, &[], &[])
+                .into_iter()
+                .filter(|violation| violation.check == Check::SplitWord)
+                .collect();
+            assert!(
+                split.is_empty(),
+                "the {} state at {profile_name} splits words: {split:#?}",
+                state.name()
+            );
+        }
+    }
 }
 
 /// What the browse screen shows of a state, as its `App` reports it.
