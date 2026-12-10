@@ -14,8 +14,8 @@ use xtask::profiles::Profile;
 const ANIMATION_STEP: Duration = Duration::from_secs(1);
 
 thread_local! {
-    /// Slint's clock on this thread, which moves only in `finish_animations`, so a render never
-    /// catches an animation part way.
+    /// Slint's clock on this thread, which moves only in `advance_animations`, which
+    /// `finish_animations` calls. A short `advance_animations` step catches an animation part way.
     static CLOCK: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
 
