@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use shuriken::app::App;
+use shuriken::app::{Action, App};
 use shuriken::library::{self, Video};
 use shuriken::ui::{self, AppWindow, BrowseModels};
 use tempfile::TempDir;
@@ -30,6 +30,119 @@ pub fn test_library() -> TestLibrary {
         home,
         videos: scan.videos,
     }
+}
+
+const ATTACK_ON_TITAN: &str = "Attack on Titan";
+
+/// A state of the browse screen that Layer A draws from the test library
+/// (`specs/005-browse-screen.md`, "Steel-thread states and steps").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Series,
+    Seasons,
+    SeasonsGrid,
+    ManySeasons,
+    LongSeason,
+    LastPage,
+    Scanning,
+    Empty,
+    Failed,
+}
+
+impl State {
+    /// Every state, in the order of the spec's table.
+    pub const ALL: [Self; 9] = [
+        Self::Series,
+        Self::Seasons,
+        Self::SeasonsGrid,
+        Self::ManySeasons,
+        Self::LongSeason,
+        Self::LastPage,
+        Self::Scanning,
+        Self::Empty,
+        Self::Failed,
+    ];
+
+    /// The state's name in the spec's table, such as `seasons-grid`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Series => "series",
+            Self::Seasons => "seasons",
+            Self::SeasonsGrid => "seasons-grid",
+            Self::ManySeasons => "many-seasons",
+            Self::LongSeason => "long-season",
+            Self::LastPage => "last-page",
+            Self::Scanning => "scanning",
+            Self::Empty => "empty",
+            Self::Failed => "failed",
+        }
+    }
+
+    /// Brings `app`, made for the test library and not yet scanned, into this state.
+    fn drive(self, app: &mut App, videos: &[Video]) {
+        let scanned = match self {
+            Self::Scanning => return,
+            Self::Empty => Vec::new(),
+            _ => videos.to_vec(),
+        };
+        app.finish_scan(scanned);
+        match self {
+            Self::Seasons => {
+                select_series(app, ATTACK_ON_TITAN);
+                press(app, &[Action::Down]);
+            }
+            Self::SeasonsGrid => {
+                select_series(app, ATTACK_ON_TITAN);
+                press(app, &[Action::Down, Action::Down]);
+            }
+            Self::ManySeasons => {
+                select_series(app, "Pokémon");
+                press(app, &[Action::Down]);
+                for _ in 1..app.pills().len() {
+                    press(app, &[Action::Right]);
+                }
+            }
+            Self::LongSeason => {
+                select_series(app, "One Piece");
+                press(app, &[Action::Confirm, Action::PageDown]);
+            }
+            Self::LastPage => select_series(app, "葬送のフリーレン"),
+            Self::Failed => {
+                select_series(app, ATTACK_ON_TITAN);
+                press(app, &[Action::Confirm, Action::Confirm]);
+                let _ = app.playback_failed("loading failed");
+                press(app, &[Action::Back]);
+            }
+            Self::Series | Self::Scanning | Self::Empty => {}
+        }
+    }
+}
+
+/// Sends each of `actions` to `app`, ignoring the commands they return.
+fn press(app: &mut App, actions: &[Action]) {
+    for &action in actions {
+        let _ = app.handle(action);
+    }
+}
+
+/// Moves the selection right along the series row until it reaches the series called `name`.
+fn select_series(app: &mut App, name: &str) {
+    while app.selected_name() != name {
+        let before = app.selected_series();
+        press(app, &[Action::Right]);
+        assert_ne!(
+            app.selected_series(),
+            before,
+            "the series row ends before a series called {name:?}"
+        );
+    }
+}
+
+/// `state` drawn from `library` at `profile`, and the `App` that drove it.
+pub fn draw(state: State, library: &TestLibrary, profile: &Profile) -> (AppWindow, App) {
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let window = browse(&mut app, profile, |app| state.drive(app, &library.videos));
+    (window, app)
 }
 
 /// The browse screen of `app` at `profile`, after `drive` has acted on `app` with the layout the
