@@ -941,9 +941,9 @@ fn profile_line(profile: &Profile, evidence: &Path, outcome: &Result<(), RunErro
     }
 }
 
-/// Starts Shuriken in a private headless Gamescope at `profile`, waits until it has drawn its
-/// list and reported its window, takes `steps` and quits it. Gamescope is stopped on every exit
-/// path, keeping the run's logs and screenshots in `evidence`.
+/// Starts Shuriken in a private headless Gamescope at `profile`, waits for the `startup` and
+/// `window` lines of its session report, takes `steps` and quits it. Gamescope is stopped on
+/// every exit path, keeping the run's logs and screenshots in `evidence`.
 fn run_profile(
     profile: &'static Profile,
     shuriken: &Path,
