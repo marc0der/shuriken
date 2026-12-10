@@ -253,7 +253,7 @@ export component BrowseScreen inherits Rectangle {
         height: root.height - self.y;
         clip: true;
 
-        for tile[index] in root.message == "" ? root.tiles : []: Rectangle {
+        for tile[index] in root.message == "" ? root.tiles : []: series-tile := Rectangle {
             x: Theme.page-x + (root.first-tile + index) * root.tile-pitch - root.tile-scroll;
             y: root.tiles-y - parent.y - root.page-scroll;
             z: tile.focused ? 1 : 0;
@@ -403,7 +403,7 @@ export component BrowseScreen inherits Rectangle {
                 easing: ease-out;
             }
 
-            for pill[index] in root.pills: Pill {
+            for pill[index] in root.pills: season-pill := Pill {
                 // Outside the pill window the pill would reach into the page margins.
                 visible: self.x - root.pill-offset >= -root.pill-fit-slack && self.x - root.pill-offset + self.width <= root.pill-window-width + root.pill-fit-slack;
                 z: pill.focused ? 1 : 0;
@@ -417,7 +417,7 @@ export component BrowseScreen inherits Rectangle {
         }
     }
 
-    for card[index] in root.message == "" ? root.cards : []: Rectangle {
+    for card[index] in root.message == "" ? root.cards : []: episode-card := Rectangle {
         x: Theme.page-x + mod(index, Theme.episode-columns) * root.card-pitch-x;
         y: root.grid-y + (root.first-row + floor(index / Theme.episode-columns)) * root.card-pitch-y - root.card-scroll;
         z: card.focused ? 1 : 0;
