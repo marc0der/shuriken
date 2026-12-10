@@ -1,10 +1,11 @@
 //! A Layer B run: the profiles it covers, the tools it needs, the Shuriken it builds, the
 //! evidence folders it prepares, and Shuriken started in headless Gamescope at each profile's
-//! size and scale, driven through the repository steps with a screenshot after each, then quit,
-//! or stopped when the run is interrupted
+//! size and scale, two profiles at a time, driven through the repository steps with a screenshot
+//! after each, then quit, or stopped when the run is interrupted
 //! (`specs/003-ui-test-harness.md`, FR-10, FR-12, FR-13, FR-16 and FR-17, and FR-15 as
-//! `specs/005-browse-screen.md` overrides it).
+//! `specs/005-browse-screen.md` overrides it, with its NFR-3).
 
+use std::any::Any;
 use std::env;
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File};
@@ -71,6 +72,10 @@ const SCREENSHOT_SAVED: &str = "Screenshot saved to ";
 const SCREENSHOT_NOT_SAVED: &str = "Failed to save screenshot to ";
 /// The XDG base directory specification requires a runtime folder only its owner can use.
 const PRIVATE_FOLDER_MODE: u32 = 0o700;
+/// Profiles run side by side, so that all of them fit in NFR-3's 3 minutes
+/// (`specs/005-browse-screen.md`).
+const PROFILES_AT_ONCE: usize = 2;
+const NO_PANIC_MESSAGE: &str = "no message";
 
 /// The program Gamescope runs, with the arguments: the display file, the `Xft.dpi`, Shuriken and
 /// the library. It records the run's displays, sets the profile's scale for winit before Shuriken
@@ -149,6 +154,8 @@ pub enum RunError {
     Step { step: String, source: Box<RunError> },
     #[error("the run failed at {}", profiles.join(", "))]
     ProfilesFailed { profiles: Vec<&'static str> },
+    #[error("the run panicked: {message}")]
+    RunPanicked { message: String },
     #[error("gamescope exited ({0})")]
     GamescopeStopped(ExitStatus),
     #[error("gamescope still runs {} s after Shuriken was asked to quit", timeout.as_secs())]
@@ -719,9 +726,10 @@ fn require_screen_size(screenshot: &Path, profile: &'static Profile) -> Result<(
 
 /// Prepares a `cargo xtask ui-evidence` run of the profiles `names`, or of every profile when
 /// `names` is empty: checks the tools, builds Shuriken and empties each profile's evidence folder.
-/// Then starts Shuriken in headless Gamescope at each profile in turn, takes the repository
-/// steps and quits it, printing each profile's result. Once `interrupted` is set, the run stops
-/// Gamescope and ends. Returns each profile with its evidence folder, in the run's order.
+/// Then starts Shuriken in headless Gamescope at [`PROFILES_AT_ONCE`] profiles at a time, takes
+/// the repository steps and quits it, printing each profile's result. Once `interrupted` is set,
+/// the run stops Gamescope and ends. Returns each profile with its evidence folder, in the run's
+/// order.
 ///
 /// # Errors
 ///
@@ -766,24 +774,33 @@ pub fn evidence(
         .collect())
 }
 
-/// Runs `run` at each of `profiles` with its evidence folder below `target`, and passes one
-/// line per profile to `print`. A failed profile does not stop the others; an interrupted one
-/// ends the run.
+/// Runs `run` at each of `profiles` with its evidence folder below `target`, in chunks of
+/// [`PROFILES_AT_ONCE`] profiles that run side by side. Once a chunk's runs have ended, passes one
+/// line per profile of the chunk to `print`, in profile order. A failed or panicked profile does
+/// not stop the others; an interrupted one ends the run once its chunk has ended.
 fn run_each_profile(
     profiles: &[&'static Profile],
     target: &Path,
-    mut run: impl FnMut(&'static Profile, &Path) -> Result<(), RunError>,
+    run: impl Fn(&'static Profile, &Path) -> Result<(), RunError> + Sync,
     mut print: impl FnMut(&str),
 ) -> Result<(), RunError> {
     let mut failed = Vec::new();
-    for &profile in profiles {
-        let evidence = evidence_folder(target, profile);
-        let outcome = run(profile, &evidence);
-        print(&profile_line(profile, &evidence, &outcome));
-        match outcome {
-            Err(error) if error.is_interrupted() => return Err(error),
-            Err(_) => failed.push(profile.name),
-            Ok(()) => {}
+    for chunk in profiles.chunks(PROFILES_AT_ONCE) {
+        let mut interruption = None;
+        for (&profile, (evidence, outcome)) in
+            chunk.iter().zip(run_side_by_side(chunk, target, &run))
+        {
+            print(&profile_line(profile, &evidence, &outcome));
+            match outcome {
+                Err(error) if error.is_interrupted() => {
+                    interruption.get_or_insert(error);
+                }
+                Err(_) => failed.push(profile.name),
+                Ok(()) => {}
+            }
+        }
+        if let Some(error) = interruption {
+            return Err(error);
         }
     }
     if failed.is_empty() {
@@ -791,6 +808,47 @@ fn run_each_profile(
     } else {
         Err(RunError::ProfilesFailed { profiles: failed })
     }
+}
+
+/// Runs `run` at each of `profiles` on a thread of its own, with its evidence folder below
+/// `target`, and returns each profile's evidence folder and outcome, in profile order, once every
+/// run has ended. A run that panics ends in [`RunError::RunPanicked`].
+fn run_side_by_side(
+    profiles: &[&'static Profile],
+    target: &Path,
+    run: &(impl Fn(&'static Profile, &Path) -> Result<(), RunError> + Sync),
+) -> Vec<(PathBuf, Result<(), RunError>)> {
+    let folders: Vec<PathBuf> = profiles
+        .iter()
+        .map(|profile| evidence_folder(target, profile))
+        .collect();
+    let outcomes: Vec<Result<(), RunError>> = thread::scope(|scope| {
+        let handles: Vec<_> = profiles
+            .iter()
+            .zip(&folders)
+            .map(|(&profile, evidence)| scope.spawn(move || run(profile, evidence)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| {
+                handle.join().unwrap_or_else(|payload| {
+                    Err(RunError::RunPanicked {
+                        message: panic_message(&*payload),
+                    })
+                })
+            })
+            .collect()
+    });
+    folders.into_iter().zip(outcomes).collect()
+}
+
+/// The text a panic carried, or [`NO_PANIC_MESSAGE`] when it carried none.
+fn panic_message(payload: &(dyn Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|message| (*message).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| NO_PANIC_MESSAGE.to_owned())
 }
 
 /// A profile's result line: `<profile>: ok <evidence folder>` or `<profile>: failed: <error>`.
@@ -966,6 +1024,8 @@ mod tests {
     use super::*;
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
+    use std::sync::Mutex;
+    use std::sync::atomic::AtomicUsize;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use crate::steel_thread::tests::size_text;
@@ -1008,8 +1068,8 @@ mod tests {
         assert!(error.to_string().contains("legion-go-2"), "{error}");
     }
 
-    /// What [`run_each`] saw: the run's result, each profile run with its evidence folder, and
-    /// the printed lines.
+    /// What [`run_each`] saw: the run's result, each profile run with its evidence folder, in
+    /// profile order, and the printed lines.
     struct EachRun {
         result: Result<(), RunError>,
         runs: Vec<(&'static str, PathBuf)>,
@@ -1024,19 +1084,23 @@ mod tests {
 
     /// Runs `profiles` below `/work/target`, failing each with the error `fail` gives for its
     /// name.
-    fn run_each(profiles: &[&str], fail: impl Fn(&str) -> Option<RunError>) -> EachRun {
+    fn run_each(profiles: &[&str], fail: impl Fn(&str) -> Option<RunError> + Sync) -> EachRun {
         let profiles = selected_profiles(&names(profiles)).unwrap();
-        let mut runs = Vec::new();
+        let runs = Mutex::new(Vec::new());
         let mut lines = Vec::new();
         let result = run_each_profile(
             &profiles,
             Path::new("/work/target"),
             |profile, evidence| {
-                runs.push((profile.name, evidence.to_owned()));
+                runs.lock()
+                    .unwrap()
+                    .push((profile.name, evidence.to_owned()));
                 fail(profile.name).map_or(Ok(()), Err)
             },
             |line| lines.push(line.to_owned()),
         );
+        let mut runs = runs.into_inner().unwrap();
+        runs.sort_by_key(|(name, _)| profiles.iter().position(|profile| profile.name == *name));
         EachRun {
             result,
             runs,
@@ -1123,6 +1187,157 @@ mod tests {
             each.lines.last().unwrap(),
             "deck-lcd: failed: step `02-move-down`: the run was interrupted"
         );
+    }
+
+    #[test]
+    fn an_interrupted_run_lets_its_chunk_end_and_starts_no_later_chunk() {
+        let each = run_each(&["tv-720", "deck-lcd", "tv-4k"], |name| {
+            (name == "tv-720").then_some(RunError::Interrupted)
+        });
+
+        assert!(
+            matches!(each.result, Err(RunError::Interrupted)),
+            "{:?}",
+            each.result
+        );
+        assert_eq!(each.profiles_run(), ["tv-720", "deck-lcd"]);
+        assert_eq!(
+            each.lines,
+            [
+                "tv-720: failed: the run was interrupted",
+                "deck-lcd: ok /work/target/ui-evidence/deck-lcd",
+            ]
+        );
+    }
+
+    /// Polls `condition` until it holds, for at most `timeout`, and says whether it held.
+    fn wait_for(timeout: Duration, condition: impl Fn() -> bool) -> bool {
+        let deadline = Instant::now() + timeout;
+        while !condition() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        true
+    }
+
+    #[test]
+    fn two_profiles_run_at_once() {
+        let started = AtomicUsize::new(0);
+        let met = AtomicUsize::new(0);
+
+        let each = run_each(&["tv-720", "deck-lcd"], |_| {
+            started.fetch_add(1, Ordering::SeqCst);
+            if wait_for(Duration::from_secs(5), || {
+                started.load(Ordering::SeqCst) == 2
+            }) {
+                met.fetch_add(1, Ordering::SeqCst);
+            }
+            None
+        });
+
+        each.result.unwrap();
+        assert_eq!(
+            met.load(Ordering::SeqCst),
+            2,
+            "each run saw the other start"
+        );
+    }
+
+    #[test]
+    fn no_more_than_two_profiles_run_at_once() {
+        let running = AtomicUsize::new(0);
+        let most = AtomicUsize::new(0);
+
+        let each = run_each(&["tv-720", "deck-lcd", "tv-4k"], |_| {
+            let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+            most.fetch_max(now, Ordering::SeqCst);
+            wait_for(Duration::from_millis(500), || {
+                running.load(Ordering::SeqCst) > 2
+            });
+            running.fetch_sub(1, Ordering::SeqCst);
+            None
+        });
+
+        assert_eq!(each.profiles_run(), ["tv-720", "deck-lcd", "tv-4k"]);
+        each.result.unwrap();
+        let most = most.load(Ordering::SeqCst);
+        assert!(most <= 2, "{most} profiles ran at once");
+    }
+
+    #[test]
+    fn a_chunks_lines_come_in_profile_order_once_both_its_runs_end() {
+        let profiles = selected_profiles(&names(&["tv-720", "deck-lcd"])).unwrap();
+        for (waiting, awaited) in [("tv-720", "deck-lcd"), ("deck-lcd", "tv-720")] {
+            let ended = Mutex::new(Vec::new());
+            let mut lines = Vec::new();
+
+            run_each_profile(
+                &profiles,
+                Path::new("/work/target"),
+                |profile, _| {
+                    if profile.name == waiting {
+                        wait_for(Duration::from_secs(5), || {
+                            ended.lock().unwrap().contains(&awaited)
+                        });
+                    }
+                    ended.lock().unwrap().push(profile.name);
+                    Ok(())
+                },
+                |line| lines.push((line.to_owned(), ended.lock().unwrap().len())),
+            )
+            .unwrap();
+
+            assert_eq!(
+                lines,
+                [
+                    ("tv-720: ok /work/target/ui-evidence/tv-720".to_owned(), 2),
+                    (
+                        "deck-lcd: ok /work/target/ui-evidence/deck-lcd".to_owned(),
+                        2
+                    ),
+                ],
+                "each line with the runs ended when it was printed, while {waiting} waited for \
+                 {awaited} to end"
+            );
+        }
+    }
+
+    #[test]
+    fn a_panicked_run_fails_its_profile_and_the_others_still_run() {
+        let each = run_each(&["tv-720", "deck-lcd", "tv-4k"], |name| {
+            if name == "deck-lcd" {
+                panic!("the stand-in run broke");
+            }
+            None
+        });
+
+        let error = each.result.as_ref().unwrap_err();
+        assert!(
+            matches!(error, RunError::ProfilesFailed { profiles } if *profiles == ["deck-lcd"]),
+            "{error:?}"
+        );
+        assert_eq!(each.profiles_run(), ["tv-720", "deck-lcd", "tv-4k"]);
+        assert_eq!(
+            each.lines,
+            [
+                "tv-720: ok /work/target/ui-evidence/tv-720",
+                "deck-lcd: failed: the run panicked: the stand-in run broke",
+                "tv-4k: ok /work/target/ui-evidence/tv-4k",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_panics_message_is_the_text_it_carried() {
+        let text: Box<dyn Any + Send> = Box::new("broke");
+        let string: Box<dyn Any + Send> = Box::new(String::from("broke too"));
+        let number: Box<dyn Any + Send> = Box::new(3);
+
+        assert_eq!(panic_message(&*text), "broke");
+        assert_eq!(panic_message(&*string), "broke too");
+        assert_eq!(panic_message(&*number), "no message");
     }
 
     #[test]
