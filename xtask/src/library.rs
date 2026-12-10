@@ -121,6 +121,7 @@ mod tests {
     const MIN_SERIES: usize = 20;
     const LONG_NAME_CHARS: usize = 200;
     const LARGE_SEASON_FILES: usize = 50;
+    const MANY_SEASONS: usize = 12;
 
     /// The listed paths below each top-level folder, keyed by that folder's name.
     fn top_level_folders() -> BTreeMap<PathBuf, Vec<PathBuf>> {
@@ -189,6 +190,24 @@ mod tests {
             .any(|files| season_folders(files).len() >= 2);
 
         assert!(has_seasons);
+    }
+
+    #[test]
+    fn a_top_level_folder_holds_12_season_folders() {
+        let twelve_seasons: BTreeSet<String> = (1..=MANY_SEASONS)
+            .map(|season| format!("Season {season}"))
+            .collect();
+        let seasons_per_folder: BTreeMap<_, _> = top_level_folders()
+            .into_iter()
+            .map(|(folder, files)| (folder, season_folders(&files)))
+            .collect();
+
+        assert!(
+            seasons_per_folder
+                .values()
+                .any(|seasons| *seasons == twelve_seasons),
+            "{seasons_per_folder:?}"
+        );
     }
 
     #[test]
