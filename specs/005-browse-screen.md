@@ -27,8 +27,8 @@ and 'File fails to play'. Playback, and the controls during playback, are unchan
 
 It also sizes the screen from the physical screen at every display profile of
 `specs/003-ui-test-harness.md`, and replaces 003's steel-thread tests ST-1, ST-2 and HT-4 with the
-browse screen's own UI tests. For those, it overrides 003's FR-8 touch-target threshold and FR-15's
-way of taking a step (UI tests).
+browse screen's own UI tests. For those, it amends 003's FR-3 test library and FR-8 touch-target
+threshold, and replaces 003's FR-14 steel-thread steps and FR-15's way of taking a step (UI tests).
 
 ## Scope
 
@@ -153,6 +153,8 @@ library unchanged except where this section overrides it.
 - **FR-8, touch target:** a touch target is at least 48 reference pixels in both directions, so
   the check compares against 48 × `Theme.scale` logical pixels, not 48 logical pixels
   (`rules/ui.md`, RULE-101).
+- **FR-14, steel-thread steps:** the eight steps below replace `start`, `move-down`, `page-down`
+  and `move-up`.
 - **FR-15, taking a step:** a step sends its keys one per `xdotool key` call, with no wait between
   them. After the last key, or for `start` after the session report gains its `startup` line, it waits until Xwayland has freed its idle buffers (1.5 s), presses
   F12 (FR-16) and takes the screenshot once the session report gains the `redraw` line that this
@@ -311,8 +313,27 @@ Made in the same change as the implementation:
 - **One wait per step, animations on.** Waiting once per step, then redrawing, keeps all 10
   profiles within 003's 3 minutes. Turning the animations off under test would not shorten the
   wait or remove the stale frames, and would make the evidence differ from the device.
+- **Two profiles at a time.** `cargo xtask ui-evidence` runs two profiles side by side, each with
+  its own Gamescope and folders (003 FR-16). Assumption: one profile at a time takes about 190 s
+  with this spec's eight steps, as each step waits 1.5 s and a 4K screenshot takes more than a
+  second, which would miss NFR-3.
 - **Checks and references at every profile.** The browse screen is built for handhelds first, so
   003's single `tv-1080` steel thread is not enough (`rules/ui-testing.md`, RULE-007).
+- **UT-4 compares the `scanning` state.** Its header and message take their places and sizes from
+  `Theme` alone, so at two scale factors of one screen every glyph falls on the same physical
+  pixel. Assumption: Slint rounds each measured text size up to a whole logical pixel, so text that
+  a layout places by its measured size, such as the hint bar, can fall a physical pixel apart at
+  two scale factors and miss `rules/ui-testing.md`, RULE-103's tolerance with nothing wrong in the
+  sizing. UT-1 still draws every state at every profile.
+- **The focused item is checked as it draws.** The clipped check scales the focused item's
+  rectangle by `Theme.focus-scale` about its centre, then adds its shadow: that rectangle moved
+  down by `focus-shadow-y` and widened by `focus-shadow-blur` on every side. Assumption: a drop
+  shadow reaches no farther than its blur beyond its offset shape.
+- **Only drawn elements are checked for clipping.** 003 FR-8's clipped check concerns an
+  element's text or content. A layout draws nothing, and a touch area reaches past the shape it
+  covers by design (`rules/design.md`, RULE-107), so the check skips both and still checks the
+  elements a layout places. Assumption: a scrolled layout, such as the pill line, reaches past its
+  parent while the pills it scrolls out of view are hidden.
 - **Assumptions:** Shuriken's window always fills the screen, so a window too small to read never
   occurs. `cargo xtask ui-check` stays out of CI, as Gamescope cannot run on the hosted runners
   (no `udmabuf`). With FR-14, `tv-4k` and `tv-4k-2x` draw alike.
