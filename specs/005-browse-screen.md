@@ -159,6 +159,10 @@ library unchanged except where this section overrides it.
   press caused. The screenshot shows
   the state after the step's keys, however many frames they drew. The 300 ms settle after the last
   key still holds, and the animations stay on.
+- **FR-3, test library:** Pokémon's files move into twelve season folders, `Season 1` to
+  `Season 12`: its two episodes stay in `Season 1`, and each other season holds one episode. So
+  the library holds a series whose pills do not fit on one line. The order of the series does not
+  change.
 - **ST-1, ST-2 and HT-4** are replaced by UT-1 to UT-5 below.
 
 ### Steel-thread states and steps
@@ -169,6 +173,8 @@ Layer A draws these states from the test library through the testable core:
 | --- | --- |
 | `series` | The series row with the first series focused, as after a scan. |
 | `seasons` | Attack on Titan selected, its season pills focused. |
+| `seasons-grid` | Attack on Titan's grid focused: the page scrolled, the series name under the header with its season pills beside it on the same line. |
+| `many-seasons` | Pokémon selected, the pill of its last season focused, the pill line scrolled so that pill shows whole. |
 | `long-season` | One Piece's 52-episode grid focused, one page down. |
 | `last-page` | The last series, 葬送のフリーレン, focused: the series row shows Steins;Gate to 葬送のフリーレン, and the grid shows titles taken from Japanese file names. |
 | `scanning` | The scanning message. |
@@ -196,10 +202,11 @@ that each step still shows what this table says.
 Every layout check of 003 FR-8 runs with these:
 
 - **Must fit whole:** the hint glyphs and labels, ` · <n> series`, the grid position (`5 of 28`),
-  card overlines, pill names and "Shuriken".
+  card overlines, pill names (except in a pill cut by scrolling) and "Shuriken".
 - **May end in "…", never split mid-word (FR-15):** tile names after three lines, card titles
   after two, meta lines, the media folder, and the selected series' name.
-- **May be cut by scrolling:** tiles at the ends of the series row. Card rows are never cut (Decisions, 'Only whole card rows show'). The focused item is never cut: the clipped check tests its rectangle grown by `Theme.focus-scale` and by `focus-shadow-blur` and `focus-shadow-y`.
+- **May be cut by scrolling:** tiles at the ends of the series row, and pills at the ends of the
+  pill line. Card rows are never cut (Decisions, 'Only whole card rows show'). The focused item is never cut: the clipped check tests its rectangle grown by `Theme.focus-scale` and by `focus-shadow-blur` and `focus-shadow-y`.
 
 ### Tests
 
