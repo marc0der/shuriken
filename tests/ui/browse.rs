@@ -1,6 +1,7 @@
 //! The browse screen of `specs/005-browse-screen.md`, drawn from the test library.
 
 use std::path::Path;
+use std::time::Duration;
 
 use shuriken::app::browse::Zone;
 use shuriken::app::{Action, App};
@@ -51,6 +52,75 @@ fn the_series_row_draws_correctly_at_tv_1080() {
         focus_growth(&window),
     );
     assert_matches_reference(&image, tv_1080, "series");
+}
+
+fn shown_in_series_row(tree: &ElementTree) -> Vec<&Node> {
+    tree.nodes
+        .iter()
+        .filter(|node| {
+            node.visible
+                && tree
+                    .ancestors(node)
+                    .any(|ancestor| ancestor.name.ends_with("::series-row"))
+        })
+        .collect()
+}
+
+#[test]
+fn the_series_row_hides_once_the_page_scrolls_it_off() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let library = screens::test_library();
+
+    let (window, app) = screens::draw(State::Series, &library, tv_1080);
+    let first_tile = &app.tiles()[0].name;
+    let tree = ElementTree::read(&window);
+    assert!(
+        shown_in_series_row(&tree)
+            .iter()
+            .any(|node| node.text.as_ref() == Some(first_tile)),
+        "the focused series row does not show {first_tile:?}"
+    );
+
+    for state in [State::SeasonsGrid, State::LongSeason] {
+        let (window, app) = screens::draw(state, &library, tv_1080);
+        assert_eq!(app.zone(), Some(Zone::Grid), "the {} state", state.name());
+        let tree = ElementTree::read(&window);
+        let shown = shown_in_series_row(&tree);
+        assert!(
+            shown.is_empty(),
+            "the {} state shows the scrolled-off series row: {shown:#?}",
+            state.name()
+        );
+    }
+}
+
+#[test]
+fn the_series_row_shows_while_the_page_scrolls_it_off() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let library = screens::test_library();
+    let (window, _) = screens::draw(State::Seasons, &library, tv_1080);
+    // Reading the tree evaluates the scroll, so the change below animates from it.
+    let before = ElementTree::read(&window);
+    assert!(
+        !shown_in_series_row(&before).is_empty(),
+        "the series row is hidden before the grid has focus"
+    );
+
+    window.set_grid_focused(true);
+    let focus_duration = window.global::<Theme>().get_focus_duration();
+    harness::advance_animations(Duration::from_millis(focus_duration.unsigned_abs() / 2));
+    let midway = ElementTree::read(&window);
+    assert!(
+        !shown_in_series_row(&midway).is_empty(),
+        "the series row hides before the page has scrolled it off"
+    );
+
+    harness::finish_animations();
+    let after = ElementTree::read(&window);
+    assert!(
+        shown_in_series_row(&after).is_empty(),
+        "the series row shows after the page has scrolled it off"
+    );
 }
 
 #[test]
