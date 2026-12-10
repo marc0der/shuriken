@@ -13,6 +13,7 @@ use std::path::Path;
 
 use layout::{Check, Violation, assert_layout, check_layout};
 use shuriken::library::Video;
+use shuriken::ui::AppWindow;
 use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 use tree::{ElementTree, Rect};
 use xtask::profiles::profile;
@@ -264,12 +265,17 @@ fn episodes(count: usize) -> Vec<Video> {
         .collect()
 }
 
-#[test]
-fn element_tree_of_the_list() {
-    let tv_1080 = profile("tv-1080").unwrap();
-    let list = screens::list(episodes(12), tv_1080);
-
+/// The list of 12 episodes at `tv-1080`, and its element tree.
+fn list_of_12_episodes_at_tv_1080() -> (AppWindow, ElementTree) {
+    let list = screens::list(episodes(12), profile("tv-1080").unwrap());
     let tree = ElementTree::read(&list);
+    (list, tree)
+}
+
+#[test]
+fn element_tree_links_each_child_to_its_parent_below_a_window_sized_root() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let (_, tree) = list_of_12_episodes_at_tv_1080();
 
     let root = tree
         .nodes
@@ -285,6 +291,17 @@ fn element_tree_of_the_list() {
             height: tv_1080.height as f32 / tv_1080.scale(),
         }
     );
+    for (index, node) in tree.nodes.iter().enumerate() {
+        for &child in &node.children {
+            assert_eq!(tree.nodes[child].parent, Some(index), "{node:?}");
+        }
+    }
+}
+
+#[test]
+fn element_tree_reads_each_row_name_with_its_text_place_and_natural_size() {
+    let (list, tree) = list_of_12_episodes_at_tv_1080();
+
     let row_height = list.get_row_height();
     let names: Vec<_> = tree.named("::name-text").collect();
     assert_eq!(names.len(), 11, "{tree:#?}");
@@ -307,11 +324,24 @@ fn element_tree_of_the_list() {
         assert!(natural_size.width > 0.0, "{name:?}");
         assert!(natural_size.height > 0.0, "{name:?}");
     }
+}
+
+#[test]
+fn element_tree_marks_the_first_page_visible_and_the_11th_row_hidden() {
+    let (_, tree) = list_of_12_episodes_at_tv_1080();
+
+    let names: Vec<_> = tree.named("::name-text").collect();
     assert!(
         names[..10].iter().all(|name| name.visible),
         "the first page's names are visible: {names:#?}"
     );
     assert!(!names[10].visible, "{:?}", names[10]);
+}
+
+#[test]
+fn element_tree_flags_layouts_taps_and_clips_and_sizes_only_texts() {
+    let (_, tree) = list_of_12_episodes_at_tv_1080();
+
     assert!(tree.nodes.iter().any(|node| node.layout), "{tree:#?}");
     assert!(tree.nodes.iter().any(|node| node.taps), "{tree:#?}");
     assert!(tree.nodes.iter().any(|node| node.clips), "{tree:#?}");
@@ -322,11 +352,6 @@ fn element_tree_of_the_list() {
             .all(|node| node.natural_size.is_none()),
         "{tree:#?}"
     );
-    for (index, node) in tree.nodes.iter().enumerate() {
-        for &child in &node.children {
-            assert_eq!(tree.nodes[child].parent, Some(index), "{node:?}");
-        }
-    }
 }
 
 #[test]
