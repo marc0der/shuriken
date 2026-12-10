@@ -170,7 +170,7 @@ pub(crate) mod tests {
     }
 
     /// The screen size of `profile` as the `window:` line writes it.
-    fn size_text(profile: &Profile) -> String {
+    pub(crate) fn size_text(profile: &Profile) -> String {
         format!("{}x{}", profile.width, profile.height)
     }
 
