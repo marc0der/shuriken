@@ -136,6 +136,18 @@ mod tests {
         folders
     }
 
+    /// The names of the `Season ` folders directly inside a top-level folder, from the paths
+    /// listed below it.
+    fn season_folders(files: &[PathBuf]) -> BTreeSet<String> {
+        files
+            .iter()
+            .filter(|file| file.components().count() > 1)
+            .filter_map(|file| file.components().next())
+            .map(|season| season.as_os_str().to_string_lossy().into_owned())
+            .filter(|season| season.starts_with("Season "))
+            .collect()
+    }
+
     fn file_names() -> Vec<String> {
         entries()
             .unwrap()
@@ -172,15 +184,9 @@ mod tests {
 
     #[test]
     fn a_top_level_folder_holds_2_or_more_season_folders() {
-        let has_seasons = top_level_folders().values().any(|files| {
-            let seasons: BTreeSet<_> = files
-                .iter()
-                .filter(|file| file.components().count() > 1)
-                .filter_map(|file| file.components().next())
-                .filter(|season| season.as_os_str().to_string_lossy().starts_with("Season "))
-                .collect();
-            seasons.len() >= 2
-        });
+        let has_seasons = top_level_folders()
+            .values()
+            .any(|files| season_folders(files).len() >= 2);
 
         assert!(has_seasons);
     }
