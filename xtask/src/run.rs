@@ -909,6 +909,7 @@ fn recreate_folder(folder: &Path) -> Result<(), RunError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -1317,11 +1318,22 @@ mod tests {
         assert!(command.get_args().eq(expected), "{command:?}");
     }
 
-    /// Writes an executable `sh` script named `name` into `folder`.
+    /// Writes an executable `sh` script named `name` into `folder`. A child `sh` writes it: a write
+    /// handle held here leaks into other tests' forks and fails its run with `ExecutableFileBusy`.
     fn write_script(folder: &Path, name: &str, body: &str) -> PathBuf {
         let script = folder.join(name);
-        fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut writer = Command::new("sh")
+            .args(["-c", r#"cat > "$1" && chmod 755 "$1""#, "write_script"])
+            .arg(&script)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = writer.stdin.take().unwrap();
+        stdin
+            .write_all(format!("#!/bin/sh\n{body}\n").as_bytes())
+            .unwrap();
+        drop(stdin);
+        assert!(writer.wait().unwrap().success(), "{}", script.display());
         script
     }
 
