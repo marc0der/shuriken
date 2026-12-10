@@ -1998,6 +1998,71 @@ mod tests {
         }
     }
 
+    #[test]
+    fn double_tap_on_a_tile_acts_as_two_taps() {
+        for (mut once, mut twice) in each_zone_of_b().into_iter().zip(each_zone_of_b()) {
+            let zone = twice.zone();
+
+            handle_all(&mut once, &[Action::TapTile(2)]);
+            handle_all(&mut twice, &[Action::TapTile(2), Action::TapTile(2)]);
+
+            assert_eq!(twice.zone(), Some(Zone::Series), "{zone:?}");
+            assert_eq!(twice.selected_series(), Some(2), "{zone:?}");
+            assert_eq!(twice.selected_season(), Some(0), "{zone:?}");
+            assert_eq!(twice.card(), None, "{zone:?}");
+            assert_eq!(focus(&twice), focus(&once), "{zone:?}");
+            assert_eq!(twice.screen(), Screen::Browse, "{zone:?}");
+        }
+    }
+
+    #[test]
+    fn double_tap_on_a_pill_acts_as_two_taps() {
+        for (mut once, mut twice) in each_zone_of_b().into_iter().zip(each_zone_of_b()) {
+            let zone = twice.zone();
+
+            handle_all(&mut once, &[Action::TapSeason(0)]);
+            handle_all(&mut twice, &[Action::TapSeason(0), Action::TapSeason(0)]);
+
+            assert_eq!(twice.zone(), Some(Zone::Seasons), "{zone:?}");
+            assert_eq!(twice.selected_series(), Some(1), "{zone:?}");
+            assert_eq!(twice.selected_season(), Some(0), "{zone:?}");
+            assert_eq!(twice.card(), None, "{zone:?}");
+            assert_eq!(focus(&twice), focus(&once), "{zone:?}");
+            assert_eq!(twice.screen(), Screen::Browse, "{zone:?}");
+        }
+    }
+
+    #[test]
+    fn double_tap_on_a_card_plays_it_then_taps_the_video() {
+        for mut app in each_zone() {
+            let zone = app.zone();
+            let played = PathBuf::from("/media/S/Season 1/S - 04.mkv");
+
+            assert_eq!(
+                app.handle(Action::TapCard(1, 1)),
+                vec![Command::Play(played.clone())],
+                "{zone:?}"
+            );
+            let while_playing = focus(&app);
+            assert_eq!(
+                app.handle(Action::TapVideo(Duration::from_millis(1_000))),
+                Vec::new(),
+                "{zone:?}"
+            );
+
+            assert!(app.info_visible(), "{zone:?}");
+            assert!(!app.paused(), "{zone:?}");
+            assert_eq!(app.screen(), Screen::Playing, "{zone:?}");
+            assert_eq!(
+                app.playing().map(|video| video.path.clone()),
+                Some(played),
+                "{zone:?}"
+            );
+            assert_eq!(focus(&app), while_playing, "{zone:?}");
+            assert_eq!(app.card(), Some(3), "{zone:?}");
+        }
+    }
+
     /// `each_zone_of_b()` one tile across, which scrolls the series row to `B`'s tile.
     fn each_zone_of_b_one_tile_across() -> [App; 3] {
         each_zone_of_b().map(|mut app| {
