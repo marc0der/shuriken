@@ -1,6 +1,7 @@
 //! Compares renders with reference images kept in the repository, within the tolerance of
 //! `rules/ui-testing.md`, RULE-103 (`specs/003-ui-test-harness.md`, FR-6 and FR-7).
 
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -40,10 +41,16 @@ pub fn assert_matches_reference(image: &Image, profile: &Profile, screen: &str) 
         .join(profile.name)
         .join(format!("{screen}.png"));
     let output = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ui-snapshots");
-    let update = std::env::var_os("SHURIKEN_UPDATE_SNAPSHOTS").is_some_and(|value| value == "1");
+    let update = update_requested(std::env::var_os("SHURIKEN_UPDATE_SNAPSHOTS").as_deref());
     if let Err(mismatch) = compare(image, profile, screen, &reference, &output, update) {
         panic!("{mismatch}");
     }
+}
+
+/// Whether `value`, the value of `SHURIKEN_UPDATE_SNAPSHOTS`, asks to write renders as their
+/// references. Only `1` does.
+fn update_requested(value: Option<&OsStr>) -> bool {
+    value.is_some_and(|value| value == "1")
 }
 
 /// Compares `image`, the `screen` drawn at `profile`, with the reference at `reference`. With
