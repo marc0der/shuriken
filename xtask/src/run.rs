@@ -334,10 +334,22 @@ impl Gamescope {
         label: &'static str,
         timeout: Duration,
     ) -> Result<(), RunError> {
+        self.await_report_lines(report, label, 1, timeout)
+    }
+
+    /// Waits until the session report at `report` holds `count` `label` lines, for at most
+    /// `timeout`.
+    fn await_report_lines(
+        &mut self,
+        report: &Path,
+        label: &'static str,
+        count: usize,
+        timeout: Duration,
+    ) -> Result<(), RunError> {
         let deadline = Instant::now() + timeout;
         loop {
             self.ensure_not_interrupted()?;
-            if has_report_line(&read_report(report)?, label) {
+            if count_report_lines(&read_report(report)?, label) >= count {
                 return Ok(());
             }
             if let Some(status) = self.child.try_wait().map_err(RunError::GamescopeUnknown)? {
@@ -833,16 +845,25 @@ fn read_report(report: &Path) -> Result<String, RunError> {
     }
 }
 
-/// Whether a line of `report`, after its `HH:MM:SS UTC  ` timestamp, starts with `label:`.
-fn has_report_line(report: &str, label: &str) -> bool {
-    report_entry(report, label).is_some()
+/// How many lines of `report`, after their `HH:MM:SS UTC  ` timestamp, start with `label:`.
+fn count_report_lines(report: &str, label: &str) -> usize {
+    report_entries(report, label).count()
 }
 
 /// What follows `label:` on the first line of `report` that starts with it after its
 /// `HH:MM:SS UTC  ` timestamp.
 #[must_use]
 pub fn report_entry<'report>(report: &'report str, label: &str) -> Option<&'report str> {
-    report.lines().find_map(|line| {
+    report_entries(report, label).next()
+}
+
+/// What follows `label:` on each line of `report` that starts with it after its
+/// `HH:MM:SS UTC  ` timestamp.
+fn report_entries<'report>(
+    report: &'report str,
+    label: &str,
+) -> impl Iterator<Item = &'report str> {
+    report.lines().filter_map(move |line| {
         line.split_once("  ")?
             .1
             .strip_prefix(label)?
@@ -1498,9 +1519,18 @@ mod tests {
         let report = "22:25:21 UTC  scan: files=1 errors=0\n\
                       22:25:21 UTC  startup: list_ready_ms=178 files=1\n";
 
-        assert!(has_report_line(report, "startup"));
-        assert!(has_report_line(report, "scan"));
-        assert!(!has_report_line(report, "window"));
+        assert_eq!(count_report_lines(report, "startup"), 1);
+        assert_eq!(count_report_lines(report, "scan"), 1);
+        assert_eq!(count_report_lines(report, "window"), 0);
+    }
+
+    #[test]
+    fn every_report_line_with_the_label_is_counted() {
+        let report = "22:25:21 UTC  redraw: count=1\n\
+                      22:25:22 UTC  scan: files=1 errors=0\n\
+                      22:25:23 UTC  redraw: count=2\n";
+
+        assert_eq!(count_report_lines(report, "redraw"), 2);
     }
 
     #[test]
@@ -1525,7 +1555,7 @@ mod tests {
                       22:25:21 UTC  error: message=\"startup: failed\"\n\
                       startup: no timestamp\n";
 
-        assert!(!has_report_line(report, "startup"));
+        assert_eq!(count_report_lines(report, "startup"), 0);
     }
 
     #[test]
