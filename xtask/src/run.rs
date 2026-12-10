@@ -436,7 +436,7 @@ impl Drop for Gamescope {
         let _ = self.child.wait();
         for name in KEPT_FILES {
             if let Err(error) = keep_file(name, &self.shuriken_data, &self.evidence) {
-                eprintln!("ui-evidence: {error}");
+                eprintln!("xtask: {error}");
             }
         }
     }
@@ -687,8 +687,10 @@ fn require_screen_size(screenshot: &Path, profile: &'static Profile) -> Result<(
 /// Returns [`RunError`] for an unknown profile name or unreadable steps before anything else,
 /// then for a missing tool or an `xtask` outside a build folder before the build, then for a
 /// failed build, a build without Shuriken or an evidence folder it cannot recreate. After the
-/// last profile, returns [`RunError::ProfilesFailed`] when the run failed at any profile, and
-/// [`RunError::Interrupted`] at once when `interrupted` is set during a wait.
+/// last profile, returns [`RunError::ProfilesFailed`] when the run failed at any profile. When
+/// `interrupted` is set during a wait, returns at once an error whose
+/// [`RunError::is_interrupted`] holds: [`RunError::Interrupted`], which comes wrapped in
+/// [`RunError::Step`] when the interruption falls during a step.
 pub fn evidence(
     names: &[String],
     interrupted: &Arc<AtomicBool>,
