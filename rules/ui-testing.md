@@ -41,6 +41,11 @@ images, and the `xtask` commands `cargo xtask ui-check` and `cargo xtask ui-evid
   Gamescope behaviour, hardware decoding or frame timing (`rules/testing.md`, RULE-005).
 - *RULE-007:* A screen added or changed by a spec gets Layer A layout checks and a reference
   image at every profile that spec says the screen must support.
+- *RULE-008:* Layer B waits `BUFFER_EXPIRY_TIME` (1.5 s) before every key and sends one key per
+  `xdotool key` call. Never shorten the wait or batch a step's keys. *Why:* without a GPU,
+  Xwayland draws into shared-memory buffers, reuses them and frees one only after 1 s idle, while
+  Gamescope keeps the texture it copied from a buffer when it first saw it. A frame drawn into a
+  reused buffer screenshots as that buffer's first frame, so steps repeat earlier screens.
 
 ### Should Have (Important)
 
@@ -93,6 +98,9 @@ SHURIKEN_UPDATE_SNAPSHOTS=1 cargo test        <- reference images replaced to si
   step and image path.
 - A screenshot you cannot judge (for example, a choice of spacing): describe it in the progress log
   for the owner rather than guessing.
+- A key that draws more than one frame (for example a Slint `animate`): RULE-008 assumes one frame
+  per key, so a later frame can reuse a buffer and show stale pixels. Run steps that repeat a
+  state, open the screenshots and check that none repeats an earlier screen.
 
 ## Exceptions & Waivers
 
