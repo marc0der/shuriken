@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use run::RunError;
 use steel_thread::CheckFailure;
 use xtask::profiles::{self, DEFAULT_PROFILE, Profile};
+use xtask::steps;
 
 const UI_CHECK: &str = "ui-check";
 const UI_EVIDENCE: &str = "ui-evidence";
@@ -61,15 +62,16 @@ fn parse_command(arguments: &[String]) -> Option<(&'static str, &[String])> {
 
 /// Runs the repository steps at the default profile through `run`, which takes profile names
 /// and returns each profile's evidence folder as [`run::evidence`] does, then checks that
-/// evidence against ST-2, returning every failed check.
+/// evidence against UT-5 of `specs/005-browse-screen.md`, returning every failed check.
 fn ui_check(
     run: impl FnOnce(&[String]) -> Result<Vec<(&'static Profile, PathBuf)>, RunError>,
 ) -> Result<Vec<CheckFailure>, RunError> {
     let default = profiles::profile(DEFAULT_PROFILE)?;
+    let steps = steps::repository()?;
     let evidence = run(&[default.name.to_owned()])?;
     Ok(evidence
         .iter()
-        .flat_map(|(profile, folder)| steel_thread::check(profile, folder))
+        .flat_map(|(profile, folder)| steel_thread::check(profile, &steps, folder))
         .collect())
 }
 
@@ -92,6 +94,7 @@ mod tests {
     use std::path::Path;
 
     use steel_thread::tests::{default_profile, evidence};
+    use tempfile::TempDir;
 
     #[test]
     fn an_interrupted_run_exits_with_130() {
@@ -116,6 +119,12 @@ mod tests {
         assert_eq!(exit_status(&Err(error)), 1);
     }
 
+    /// An evidence folder with one screenshot for each repository step, filled with that step's
+    /// value in `values`.
+    fn repository_evidence(values: &[u8]) -> TempDir {
+        evidence(&steps::repository().unwrap(), values)
+    }
+
     /// What `ui_check` gives when the run leaves the evidence in `folder` at the default profile.
     fn ui_check_of(folder: &Path) -> Result<Vec<CheckFailure>, RunError> {
         ui_check(|_| Ok(vec![(default_profile(), folder.to_owned())]))
@@ -134,32 +143,45 @@ mod tests {
         assert_eq!(asked, [DEFAULT_PROFILE]);
     }
 
-    #[test]
-    fn ui_check_returns_the_failures_of_evidence_with_unchanged_screens() {
-        let folder = evidence([1, 1, 3, 4]);
-
-        let failures: Vec<String> = ui_check_of(folder.path())
+    /// The text of each failure `ui_check` finds in `folder`.
+    fn ui_check_texts(folder: &Path) -> Vec<String> {
+        ui_check_of(folder)
             .unwrap()
             .iter()
             .map(ToString::to_string)
-            .collect();
+            .collect()
+    }
+
+    #[test]
+    fn ui_check_returns_the_failures_of_evidence_with_unchanged_screens() {
+        let folder = repository_evidence(&[1, 1, 3, 4, 5, 6, 7, 8]);
 
         assert_eq!(
-            failures,
-            ["`02-move-down.png` has the pixels of `01-start.png`"]
+            ui_check_texts(folder.path()),
+            ["`02-move-right.png` has the pixels of `01-start.png`"]
+        );
+    }
+
+    #[test]
+    fn ui_check_checks_the_screenshot_of_every_repository_step() {
+        let folder = repository_evidence(&[1, 2, 3, 4, 5, 6, 7, 1]);
+
+        assert_eq!(
+            ui_check_texts(folder.path()),
+            ["`08-to-last-page.png` has the pixels of `01-start.png`"]
         );
     }
 
     #[test]
     fn a_ui_check_with_check_failures_exits_with_1() {
-        let folder = evidence([1, 1, 3, 4]);
+        let folder = repository_evidence(&[1, 1, 3, 4, 5, 6, 7, 8]);
 
         assert_eq!(exit_status(&ui_check_of(folder.path())), 1);
     }
 
     #[test]
     fn a_ui_check_without_failures_exits_with_0() {
-        let folder = evidence([1, 2, 3, 4]);
+        let folder = repository_evidence(&[1, 2, 3, 4, 5, 6, 7, 8]);
 
         assert_eq!(exit_status(&ui_check_of(folder.path())), 0);
     }

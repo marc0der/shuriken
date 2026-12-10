@@ -1,5 +1,9 @@
 # The Layer B steps, in order: on each line a step name, then the xdotool key names it presses.
 start
-move-down Down
+move-right Right
+to-seasons Right Right Down
+into-grid Down
+back Escape
+to-long-season Page_Down Page_Down Right Return
 page-down Page_Down
-move-up Up
+to-last-page Escape Page_Down Page_Down

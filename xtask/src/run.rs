@@ -662,7 +662,7 @@ impl Session<'_> {
 }
 
 /// A step's screenshot name without `.png`: its number from 1, two digits wide, and its name.
-fn step_name(number: usize, step: &str) -> String {
+pub fn step_name(number: usize, step: &str) -> String {
     format!("{number:02}-{step}")
 }
 

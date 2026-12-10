@@ -1,6 +1,6 @@
-//! The Layer B steel-thread checks `cargo xtask ui-check` runs on a profile's evidence: each
-//! step showed its own screen, and Shuriken drew at the profile's size and scale
-//! (`specs/003-ui-test-harness.md`, ST-2).
+//! The Layer B steel-thread checks `cargo xtask ui-check` runs on a profile's evidence: no two
+//! steps left the same screen, and Shuriken drew at the profile's size and scale
+//! (`specs/005-browse-screen.md`, UT-5).
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -8,17 +8,9 @@ use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
 
 use xtask::profiles::Profile;
+use xtask::steps::Step;
 
 use crate::run::{self, SESSION_REPORT, WINDOW_LABEL};
-
-/// The screenshots of the steel-thread steps, in step order. Each step focuses another row, so
-/// no two of them may share their pixels.
-const STEEL_THREAD_SCREENSHOTS: [&str; 4] = [
-    "01-start.png",
-    "02-move-down.png",
-    "03-page-down.png",
-    "04-move-up.png",
-];
 
 #[derive(Debug, thiserror::Error)]
 pub enum CheckFailure {
@@ -28,10 +20,7 @@ pub enum CheckFailure {
         source: png::DecodingError,
     },
     #[error("`{later}` has the pixels of `{earlier}`")]
-    Unchanged {
-        earlier: &'static str,
-        later: &'static str,
-    },
+    Unchanged { earlier: String, later: String },
     #[error("cannot read the session report {}: {source}", report.display())]
     UnreadableReport { report: PathBuf, source: io::Error },
     #[error("the session report has no `window:` line")]
@@ -49,13 +38,15 @@ pub enum CheckFailure {
     },
 }
 
-/// Checks the evidence a run left in `evidence` at `profile`, returning every failed check.
+/// Checks the evidence a run of `steps` left in `evidence` at `profile`, returning every failed
+/// check. Each step shows another screen, so no two of their screenshots may share their pixels.
 #[must_use]
-pub fn check(profile: &Profile, evidence: &Path) -> Vec<CheckFailure> {
+pub fn check(profile: &Profile, steps: &[Step], evidence: &Path) -> Vec<CheckFailure> {
     let mut failures = Vec::new();
     let mut screens = Vec::new();
-    for screenshot in STEEL_THREAD_SCREENSHOTS {
-        match pixels(&evidence.join(screenshot)) {
+    for (index, step) in steps.iter().enumerate() {
+        let screenshot = format!("{}.png", run::step_name(index + 1, &step.name));
+        match pixels(&evidence.join(&screenshot)) {
             Ok(pixels) => screens.push((screenshot, pixels)),
             Err(failure) => failures.push(failure),
         }
@@ -70,12 +61,15 @@ pub fn check(profile: &Profile, evidence: &Path) -> Vec<CheckFailure> {
 }
 
 /// A failure for every pair of `screens`, earlier then later in step order, with equal pixels.
-fn unchanged_screens(screens: &[(&'static str, Pixels)]) -> Vec<CheckFailure> {
+fn unchanged_screens(screens: &[(String, Pixels)]) -> Vec<CheckFailure> {
     let mut failures = Vec::new();
     for (index, (earlier, earlier_pixels)) in screens.iter().enumerate() {
         for (later, later_pixels) in &screens[index + 1..] {
             if later_pixels == earlier_pixels {
-                failures.push(CheckFailure::Unchanged { earlier, later });
+                failures.push(CheckFailure::Unchanged {
+                    earlier: earlier.clone(),
+                    later: later.clone(),
+                });
             }
         }
     }
@@ -316,13 +310,14 @@ pub(crate) mod tests {
         writer.finish().unwrap();
     }
 
-    /// An evidence folder with the four steel-thread screenshots, each filled with its value, and
-    /// a session report at the default profile.
-    pub(crate) fn evidence(values: [u8; 4]) -> TempDir {
+    /// An evidence folder with one screenshot for each of `steps`, filled with that step's value
+    /// in `values`, and a session report at the default profile.
+    pub(crate) fn evidence(steps: &[Step], values: &[u8]) -> TempDir {
+        assert_eq!(steps.len(), values.len(), "one value for each step");
         let folder = TempDir::new().unwrap();
-        let names = ["01-start", "02-move-down", "03-page-down", "04-move-up"];
-        for (name, value) in names.iter().zip(values) {
-            write_png(&folder.path().join(format!("{name}.png")), value);
+        for (index, (step, value)) in steps.iter().zip(values).enumerate() {
+            let name = run::step_name(index + 1, &step.name);
+            write_png(&folder.path().join(format!("{name}.png")), *value);
         }
         fs::write(
             folder.path().join(SESSION_REPORT),
@@ -332,126 +327,116 @@ pub(crate) mod tests {
         folder
     }
 
+    /// Four steps whose keys are empty, as the check reads only their names.
+    fn four_steps() -> Vec<Step> {
+        ["start", "move-right", "to-seasons", "into-grid"]
+            .map(|name| Step {
+                name: name.to_owned(),
+                keys: Vec::new(),
+            })
+            .to_vec()
+    }
+
+    /// The text of each failure the check of [`four_steps`] finds in `folder`.
+    fn failure_texts(folder: &Path) -> Vec<String> {
+        check(default_profile(), &four_steps(), folder)
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    }
+
     #[test]
     fn evidence_whose_steps_change_the_screen_passes() {
-        let folder = evidence([1, 2, 3, 4]);
+        let folder = evidence(&four_steps(), &[1, 2, 3, 4]);
 
-        let failures = check(default_profile(), folder.path());
+        let failures = check(default_profile(), &four_steps(), folder.path());
 
         assert!(failures.is_empty(), "{failures:?}");
     }
 
     #[test]
-    fn a_move_down_with_the_pixels_of_start_fails() {
-        let folder = evidence([1, 1, 3, 4]);
-
-        let failures: Vec<String> = check(default_profile(), folder.path())
-            .iter()
-            .map(ToString::to_string)
-            .collect();
+    fn a_step_with_the_pixels_of_the_step_before_fails() {
+        let folder = evidence(&four_steps(), &[1, 1, 3, 4]);
 
         assert_eq!(
-            failures,
-            ["`02-move-down.png` has the pixels of `01-start.png`"]
+            failure_texts(folder.path()),
+            ["`02-move-right.png` has the pixels of `01-start.png`"]
         );
     }
 
     #[test]
-    fn a_move_up_with_the_pixels_of_page_down_fails() {
-        let folder = evidence([1, 2, 3, 3]);
-
-        let failures: Vec<String> = check(default_profile(), folder.path())
-            .iter()
-            .map(ToString::to_string)
-            .collect();
+    fn a_last_step_with_the_pixels_of_the_step_before_fails() {
+        let folder = evidence(&four_steps(), &[1, 2, 3, 3]);
 
         assert_eq!(
-            failures,
-            ["`04-move-up.png` has the pixels of `03-page-down.png`"]
+            failure_texts(folder.path()),
+            ["`04-into-grid.png` has the pixels of `03-to-seasons.png`"]
         );
     }
 
     #[test]
-    fn a_move_up_with_the_pixels_of_start_fails() {
-        let folder = evidence([1, 2, 3, 1]);
-
-        let failures: Vec<String> = check(default_profile(), folder.path())
-            .iter()
-            .map(ToString::to_string)
-            .collect();
+    fn a_step_with_the_pixels_of_an_earlier_step_fails() {
+        let folder = evidence(&four_steps(), &[1, 2, 3, 1]);
 
         assert_eq!(
-            failures,
-            ["`04-move-up.png` has the pixels of `01-start.png`"]
+            failure_texts(folder.path()),
+            ["`04-into-grid.png` has the pixels of `01-start.png`"]
         );
     }
 
     #[test]
     fn four_screenshots_with_the_same_pixels_fail_every_pair_in_step_order() {
-        let folder = evidence([1, 1, 1, 1]);
-
-        let failures: Vec<String> = check(default_profile(), folder.path())
-            .iter()
-            .map(ToString::to_string)
-            .collect();
+        let folder = evidence(&four_steps(), &[1, 1, 1, 1]);
 
         assert_eq!(
-            failures,
+            failure_texts(folder.path()),
             [
-                "`02-move-down.png` has the pixels of `01-start.png`",
-                "`03-page-down.png` has the pixels of `01-start.png`",
-                "`04-move-up.png` has the pixels of `01-start.png`",
-                "`03-page-down.png` has the pixels of `02-move-down.png`",
-                "`04-move-up.png` has the pixels of `02-move-down.png`",
-                "`04-move-up.png` has the pixels of `03-page-down.png`",
+                "`02-move-right.png` has the pixels of `01-start.png`",
+                "`03-to-seasons.png` has the pixels of `01-start.png`",
+                "`04-into-grid.png` has the pixels of `01-start.png`",
+                "`03-to-seasons.png` has the pixels of `02-move-right.png`",
+                "`04-into-grid.png` has the pixels of `02-move-right.png`",
+                "`04-into-grid.png` has the pixels of `03-to-seasons.png`",
             ]
         );
     }
 
     #[test]
     fn screenshots_that_differ_only_in_their_file_bytes_have_the_same_pixels() {
-        let folder = evidence([1, 2, 3, 4]);
-        let move_down = folder.path().join("02-move-down.png");
-        let mut encoder = png::Encoder::new(File::create(&move_down).unwrap(), 2, 2);
+        let folder = evidence(&four_steps(), &[1, 2, 3, 4]);
+        let move_right = folder.path().join("02-move-right.png");
+        let mut encoder = png::Encoder::new(File::create(&move_right).unwrap(), 2, 2);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         encoder
-            .add_text_chunk("Comment".to_owned(), "move-down".to_owned())
+            .add_text_chunk("Comment".to_owned(), "move-right".to_owned())
             .unwrap();
         let mut writer = encoder.write_header().unwrap();
         writer.write_image_data(&[1; 16]).unwrap();
         writer.finish().unwrap();
         assert_ne!(
-            fs::read(&move_down).unwrap(),
+            fs::read(&move_right).unwrap(),
             fs::read(folder.path().join("01-start.png")).unwrap()
         );
 
-        let failures = check(default_profile(), folder.path());
-
-        assert!(
-            matches!(
-                failures.as_slice(),
-                [CheckFailure::Unchanged {
-                    later: "02-move-down.png",
-                    ..
-                }]
-            ),
-            "{failures:?}"
+        assert_eq!(
+            failure_texts(folder.path()),
+            ["`02-move-right.png` has the pixels of `01-start.png`"]
         );
     }
 
     #[test]
     fn a_missing_screenshot_fails_once_naming_it() {
-        let folder = evidence([1, 2, 3, 4]);
-        fs::remove_file(folder.path().join("04-move-up.png")).unwrap();
+        let folder = evidence(&four_steps(), &[1, 2, 3, 4]);
+        fs::remove_file(folder.path().join("04-into-grid.png")).unwrap();
 
-        let failures = check(default_profile(), folder.path());
+        let failures = check(default_profile(), &four_steps(), folder.path());
 
         assert!(
             matches!(
                 failures.as_slice(),
                 [CheckFailure::UnreadableScreenshot { screenshot, .. }]
-                    if screenshot.ends_with("04-move-up.png")
+                    if screenshot.ends_with("04-into-grid.png")
             ),
             "{failures:?}"
         );
@@ -459,10 +444,10 @@ pub(crate) mod tests {
 
     #[test]
     fn a_missing_session_report_fails() {
-        let folder = evidence([1, 2, 3, 4]);
+        let folder = evidence(&four_steps(), &[1, 2, 3, 4]);
         fs::remove_file(folder.path().join(SESSION_REPORT)).unwrap();
 
-        let failures = check(default_profile(), folder.path());
+        let failures = check(default_profile(), &four_steps(), folder.path());
 
         assert!(
             matches!(failures.as_slice(), [CheckFailure::UnreadableReport { .. }]),
@@ -472,7 +457,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_wrong_window_line_fails_the_check_beside_unchanged_screens() {
-        let folder = evidence([1, 1, 3, 3]);
+        let folder = evidence(&four_steps(), &[1, 1, 3, 3]);
         let size = size_text(default_profile());
         fs::write(
             folder.path().join(SESSION_REPORT),
@@ -480,7 +465,7 @@ pub(crate) mod tests {
         )
         .unwrap();
 
-        let failures = check(default_profile(), folder.path());
+        let failures = check(default_profile(), &four_steps(), folder.path());
 
         assert!(
             matches!(
