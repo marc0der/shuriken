@@ -54,6 +54,9 @@ const TEST_REDRAW_VARIABLE: &str = "SHURIKEN_TEST_REDRAW";
 /// The `xdotool` name of the test redraw key, F12 (`src/input.rs`).
 const TEST_REDRAW_KEY: &str = "F12";
 const REDRAW_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a step waits after its last `redraw` line before its screenshot: at 4K, Gamescope
+/// shows a frame some time after Shuriken has written its `redraw` line.
+const DISPLAY_TIME: Duration = Duration::from_secs(2);
 const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The key that quits Shuriken (`src/input.rs`), pressed after the last step.
 const QUIT_KEY: &str = "q";
@@ -577,12 +580,15 @@ impl Session<'_> {
     }
 
     /// Presses `keys` in Shuriken's window one key per call, waits until Xwayland has freed its
-    /// idle buffers, has Shuriken redraw, then takes a screenshot that must have the profile's
-    /// screen size (FR-15 as `specs/005-browse-screen.md` overrides it).
+    /// idle buffers, has Shuriken redraw twice, so that Gamescope shows the first redraw's frame,
+    /// waits until it is on screen, then takes a screenshot that must have the profile's screen
+    /// size (FR-15 as `specs/005-browse-screen.md` overrides it).
     fn take_step(&mut self, name: &str, keys: &[String]) -> Result<(), RunError> {
         self.press_keys(keys)?;
         self.gamescope.settle(BUFFER_EXPIRY_TIME)?;
         self.redraw()?;
+        self.redraw()?;
+        self.gamescope.settle(DISPLAY_TIME)?;
         let screenshot = self.gamescope.evidence.join(format!("{name}.png"));
         self.request_screenshot(&screenshot)?;
         self.gamescope
@@ -2366,10 +2372,16 @@ mod tests {
                 ":2 unset key F12",
                 ":2 unset getwindowfocus",
                 ":2 unset search --name ^Shuriken$",
+                ":2 unset key F12",
+                ":2 unset getwindowfocus",
+                ":2 unset search --name ^Shuriken$",
                 ":2 unset key Down",
                 ":2 unset getwindowfocus",
                 ":2 unset search --name ^Shuriken$",
                 ":2 unset key Page_Down",
+                ":2 unset getwindowfocus",
+                ":2 unset search --name ^Shuriken$",
+                ":2 unset key F12",
                 ":2 unset getwindowfocus",
                 ":2 unset search --name ^Shuriken$",
                 ":2 unset key F12",
@@ -2428,12 +2440,12 @@ mod tests {
             .unwrap();
 
         let f12 = times(&folders, "f12");
-        assert_eq!(f12.len(), 2);
+        assert_eq!(f12.len(), 4, "two redraw keys per step");
         for (step, wait) in [
             ("start", f12[0].saturating_sub(steps_began)),
             (
                 "move-down",
-                f12[1].saturating_sub(times(&folders, "key")[0]),
+                f12[2].saturating_sub(times(&folders, "key")[0]),
             ),
         ] {
             assert!(
@@ -2455,18 +2467,48 @@ mod tests {
             .take_steps(&[step("start", &[]), step("move-down", &["Down"])])
             .unwrap();
 
+        let f12 = times(&folders, "f12");
         let redraws = times(&folders, "redraw");
         let screenshots = times(&folders, "screenshot");
         assert_eq!(
-            (redraws.len(), screenshots.len()),
-            (2, 2),
-            "redraw lines and screenshots once the steps ended"
+            (f12.len(), redraws.len(), screenshots.len()),
+            (4, 4, 2),
+            "two redraw keys, two redraw lines and one screenshot per step"
         );
-        for (redraw, screenshot) in redraws.iter().zip(&screenshots) {
+        for (step, screenshot) in screenshots.iter().enumerate() {
+            let (first, second) = (2 * step, 2 * step + 1);
             assert!(
-                screenshot >= redraw,
-                "a screenshot came {} ms before its redraw line",
-                redraw.saturating_sub(*screenshot) / 1_000_000
+                f12[second] >= redraws[first],
+                "step {step}'s second redraw key came before its first redraw line"
+            );
+            assert!(
+                *screenshot >= redraws[second],
+                "step {step}'s screenshot came {} ms before its second redraw line",
+                redraws[second].saturating_sub(*screenshot) / 1_000_000
+            );
+        }
+    }
+
+    #[test]
+    fn a_steps_screenshot_waits_display_time_after_its_last_redraw() {
+        let folders = StandInFolders::create();
+        write_frame(&folders, tv_720());
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[]), step("move-down", &["Down"])])
+            .unwrap();
+
+        let redraws = times(&folders, "redraw");
+        let screenshots = times(&folders, "screenshot");
+        assert_eq!((redraws.len(), screenshots.len()), (4, 2));
+        for (step, screenshot) in screenshots.iter().enumerate() {
+            let wait = screenshot.saturating_sub(redraws[2 * step + 1]);
+            assert!(
+                wait >= DISPLAY_TIME.as_nanos(),
+                "step {step}'s screenshot came {} ms after its last redraw line",
+                wait / 1_000_000
             );
         }
     }
