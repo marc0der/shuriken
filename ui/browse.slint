@@ -104,7 +104,9 @@ component PillSpan {
 
 // The browse screen of specs/005-browse-screen.md.
 export component BrowseScreen inherits Rectangle {
-    in property <string> header-text;
+    in property <string> header-folder;
+    // Empty while scanning.
+    in property <string> header-count;
     in property <string> message;
     in property <[TileData]> tiles;
     in property <string> selected-name;
@@ -211,15 +213,31 @@ export component BrowseScreen inherits Rectangle {
             vertical-alignment: center;
         }
 
-        Text {
+        // The folder gives up its room first, so the count always shows whole.
+        HorizontalLayout {
             horizontal-stretch: 1;
-            text: root.header-text;
-            color: Theme.text-secondary;
-            font-size: Theme.caption-size;
-            font-weight: Theme.caption-weight;
-            horizontal-alignment: right;
-            vertical-alignment: center;
-            overflow: elide;
+            spacing: 0px;
+
+            Text {
+                horizontal-stretch: 1;
+                text: root.header-folder;
+                color: Theme.text-secondary;
+                font-size: Theme.caption-size;
+                font-weight: Theme.caption-weight;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Text {
+                horizontal-stretch: 0;
+                text: root.header-count;
+                color: Theme.text-secondary;
+                font-size: Theme.caption-size;
+                font-weight: Theme.caption-weight;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
         }
     }
 

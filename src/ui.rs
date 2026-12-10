@@ -169,7 +169,8 @@ fn update_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>
 /// hints, position, error banner text and layout, and the playback layer's visibility, from `app` into `window`, with the
 /// tiles, pills and cards going into `models`.
 pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
-    window.set_header_text(SharedString::from(app.header()));
+    window.set_header_folder(SharedString::from(app.header_folder()));
+    window.set_header_count(SharedString::from(app.header_count().unwrap_or_default()));
     window.set_message(SharedString::from(app.message().unwrap_or_default()));
     update_rows(
         &models.tiles,

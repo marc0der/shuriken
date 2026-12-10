@@ -301,26 +301,25 @@ impl App {
     #[must_use]
     pub fn message(&self) -> Option<String> {
         match &self.videos {
-            None => Some(format!("Scanning {}…", self.folder_label())),
+            None => Some(format!("Scanning {}…", self.header_folder())),
             Some(videos) if videos.is_empty() => {
-                Some(format!("No videos were found in {}", self.folder_label()))
+                Some(format!("No videos were found in {}", self.header_folder()))
             }
             Some(_) => None,
         }
     }
 
-    /// The media folder, then its series count once a scan has finished.
+    /// The series count the header shows after the media folder, once a scan has finished.
     #[must_use]
-    pub fn header(&self) -> String {
-        let folder = self.folder_label();
-        match &self.shows {
-            None => folder,
-            Some(shows) => format!("{folder} · {} series", shows.series.len()),
-        }
+    pub fn header_count(&self) -> Option<String> {
+        let shows = self.shows.as_ref()?;
+        Some(format!(" · {} series", shows.series.len()))
     }
 
-    /// The media folder with a leading home folder written as `~`.
-    fn folder_label(&self) -> String {
+    /// The media folder with a leading home folder written as `~`, as the header and the messages
+    /// show it.
+    #[must_use]
+    pub fn header_folder(&self) -> String {
         let below_home = self
             .home
             .as_deref()
@@ -808,12 +807,16 @@ mod tests {
             ),
         ]);
 
-        assert_eq!(app.header(), "~/Videos · 2 series");
+        assert_eq!(app.header_folder(), "~/Videos");
+        assert_eq!(app.header_count().as_deref(), Some(" · 2 series"));
     }
 
     #[test]
     fn header_shows_only_the_folder_while_scanning() {
-        assert_eq!(in_home("/home/me/Videos", "/home/me").header(), "~/Videos");
+        let app = in_home("/home/me/Videos", "/home/me");
+
+        assert_eq!(app.header_folder(), "~/Videos");
+        assert_eq!(app.header_count(), None);
     }
 
     #[test]
@@ -822,33 +825,34 @@ mod tests {
 
         app.finish_scan(Vec::new());
 
-        assert_eq!(app.header(), "/media · 0 series");
+        assert_eq!(app.header_folder(), "/media");
+        assert_eq!(app.header_count().as_deref(), Some(" · 0 series"));
     }
 
     #[test]
     fn home_itself_shows_as_tilde() {
-        assert_eq!(in_home("/home/me", "/home/me").header(), "~");
-        assert_eq!(in_home("/home/me/", "/home/me").header(), "~");
+        assert_eq!(in_home("/home/me", "/home/me").header_folder(), "~");
+        assert_eq!(in_home("/home/me/", "/home/me").header_folder(), "~");
     }
 
     #[test]
     fn root_as_home_keeps_the_folder() {
-        assert_eq!(in_home("/media", "/").header(), "/media");
+        assert_eq!(in_home("/media", "/").header_folder(), "/media");
     }
 
     #[test]
     fn a_relative_or_empty_home_keeps_the_folder() {
-        assert_eq!(in_home("/media", "").header(), "/media");
-        assert_eq!(in_home("me/media", "me").header(), "me/media");
+        assert_eq!(in_home("/media", "").header_folder(), "/media");
+        assert_eq!(in_home("me/media", "me").header_folder(), "me/media");
     }
 
     #[test]
     fn a_folder_outside_home_keeps_its_path() {
         assert_eq!(
-            in_home("/home/mel/Videos", "/home/me").header(),
+            in_home("/home/mel/Videos", "/home/me").header_folder(),
             "/home/mel/Videos"
         );
-        assert_eq!(in_home("/media", "/home/me").header(), "/media");
+        assert_eq!(in_home("/media", "/home/me").header_folder(), "/media");
     }
 
     #[test]
