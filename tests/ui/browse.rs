@@ -11,7 +11,7 @@ use crate::harness;
 use crate::layout::{Check, TOLERANCE, assert_layout, check_layout};
 use crate::reference::assert_matches_reference;
 use crate::screens::{self, State};
-use crate::tree::ElementTree;
+use crate::tree::{ElementTree, Node};
 
 #[test]
 fn the_series_row_draws_correctly_at_tv_1080() {
@@ -132,6 +132,47 @@ fn ut2_no_browse_text_splits_a_word() {
             );
         }
     }
+}
+
+#[test]
+fn a_tile_name_wraps_to_three_lines_and_a_card_title_to_two_while_their_words_fit() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let root = Path::new("/media");
+    let series = "A series name of short words that fills more than three lines of its tile";
+    let title = "A title of short words that fills more than two lines of its episode card";
+    let word = "Electroencephalographs";
+    let videos = [title, word].map(|file_name| {
+        let path = root.join(format!("{series}/{file_name}.mkv"));
+        Video::new(root, path, 1_400_000_000)
+    });
+    let mut app = App::new(root, None);
+    let window = screens::browse(&mut app, tv_1080, |app| app.finish_scan(videos.into()));
+    let tree = ElementTree::read(&window);
+
+    // The selected series' `::name` holds the series name too, on one line.
+    let shown = |text: &str| -> &Node {
+        tree.nodes
+            .iter()
+            .find(|node| {
+                node.visible && !node.name.ends_with("::name") && node.text.as_deref() == Some(text)
+            })
+            .unwrap_or_else(|| panic!("no visible tile or card holds {text:?}"))
+    };
+    let (name, title, word) = (shown(series), shown(title), shown(word));
+    let longest_word = word.longest_word.expect("a text has a longest word");
+    let card_width = tree.nodes[word.parent.expect("a card title has a parent")]
+        .rect
+        .width;
+    assert!(
+        longest_word > word.rect.width && longest_word < card_width,
+        "the word does not fall between a card's line and the card: {word:?}"
+    );
+    assert!(name.wraps, "the tile name does not wrap: {name:?}");
+    assert!(title.wraps, "the card title does not wrap: {title:?}");
+    assert!(!word.wraps, "the one-word card title wraps: {word:?}");
+    let lines = |node: &Node| (node.rect.height / word.rect.height).round();
+    assert_eq!(lines(name), 3.0, "the tile name: {name:?}");
+    assert_eq!(lines(title), 2.0, "the card title: {title:?}");
 }
 
 /// What the browse screen shows of a state, as its `App` reports it.
