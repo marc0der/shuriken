@@ -76,12 +76,12 @@ columns of its Controls by screen table.
 ### ❌ Don't Do This
 
 ```markdown
-<!-- In specs/001-steel-thread.md, edited when 004 was written -->
-| FR-4 | Library | Show the files as a list ... Replaced by `specs/004-browse-screen.md`. |
+<!-- In specs/001-steel-thread.md, edited when 005 was written -->
+| FR-4 | Library | Show the files as a list ... Replaced by `specs/005-browse-screen.md`. |
 ```
 
 ```markdown
-<!-- In specs/004-browse-screen.md, Changes to other documents -->
+<!-- In specs/005-browse-screen.md, Changes to other documents -->
 - **`specs/001-steel-thread.md`:** mark FR-4 to FR-7 as replaced by this spec.
 ```
 
