@@ -36,11 +36,11 @@ How Shuriken's interface behaves for gamepad, touch and keyboard users on handhe
 - *RULE-003:* On the browse screen, exactly one item has visible focus, and moving the focus scrolls it into view.
 - *RULE-004:* The info panel is hidden when playback starts; Y or a tap on the video toggles it.
 - *RULE-005:* The on-screen Back button shows only while playback is paused.
-- *RULE-006:* Layout follows the window's size and scale factor. Never hard-code a screen size, aspect ratio or scale; the UI must read correctly at every display profile in `rules/ui-testing.md`.
+- *RULE-006:* Layout follows the window's physical size. Never hard-code a screen size, aspect ratio or scale; the OS scale factor changes only how sharp the screen is, never its layout, and the UI must read correctly at every display profile in `rules/ui-testing.md`.
 
 ### Should Have (Important)
 
-- *RULE-101:* Primary text (the display, title and headline roles of `rules/design.md`, RULE-005) is at least 24 px and secondary text (body and caption) at least 16 px at 1280×800; touch targets are at least 48 px in both directions.
+- *RULE-101:* Primary text (the display, title and headline roles of `rules/design.md`, RULE-005) is at least 24 px and secondary text (body and caption) at least 16 px; touch targets are at least 48 px in both directions. These sizes are reference pixels at 1280×800, which scale with the screen (`rules/design.md`, RULE-002).
 - *RULE-102:* Left-stick auto-repeat, up and down as well as sideways: first move at once, repeat after 350 ms, then every 110 ms. Dead zone: half of the stick's travel. On a diagonal, only the direction pushed farther counts, and a change of direction starts the repeat again.
 - *RULE-103:* No interaction depends on mouse hover.
 - *RULE-104:* Dark theme only, with high contrast between text and background.

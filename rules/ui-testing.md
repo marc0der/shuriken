@@ -15,8 +15,8 @@ images, and the `xtask` commands `cargo xtask ui-check` and `cargo xtask ui-evid
 
 1. *Look before you claim:* a UI change is done when its screens have been seen at every
    profile, not when the tests pass.
-2. *Real devices, real scales:* a screen must work at each target's resolution and scale factor.
-   A render at 1x proves nothing about a handheld.
+2. *Real devices, real scales:* a screen must work at each target's resolution; its layout follows
+   the physical size, never the scale factor.
 3. *Fast checks block, slow checks inform:* Layer A and the default Layer B profile gate every change;
    evidence at every profile guides the fix.
 
@@ -59,8 +59,9 @@ images, and the `xtask` commands `cargo xtask ui-check` and `cargo xtask ui-evid
   design rules and mockups. Check at least: text cut off or broken mid-word, elements overlapping
   or outside the window, focus not visible, empty space where content belongs, and text too small
   or too large for the screen.
-- *RULE-102:* Compare profiles with each other, not only one at a time. A screen that works at
-  `tv-1080` and breaks at `legion-go-2` usually has a size that ignores the scale factor.
+- *RULE-102:* Compare profiles with each other, not only one at a time. A screen that breaks at
+  one profile and not at another of the same aspect ratio usually has a size that does not come
+  from `Theme`.
 - *RULE-103:* A render matches its reference when no colour channel of any pixel differs by more
   than 2 and at most 0.1% of the pixels differ at all.
 - *RULE-104:* Name must-fit texts in layout checks explicitly: titles, labels and hints that lose
@@ -81,7 +82,7 @@ images, and the `xtask` commands `cargo xtask ui-check` and `cargo xtask ui-evid
 PROGRESS.md
 Evidence: cargo xtask ui-evidence, all 10 profiles, steps start, move-down, page-down, move-up.
 Fixed: row text overlapped the next row at legion-go-2, legion-go-s, ally and legion-go
-(row height ignored the scale factor). Now clear at every profile.
+(row height did not come from `Theme`). Now clear at every profile.
 ```
 
 ### ❌ Don't Do This
@@ -112,9 +113,6 @@ SHURIKEN_UPDATE_SNAPSHOTS=1 cargo test        <- reference images replaced to si
 - A spec that limits a screen to some profiles: RULE-007 then applies to those profiles only.
 - While `specs/003-ui-test-harness.md` is being built and the commands do not exist yet, RULE-002
   and RULE-003 do not apply.
-- The list of `specs/001-steel-thread.md` at handheld profiles: its known faults are waived from
-  `rules/ui.md`, RULE-006 and RULE-002 until a later spec fixes them. Record them in the progress
-  log; do not fix them.
 
 *Process for exceptions:*
 1. Say in the progress log why no evidence was gathered.
