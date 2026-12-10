@@ -185,10 +185,15 @@ pub fn fit_to_monitor(window: &slint::Window) -> Option<Fit> {
     })
 }
 
-/// The `window:` report line's fields: sizes as `<w>x<h>`, `fit` as `yes` or `no`, and `scale`
-/// with up to four decimals, or `unknown`.
+/// The `window:` report line's fields: sizes as `<w>x<h>`, `fit` as `yes` or `no`, `scale` with
+/// up to four decimals or `unknown`, and `test_redraw`, whether the test redraw hook is on, as
+/// `yes` or `no`.
 #[must_use]
-pub fn size_fields(fit: &Fit, after: slint::PhysicalSize) -> [(&'static str, String); 5] {
+pub fn size_fields(
+    fit: &Fit,
+    after: slint::PhysicalSize,
+    test_redraw: bool,
+) -> [(&'static str, String); 6] {
     [
         ("screen", width_x_height(fit.screen)),
         ("before", width_x_height(fit.before)),
@@ -198,6 +203,7 @@ pub fn size_fields(fit: &Fit, after: slint::PhysicalSize) -> [(&'static str, Str
             "scale",
             fit.scale.map_or_else(|| "unknown".to_owned(), scale_text),
         ),
+        ("test_redraw", yes_no(test_redraw).to_owned()),
     ]
 }
 
@@ -226,7 +232,9 @@ fn decide_wayland_switch(
     }
 }
 
-fn is_set(value: Option<&OsStr>) -> bool {
+/// Whether an environment variable's value is set and not empty.
+#[must_use]
+pub fn is_set(value: Option<&OsStr>) -> bool {
     value.is_some_and(|value| !value.is_empty())
 }
 
@@ -474,20 +482,34 @@ mod tests {
 
     fn scale_field(scale: Option<f32>) -> (&'static str, String) {
         let fit = Fit { scale, ..fit(true) };
-        size_fields(&fit, slint::PhysicalSize::new(2560, 1600))[4].clone()
+        size_fields(&fit, slint::PhysicalSize::new(2560, 1600), false)[4].clone()
     }
 
     #[test]
     fn size_fields_format_width_x_height() {
         assert_eq!(
-            size_fields(&fit(true), slint::PhysicalSize::new(1412, 1719)),
+            size_fields(&fit(true), slint::PhysicalSize::new(1412, 1719), false),
             [
                 ("screen", "2560x1600".to_owned()),
                 ("before", "1280x800".to_owned()),
                 ("after", "1412x1719".to_owned()),
                 ("fit", "yes".to_owned()),
                 ("scale", "2".to_owned()),
+                ("test_redraw", "no".to_owned()),
             ]
+        );
+    }
+
+    #[test]
+    fn size_fields_report_the_test_redraw_hook_as_yes_or_no() {
+        let after = slint::PhysicalSize::new(2560, 1600);
+        assert_eq!(
+            size_fields(&fit(true), after, true)[5],
+            ("test_redraw", "yes".to_owned())
+        );
+        assert_eq!(
+            size_fields(&fit(true), after, false)[5],
+            ("test_redraw", "no".to_owned())
         );
     }
 
@@ -506,7 +528,7 @@ mod tests {
     #[test]
     fn size_fields_report_a_skipped_fit_as_no() {
         assert_eq!(
-            size_fields(&fit(false), slint::PhysicalSize::new(1280, 800))[3],
+            size_fields(&fit(false), slint::PhysicalSize::new(1280, 800), false)[3],
             ("fit", "no".to_owned())
         );
     }

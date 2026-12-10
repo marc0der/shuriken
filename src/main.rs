@@ -27,6 +27,7 @@ const WINDOW_REPORT_DELAY: Duration = Duration::from_millis(500);
 const INFO_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 const NO_INPUT: &str = "none";
 const PROBE_VARIABLE: &str = "SHURIKEN_PROBE";
+const TEST_REDRAW_VARIABLE: &str = "SHURIKEN_TEST_REDRAW";
 
 /// Where the window stands in being sized to its monitor and reported.
 #[derive(Debug, Clone, Copy)]
@@ -34,6 +35,41 @@ enum WindowFit {
     Pending,
     Fitted { fit: Fit, at: Instant },
     Reported,
+}
+
+/// The test redraw hook (`specs/005-browse-screen.md`, FR-16): while it is on, F12 redraws the
+/// window, and the frame drawn after it writes a `redraw` line.
+#[derive(Debug)]
+struct TestRedraw {
+    enabled: bool,
+    pending: bool,
+    count: u64,
+}
+
+impl TestRedraw {
+    fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            pending: false,
+            count: 0,
+        }
+    }
+
+    /// Marks a redraw as pending while the hook is on, and returns whether it is on.
+    fn request(&mut self) -> bool {
+        self.pending |= self.enabled;
+        self.enabled
+    }
+
+    /// Counts the pending redraw that a drawn frame completes and returns the count, or `None`
+    /// when no redraw was pending.
+    fn finish_frame(&mut self) -> Option<u64> {
+        if !std::mem::take(&mut self.pending) {
+            return None;
+        }
+        self.count += 1;
+        Some(self.count)
+    }
 }
 
 /// The state the UI thread owns, driven by the event-loop timer.
@@ -58,6 +94,7 @@ struct Shell {
     list_ready_pending: Option<usize>,
     /// Whether `SHURIKEN_PROBE=1` turned on the first-frame probe.
     probe_enabled: bool,
+    test_redraw: TestRedraw,
     process_start: Instant,
 }
 
@@ -148,8 +185,10 @@ impl Shell {
             }
             WindowFit::Fitted { fit, at } if at.elapsed() >= WINDOW_REPORT_DELAY => {
                 let after = window.window().size();
-                self.report
-                    .line("window", &platform::size_fields(&fit, after));
+                self.report.line(
+                    "window",
+                    &platform::size_fields(&fit, after, self.test_redraw.enabled),
+                );
                 self.window_fit = WindowFit::Reported;
             }
             WindowFit::Fitted { .. } | WindowFit::Reported => {}
@@ -204,13 +243,25 @@ impl Shell {
         self.sync();
     }
 
-    /// Writes the `startup` line once, after the first frame that shows the finished scan.
+    /// Writes the `startup` line once, after the first frame that shows the finished scan, and a
+    /// `redraw` line after each frame that a test redraw asked for.
     fn after_frame(&mut self) {
         if let Some(files) = self.list_ready_pending.take() {
             self.report.line(
                 "startup",
                 &startup_fields(self.process_start.elapsed(), files),
             );
+        }
+        if let Some(count) = self.test_redraw.finish_frame() {
+            self.report.line("redraw", &redraw_fields(count));
+        }
+    }
+
+    fn request_test_redraw(&mut self) {
+        if self.test_redraw.request()
+            && let Some(window) = self.window.upgrade()
+        {
+            window.window().request_redraw();
         }
     }
 
@@ -313,6 +364,14 @@ fn probe_enabled(value: Option<&OsStr>) -> bool {
     value.is_some_and(|value| value == "1")
 }
 
+fn test_redraw_enabled(value: Option<&OsStr>) -> bool {
+    platform::is_set(value)
+}
+
+fn redraw_fields(count: u64) -> [(&'static str, String); 1] {
+    [("count", count.to_string())]
+}
+
 fn startup_fields(list_ready: Duration, files: usize) -> [(&'static str, String); 2] {
     [
         ("list_ready_ms", list_ready.as_millis().to_string()),
@@ -342,6 +401,7 @@ fn exit_before_render(report: &Report, player: Player, text: &str) -> ExitCode {
 fn main() -> ExitCode {
     let wayland_switch = platform::switch_to_gamescope_wayland();
     let probe_enabled = probe_enabled(env::var_os(PROBE_VARIABLE).as_deref());
+    let test_redraw = test_redraw_enabled(env::var_os(TEST_REDRAW_VARIABLE).as_deref());
     let process_start = Instant::now();
     let data_dir = diag::data_dir();
     let report = Report::create(data_dir.as_deref());
@@ -430,6 +490,7 @@ fn main() -> ExitCode {
         info_refreshed_at: None,
         list_ready_pending: None,
         probe_enabled,
+        test_redraw: TestRedraw::new(test_redraw),
         process_start,
     }));
     *framed_shell.borrow_mut() = Rc::downgrade(&shell);
@@ -441,8 +502,11 @@ fn main() -> ExitCode {
 
     let keyed_shell = Rc::clone(&shell);
     window.on_key(move |text| {
+        let mut shell = keyed_shell.borrow_mut();
         if let Some(action) = input::map_key(&text) {
-            keyed_shell.borrow_mut().dispatch(action, Source::Keyboard);
+            shell.dispatch(action, Source::Keyboard);
+        } else if text.as_str() == input::TEST_REDRAW_KEY {
+            shell.request_test_redraw();
         }
     });
 
@@ -552,6 +616,53 @@ mod tests {
                 ("files", "500".to_owned())
             ]
         );
+    }
+
+    #[test]
+    fn any_non_empty_value_turns_the_test_redraw_hook_on() {
+        assert!(test_redraw_enabled(Some(OsStr::new("1"))));
+        assert!(test_redraw_enabled(Some(OsStr::new("0"))));
+        assert!(!test_redraw_enabled(Some(OsStr::new(""))));
+        assert!(!test_redraw_enabled(None));
+    }
+
+    #[test]
+    fn redraw_fields_give_the_count() {
+        assert_eq!(redraw_fields(3), [("count", "3".to_owned())]);
+    }
+
+    #[test]
+    fn a_test_redraw_finishes_on_the_next_frame_with_its_count() {
+        let mut redraw = TestRedraw::new(true);
+        assert!(redraw.request());
+        assert_eq!(redraw.finish_frame(), Some(1));
+        assert!(redraw.request());
+        assert_eq!(redraw.finish_frame(), Some(2));
+    }
+
+    #[test]
+    fn a_frame_without_a_test_redraw_request_finishes_no_redraw() {
+        let mut redraw = TestRedraw::new(true);
+        assert_eq!(redraw.finish_frame(), None);
+        assert!(redraw.request());
+        assert_eq!(redraw.finish_frame(), Some(1));
+        assert_eq!(redraw.finish_frame(), None);
+    }
+
+    #[test]
+    fn two_test_redraw_requests_before_a_frame_finish_one_redraw() {
+        let mut redraw = TestRedraw::new(true);
+        assert!(redraw.request());
+        assert!(redraw.request());
+        assert_eq!(redraw.finish_frame(), Some(1));
+        assert_eq!(redraw.finish_frame(), None);
+    }
+
+    #[test]
+    fn without_the_hook_a_test_redraw_request_does_nothing() {
+        let mut redraw = TestRedraw::new(false);
+        assert!(!redraw.request());
+        assert_eq!(redraw.finish_frame(), None);
     }
 
     #[test]
