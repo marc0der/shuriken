@@ -44,14 +44,17 @@ images, and the `xtask` commands `cargo xtask ui-check` and `cargo xtask ui-evid
 - *RULE-008:* A Layer B step sends its keys one per `xdotool key` call, then waits
   `BUFFER_EXPIRY_TIME` (1.5 s), asks Shuriken to redraw through `SHURIKEN_TEST_REDRAW` twice,
   waiting for each redraw's `redraw` report line, then waits `DISPLAY_TIME` (1 s) and takes its
-  screenshot. Never shorten either wait or skip a redraw. *Why:* without a GPU, Xwayland draws
-  into shared-memory buffers, reuses them and frees one only after 1 s idle, while Gamescope keeps
-  the texture it copied from a buffer when it first saw it. A frame drawn into a reused buffer
-  screenshots as that buffer's first frame, so a key that draws several frames, such as a Slint
-  `animate`, leaves stale pixels. The first wait lets Xwayland free its idle buffers, and the
-  first redraw then draws the step's state once more. Gamescope shows an Xwayland frame only once
-  the next frame arrives, so the second redraw brings the first one on screen. At 4K it gets there
-  some time after the `redraw` line, which `DISPLAY_TIME` waits out.
+  screenshot. While the screenshot has the pixels of an earlier step's, the step takes it again,
+  waits and redraws included, at most `STALE_RETAKES` (2) times, then fails. Never shorten either
+  wait or skip a redraw. *Why:* without a GPU, Xwayland draws into shared-memory buffers, reuses
+  them and frees one only after 1 s idle, while Gamescope keeps the texture it copied from a
+  buffer when it first saw it. A frame drawn into a reused buffer screenshots as that buffer's
+  first frame, so a key that draws several frames, such as a Slint `animate`, leaves stale pixels.
+  The first wait lets Xwayland free its idle buffers, and the first redraw then draws the step's
+  state once more. Gamescope shows an Xwayland frame only once the next frame arrives, so the
+  second redraw brings the first one on screen. At 4K it gets there some time after the `redraw`
+  line, which `DISPLAY_TIME` waits out. Even so, Gamescope at times still shows an earlier step's
+  frame, which a retake replaces.
 
 ### Should Have (Important)
 
