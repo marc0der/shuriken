@@ -2,7 +2,8 @@
 //! evidence folders it prepares, and Shuriken started in headless Gamescope at each profile's
 //! size and scale, driven through the repository steps with a screenshot after each, then quit,
 //! or stopped when the run is interrupted
-//! (`specs/003-ui-test-harness.md`, FR-10, FR-12, FR-13, FR-15, FR-16 and FR-17).
+//! (`specs/003-ui-test-harness.md`, FR-10, FR-12, FR-13, FR-16 and FR-17, and FR-15 as
+//! `specs/005-browse-screen.md` overrides it).
 
 use std::env;
 use std::ffi::OsString;
@@ -40,14 +41,19 @@ const KEPT_FILES: [&str; 2] = [SESSION_REPORT, MPV_LOG];
 const GAMESCOPE_LOG: &str = "gamescope.log";
 const STARTUP_LABEL: &str = "startup";
 pub const WINDOW_LABEL: &str = "window";
+/// The line Shuriken writes after each frame the test redraw key asked for (`src/main.rs`).
+const REDRAW_LABEL: &str = "redraw";
 const REPORT_LINE_TIMEOUT: Duration = Duration::from_secs(30);
-/// How long a step waits for Shuriken to handle its keys and finish animating (FR-15).
-const SETTLE_TIME: Duration = Duration::from_millis(300);
-/// How long a step waits before each of its keys, which it sends one key per call. Without a GPU,
-/// Xwayland draws into shared-memory buffers and frees one idle for 1 s; Gamescope keeps the
-/// texture it copied from a buffer when first shown, so a frame drawn into a reused buffer shows
-/// that buffer's first frame.
+/// How long a step waits after its keys before it asks Shuriken to redraw. Without a GPU, Xwayland
+/// draws into shared-memory buffers and frees one idle for 1 s; Gamescope keeps the texture it
+/// copied from a buffer when first shown, so a frame drawn into a reused buffer shows that
+/// buffer's first frame.
 const BUFFER_EXPIRY_TIME: Duration = Duration::from_millis(1500);
+/// The variable that turns on Shuriken's test redraw key (`src/main.rs`).
+const TEST_REDRAW_VARIABLE: &str = "SHURIKEN_TEST_REDRAW";
+/// The `xdotool` name of the test redraw key, F12 (`src/input.rs`).
+const TEST_REDRAW_KEY: &str = "F12";
+const REDRAW_TIMEOUT: Duration = Duration::from_secs(10);
 const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The key that quits Shuriken (`src/input.rs`), pressed after the last step.
 const QUIT_KEY: &str = "q";
@@ -337,6 +343,17 @@ impl Gamescope {
         self.await_report_lines(report, label, 1, timeout)
     }
 
+    /// Waits until the session report at `report` holds one `redraw` line more than the `seen`
+    /// it held before the redraw was asked for, for at most `timeout`.
+    fn await_redraw(
+        &mut self,
+        report: &Path,
+        seen: usize,
+        timeout: Duration,
+    ) -> Result<(), RunError> {
+        self.await_report_lines(report, REDRAW_LABEL, seen + 1, timeout)
+    }
+
     /// Waits until the session report at `report` holds `count` `label` lines, for at most
     /// `timeout`.
     fn await_report_lines(
@@ -541,6 +558,7 @@ struct Session<'run> {
     tools: &'run Tools,
     displays: Displays,
     runtime: PathBuf,
+    report: PathBuf,
     profile: &'static Profile,
 }
 
@@ -558,12 +576,13 @@ impl Session<'_> {
         Ok(())
     }
 
-    /// Presses `keys` in Shuriken's window one key per call, each once Xwayland has freed its idle
-    /// buffers, waits for it to settle and takes a screenshot that must have the profile's screen
-    /// size (FR-15).
+    /// Presses `keys` in Shuriken's window one key per call, waits until Xwayland has freed its
+    /// idle buffers, has Shuriken redraw, then takes a screenshot that must have the profile's
+    /// screen size (FR-15 as `specs/005-browse-screen.md` overrides it).
     fn take_step(&mut self, name: &str, keys: &[String]) -> Result<(), RunError> {
         self.press_keys(keys)?;
-        self.gamescope.settle(SETTLE_TIME)?;
+        self.gamescope.settle(BUFFER_EXPIRY_TIME)?;
+        self.redraw()?;
         let screenshot = self.gamescope.evidence.join(format!("{name}.png"));
         self.request_screenshot(&screenshot)?;
         self.gamescope
@@ -578,14 +597,18 @@ impl Session<'_> {
         self.gamescope.await_exit(timeout)
     }
 
-    /// Presses `keys` one key per call, each after `BUFFER_EXPIRY_TIME`, so the frame each key
-    /// draws arrives in a fresh buffer.
-    fn press_keys(&mut self, keys: &[String]) -> Result<(), RunError> {
-        for key in keys {
-            self.gamescope.settle(BUFFER_EXPIRY_TIME)?;
-            self.press_key(key)?;
-        }
-        Ok(())
+    /// Presses `keys` one key per call, with no wait between them.
+    fn press_keys(&self, keys: &[String]) -> Result<(), RunError> {
+        keys.iter().try_for_each(|key| self.press_key(key))
+    }
+
+    /// Presses the test redraw key and waits until the session report gains the `redraw` line
+    /// of the frame it asked for.
+    fn redraw(&mut self) -> Result<(), RunError> {
+        let seen = count_report_lines(&read_report(&self.report)?, REDRAW_LABEL);
+        self.press_key(TEST_REDRAW_KEY)?;
+        self.gamescope
+            .await_redraw(&self.report, seen, REDRAW_TIMEOUT)
     }
 
     /// Sends `key` in its own `xdotool key` call, once Shuriken's window holds the keyboard focus.
@@ -796,6 +819,7 @@ fn run_profile(
         gamescope: &mut gamescope,
         tools: &Tools::default(),
         runtime: folders.runtime(),
+        report: folders.session_report(),
         profile,
     };
     session.take_steps(steps)?;
@@ -803,8 +827,8 @@ fn run_profile(
 }
 
 /// Gamescope's headless backend at the profile's size, running Shuriken through [`LAUNCHER`] at
-/// the profile's `Xft.dpi` on the test library, with only the run's own folders and Mesa's
-/// software drivers (FR-12, FR-16 and FR-17).
+/// the profile's `Xft.dpi` on the test library, with its test redraw key on, only the run's own
+/// folders and Mesa's software drivers (FR-12, FR-16 and FR-17).
 fn gamescope_command(
     profile: &Profile,
     shuriken: &Path,
@@ -825,6 +849,7 @@ fn gamescope_command(
         .env("XDG_RUNTIME_DIR", folders.runtime())
         .env("XDG_DATA_HOME", folders.data())
         .env("SHURIKEN_X11", "1")
+        .env(TEST_REDRAW_VARIABLE, "1")
         .env("LIBGL_ALWAYS_SOFTWARE", "1")
         .env("VK_DRIVER_FILES", lavapipe_icd)
         .env("VK_ICD_FILENAMES", lavapipe_icd);
@@ -1476,6 +1501,7 @@ mod tests {
             ("XDG_RUNTIME_DIR", runtime.as_str()),
             ("XDG_DATA_HOME", data.as_str()),
             ("SHURIKEN_X11", "1"),
+            ("SHURIKEN_TEST_REDRAW", "1"),
             ("LIBGL_ALWAYS_SOFTWARE", "1"),
             ("VK_DRIVER_FILES", icd),
             ("VK_ICD_FILENAMES", icd),
@@ -1726,6 +1752,46 @@ mod tests {
                 &error,
                 RunError::NoReportLine {
                     label: "startup",
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn the_redraw_wait_ends_when_the_report_gains_one_more_redraw_line() {
+        let folders = StandInFolders::create();
+        let report = folders.session_report();
+        fs::write(&report, "00:00:01 UTC  redraw: count=1\n").unwrap();
+        let mut gamescope = folders.spawn(&format!(
+            "sleep 0.2; echo '00:00:02 UTC  redraw: count=2' >> '{}'; exec sleep 30",
+            report.display()
+        ));
+
+        let waited = gamescope.await_redraw(&report, 1, Duration::from_secs(10));
+
+        assert!(waited.is_ok(), "{waited:?}");
+    }
+
+    #[test]
+    fn the_redraw_wait_fails_after_its_timeout_without_a_new_redraw_line() {
+        let folders = StandInFolders::create();
+        let report = folders.session_report();
+        fs::write(&report, "00:00:01 UTC  redraw: count=1\n").unwrap();
+        let mut gamescope = folders.spawn("exec sleep 30");
+        let started = Instant::now();
+
+        let error = gamescope
+            .await_redraw(&report, 1, Duration::from_millis(200))
+            .unwrap_err();
+
+        assert!(
+            matches!(
+                &error,
+                RunError::NoReportLine {
+                    label: "redraw",
                     ..
                 }
             ),
@@ -2165,9 +2231,12 @@ mod tests {
     }
 
     /// Stand-in tools that log their calls beside `folders`' evidence folder, and the times of
-    /// key presses and screenshots in `key.times` and `screenshot.times`. `xdotool` reports
-    /// `focused` as the focused window and 7 and 9 as Shuriken's, and exits `key_status` on
-    /// `key`. `gamescopectl` copies `frame.png` to the screenshot path and logs it as saved.
+    /// key presses in `key.times`, of F12 presses in `f12.times`, of redraw lines in
+    /// `redraw.times` and of screenshots in `screenshot.times`. `xdotool` reports `focused` as
+    /// the focused window and 7 and 9 as Shuriken's, and exits `key_status` on `key`. On `key F12`
+    /// it appends `redraw: count=<n>` to the session report 0.3 s later, as Shuriken does once the
+    /// redraw's frame is drawn. `gamescopectl` copies `frame.png` to the screenshot path and logs
+    /// it as saved.
     fn stand_in_tools(folders: &StandInFolders, focused: &str, key_status: u8) -> Tools {
         let root = folders.root.path();
         let xdotool = write_script(
@@ -2178,9 +2247,22 @@ mod tests {
                  case \"$1\" in\n\
                    getwindowfocus) echo {focused} ;;\n\
                    search) printf '7\\n9\\n' ;;\n\
-                   key) date +%s%N >> '{0}/key.times'; exit {key_status} ;;\n\
+                   key)\n\
+                     if [ \"$2\" = F12 ]; then\n\
+                       date +%s%N >> '{0}/f12.times'\n\
+                       (\n\
+                         sleep 0.3\n\
+                         count=$(( $(cat '{1}' 2>/dev/null | grep -c '  redraw: ') + 1 ))\n\
+                         date +%s%N >> '{0}/redraw.times'\n\
+                         echo \"00:00:01 UTC  redraw: count=$count\" >> '{1}'\n\
+                       ) > /dev/null 2>&1 &\n\
+                     else\n\
+                       date +%s%N >> '{0}/key.times'\n\
+                     fi\n\
+                     exit {key_status} ;;\n\
                  esac",
-                root.display()
+                root.display(),
+                folders.session_report().display()
             ),
         );
         let gamescopectl = write_script(
@@ -2203,6 +2285,7 @@ mod tests {
     }
 
     fn session<'run>(gamescope: &'run mut Gamescope, tools: &'run Tools) -> Session<'run> {
+        let report = gamescope.shuriken_data.join(SESSION_REPORT);
         Session {
             gamescope,
             tools,
@@ -2211,6 +2294,7 @@ mod tests {
                 wayland: "gamescope-0".to_owned(),
             },
             runtime: PathBuf::from("/run/runtime"),
+            report,
             profile: tv_720(),
         }
     }
@@ -2279,10 +2363,16 @@ mod tests {
             [
                 ":2 unset getwindowfocus",
                 ":2 unset search --name ^Shuriken$",
+                ":2 unset key F12",
+                ":2 unset getwindowfocus",
+                ":2 unset search --name ^Shuriken$",
                 ":2 unset key Down",
                 ":2 unset getwindowfocus",
                 ":2 unset search --name ^Shuriken$",
                 ":2 unset key Page_Down",
+                ":2 unset getwindowfocus",
+                ":2 unset search --name ^Shuriken$",
+                ":2 unset key F12",
             ]
         );
     }
@@ -2296,27 +2386,16 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn a_steps_keys_wait_until_xwayland_frees_its_idle_buffers() {
-        let folders = StandInFolders::create();
-        write_frame(&folders, tv_720());
-        let tools = stand_in_tools(&folders, "9", 0);
-        let mut gamescope = folders.spawn("exec sleep 30");
-
-        session(&mut gamescope, &tools)
-            .take_steps(&[step("start", &[]), step("move-down", &["Down"])])
-            .unwrap();
-
-        let wait = times(&folders, "key")[0].saturating_sub(times(&folders, "screenshot")[0]);
-        assert!(
-            wait >= BUFFER_EXPIRY_TIME.as_nanos(),
-            "the key came {} ms after the start screenshot",
-            wait / 1_000_000
-        );
+    /// Nanoseconds since the epoch, as the stand-in tools log them.
+    fn now_nanos() -> u128 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
     }
 
     #[test]
-    fn a_steps_keys_each_wait_until_xwayland_frees_its_idle_buffers() {
+    fn a_steps_keys_go_one_after_another_without_waits() {
         let folders = StandInFolders::create();
         write_frame(&folders, tv_720());
         let tools = stand_in_tools(&folders, "9", 0);
@@ -2328,15 +2407,71 @@ mod tests {
 
         let keys = times(&folders, "key");
         assert_eq!(keys.len(), 2);
-        let wait = keys[1].saturating_sub(keys[0]);
+        let gap = keys[1].saturating_sub(keys[0]);
         assert!(
-            wait >= BUFFER_EXPIRY_TIME.as_nanos(),
+            gap < BUFFER_EXPIRY_TIME.as_nanos(),
             "the second key came {} ms after the first",
-            wait / 1_000_000
+            gap / 1_000_000
         );
     }
 
-    /// FR-15's least wait before a screenshot, written out so that a shorter `SETTLE_TIME` fails.
+    #[test]
+    fn a_steps_redraw_key_waits_until_xwayland_frees_its_idle_buffers() {
+        let folders = StandInFolders::create();
+        write_frame(&folders, tv_720());
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        let steps_began = now_nanos();
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[]), step("move-down", &["Down"])])
+            .unwrap();
+
+        let f12 = times(&folders, "f12");
+        assert_eq!(f12.len(), 2);
+        for (step, wait) in [
+            ("start", f12[0].saturating_sub(steps_began)),
+            (
+                "move-down",
+                f12[1].saturating_sub(times(&folders, "key")[0]),
+            ),
+        ] {
+            assert!(
+                wait >= BUFFER_EXPIRY_TIME.as_nanos(),
+                "the {step} redraw key came {} ms after its step's keys",
+                wait / 1_000_000
+            );
+        }
+    }
+
+    #[test]
+    fn a_steps_screenshot_is_taken_after_its_own_redraw() {
+        let folders = StandInFolders::create();
+        write_frame(&folders, tv_720());
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[]), step("move-down", &["Down"])])
+            .unwrap();
+
+        let redraws = times(&folders, "redraw");
+        let screenshots = times(&folders, "screenshot");
+        assert_eq!(
+            (redraws.len(), screenshots.len()),
+            (2, 2),
+            "redraw lines and screenshots once the steps ended"
+        );
+        for (redraw, screenshot) in redraws.iter().zip(&screenshots) {
+            assert!(
+                screenshot >= redraw,
+                "a screenshot came {} ms before its redraw line",
+                redraw.saturating_sub(*screenshot) / 1_000_000
+            );
+        }
+    }
+
+    /// FR-15's least wait before a screenshot, written out so that a shorter wait fails.
     const FR_15_SETTLE_TIME: Duration = Duration::from_millis(300);
 
     #[test]
@@ -2365,10 +2500,7 @@ mod tests {
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
-        let steps_began = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let steps_began = now_nanos();
         session(&mut gamescope, &tools)
             .take_steps(&[step("start", &[])])
             .unwrap();
@@ -2419,13 +2551,13 @@ mod tests {
         let mut gamescope = folders.spawn("exec sleep 30");
 
         let error = session(&mut gamescope, &tools)
-            .take_steps(&[step("start", &[]), step("move-down", &["Down"])])
+            .take_steps(&[step("move-down", &["Down"])])
             .unwrap_err();
 
         let RunError::Step { step, source } = &error else {
             panic!("expected a failed step, got {error:?}");
         };
-        assert_eq!(step, "02-move-down");
+        assert_eq!(step, "01-move-down");
         assert!(
             matches!(&**source, RunError::ToolFailed { command, .. } if command.ends_with("key Down")),
             "{source:?}"
@@ -2530,6 +2662,13 @@ mod tests {
                 "startup",
                 Duration::from_secs(10),
             )
+        });
+    }
+
+    #[test]
+    fn an_interruption_ends_the_redraw_wait() {
+        assert_interrupts(|gamescope, folders| {
+            gamescope.await_redraw(&folders.session_report(), 0, Duration::from_secs(10))
         });
     }
 
