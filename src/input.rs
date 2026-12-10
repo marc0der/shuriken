@@ -25,6 +25,10 @@ impl Source {
     }
 }
 
+/// The Slint key text of F12, which asks for a test redraw (`specs/005-browse-screen.md`, FR-16).
+/// It is no action, so `map_key` leaves it out.
+pub const TEST_REDRAW_KEY: &str = "\u{F70F}";
+
 /// Maps the text of a Slint key event to its action, per the keyboard column of `rules/ui.md`.
 #[must_use]
 pub fn map_key(text: &str) -> Option<Action> {
@@ -687,6 +691,12 @@ mod tests {
     #[test]
     fn q_maps_to_quit() {
         assert_eq!(map_key("q"), Some(Action::Quit));
+    }
+
+    #[test]
+    fn f12_the_test_redraw_key_maps_to_no_action() {
+        assert_eq!(TEST_REDRAW_KEY, "\u{F70F}");
+        assert_eq!(map_key(TEST_REDRAW_KEY), None);
     }
 
     #[test]
