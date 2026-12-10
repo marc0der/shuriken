@@ -494,11 +494,12 @@ export component BrowseScreen inherits Rectangle {
         }
     }
 
-    if root.message == "": TouchArea {
+    // Only while card rows show: with none, it would be a tap area of no height (rules/design.md, RULE-107).
+    if root.message == "" && root.shown-card-rows > 0: TouchArea {
         x: Theme.page-x;
         y: root.grid-y;
         width: root.content-width;
-        height: max(0px, root.shown-card-rows * root.card-pitch-y - Theme.tile-gap);
+        height: root.shown-card-rows * root.card-pitch-y - Theme.tile-gap;
 
         pointer-event(event) => {
             if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
