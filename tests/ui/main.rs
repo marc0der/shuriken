@@ -17,7 +17,7 @@ use shuriken::library::Video;
 use shuriken::ui::AppWindow;
 use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 use tree::{ElementTree, Node, Rect};
-use xtask::profiles::profile;
+use xtask::profiles::{Profile, profile};
 
 slint::slint! {
     #[edition = "1.19"]
@@ -189,11 +189,16 @@ fn finish_animations_ends_a_running_animation() {
     assert_eq!(window.get_square_x(), 100.0);
 }
 
-/// The element tree of `window` after drawing it at `tv-720`.
-fn rendered_at_tv_720(window: &impl ComponentHandle) -> ElementTree {
-    harness::show_at(window, profile("tv-720").unwrap());
+/// The element tree of `window` after drawing it at `profile`.
+fn rendered_at(window: &impl ComponentHandle, profile: &Profile) -> ElementTree {
+    harness::show_at(window, profile);
     harness::snapshot(window);
     ElementTree::read(window)
+}
+
+/// The element tree of `window` after drawing it at `tv-720`.
+fn rendered_at_tv_720(window: &impl ComponentHandle) -> ElementTree {
+    rendered_at(window, profile("tv-720").unwrap())
 }
 
 fn violation(check: Check, elements: &[&str], text: Option<&str>) -> Violation {
