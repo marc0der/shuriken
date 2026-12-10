@@ -1043,11 +1043,20 @@ fn report_entries<'report>(
     })
 }
 
+/// The profiles `names` selects, each once, in the order of its first name, or every profile
+/// when `names` is empty.
 fn selected_profiles(names: &[String]) -> Result<Vec<&'static Profile>, UnknownProfile> {
     if names.is_empty() {
         return Ok(PROFILES.iter().collect());
     }
-    names.iter().map(|name| profiles::profile(name)).collect()
+    let mut selected = Vec::new();
+    for name in names {
+        let profile = profiles::profile(name)?;
+        if !selected.contains(&profile) {
+            selected.push(profile);
+        }
+    }
+    Ok(selected)
 }
 
 /// The `cargo` that runs this command, as `cargo run` sets `CARGO`, else the one on `PATH`.
@@ -1132,6 +1141,13 @@ mod tests {
     #[test]
     fn names_select_their_profiles_in_the_given_order() {
         let selected = selected_profiles(&names(&["tv-720", "deck-lcd"])).unwrap();
+
+        assert_eq!(profile_names(&selected), ["tv-720", "deck-lcd"]);
+    }
+
+    #[test]
+    fn a_repeated_name_selects_its_profile_once() {
+        let selected = selected_profiles(&names(&["tv-720", "deck-lcd", "tv-720"])).unwrap();
 
         assert_eq!(profile_names(&selected), ["tv-720", "deck-lcd"]);
     }
