@@ -5,11 +5,13 @@ use std::time::Duration;
 
 use crate::library::Video;
 use crate::shows::{self, EpisodeAt, Shows};
+use crate::tracks::TracksPlaying;
 
 pub mod browse;
 pub mod osd;
 
 use browse::{Browse, Layout};
+use osd::{Chips, Heading, Scrubber};
 
 /// A second tap on the video within this time of the first is a double tap.
 const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(300);
@@ -108,6 +110,12 @@ struct Playback {
     info_visible: bool,
     /// The time of a tap on the video that a second tap can still turn into a double tap.
     pending_tap: Option<Duration>,
+    /// The latest `time-pos` mpv reported, in seconds; `None` while unknown.
+    position: Option<f64>,
+    /// The latest `duration` mpv reported, in seconds; `None` while unknown.
+    duration: Option<f64>,
+    /// `None` until mpv reports the tracks the file plays.
+    tracks: Option<TracksPlaying>,
 }
 
 /// The single owner of application state.
@@ -197,6 +205,65 @@ impl App {
         self.paused()
     }
 
+    /// The heading of the played episode; empty outside playback.
+    #[must_use]
+    pub fn heading(&self) -> Heading {
+        self.played_heading().unwrap_or_default()
+    }
+
+    fn played_heading(&self) -> Option<Heading> {
+        let at = self.playing_episode()?;
+        let series = self.shows.as_ref()?.series.get(at.series)?;
+        let season = series.seasons.get(at.season)?;
+        let episode = season.episodes.get(at.episode)?;
+        Some(osd::heading(series, season, episode))
+    }
+
+    /// The scrubber at the latest position and duration of the played file, both unknown outside
+    /// playback.
+    #[must_use]
+    pub fn scrubber(&self) -> Scrubber {
+        let (position, duration) = self.playback.as_ref().map_or((None, None), |playback| {
+            (playback.position, playback.duration)
+        });
+        osd::scrubber(position, duration)
+    }
+
+    /// The chips of the tracks the played file plays; none until they are known.
+    #[must_use]
+    pub fn chips(&self) -> Chips {
+        osd::chips(self.tracks())
+    }
+
+    /// The tracks the played file plays; `None` until mpv reports them, and outside playback.
+    #[must_use]
+    pub fn tracks(&self) -> Option<&TracksPlaying> {
+        self.playback.as_ref()?.tracks.as_ref()
+    }
+
+    /// Takes the played file's `time-pos` in seconds, `None` while mpv has none. Does nothing
+    /// outside playback.
+    pub fn set_position(&mut self, position: Option<f64>) {
+        if let Some(playback) = &mut self.playback {
+            playback.position = position;
+        }
+    }
+
+    /// Takes the played file's `duration` in seconds, `None` while mpv has none. Does nothing
+    /// outside playback.
+    pub fn set_duration(&mut self, duration: Option<f64>) {
+        if let Some(playback) = &mut self.playback {
+            playback.duration = duration;
+        }
+    }
+
+    /// Takes the tracks the played file plays. Does nothing outside playback.
+    pub fn set_tracks(&mut self, tracks: TracksPlaying) {
+        if let Some(playback) = &mut self.playback {
+            playback.tracks = Some(tracks);
+        }
+    }
+
     #[must_use]
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
@@ -265,6 +332,9 @@ impl App {
             paused: false,
             info_visible: false,
             pending_tap: None,
+            position: None,
+            duration: None,
+            tracks: None,
         });
         vec![Command::Play(path)]
     }
@@ -989,6 +1059,174 @@ mod tests {
                 episode: 1,
             })
         );
+    }
+
+    /// Plays the first episode of the first season of the first series in a library of `paths`.
+    fn playing_first_episode(paths: &[&str]) -> App {
+        let mut app = App::new(Path::new("/media"), None);
+        app.finish_scan(paths.iter().map(|path| sized_video(path, 0)).collect());
+        let _ = app.handle(Action::Down);
+        if app.zone() == Some(Zone::Seasons) {
+            let _ = app.handle(Action::Down);
+        }
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(app.screen(), Screen::Playing);
+        app
+    }
+
+    fn heading(series: Option<&str>, title: &str) -> Heading {
+        Heading {
+            series: series.map(str::to_owned),
+            title: Some(title.to_owned()),
+        }
+    }
+
+    #[test]
+    fn the_heading_shows_the_series_and_season_over_the_episode_title() {
+        let app = playing_first_episode(&[
+            "/media/Frieren/Season 1/Frieren - 01.mkv",
+            "/media/Frieren/Season 2/Frieren - 29.mkv",
+        ]);
+
+        assert_eq!(
+            app.heading(),
+            heading(Some("Frieren · Season 1"), "Episode 1")
+        );
+    }
+
+    #[test]
+    fn the_heading_of_a_lone_episodes_season_shows_the_series_alone() {
+        let app = playing_card(3, 1);
+
+        assert_eq!(app.heading(), heading(Some("Show"), "Episode 2"));
+    }
+
+    #[test]
+    fn the_heading_names_an_episodes_season_beside_other_seasons() {
+        let app = playing_first_episode(&[
+            "/media/Show/Show - 01.mkv",
+            "/media/Show/Season 1/Show - 02.mkv",
+        ]);
+
+        assert_eq!(app.heading(), heading(Some("Show · Episodes"), "Episode 1"));
+    }
+
+    #[test]
+    fn the_heading_names_a_lone_season_folder() {
+        let app = playing_first_episode(&["/media/Show/Season 1/Show - 01.mkv"]);
+
+        assert_eq!(app.heading(), heading(Some("Show · Season 1"), "Episode 1"));
+    }
+
+    #[test]
+    fn the_heading_leaves_the_series_out_when_it_equals_the_episode_title() {
+        let in_a_season = playing_first_episode(&["/media/Show/Season 1/Show.mkv"]);
+        let in_the_media_folder = playing_first_episode(&["/media/Movie.mkv"]);
+
+        assert_eq!(in_a_season.heading(), heading(None, "Show"));
+        assert_eq!(in_the_media_folder.heading(), heading(None, "Movie"));
+    }
+
+    #[test]
+    fn no_heading_shows_outside_playback() {
+        let mut app = playing_card(3, 0);
+        let _ = app.handle(Action::Back);
+
+        assert_eq!(app.heading(), Heading::default());
+        assert_eq!(browsing(3).heading(), Heading::default());
+    }
+
+    fn times(app: &App) -> (String, Option<String>) {
+        let scrubber = app.scrubber();
+        (scrubber.position, scrubber.remaining)
+    }
+
+    fn shown(position: &str, remaining: Option<&str>) -> (String, Option<String>) {
+        (position.to_owned(), remaining.map(str::to_owned))
+    }
+
+    #[test]
+    fn the_times_follow_the_position_observed_after_a_seek_while_paused() {
+        let mut app = playing_card(3, 0);
+        app.set_duration(Some(1440.0));
+        app.set_position(Some(30.0));
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(times(&app), shown("0:30", Some("−23:30")));
+
+        assert_eq!(app.handle(Action::Right), vec![Command::Seek(10)]);
+        assert_eq!(times(&app), shown("0:30", Some("−23:30")));
+
+        app.set_position(Some(40.0));
+        assert!(app.paused());
+        assert_eq!(times(&app), shown("0:40", Some("−23:20")));
+        assert_eq!(app.scrubber().progress, Some((40.0_f64 / 1440.0) as f32));
+    }
+
+    #[test]
+    fn the_remaining_time_shows_once_the_duration_is_observed() {
+        let mut app = playing_card(3, 0);
+        let _ = app.handle(Action::Confirm);
+        app.set_position(Some(30.0));
+        assert_eq!(times(&app), shown("0:30", None));
+
+        app.set_duration(Some(1440.0));
+        assert_eq!(times(&app), shown("0:30", Some("−23:30")));
+
+        app.set_duration(None);
+        assert_eq!(times(&app), shown("0:30", None));
+    }
+
+    #[test]
+    fn the_chips_appear_when_the_tracks_arrive_during_a_pause() {
+        let mut app = playing_card(3, 0);
+        let _ = app.handle(Action::Confirm);
+        let _ = app.handle(Action::Right);
+        assert_eq!(app.chips(), Chips::default());
+        assert_eq!(app.tracks(), None);
+
+        app.set_tracks(osd::tests::japanese_tracks());
+
+        assert_eq!(app.tracks(), Some(&osd::tests::japanese_tracks()));
+        assert_eq!(
+            app.chips(),
+            Chips {
+                audio: Some("Japanese".to_owned()),
+                subtitles: Some("English · Full Subtitles".to_owned()),
+            }
+        );
+        assert!(app.paused());
+    }
+
+    #[test]
+    fn times_and_tracks_observed_outside_playback_are_dropped() {
+        let mut app = browsing(3);
+        let _ = app.handle(Action::Down);
+        app.set_position(Some(30.0));
+        app.set_duration(Some(1440.0));
+        app.set_tracks(osd::tests::japanese_tracks());
+        assert_eq!(app.tracks(), None);
+
+        let _ = app.handle(Action::Confirm);
+
+        assert_eq!(times(&app), shown("0:00", None));
+        assert_eq!(app.tracks(), None);
+        assert_eq!(app.chips(), Chips::default());
+    }
+
+    #[test]
+    fn a_new_playback_starts_without_the_last_times_or_tracks() {
+        let mut app = playing_card(3, 0);
+        app.set_position(Some(30.0));
+        app.set_duration(Some(1440.0));
+        app.set_tracks(osd::tests::japanese_tracks());
+
+        let _ = app.handle(Action::Back);
+        let _ = app.handle(Action::Confirm);
+
+        assert_eq!(app.screen(), Screen::Playing);
+        assert_eq!(times(&app), shown("0:00", None));
+        assert_eq!(app.tracks(), None);
+        assert_eq!(app.chips(), Chips::default());
     }
 
     #[test]
