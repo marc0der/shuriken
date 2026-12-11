@@ -96,6 +96,12 @@ impl From<Hint> for HintData {
     }
 }
 
+/// `hints` as the model of a hint list.
+fn hint_model(hints: &[Hint]) -> ModelRc<HintData> {
+    let hints: Vec<HintData> = hints.iter().copied().map(HintData::from).collect();
+    ModelRc::new(VecModel::from(hints))
+}
+
 impl From<&(&str, String)> for InfoRow {
     fn from((label, value): &(&str, String)) -> Self {
         Self {
@@ -208,8 +214,7 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
         &models.cards,
         app.cards().into_iter().map(CardData::from).collect(),
     );
-    let hints: Vec<HintData> = app.hints().iter().copied().map(HintData::from).collect();
-    window.set_hints(ModelRc::new(VecModel::from(hints)));
+    window.set_hints(hint_model(app.hints()));
     window.set_position(SharedString::from(app.position().unwrap_or_default()));
     window.set_error_text(SharedString::from(app.error().unwrap_or_default()));
     window.set_grid_focused(grid_focused(app.zone()));
@@ -228,13 +233,7 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_scrubber_position(SharedString::from(scrubber.position));
     window.set_scrubber_progress(scrubber.progress.unwrap_or_default());
     window.set_scrubber_remaining(SharedString::from(scrubber.remaining.unwrap_or_default()));
-    let osd_hints: Vec<HintData> = app
-        .osd_hints()
-        .iter()
-        .copied()
-        .map(HintData::from)
-        .collect();
-    window.set_osd_hints(ModelRc::new(VecModel::from(osd_hints)));
+    window.set_osd_hints(hint_model(app.osd_hints()));
 }
 
 #[cfg(test)]
@@ -407,6 +406,32 @@ mod tests {
 
         assert_eq!(hint.glyph, "LB RB");
         assert_eq!(hint.label, "Page");
+    }
+
+    #[test]
+    fn hint_model_holds_each_hint_in_order() {
+        let model = hint_model(&[
+            Hint {
+                glyph: "Y",
+                label: "Hide",
+            },
+            Hint {
+                glyph: "X",
+                label: "Snapshot",
+            },
+        ]);
+
+        let hints: Vec<_> = model
+            .iter()
+            .map(|hint| (hint.glyph.to_string(), hint.label.to_string()))
+            .collect();
+        assert_eq!(
+            hints,
+            [
+                ("Y".to_owned(), "Hide".to_owned()),
+                ("X".to_owned(), "Snapshot".to_owned())
+            ]
+        );
     }
 
     #[test]
