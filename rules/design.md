@@ -94,7 +94,6 @@ Rectangle {
 ## Exceptions & Waivers
 
 *Valid reasons for exceptions:*
-- The playback overlays in `ui/app.slint` break RULE-001 until `specs/006-playback-overlays.md` is implemented, which moves them onto `Theme` and removes this waiver. The browse screen holds no waiver.
 - `theme.slint` itself holds literals by definition.
 
 *Process for exceptions:*
