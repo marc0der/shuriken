@@ -114,7 +114,7 @@ mod tests {
     }
 
     #[test]
-    fn repository_holds_the_eight_browse_screen_steps_in_order() {
+    fn repository_holds_the_eight_browse_screen_steps_then_the_four_playback_steps_in_order() {
         assert_eq!(
             repository().unwrap(),
             [
@@ -129,6 +129,10 @@ mod tests {
                 ),
                 step("page-down", &["Page_Down"]),
                 step("to-last-page", &["Escape", "Page_Down", "Page_Down"]),
+                step("play", &["Down", "Return"]),
+                step("pause", &["space"]),
+                step("pause-info", &["y"]),
+                step("resume", &["space"]),
             ]
         );
     }

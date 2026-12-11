@@ -64,7 +64,8 @@ fn parse_command(arguments: &[String]) -> Option<(&'static str, &[String])> {
 
 /// Runs the repository steps at the default profile through `run`, which takes profile names
 /// and returns each profile's evidence folder as [`run::evidence`] does, then checks that
-/// evidence against UT-5 of `specs/005-browse-screen.md`, returning every failed check.
+/// evidence against UT-5 of `specs/005-browse-screen.md` and the clip's tracks of
+/// `specs/006-playback-overlays.md`, returning every failed check.
 fn ui_check(
     run: impl FnOnce(&[String]) -> Result<Vec<(&'static Profile, PathBuf)>, RunError>,
 ) -> Result<Vec<CheckFailure>, RunError> {
@@ -156,7 +157,7 @@ mod tests {
 
     #[test]
     fn ui_check_returns_the_failures_of_evidence_with_unchanged_screens() {
-        let folder = repository_evidence(&[1, 1, 3, 4, 5, 6, 7, 8]);
+        let folder = repository_evidence(&[1, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 
         assert_eq!(
             ui_check_texts(folder.path()),
@@ -166,24 +167,24 @@ mod tests {
 
     #[test]
     fn ui_check_checks_the_screenshot_of_every_repository_step() {
-        let folder = repository_evidence(&[1, 2, 3, 4, 5, 6, 7, 1]);
+        let folder = repository_evidence(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 1]);
 
         assert_eq!(
             ui_check_texts(folder.path()),
-            ["`08-to-last-page.png` has the pixels of `01-start.png`"]
+            ["`12-resume.png` has the pixels of `01-start.png`"]
         );
     }
 
     #[test]
     fn a_ui_check_with_check_failures_exits_with_1() {
-        let folder = repository_evidence(&[1, 1, 3, 4, 5, 6, 7, 8]);
+        let folder = repository_evidence(&[1, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 
         assert_eq!(exit_status(&ui_check_of(folder.path())), 1);
     }
 
     #[test]
     fn a_ui_check_without_failures_exits_with_0() {
-        let folder = repository_evidence(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        let folder = repository_evidence(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 
         assert_eq!(exit_status(&ui_check_of(folder.path())), 0);
     }
