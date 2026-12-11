@@ -377,15 +377,19 @@ impl Shell {
     }
 
     fn info_text(&self) -> String {
-        let title = self.app.playing().map_or("", |video| video.name.as_str());
-        diag::panel_text(
-            title,
+        let file_name = self.app.playing().map_or("", |video| video.name.as_str());
+        diag::info_rows(
+            file_name,
             self.video.display.get().as_str(),
             self.player.stats(),
             diag::cpu_percent(),
             &self.last_input,
             self.app.tracks(),
         )
+        .into_iter()
+        .map(|(label, value)| format!("{label}: {value}"))
+        .collect::<Vec<_>>()
+        .join("\n")
     }
 }
 
