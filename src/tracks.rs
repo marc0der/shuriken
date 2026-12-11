@@ -123,6 +123,10 @@ fn read_track(props: &impl TrackProps, prefix: &str) -> Option<Track> {
     })
 }
 
+/// What joins the parts of one line in the info rows, the track chips and the heading, as in
+/// `English · Full Subtitles`.
+pub const PART_SEPARATOR: &str = " · ";
+
 /// The language a tag names in the info panel and the track chips: `Japanese` or `English` for an
 /// FR-1 tag, otherwise the tag as written.
 #[must_use]

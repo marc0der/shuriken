@@ -7,7 +7,6 @@ use crate::tracks::{self, Track, TracksPlaying};
 
 const SECONDS_PER_HOUR: u64 = 3600;
 const REMAINING_SIGN: char = '\u{2212}';
-const PART_SEPARATOR: &str = " · ";
 const UNDETERMINED_LANGUAGE: &str = "und";
 
 const RESUME: Hint = Hint {
@@ -60,7 +59,7 @@ pub fn heading(series: &Series, season: &Season, episode: &Episode) -> Heading {
     } else if series.seasons.len() == 1 && season.name == LOOSE_SEASON {
         Some(series.name.clone())
     } else {
-        Some(format!("{}{PART_SEPARATOR}{}", series.name, season.name))
+        Some([series.name.as_str(), season.name.as_str()].join(tracks::PART_SEPARATOR))
     };
     Heading {
         series: series_line,
@@ -159,7 +158,7 @@ fn language(track: &Track) -> Option<String> {
 fn subtitles_chip(track: &Track) -> Option<String> {
     let title = track.title.clone().filter(|title| !title.is_empty());
     let parts: Vec<String> = [language(track), title].into_iter().flatten().collect();
-    (!parts.is_empty()).then(|| parts.join(PART_SEPARATOR))
+    (!parts.is_empty()).then(|| parts.join(tracks::PART_SEPARATOR))
 }
 
 #[cfg(test)]

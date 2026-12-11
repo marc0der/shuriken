@@ -31,7 +31,6 @@ const UNKNOWN: &str = "unknown";
 const NOT_PLAYING_ID: &str = "no";
 const NOT_PLAYING: &str = "none";
 const NO_TRACK_ROW: &str = "None";
-const ROW_PART_SEPARATOR: &str = " · ";
 const AUTO_LINE_INTERVAL: Duration = Duration::from_secs(15);
 
 const REPORTED_ENV_VARS: [&str; 6] = [
@@ -665,7 +664,7 @@ fn track_row(
     if known_parts.is_empty() {
         UNKNOWN.to_owned()
     } else {
-        known_parts.join(ROW_PART_SEPARATOR)
+        known_parts.join(tracks::PART_SEPARATOR)
     }
 }
 
