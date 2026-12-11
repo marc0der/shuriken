@@ -54,6 +54,8 @@ const KEPT_FILES: [&str; 2] = [SESSION_REPORT, MPV_LOG];
 const GAMESCOPE_LOG: &str = "gamescope.log";
 const STARTUP_LABEL: &str = "startup";
 pub const WINDOW_LABEL: &str = "window";
+/// The line Shuriken writes once the tracks of a file it plays are known (`src/main.rs`).
+pub const TRACKS_LABEL: &str = "tracks";
 /// The line Shuriken writes after each frame the test redraw key asked for (`src/main.rs`).
 const REDRAW_LABEL: &str = "redraw";
 /// The line the first-frame probe writes for the first new video frame of a playback
@@ -434,7 +436,7 @@ impl Gamescope {
         let deadline = Instant::now() + timeout;
         loop {
             self.ensure_not_interrupted()?;
-            if count_report_lines(&read_report(report)?, label) >= count {
+            if report_line_count(report, label)? >= count {
                 return Ok(());
             }
             if let Some(status) = self.child.try_wait().map_err(RunError::GamescopeUnknown)? {
@@ -725,7 +727,7 @@ impl Session<'_> {
     /// Presses the test redraw key and waits until the session report gains the `redraw` line
     /// of the frame it asked for.
     fn redraw(&mut self) -> Result<(), RunError> {
-        let seen = count_report_lines(&read_report(&self.report)?, REDRAW_LABEL);
+        let seen = report_line_count(&self.report, REDRAW_LABEL)?;
         self.press_key(TEST_REDRAW_KEY)?;
         self.gamescope
             .await_redraw(&self.report, seen, REDRAW_TIMEOUT)
@@ -1069,6 +1071,11 @@ fn read_report(report: &Path) -> Result<String, RunError> {
             source,
         }),
     }
+}
+
+/// How many `label` lines the session report at `report` holds.
+fn report_line_count(report: &Path, label: &str) -> Result<usize, RunError> {
+    Ok(count_report_lines(&read_report(report)?, label))
 }
 
 /// How many lines of `report`, after their `HH:MM:SS UTC  ` timestamp, start with `label:`.

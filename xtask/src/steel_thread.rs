@@ -12,9 +12,8 @@ use std::path::{Path, PathBuf};
 use xtask::profiles::Profile;
 use xtask::steps::Step;
 
-use crate::run::{self, SESSION_REPORT, WINDOW_LABEL};
+use crate::run::{self, SESSION_REPORT, TRACKS_LABEL, WINDOW_LABEL};
 
-const TRACKS_LABEL: &str = "tracks";
 /// The fields the `tracks:` line of the clip's playback must hold, each whole.
 const CLIP_TRACKS: [&str; 4] = [
     "rule=japanese",
