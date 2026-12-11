@@ -1,3 +1,4 @@
+mod clip;
 mod run;
 mod steel_thread;
 mod tool;
