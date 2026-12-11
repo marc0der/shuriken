@@ -12,7 +12,7 @@ use shuriken::library::Video;
 use shuriken::tracks::{Rule, Track, TrackKind, TracksPlaying};
 use shuriken::ui::{AppWindow, Theme};
 use slint::platform::{PointerEventButton, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition, Rgba8Pixel};
+use slint::{Color, ComponentHandle, LogicalPosition, Rgba8Pixel};
 use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
@@ -885,30 +885,54 @@ fn the_bottom_panels_hint_labels_are_text_on_overlay() {
     let tree = ElementTree::read(&window);
     let image = harness::snapshot(&window);
     let at = "the paused state at tv-1080";
-    let expected = window.global::<Theme>().get_text_on_overlay().to_argb_u8();
+    let text_on_overlay = window.global::<Theme>().get_text_on_overlay();
 
     let hints = texts_within(&tree, only_visible(&tree, "BottomPanel::hint-bar", at));
     for label in hints.into_iter().skip(1).step_by(2) {
-        let brightest = brightest_pixel(&image, label.rect);
-        let differs_by = |actual: u8, wanted: u8| actual.abs_diff(wanted);
-        assert!(
-            differs_by(brightest.r, expected.red) <= 2
-                && differs_by(brightest.g, expected.green) <= 2
-                && differs_by(brightest.b, expected.blue) <= 2,
-            "{at}: the label {:?} is drawn in {brightest:?} at its brightest, not {expected:?}",
-            text_of(label)
-        );
+        assert_drawn_in(&image, label, text_on_overlay, at);
     }
+}
+
+/// Panics unless the brightest pixel of `image` behind the text node `text` is `colour`, within
+/// 2 per channel; `at` names the render, which draws a logical pixel as one pixel.
+fn assert_drawn_in(image: &reference::Image, text: &Node, colour: Color, at: &str) {
+    let expected = colour.to_argb_u8();
+    let brightest = brightest_pixel(image, text.rect);
+    let differs_by = |actual: u8, wanted: u8| actual.abs_diff(wanted);
+    assert!(
+        differs_by(brightest.r, expected.red) <= 2
+            && differs_by(brightest.g, expected.green) <= 2
+            && differs_by(brightest.b, expected.blue) <= 2,
+        "{at}: {:?} is drawn in {brightest:?} at its brightest, not {expected:?}",
+        text_of(text)
+    );
+}
+
+/// The pixels of `image` inside `rect`, which is in the image's pixels, each with its column.
+fn pixels_within(
+    image: &reference::Image,
+    rect: Rect,
+) -> impl Iterator<Item = (usize, Rgba8Pixel)> {
+    let width = image.width() as usize;
+    let rows = rect.y.floor() as usize..(bottom(rect).ceil() as usize).min(image.height() as usize);
+    let columns = rect.x.floor() as usize..(right(rect).ceil() as usize).min(width);
+    let pixels = image.as_slice();
+    rows.flat_map(move |row| {
+        columns
+            .clone()
+            .map(move |column| (column, pixels[row * width + column]))
+    })
+}
+
+fn brightness(pixel: Rgba8Pixel) -> u32 {
+    u32::from(pixel.r) + u32::from(pixel.g) + u32::from(pixel.b)
 }
 
 /// The brightest pixel of `image` inside `rect`, which is in the image's pixels.
 fn brightest_pixel(image: &reference::Image, rect: Rect) -> Rgba8Pixel {
-    let width = image.width() as usize;
-    let rows = rect.y.floor() as usize..(bottom(rect).ceil() as usize).min(image.height() as usize);
-    let columns = rect.x.floor() as usize..(right(rect).ceil() as usize).min(width);
-    rows.flat_map(|row| columns.clone().map(move |column| row * width + column))
-        .map(|index| image.as_slice()[index])
-        .max_by_key(|pixel| u32::from(pixel.r) + u32::from(pixel.g) + u32::from(pixel.b))
+    pixels_within(image, rect)
+        .map(|(_, pixel)| pixel)
+        .max_by_key(|&pixel| brightness(pixel))
         .expect("the rect holds a pixel")
 }
 
