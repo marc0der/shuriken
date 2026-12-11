@@ -1,12 +1,38 @@
-//! What the paused OSD shows: the scrubber's times and the track chips
+//! What the paused OSD shows: the heading, the scrubber's times and the track chips
 //! (`specs/006-playback-overlays.md`).
 
+use crate::shows::{Episode, LOOSE_SEASON, Season, Series};
 use crate::tracks::{self, Track, TracksPlaying};
 
 const SECONDS_PER_HOUR: u64 = 3600;
 const REMAINING_SIGN: char = '\u{2212}';
 const PART_SEPARATOR: &str = " · ";
 const UNDETERMINED_LANGUAGE: &str = "und";
+
+/// The heading of FR-5: a line naming the series and season over the episode's title.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Heading {
+    /// `None` when the line is left out.
+    pub series: Option<String>,
+    /// `None` outside playback.
+    pub title: Option<String>,
+}
+
+/// The heading of `episode`, which plays from `season` of `series`.
+#[must_use]
+pub fn heading(series: &Series, season: &Season, episode: &Episode) -> Heading {
+    let series_line = if series.name == episode.title {
+        None
+    } else if series.seasons.len() == 1 && season.name == LOOSE_SEASON {
+        Some(series.name.clone())
+    } else {
+        Some(format!("{}{PART_SEPARATOR}{}", series.name, season.name))
+    };
+    Heading {
+        series: series_line,
+        title: Some(episode.title.clone()),
+    }
+}
 
 /// The scrubber of FR-7: the position, the remaining time and how far the rail is filled.
 #[derive(Debug, Clone, PartialEq)]

@@ -9,7 +9,8 @@ use crate::library::{Video, compare_paths, format_size, natural_cmp_ignoring_cas
 
 mod number;
 
-const LOOSE_SEASON: &str = "Episodes";
+/// The name of the season that holds a series' videos outside any season folder.
+pub const LOOSE_SEASON: &str = "Episodes";
 
 /// The number of colours in `Theme.series-tints`, which a series' `tint` indexes.
 pub const TINT_COUNT: usize = 8;
