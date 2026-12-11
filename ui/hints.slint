@@ -29,6 +29,8 @@ export component Glyph inherits Rectangle {
 // The hint bar's controls, each a glyph followed by its label.
 export component HintBar inherits HorizontalLayout {
     in property <[HintData]> hints;
+    // The secondary colour of the surface below the bar (rules/design.md, RULE-106).
+    in property <color> label-color: Theme.text-secondary;
 
     alignment: end;
     spacing: Theme.hint-gap;
@@ -43,7 +45,7 @@ export component HintBar inherits HorizontalLayout {
 
         Text {
             text: hint.label;
-            color: Theme.text-secondary;
+            color: root.label-color;
             font-size: Theme.caption-size;
             font-weight: Theme.caption-weight;
             vertical-alignment: center;

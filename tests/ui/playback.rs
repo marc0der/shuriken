@@ -12,7 +12,7 @@ use shuriken::library::Video;
 use shuriken::tracks::{Rule, Track, TrackKind, TracksPlaying};
 use shuriken::ui::{AppWindow, Theme};
 use slint::platform::{PointerEventButton, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition};
+use slint::{ComponentHandle, LogicalPosition, Rgba8Pixel};
 use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
@@ -733,5 +733,262 @@ fn a_tap_where_the_hidden_bottom_panel_lies_reaches_the_video() {
             "the {} state at tv-1080",
             state.name()
         );
+    }
+}
+
+/// The bottom panel's hints of FR-9 while the info panel is hidden, each glyph before its label.
+const OSD_HINT_TEXTS: [&str; 10] = [
+    "A", "Resume", "◀ ▶", "10 s", "▲ ▼", "60 s", "Y", "Info", "B", "Back",
+];
+
+/// The visible texts drawn inside `container`, in the order of the tree.
+fn texts_within<'a>(tree: &'a ElementTree, container: &Node) -> Vec<&'a Node> {
+    tree.nodes
+        .iter()
+        .filter(|node| node.visible && node.text.is_some())
+        .filter(|node| {
+            tree.ancestors(node)
+                .any(|ancestor| std::ptr::eq(ancestor, container))
+        })
+        .collect()
+}
+
+fn text_of(node: &Node) -> &str {
+    node.text.as_deref().unwrap_or_default()
+}
+
+/// The width the scrubber gives each of its times: that of the text it measures them by.
+fn time_width(tree: &ElementTree) -> f32 {
+    tree.named("Scrubber::widest-time")
+        .next()
+        .and_then(|widest| widest.natural_size)
+        .expect("the scrubber measures its times by a text")
+        .width
+}
+
+#[test]
+fn the_bottom_panel_shows_both_times_and_the_hints() {
+    let library = screens::test_library();
+    let (window, _) = draw(OsdState::Paused, &library, profile("tv-1080").unwrap());
+    let tree = ElementTree::read(&window);
+    let theme = window.global::<Theme>();
+    let at = "the paused state at tv-1080";
+    let padding_x = theme.get_panel_padding_x();
+    let line_gap = theme.get_panel_line_gap();
+    let scrubber_gap = theme.get_scrubber_gap();
+
+    let panel = only_visible(&tree, "::bottom-panel", at).rect;
+    let title = only_visible(&tree, "Heading::title-line", at).rect;
+    let scrubber = only_visible(&tree, "BottomPanel::scrubber", at).rect;
+    let hint_bar = only_visible(&tree, "BottomPanel::hint-bar", at);
+    assert!(
+        near(scrubber.y, bottom(title) + line_gap)
+            && near(hint_bar.rect.y, bottom(scrubber) + line_gap)
+            && near(
+                bottom(hint_bar.rect),
+                bottom(panel) - theme.get_panel_padding_y()
+            ),
+        "{at}: the title ends at {}, the scrubber is at {scrubber:?} and the hints at {:?}, not a \
+         line gap apart down to the padding of {panel:?}",
+        bottom(title),
+        hint_bar.rect
+    );
+
+    let position = only_visible(&tree, "Scrubber::position-time", at);
+    let remaining = only_visible(&tree, "Scrubber::remaining-time", at);
+    assert_eq!(
+        (text_of(position), text_of(remaining)),
+        ("0:30", "−23:30"),
+        "{at}"
+    );
+    let width = time_width(&tree);
+    assert!(
+        near(position.rect.width, width)
+            && near(remaining.rect.width, width)
+            && near(position.rect.x, panel.x + padding_x)
+            && near(right(remaining.rect), right(panel) - padding_x),
+        "{at}: the times are at {:?} and {:?}, not {width} px wide at either end of the padding \
+         of {panel:?}",
+        position.rect,
+        remaining.rect
+    );
+    let rail_area = only_visible(&tree, "Scrubber::rail-area", at).rect;
+    let rail = only_visible(&tree, "Scrubber::rail", at).rect;
+    let fill = only_visible(&tree, "Scrubber::rail-fill", at).rect;
+    let knob = only_visible(&tree, "Scrubber::knob", at).rect;
+    assert!(
+        near(rail_area.x, right(position.rect) + scrubber_gap)
+            && near(right(rail_area) + scrubber_gap, remaining.rect.x)
+            && near(rail.x, rail_area.x)
+            && near(rail.width, rail_area.width)
+            && near(rail.height, theme.get_rail_height())
+            && near(centre(rail).1, centre(knob).1),
+        "{at}: the rail {rail:?} does not span {rail_area:?} between the times, level with the \
+         knob {knob:?}"
+    );
+    let progress = (POSITION_SECONDS / EPISODE_SECONDS) as f32;
+    assert!(
+        near(
+            knob.x,
+            rail_area.x + progress * (rail_area.width - knob.width)
+        ) && near(knob.width, theme.get_knob_size())
+            && near(fill.x, rail.x)
+            && near(right(fill), centre(knob).0),
+        "{at}: the knob {knob:?} and the fill {fill:?} are not at {progress} of {rail_area:?}"
+    );
+
+    let hints = texts_within(&tree, hint_bar);
+    assert_eq!(
+        hints.iter().map(|node| text_of(node)).collect::<Vec<_>>(),
+        OSD_HINT_TEXTS,
+        "{at}"
+    );
+    assert!(
+        near(hints[0].rect.x, panel.x + padding_x),
+        "{at}: the hints start at {:?}, not at the padding of {panel:?}",
+        hints[0].rect
+    );
+    let mut shown = vec!["0:30", "−23:30"];
+    shown.extend(OSD_HINT_TEXTS);
+    let violations = check_layout(&tree, &shown, &[], FocusGrowth::NO_SHADOW);
+    assert!(violations.is_empty(), "{at}: {violations:#?}");
+}
+
+#[test]
+fn the_bottom_panels_hints_label_y_hide_while_the_info_panel_shows() {
+    let library = screens::test_library();
+    let (window, _) = draw(OsdState::PausedInfo, &library, profile("tv-1080").unwrap());
+    let tree = ElementTree::read(&window);
+    let at = "the paused-info state at tv-1080";
+
+    let hints = texts_within(&tree, only_visible(&tree, "BottomPanel::hint-bar", at));
+    let texts: Vec<_> = hints.iter().map(|node| text_of(node)).collect();
+    assert_eq!(
+        texts,
+        [
+            "A", "Resume", "◀ ▶", "10 s", "▲ ▼", "60 s", "Y", "Hide", "B", "Back"
+        ],
+        "{at}"
+    );
+}
+
+#[test]
+fn the_bottom_panels_hint_labels_are_text_on_overlay() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    assert_eq!(
+        tv_1080.scale(),
+        1.0,
+        "tv-1080 draws a logical pixel as one pixel"
+    );
+    let (window, _) = draw(OsdState::Paused, &library, tv_1080);
+    let tree = ElementTree::read(&window);
+    let image = harness::snapshot(&window);
+    let at = "the paused state at tv-1080";
+    let expected = window.global::<Theme>().get_text_on_overlay().to_argb_u8();
+
+    let hints = texts_within(&tree, only_visible(&tree, "BottomPanel::hint-bar", at));
+    for label in hints.into_iter().skip(1).step_by(2) {
+        let brightest = brightest_pixel(&image, label.rect);
+        let differs_by = |actual: u8, wanted: u8| actual.abs_diff(wanted);
+        assert!(
+            differs_by(brightest.r, expected.red) <= 2
+                && differs_by(brightest.g, expected.green) <= 2
+                && differs_by(brightest.b, expected.blue) <= 2,
+            "{at}: the label {:?} is drawn in {brightest:?} at its brightest, not {expected:?}",
+            text_of(label)
+        );
+    }
+}
+
+/// The brightest pixel of `image` inside `rect`, which is in the image's pixels.
+fn brightest_pixel(image: &reference::Image, rect: Rect) -> Rgba8Pixel {
+    let width = image.width() as usize;
+    let rows = rect.y.floor() as usize..(bottom(rect).ceil() as usize).min(image.height() as usize);
+    let columns = rect.x.floor() as usize..(right(rect).ceil() as usize).min(width);
+    rows.flat_map(|row| columns.clone().map(move |column| row * width + column))
+        .map(|index| image.as_slice()[index])
+        .max_by_key(|pixel| u32::from(pixel.r) + u32::from(pixel.g) + u32::from(pixel.b))
+        .expect("the rect holds a pixel")
+}
+
+#[test]
+fn the_scrubber_shows_the_position_alone_while_the_duration_is_unknown() {
+    let library = screens::test_library();
+    let (window, _) = draw(
+        OsdState::PausedNoDuration,
+        &library,
+        profile("tv-1080").unwrap(),
+    );
+    let tree = ElementTree::read(&window);
+    let at = "the paused-no-duration state at tv-1080";
+
+    let position = only_visible(&tree, "Scrubber::position-time", at);
+    assert_eq!(text_of(position), "0:30", "{at}");
+    for name in [
+        "Scrubber::rail-area",
+        "Scrubber::rail",
+        "Scrubber::rail-fill",
+        "Scrubber::knob",
+        "Scrubber::remaining-time",
+    ] {
+        assert!(visible_named(&tree, name).is_empty(), "{at}: {name}");
+    }
+}
+
+#[test]
+fn the_knob_stays_on_the_rail_at_the_start_and_the_end() {
+    let library = screens::test_library();
+    let (window, _) = draw(OsdState::Paused, &library, profile("tv-1080").unwrap());
+    for (progress, place) in [(0.0, "the start"), (1.0, "the end")] {
+        window.set_scrubber_progress(progress);
+        let tree = ElementTree::read(&window);
+        let at = format!("the paused state at tv-1080 with the knob at {place}");
+
+        let rail_area = only_visible(&tree, "Scrubber::rail-area", &at).rect;
+        let knob = only_visible(&tree, "Scrubber::knob", &at).rect;
+        let fill = only_visible(&tree, "Scrubber::rail-fill", &at).rect;
+        let end = if progress == 0.0 {
+            near(knob.x, rail_area.x)
+        } else {
+            near(right(knob), right(rail_area))
+        };
+        assert!(
+            end && contains(rail_area, knob) && near(right(fill), centre(knob).0),
+            "{at}: the knob {knob:?} and the fill {fill:?} are not at {place} of {rail_area:?}"
+        );
+        let violations = check_layout(&tree, &[], &[], FocusGrowth::NO_SHADOW);
+        assert!(violations.is_empty(), "{at}: {violations:#?}");
+    }
+}
+
+#[test]
+fn the_scrubber_times_keep_one_width_that_fits_every_time_up_to_9_59_59() {
+    let library = screens::test_library();
+    for profile_name in ["deck-lcd", "tv-1080"] {
+        let (window, _) = draw(OsdState::Paused, &library, profile(profile_name).unwrap());
+        let width = time_width(&ElementTree::read(&window));
+        for (position, remaining) in [
+            ("9:59:59", "−9:59:59"),
+            ("4:44:44", "−4:44:44"),
+            ("0:44:44", "−0:44:44"),
+            ("0:40:00", "−0:40:00"),
+        ] {
+            window.set_scrubber_position(position.into());
+            window.set_scrubber_remaining(remaining.into());
+            let tree = ElementTree::read(&window);
+            let at = format!("the paused state at {profile_name} at {position} and {remaining}");
+
+            for name in ["Scrubber::position-time", "Scrubber::remaining-time"] {
+                let time = only_visible(&tree, name, &at).rect;
+                assert!(
+                    near(time.width, width),
+                    "{at}: {name} is {time:?}, not {width} px wide"
+                );
+            }
+            let violations =
+                check_layout(&tree, &[position, remaining], &[], FocusGrowth::NO_SHADOW);
+            assert!(violations.is_empty(), "{at}: {violations:#?}");
+        }
     }
 }

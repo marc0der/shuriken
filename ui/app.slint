@@ -31,6 +31,12 @@ export component AppWindow inherits Window {
     in property <string> heading-title;
     in property <string> audio-chip;
     in property <string> subtitle-chip;
+    // The bottom panel's scrubber and hints; an empty remaining time hides the rail, the knob and
+    // that time.
+    in property <string> scrubber-position;
+    in property <float> scrubber-progress;
+    in property <string> scrubber-remaining;
+    in property <[HintData]> osd-hints;
     // The counts the core pages and scrolls by (specs/005-browse-screen.md, FR-6).
     out property <int> tiles-visible: Theme.tiles-per-row;
     out property <int> grid-columns: Theme.episode-columns;
@@ -129,6 +135,10 @@ export component AppWindow inherits Window {
         heading-title: root.heading-title;
         audio-chip: root.audio-chip;
         subtitle-chip: root.subtitle-chip;
+        scrubber-position: root.scrubber-position;
+        scrubber-progress: root.scrubber-progress;
+        scrubber-remaining: root.scrubber-remaining;
+        hints: root.osd-hints;
 
         tapped => {
             root.tap-bottom-panel();
