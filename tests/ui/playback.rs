@@ -1051,11 +1051,6 @@ fn the_bottom_panels_hints_label_y_hide_while_the_info_panel_shows() {
 fn the_bottom_panels_hint_labels_are_text_on_overlay() {
     let library = screens::test_library();
     let tv_1080 = profile("tv-1080").unwrap();
-    assert_eq!(
-        tv_1080.scale(),
-        1.0,
-        "tv-1080 draws a logical pixel as one pixel"
-    );
     let (window, _) = draw(OsdState::Paused, &library, tv_1080);
     let tree = ElementTree::read(&window);
     let image = harness::snapshot(&window);
@@ -1064,15 +1059,15 @@ fn the_bottom_panels_hint_labels_are_text_on_overlay() {
 
     let hints = texts_within(&tree, only_visible(&tree, "BottomPanel::hint-bar", at));
     for label in hints.into_iter().skip(1).step_by(2) {
-        assert_drawn_in(&image, label, text_on_overlay, at);
+        assert_drawn_in(&image, tv_1080.scale(), label, text_on_overlay, at);
     }
 }
 
-/// Panics unless the brightest pixel of `image` behind the text node `text` is `colour`, within
-/// 2 per channel; `at` names the render, which draws a logical pixel as one pixel.
-fn assert_drawn_in(image: &reference::Image, text: &Node, colour: Color, at: &str) {
+/// Panics unless the brightest pixel of `image`, drawn at `scale`, behind the text node `text` is
+/// `colour`, within 2 per channel; `at` names the render.
+fn assert_drawn_in(image: &reference::Image, scale: f32, text: &Node, colour: Color, at: &str) {
     let expected = colour.to_argb_u8();
-    let brightest = brightest_pixel(image, text.rect);
+    let brightest = brightest_pixel(image, scale, text.rect);
     let differs_by = |actual: u8, wanted: u8| actual.abs_diff(wanted);
     assert!(
         differs_by(brightest.r, expected.red) <= 2
@@ -1083,14 +1078,19 @@ fn assert_drawn_in(image: &reference::Image, text: &Node, colour: Color, at: &st
     );
 }
 
-/// The pixels of `image` inside `rect`, which is in the image's pixels, each with its column.
+/// The pixels of `image`, drawn at `scale`, inside `rect`, which is in logical pixels, each with
+/// its column in the image's pixels.
 fn pixels_within(
     image: &reference::Image,
+    scale: f32,
     rect: Rect,
 ) -> impl Iterator<Item = (usize, Rgba8Pixel)> {
     let width = image.width() as usize;
-    let rows = rect.y.floor() as usize..(bottom(rect).ceil() as usize).min(image.height() as usize);
-    let columns = rect.x.floor() as usize..(right(rect).ceil() as usize).min(width);
+    let height = image.height() as usize;
+    let rows =
+        (rect.y * scale).floor() as usize..((bottom(rect) * scale).ceil() as usize).min(height);
+    let columns =
+        (rect.x * scale).floor() as usize..((right(rect) * scale).ceil() as usize).min(width);
     let pixels = image.as_slice();
     rows.flat_map(move |row| {
         columns
@@ -1103,9 +1103,9 @@ fn brightness(pixel: Rgba8Pixel) -> u32 {
     u32::from(pixel.r) + u32::from(pixel.g) + u32::from(pixel.b)
 }
 
-/// The brightest pixel of `image` inside `rect`, which is in the image's pixels.
-fn brightest_pixel(image: &reference::Image, rect: Rect) -> Rgba8Pixel {
-    pixels_within(image, rect)
+/// The brightest pixel of `image`, drawn at `scale`, inside `rect`, which is in logical pixels.
+fn brightest_pixel(image: &reference::Image, scale: f32, rect: Rect) -> Rgba8Pixel {
+    pixels_within(image, scale, rect)
         .map(|(_, pixel)| pixel)
         .max_by_key(|&pixel| brightness(pixel))
         .expect("the rect holds a pixel")
@@ -1476,29 +1476,27 @@ fn the_info_hints_sit_on_pills_below_the_info_panel_aligned_to_its_right() {
     }
 }
 
-/// The pixel of `image` at `(x, y)`, in the image's pixels.
-fn pixel_at(image: &reference::Image, (x, y): (f32, f32)) -> Rgba8Pixel {
-    image.as_slice()[y as usize * image.width() as usize + x as usize]
+/// The pixel of `image`, drawn at `scale`, at `(x, y)`, in logical pixels.
+fn pixel_at(image: &reference::Image, scale: f32, (x, y): (f32, f32)) -> Rgba8Pixel {
+    let (column, row) = ((x * scale) as usize, (y * scale) as usize);
+    image.as_slice()[row * image.width() as usize + column]
 }
 
 #[test]
 fn the_info_hints_pills_are_overlay_and_their_labels_text_on_overlay() {
     let library = screens::test_library();
     let tv_1080 = profile("tv-1080").unwrap();
-    assert_eq!(
-        tv_1080.scale(),
-        1.0,
-        "tv-1080 draws a logical pixel as one pixel"
-    );
     let (window, _) = draw(OsdState::Info, &library, tv_1080);
     let tree = ElementTree::read(&window);
     let image = harness::snapshot(&window);
+    let scale = tv_1080.scale();
     let theme = window.global::<Theme>();
     let at = "the info state at tv-1080";
 
     let panel = only_visible(&tree, "::info-panel", at).rect;
     let overlay = pixel_at(
         &image,
+        scale,
         (panel.x + theme.get_panel_padding_x() / 2.0, centre(panel).1),
     );
     let background = theme.get_background().to_argb_u8();
@@ -1513,7 +1511,7 @@ fn the_info_hints_pills_are_overlay_and_their_labels_text_on_overlay() {
             right(rect) - theme.get_chip_padding_x() / 2.0,
             centre(rect).1,
         );
-        let fill = pixel_at(&image, padding);
+        let fill = pixel_at(&image, scale, padding);
         assert!(
             [
                 (fill.r, overlay.r),
@@ -1527,14 +1525,15 @@ fn the_info_hints_pills_are_overlay_and_their_labels_text_on_overlay() {
     }
     let labels = texts_within(&tree, only_visible(&tree, "::info-hints", at));
     for label in labels.into_iter().skip(1).step_by(2) {
-        assert_drawn_in(&image, label, theme.get_text_on_overlay(), at);
+        assert_drawn_in(&image, scale, label, theme.get_text_on_overlay(), at);
     }
 }
 
-/// The first and last columns of `image` inside `rect`, which is in the image's pixels, that hold
-/// a pixel of text drawn on an overlay: one brighter than half white.
-fn lit_columns(image: &reference::Image, rect: Rect) -> (usize, usize) {
-    let lit = pixels_within(image, rect)
+/// The first and last columns of `image`, drawn at `scale`, inside `rect`, which is in logical
+/// pixels, that hold a pixel of text drawn on an overlay: one brighter than half white. The
+/// columns are in the image's pixels.
+fn lit_columns(image: &reference::Image, scale: f32, rect: Rect) -> (usize, usize) {
+    let lit = pixels_within(image, scale, rect)
         .filter(|&(_, pixel)| brightness(pixel) > 3 * 128)
         .map(|(column, _)| column);
     lit.fold(None, |span, column| match span {
@@ -1548,23 +1547,20 @@ fn lit_columns(image: &reference::Image, rect: Rect) -> (usize, usize) {
 fn the_info_values_are_right_aligned() {
     let library = screens::test_library();
     let tv_1080 = profile("tv-1080").unwrap();
-    assert_eq!(
-        tv_1080.scale(),
-        1.0,
-        "tv-1080 draws a logical pixel as one pixel"
-    );
     let (window, _) = draw(OsdState::Info, &library, tv_1080);
     let tree = ElementTree::read(&window);
     let image = harness::snapshot(&window);
+    let scale = tv_1080.scale();
     let at = "the info state at tv-1080";
 
     for (_, value) in info_row_texts(&tree) {
         let natural = value.natural_size.expect("a value is a text");
-        let (first, last) = lit_columns(&image, value.rect);
-        let end = right(value.rect);
+        let (first, last) = lit_columns(&image, scale, value.rect);
+        let end = right(value.rect) * scale;
         assert!(
-            first as f32 >= end - natural.width - 2.0 && (last as f32) < end,
-            "{at}: {:?} is drawn from column {first} to {last}, not right-aligned in {:?}",
+            first as f32 >= end - natural.width * scale - 2.0 && (last as f32) < end,
+            "{at}: {:?} is drawn from pixel column {first} to {last}, not right-aligned in the \
+             logical {:?}",
             text_of(value),
             value.rect
         );
@@ -1575,19 +1571,15 @@ fn the_info_values_are_right_aligned() {
 fn the_info_labels_are_text_on_overlay_and_the_values_text() {
     let library = screens::test_library();
     let tv_1080 = profile("tv-1080").unwrap();
-    assert_eq!(
-        tv_1080.scale(),
-        1.0,
-        "tv-1080 draws a logical pixel as one pixel"
-    );
     let (window, _) = draw(OsdState::Info, &library, tv_1080);
     let tree = ElementTree::read(&window);
     let image = harness::snapshot(&window);
+    let scale = tv_1080.scale();
     let theme = window.global::<Theme>();
     let at = "the info state at tv-1080";
 
     for (label, value) in info_row_texts(&tree) {
-        assert_drawn_in(&image, label, theme.get_text_on_overlay(), at);
-        assert_drawn_in(&image, value, theme.get_text(), at);
+        assert_drawn_in(&image, scale, label, theme.get_text_on_overlay(), at);
+        assert_drawn_in(&image, scale, value, theme.get_text(), at);
     }
 }
