@@ -21,7 +21,7 @@ const PRELOADED_HOOK: u64 = 1;
 const PRELOADED_HOOK_NAME: &CStr = c"on_preloaded";
 
 /// The observed mpv properties; each one's index is its observation id.
-const PROPERTIES: [(&str, Format); 11] = [
+const PROPERTIES: [(&str, Format); 13] = [
     ("video-format", Format::String),
     ("video-params/w", Format::Int64),
     ("video-params/h", Format::Int64),
@@ -33,6 +33,8 @@ const PROPERTIES: [(&str, Format); 11] = [
     ("decoder-frame-drop-count", Format::Int64),
     ("mistimed-frame-count", Format::Int64),
     ("vo-delayed-frame-count", Format::Int64),
+    ("time-pos", Format::Double),
+    ("duration", Format::Double),
 ];
 
 /// Why mpv could not be created or could not take a command.
@@ -47,7 +49,7 @@ pub enum PlayerError {
 }
 
 /// What happened in mpv that the rest of the app must act on.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum PlayerEvent {
     /// The file played to its end.
     Ended,
@@ -59,6 +61,10 @@ pub enum PlayerEvent {
     Started,
     /// The tracks the loaded file plays, and the rule that chose them.
     Tracks(TracksPlaying),
+    /// The file's `time-pos` in seconds; `None` while mpv has none.
+    Position(Option<f64>),
+    /// The file's `duration` in seconds; `None` while mpv does not know it.
+    Duration(Option<f64>),
 }
 
 /// The process's single mpv instance (`rules/platform.md`, RULE-007).
@@ -518,6 +524,8 @@ fn apply_property(
         "decoder-frame-drop-count" => stats.dropped_decoder = integer(data),
         "mistimed-frame-count" => stats.mistimed = integer(data),
         "vo-delayed-frame-count" => stats.delayed = integer(data),
+        "time-pos" => return Some(PlayerEvent::Position(float(data))),
+        "duration" => return Some(PlayerEvent::Duration(float(data))),
         _ => {}
     }
     None
@@ -842,10 +850,38 @@ mod tests {
     }
 
     #[test]
+    fn time_pos_gives_the_position() {
+        let (stats, event) = applied("time-pos", PropertyData::Double(532.4));
+        assert_eq!(event, Some(PlayerEvent::Position(Some(532.4))));
+        assert_eq!(stats, PlaybackStats::default());
+    }
+
+    #[test]
+    fn unavailable_time_pos_gives_no_position() {
+        let (_, event) = applied("time-pos", PropertyData::None);
+        assert_eq!(event, Some(PlayerEvent::Position(None)));
+    }
+
+    #[test]
+    fn duration_gives_the_duration() {
+        let (stats, event) = applied("duration", PropertyData::Double(1410.0));
+        assert_eq!(event, Some(PlayerEvent::Duration(Some(1410.0))));
+        assert_eq!(stats, PlaybackStats::default());
+    }
+
+    #[test]
+    fn unavailable_duration_gives_no_duration() {
+        let (_, event) = applied("duration", PropertyData::None);
+        assert_eq!(event, Some(PlayerEvent::Duration(None)));
+    }
+
+    const PROPERTIES_GIVING_EVENTS: [&str; 3] = ["eof-reached", "time-pos", "duration"];
+
+    #[test]
     fn every_observed_stat_property_changes_the_stats() {
         for (name, format) in PROPERTIES
             .into_iter()
-            .filter(|(name, _)| *name != "eof-reached")
+            .filter(|(name, _)| !PROPERTIES_GIVING_EVENTS.contains(name))
         {
             let data = match format {
                 Format::String => PropertyData::Str("x"),
@@ -875,7 +911,7 @@ mod tests {
     }
 
     #[test]
-    fn observed_properties_are_the_stats_and_eof_reached() {
+    fn observed_properties_are_the_stats_eof_reached_position_and_duration() {
         let names: Vec<&str> = PROPERTIES.iter().map(|(name, _)| *name).collect();
         assert_eq!(
             names,
@@ -891,6 +927,8 @@ mod tests {
                 "decoder-frame-drop-count",
                 "mistimed-frame-count",
                 "vo-delayed-frame-count",
+                "time-pos",
+                "duration",
             ]
         );
     }
