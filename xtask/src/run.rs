@@ -11,7 +11,6 @@ use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, BufReader};
-use std::iter;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -27,6 +26,7 @@ use xtask::profiles::{self, PROFILES, Profile, UnknownProfile};
 use xtask::steps::{self, Step, StepsError};
 
 use crate::steel_thread;
+use crate::tool::{self, ToolError};
 
 const EVIDENCE_FOLDER: &str = "ui-evidence";
 const SHURIKEN: &str = "shuriken";
@@ -168,14 +168,8 @@ pub enum RunError {
     NotQuit { timeout: Duration },
     #[error("the run was interrupted")]
     Interrupted,
-    #[error("cannot start `{command}`: {source}")]
-    ToolNotStarted { command: String, source: io::Error },
-    #[error("`{command}` failed ({status}): {stderr}")]
-    ToolFailed {
-        command: String,
-        status: ExitStatus,
-        stderr: String,
-    },
+    #[error(transparent)]
+    Tool(#[from] ToolError),
     #[error("the window {focused} holds the keyboard focus, not Shuriken's window {shuriken}")]
     NotFocused { focused: String, shuriken: String },
     #[error("cannot read gamescope's log {}: {source}", log.display())]
@@ -721,7 +715,7 @@ impl Session<'_> {
             .args(arguments)
             .env("DISPLAY", &self.displays.x11)
             .env_remove("WAYLAND_DISPLAY");
-        run_tool(command)
+        Ok(tool::run(command)?)
     }
 
     /// Asks the run's Gamescope to save its screen to `screenshot`, which it does after returning.
@@ -734,38 +728,14 @@ impl Session<'_> {
             .env("GAMESCOPE_WAYLAND_DISPLAY", &self.displays.wayland)
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("DISPLAY");
-        run_tool(command).map(drop)
+        tool::run(command)?;
+        Ok(())
     }
 }
 
 /// A step's screenshot name without `.png`: its number from 1, two digits wide, and its name.
 pub fn step_name(number: usize, step: &str) -> String {
     format!("{number:02}-{step}")
-}
-
-/// Runs `command` without input and returns its output, failing when it exits non-zero.
-fn run_tool(mut command: Command) -> Result<String, RunError> {
-    let command_text = iter::once(command.get_program())
-        .chain(command.get_args())
-        .map(|word| word.to_string_lossy())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let output =
-        command
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|source| RunError::ToolNotStarted {
-                command: command_text.clone(),
-                source,
-            })?;
-    if !output.status.success() {
-        return Err(RunError::ToolFailed {
-            command: command_text,
-            status: output.status,
-            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-        });
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// The [`DefaultHasher`] hash of the pixels of the PNG at `screenshot`.
@@ -1114,13 +1084,14 @@ fn recreate_folder(folder: &Path) -> Result<(), RunError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
+    use std::iter;
     use std::os::unix::fs::PermissionsExt;
     use std::sync::Mutex;
     use std::sync::atomic::AtomicUsize;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use crate::steel_thread::tests::size_text;
+    use crate::tool::tests::{shell, write_script};
 
     fn names(names: &[&str]) -> Vec<String> {
         names.iter().map(|name| (*name).to_owned()).collect()
@@ -1605,12 +1576,6 @@ mod tests {
         profiles::profile("legion-go-2").unwrap()
     }
 
-    fn shell(script: &str) -> Command {
-        let mut command = Command::new("sh");
-        command.args(["-c", script]);
-        command
-    }
-
     fn environment(command: &Command) -> Vec<(String, Option<String>)> {
         command
             .get_envs()
@@ -1691,25 +1656,6 @@ mod tests {
             library.to_str().unwrap(),
         ];
         assert!(command.get_args().eq(expected), "{command:?}");
-    }
-
-    /// Writes an executable `sh` script named `name` into `folder`. A child `sh` writes it: a write
-    /// handle held here leaks into other tests' forks and fails its run with `ExecutableFileBusy`.
-    fn write_script(folder: &Path, name: &str, body: &str) -> PathBuf {
-        let script = folder.join(name);
-        let mut writer = Command::new("sh")
-            .args(["-c", r#"cat > "$1" && chmod 755 "$1""#, "write_script"])
-            .arg(&script)
-            .stdin(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut stdin = writer.stdin.take().unwrap();
-        stdin
-            .write_all(format!("#!/bin/sh\n{body}\n").as_bytes())
-            .unwrap();
-        drop(stdin);
-        assert!(writer.wait().unwrap().success(), "{}", script.display());
-        script
     }
 
     /// `PATH` with `tools` first, so stand-ins hide the real tools.
@@ -2347,38 +2293,6 @@ mod tests {
         assert_eq!(screenshot_outcome(log, screenshot), None);
     }
 
-    #[test]
-    fn a_tool_gives_what_it_prints() {
-        assert_eq!(run_tool(shell("echo 6291460")).unwrap(), "6291460\n");
-    }
-
-    #[test]
-    fn a_failing_tool_is_named_with_its_error_output() {
-        let error = run_tool(shell("echo no window >&2; exit 1")).unwrap_err();
-
-        let RunError::ToolFailed {
-            command,
-            status,
-            stderr,
-        } = &error
-        else {
-            panic!("expected a failed tool, got {error:?}");
-        };
-        assert_eq!(command, "sh -c echo no window >&2; exit 1");
-        assert_eq!(status.code(), Some(1));
-        assert_eq!(stderr, "no window");
-    }
-
-    #[test]
-    fn a_tool_that_cannot_start_is_named() {
-        let error = run_tool(Command::new("/nonexistent/xdotool")).unwrap_err();
-
-        assert!(
-            matches!(&error, RunError::ToolNotStarted { command, .. } if command == "/nonexistent/xdotool"),
-            "{error:?}"
-        );
-    }
-
     fn tv_720() -> &'static Profile {
         profiles::profile("tv-720").unwrap()
     }
@@ -2963,7 +2877,7 @@ mod tests {
         };
         assert_eq!(step, "01-move-down");
         assert!(
-            matches!(&**source, RunError::ToolFailed { command, .. } if command.ends_with("key Down")),
+            matches!(&**source, RunError::Tool(ToolError::Failed { command, .. }) if command.ends_with("key Down")),
             "{source:?}"
         );
     }
