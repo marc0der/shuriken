@@ -3,10 +3,9 @@
 //! size and scale, two profiles at a time, driven through the repository steps with a screenshot
 //! after each, then quit, or stopped when the run is interrupted
 //! (`specs/003-ui-test-harness.md`, FR-10, FR-12, FR-13, FR-16 and FR-17, and FR-15 as
-//! `specs/005-browse-screen.md` overrides it, with its NFR-3). Each run's test library holds the
-//! playable clip, encoded once per command (`specs/006-playback-overlays.md`, its override of
-//! 003 FR-3), and a profile whose first video frame is black runs again, at most twice (its
-//! UT-9).
+//! `specs/005-browse-screen.md` overrides it). Each run's test library holds the playable clip,
+//! encoded once per command (`specs/006-playback-overlays.md`, its override of 003 FR-3, with its
+//! NFR-3), and a profile whose first video frame is black runs again, at most twice (its UT-9).
 
 use std::any::Any;
 use std::env;
@@ -95,8 +94,8 @@ const SCREENSHOT_SAVED: &str = "Screenshot saved to ";
 const SCREENSHOT_NOT_SAVED: &str = "Failed to save screenshot to ";
 /// The XDG base directory specification requires a runtime folder only its owner can use.
 const PRIVATE_FOLDER_MODE: u32 = 0o700;
-/// Profiles run side by side, so that all of them fit in NFR-3's 3 minutes
-/// (`specs/005-browse-screen.md`).
+/// Profiles run side by side, so that all of them fit in NFR-3's 5 minutes
+/// (`specs/006-playback-overlays.md`).
 const PROFILES_AT_ONCE: usize = 2;
 const NO_PANIC_MESSAGE: &str = "no message";
 
