@@ -219,6 +219,18 @@ impl Shell {
             }
             PlayerEvent::Tracks(playing) => {
                 self.report.line("tracks", &diag::tracks_fields(&playing));
+                self.app.set_tracks(playing);
+                self.sync_while_osd_visible();
+                return;
+            }
+            PlayerEvent::Position(position) => {
+                self.app.set_position(position);
+                self.sync_while_osd_visible();
+                return;
+            }
+            PlayerEvent::Duration(duration) => {
+                self.app.set_duration(duration);
+                self.sync_while_osd_visible();
                 return;
             }
         };
@@ -320,6 +332,13 @@ impl Shell {
         }
     }
 
+    /// Syncs only while the paused OSD shows, as `time-pos` changes every frame while playing.
+    fn sync_while_osd_visible(&mut self) {
+        if self.app.osd_visible() {
+            self.sync();
+        }
+    }
+
     fn sync(&mut self) {
         self.video.playing.set(self.is_playing());
         if let Some(window) = self.window.upgrade() {
@@ -355,7 +374,7 @@ impl Shell {
             self.player.stats(),
             diag::cpu_percent(),
             &self.last_input,
-            self.player.tracks(),
+            self.app.tracks(),
         )
     }
 }
