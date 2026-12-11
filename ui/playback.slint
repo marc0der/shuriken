@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { PlayIcon } from "icons.slint";
+import { HintBar, HintData } from "hints.slint";
 
 // The paused OSD's Back button: a left chevron and "Back" on an overlay pill
 // (specs/006-playback-overlays.md, FR-2).
@@ -131,15 +132,99 @@ component TrackChip inherits Rectangle {
     }
 }
 
+// A time of the scrubber, in caption strong (specs/006-playback-overlays.md, FR-7).
+component ScrubberTime inherits Text {
+    color: Theme.text;
+    font-size: Theme.caption-size;
+    font-weight: Theme.caption-strong-weight;
+    vertical-alignment: center;
+}
+
+// The scrubber (specs/006-playback-overlays.md, FR-7): the position, a rail filled up to it with
+// the knob at it, and the remaining time. Without a remaining time the duration is unknown, and
+// the position shows alone.
+component Scrubber inherits Rectangle {
+    in property <string> position;
+    // How far the rail is filled, from 0 to 1.
+    in property <float> progress;
+    in property <string> remaining;
+
+    property <bool> duration-known: root.remaining != "";
+
+    height: line.preferred-height;
+
+    // Never drawn; both times take its width (rules/design.md, RULE-103). Inter's widest figure
+    // is 4, so every time up to −9:59:59 fits.
+    widest-time := ScrubberTime {
+        visible: false;
+        text: "−4:44:44";
+    }
+
+    line := HorizontalLayout {
+        spacing: Theme.scrubber-gap;
+
+        position-time := ScrubberTime {
+            width: widest-time.preferred-width;
+            text: root.position;
+        }
+
+        rail-area := Rectangle {
+            horizontal-stretch: 1;
+            min-height: Theme.knob-size;
+            visible: root.duration-known;
+
+            rail := Rectangle {
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                height: Theme.rail-height;
+                background: Theme.track;
+                border-radius: self.height / 2;
+            }
+
+            rail-fill := Rectangle {
+                x: 0px;
+                y: rail.y;
+                width: knob.x + knob.width / 2;
+                height: rail.height;
+                background: Theme.text;
+                border-radius: rail.border-radius;
+            }
+
+            // Kept between the rail's ends, so it never leaves the scrubber.
+            knob := Rectangle {
+                x: root.progress * (parent.width - self.width);
+                y: (parent.height - self.height) / 2;
+                width: Theme.knob-size;
+                height: Theme.knob-size;
+                background: Theme.text;
+                border-radius: self.width / 2;
+            }
+        }
+
+        remaining-time := ScrubberTime {
+            width: widest-time.preferred-width;
+            visible: root.duration-known;
+            text: root.remaining;
+            horizontal-alignment: right;
+        }
+    }
+}
+
 // The paused OSD's bottom panel (specs/006-playback-overlays.md, FR-4): the heading on the left
-// and the track chips on the right. Its touch area takes every tap on it, so none reaches the
-// video.
+// and the track chips on the right, then the scrubber, then the hints. Its touch area takes every
+// tap on it, so none reaches the video.
 export component BottomPanel inherits Rectangle {
     in property <string> heading-series;
     in property <string> heading-title;
     // Empty when the chip does not show.
     in property <string> audio-chip;
     in property <string> subtitle-chip;
+    in property <string> scrubber-position;
+    in property <float> scrubber-progress;
+    // Empty while the duration is unknown.
+    in property <string> scrubber-remaining;
+    in property <[HintData]> hints;
 
     callback tapped();
 
@@ -164,6 +249,7 @@ export component BottomPanel inherits Rectangle {
         padding-right: Theme.panel-padding-x;
         padding-top: Theme.panel-padding-y;
         padding-bottom: Theme.panel-padding-y;
+        spacing: Theme.panel-line-gap;
 
         HorizontalLayout {
             spacing: root.has-chips ? Theme.heading-chips-gap : 0px;
@@ -193,6 +279,18 @@ export component BottomPanel inherits Rectangle {
                     }
                 }
             }
+        }
+
+        scrubber := Scrubber {
+            position: root.scrubber-position;
+            progress: root.scrubber-progress;
+            remaining: root.scrubber-remaining;
+        }
+
+        hint-bar := HintBar {
+            alignment: start;
+            hints: root.hints;
+            label-color: Theme.text-on-overlay;
         }
     }
 }
