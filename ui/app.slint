@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { BrowseScreen, CardData, PillData, TileData } from "browse.slint";
 import { HintData } from "hints.slint";
-import { BackButton, PausedGlyph } from "playback.slint";
+import { BackButton, BottomPanel, PausedGlyph } from "playback.slint";
 
 export { Theme, TileData, PillData, CardData, HintData }
 
@@ -26,6 +26,11 @@ export component AppWindow inherits Window {
     in property <string> info-text;
     // Whether the paused OSD shows: the Back button, the paused glyph and the bottom panel.
     in property <bool> osd-visible;
+    // The bottom panel's heading and track chips; an empty string leaves its line or chip out.
+    in property <string> heading-series;
+    in property <string> heading-title;
+    in property <string> audio-chip;
+    in property <string> subtitle-chip;
     // The counts the core pages and scrolls by (specs/005-browse-screen.md, FR-6).
     out property <int> tiles-visible: Theme.tiles-per-row;
     out property <int> grid-columns: Theme.episode-columns;
@@ -36,6 +41,7 @@ export component AppWindow inherits Window {
     callback tap-video();
     callback back-clicked();
     callback tap-paused-glyph();
+    callback tap-bottom-panel();
     callback tiles-press <=> browse.tiles-press;
     callback tiles-move <=> browse.tiles-move;
     callback tiles-release <=> browse.tiles-release;
@@ -109,6 +115,23 @@ export component AppWindow inherits Window {
 
         clicked => {
             root.tap-video();
+        }
+    }
+
+    // Present while hidden, so its size is known before it shows. Declared after the video's touch
+    // area, so a tap on it never reaches the video, and before the info panel, which draws above it.
+    bottom-panel := BottomPanel {
+        visible: root.osd-visible;
+        x: Theme.overlay-inset;
+        y: root.height - Theme.overlay-inset - self.height;
+        width: root.width - 2 * Theme.overlay-inset;
+        heading-series: root.heading-series;
+        heading-title: root.heading-title;
+        audio-chip: root.audio-chip;
+        subtitle-chip: root.subtitle-chip;
+
+        tapped => {
+            root.tap-bottom-panel();
         }
     }
 

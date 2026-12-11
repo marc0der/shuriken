@@ -16,7 +16,7 @@ use slint::{ComponentHandle, LogicalPosition};
 use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
-use crate::layout::{Check, FocusGrowth, TOLERANCE, check_layout};
+use crate::layout::{Check, FocusGrowth, TOLERANCE, check_layout, contains};
 use crate::reference;
 use crate::screens::{self, TestLibrary, press, select_series};
 use crate::tree::{ElementTree, Node, Rect};
@@ -308,6 +308,9 @@ fn osd_states_draw_at_every_profile() {
 /// The tap areas of the paused OSD's Back button and paused glyph.
 const OSD_TOUCH_AREAS: [&str; 2] = ["BackButton::touch", "PausedGlyph::touch"];
 
+/// The tap area that covers the bottom panel.
+const BOTTOM_PANEL_TOUCH_AREA: &str = "BottomPanel::touch";
+
 /// The visible nodes of `tree` whose name ends with `suffix`.
 fn visible_named<'a>(tree: &'a ElementTree, suffix: &'a str) -> Vec<&'a Node> {
     tree.named(suffix).filter(|node| node.visible).collect()
@@ -322,6 +325,14 @@ fn only_visible<'a>(tree: &'a ElementTree, suffix: &'a str, at: &str) -> &'a Nod
 
 fn centre(rect: Rect) -> (f32, f32) {
     (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
+}
+
+fn right(rect: Rect) -> f32 {
+    rect.x + rect.width
+}
+
+fn bottom(rect: Rect) -> f32 {
+    rect.y + rect.height
 }
 
 fn near(length: f32, other: f32) -> bool {
@@ -393,14 +404,14 @@ fn the_back_button_sits_at_the_overlay_inset_and_the_glyph_at_the_centre() {
 }
 
 #[test]
-fn the_back_button_and_paused_glyph_show_only_with_the_paused_osd() {
+fn the_back_button_paused_glyph_and_bottom_panel_show_only_with_the_paused_osd() {
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();
     for state in OsdState::ALL {
         let (window, app) = draw(state, &library, tv_1080);
         let tree = ElementTree::read(&window);
 
-        for name in OSD_TOUCH_AREAS {
+        for name in OSD_TOUCH_AREAS.into_iter().chain([BOTTOM_PANEL_TOUCH_AREA]) {
             assert_eq!(
                 visible_named(&tree, name).len(),
                 usize::from(app.osd_visible()),
@@ -417,6 +428,7 @@ struct Taps {
     video: u32,
     paused_glyph: u32,
     back: u32,
+    bottom_panel: u32,
 }
 
 /// Taps `window` at `position`, in logical pixels, and counts the callbacks the tap runs.
@@ -433,6 +445,7 @@ fn taps_at(window: &AppWindow, position: LogicalPosition) -> Taps {
     window.on_tap_video(counted(|taps| taps.video += 1));
     window.on_tap_paused_glyph(counted(|taps| taps.paused_glyph += 1));
     window.on_back_clicked(counted(|taps| taps.back += 1));
+    window.on_tap_bottom_panel(counted(|taps| taps.bottom_panel += 1));
     let button = PointerEventButton::Left;
     for event in [
         WindowEvent::PointerPressed { position, button },
@@ -480,6 +493,245 @@ fn a_tap_on_the_paused_glyph_or_the_back_button_never_reaches_the_video() {
                 ..Taps::default()
             },
             "{at}: the video beside the Back button"
+        );
+    }
+}
+
+/// The one visible text node of `tree` that draws `text`; `at` names the render.
+fn drawing<'a>(tree: &'a ElementTree, text: &str, at: &str) -> &'a Node {
+    let nodes: Vec<_> = tree
+        .nodes
+        .iter()
+        .filter(|node| node.visible && node.text.as_deref() == Some(text))
+        .collect();
+    assert_eq!(nodes.len(), 1, "{at} draws {text:?} once: {nodes:#?}");
+    nodes[0]
+}
+
+#[test]
+fn the_bottom_panel_shows_the_heading_and_both_chips() {
+    let library = screens::test_library();
+    let (window, _) = draw(OsdState::Paused, &library, profile("tv-1080").unwrap());
+    let tree = ElementTree::read(&window);
+    let theme = window.global::<Theme>();
+    let at = "the paused state at tv-1080";
+    let screen = tree.nodes.first().expect("the tree has a root").rect;
+    let inset = theme.get_overlay_inset();
+    let padding_x = theme.get_panel_padding_x();
+
+    let panel = only_visible(&tree, "::bottom-panel", at).rect;
+    assert!(
+        near(panel.x, inset)
+            && near(right(panel), screen.width - inset)
+            && near(bottom(panel), screen.height - inset),
+        "{at}: the bottom panel is at {panel:?}, not {inset} px in from the sides and bottom of \
+         {screen:?}"
+    );
+    let series = only_visible(&tree, "Heading::series-line", at);
+    let title = only_visible(&tree, "Heading::title-line", at);
+    assert_eq!(
+        (series.text.as_deref(), title.text.as_deref()),
+        (Some(FRIEREN), Some(FRIEREN_FIRST_EPISODE)),
+        "{at}"
+    );
+    assert!(
+        near(series.rect.x, panel.x + padding_x)
+            && near(title.rect.x, panel.x + padding_x)
+            && bottom(series.rect) <= title.rect.y + TOLERANCE,
+        "{at}: the series line {series:?} is not over the title {title:?} at the panel's padding"
+    );
+
+    let audio = only_visible(&tree, "::audio-track", at).rect;
+    let subtitles = only_visible(&tree, "::subtitle-track", at).rect;
+    for (chip, text) in [(audio, "Japanese"), (subtitles, "English · Full Subtitles")] {
+        let label = drawing(&tree, text, at).rect;
+        assert!(
+            contains(chip, label)
+                && near(chip.height, theme.get_chip_height())
+                && near(bottom(chip), bottom(title.rect)),
+            "{at}: the chip {chip:?} does not hold {text:?} at {label:?}, {} px tall, level \
+             with the title's bottom {}",
+            theme.get_chip_height(),
+            bottom(title.rect)
+        );
+    }
+    assert!(
+        near(right(title.rect) + theme.get_heading_chips_gap(), audio.x)
+            && near(right(audio) + theme.get_chip_gap(), subtitles.x)
+            && near(right(subtitles), right(panel) - padding_x),
+        "{at}: the heading ends at {}, the chips are at {audio:?} and {subtitles:?}, not right of \
+         it and ending at the panel's padding",
+        right(title.rect)
+    );
+    let shown = [
+        FRIEREN,
+        FRIEREN_FIRST_EPISODE,
+        "Japanese",
+        "English · Full Subtitles",
+    ];
+    let violations = check_layout(&tree, &shown, &[], FocusGrowth::NO_SHADOW);
+    assert!(violations.is_empty(), "{at}: {violations:#?}");
+}
+
+#[test]
+fn the_bottom_panel_elides_the_heading_and_caps_each_chip_at_a_third_of_its_width() {
+    let library = screens::test_library();
+    for profile_name in ["deck-lcd", "tv-1080"] {
+        let (window, _) = draw(
+            OsdState::PausedLong,
+            &library,
+            profile(profile_name).unwrap(),
+        );
+        let tree = ElementTree::read(&window);
+        let theme = window.global::<Theme>();
+        let at = format!("the paused-long state at {profile_name}");
+
+        let panel = only_visible(&tree, "::bottom-panel", &at).rect;
+        let third = (panel.width - 2.0 * theme.get_panel_padding_x()) / 3.0;
+        let heading_end = [
+            only_visible(&tree, "Heading::series-line", &at),
+            only_visible(&tree, "Heading::title-line", &at),
+        ]
+        .map(|line| {
+            let natural = line.natural_size.expect("a heading line is a text");
+            assert!(
+                natural.width > line.rect.width,
+                "{at}: {line:?} is not elided"
+            );
+            right(line.rect)
+        });
+        let audio = only_visible(&tree, "::audio-track", &at).rect;
+        for name in ["::audio-track", "::subtitle-track"] {
+            let chip = only_visible(&tree, name, &at);
+            assert!(
+                near(chip.rect.width, third),
+                "{at}: {name} is {} px wide, not a third of the panel's inner width, {third} px",
+                chip.rect.width
+            );
+            let label = chip
+                .children
+                .iter()
+                .map(|&child| &tree.nodes[child])
+                .find(|child| child.text.is_some())
+                .expect("a chip holds a text");
+            let natural = label.natural_size.expect("a chip's label is a text");
+            assert!(
+                natural.width > label.rect.width,
+                "{at}: {label:?} is not elided"
+            );
+        }
+        assert!(
+            heading_end
+                .iter()
+                .all(|&end| near(end + theme.get_heading_chips_gap(), audio.x)),
+            "{at}: the heading ends at {heading_end:?}, not where the chips leave room, before \
+             {audio:?}"
+        );
+        let violations = check_layout(&tree, &[], &[], FocusGrowth::NO_SHADOW);
+        assert!(violations.is_empty(), "{at}: {violations:#?}");
+    }
+}
+
+#[test]
+fn the_bottom_panel_leaves_out_an_empty_series_line() {
+    let library = screens::test_library();
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let window = screens::browse(&mut app, profile("tv-1080").unwrap(), |app| {
+        let movie = library.folder.join("Movie.mkv");
+        app.finish_scan(vec![Video::new(&library.folder, movie, 1_400_000_000)]);
+        press(app, &[Action::Down, Action::Confirm, Action::Confirm]);
+    });
+    assert_eq!(
+        app.heading(),
+        Heading {
+            series: None,
+            title: Some("Movie".to_owned()),
+        }
+    );
+    let tree = ElementTree::read(&window);
+    let at = "a paused movie at tv-1080";
+
+    assert!(
+        visible_named(&tree, "Heading::series-line").is_empty(),
+        "{at}: {tree:#?}"
+    );
+    let panel = only_visible(&tree, "::bottom-panel", at).rect;
+    let title = only_visible(&tree, "Heading::title-line", at);
+    assert_eq!(title.text.as_deref(), Some("Movie"), "{at}");
+    let padding_y = window.global::<Theme>().get_panel_padding_y();
+    assert!(
+        near(title.rect.y, panel.y + padding_y),
+        "{at}: the title {title:?} is not at the top of {panel:?}"
+    );
+}
+
+#[test]
+fn the_bottom_panel_shows_no_chips_before_the_tracks_are_known() {
+    let library = screens::test_library();
+    let (window, _) = draw(
+        OsdState::PausedNoDuration,
+        &library,
+        profile("tv-1080").unwrap(),
+    );
+    let tree = ElementTree::read(&window);
+    let at = "the paused-no-duration state at tv-1080";
+
+    for name in ["::audio-track", "::subtitle-track"] {
+        assert!(visible_named(&tree, name).is_empty(), "{at}: {name}");
+    }
+    let panel = only_visible(&tree, "::bottom-panel", at).rect;
+    let title = only_visible(&tree, "Heading::title-line", at).rect;
+    let padding_x = window.global::<Theme>().get_panel_padding_x();
+    assert!(
+        near(right(title), right(panel) - padding_x),
+        "{at}: the title {title:?} does not take the panel's whole inner width, {panel:?}"
+    );
+}
+
+#[test]
+fn a_tap_on_the_bottom_panel_never_reaches_the_video() {
+    let library = screens::test_library();
+    for profile_name in ["deck-lcd", "tv-1080"] {
+        let (window, _) = draw(OsdState::Paused, &library, profile(profile_name).unwrap());
+        let tree = ElementTree::read(&window);
+        let at = format!("the paused state at {profile_name}");
+
+        for name in ["::bottom-panel", "::audio-track", "Heading::title-line"] {
+            let (x, y) = centre(only_visible(&tree, name, &at).rect);
+            assert_eq!(
+                taps_at(&window, LogicalPosition::new(x, y)),
+                Taps {
+                    bottom_panel: 1,
+                    ..Taps::default()
+                },
+                "{at}: {name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_tap_where_the_hidden_bottom_panel_lies_reaches_the_video() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    for state in [OsdState::Info, OsdState::PausedIdle] {
+        let (window, _) = draw(state, &library, tv_1080);
+        let tree = ElementTree::read(&window);
+        let panel = tree
+            .named("::bottom-panel")
+            .next()
+            .expect("the bottom panel is present while hidden");
+        assert!(!panel.visible, "{panel:?}");
+        let (x, y) = centre(panel.rect);
+
+        assert_eq!(
+            taps_at(&window, LogicalPosition::new(x, y)),
+            Taps {
+                video: 1,
+                ..Taps::default()
+            },
+            "the {} state at tv-1080",
+            state.name()
         );
     }
 }
