@@ -194,7 +194,7 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_first_row(slint_index(app.first_row()));
     window.set_playing(app.screen() == Screen::Playing);
     window.set_info_visible(app.info_visible());
-    window.set_back_visible(app.back_visible());
+    window.set_osd_visible(app.osd_visible());
 }
 
 #[cfg(test)]

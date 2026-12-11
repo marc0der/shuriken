@@ -1,0 +1,84 @@
+import { Theme } from "theme.slint";
+import { PlayIcon } from "icons.slint";
+
+// The paused OSD's Back button: a left chevron and "Back" on an overlay pill
+// (specs/006-playback-overlays.md, FR-2).
+export component BackButton inherits Rectangle {
+    callback tapped();
+
+    width: content.preferred-width;
+    height: Theme.back-height;
+    background: Theme.overlay;
+    border-radius: self.height / 2;
+
+    content := HorizontalLayout {
+        padding-left: Theme.back-padding-x;
+        padding-right: Theme.back-padding-x;
+        spacing: Theme.icon-gap;
+
+        VerticalLayout {
+            alignment: center;
+
+            Path {
+                width: Theme.chevron-size / 2;
+                height: Theme.chevron-size;
+                viewbox-width: 7;
+                viewbox-height: 14;
+                stroke: Theme.text;
+                stroke-width: Theme.icon-stroke;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+                commands: "M 7 0 L 0 7 L 7 14";
+            }
+        }
+
+        Text {
+            text: "Back";
+            color: Theme.text;
+            font-size: Theme.body-size;
+            font-weight: Theme.body-weight;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        width: max(Theme.touch-target, parent.width);
+        height: max(Theme.touch-target, parent.height);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+
+        clicked => {
+            root.tapped();
+        }
+    }
+}
+
+// The paused glyph: a play icon on an overlay circle, which resumes when tapped
+// (specs/006-playback-overlays.md, FR-3).
+export component PausedGlyph inherits Rectangle {
+    callback tapped();
+
+    width: Theme.paused-glyph-size;
+    height: Theme.paused-glyph-size;
+    background: Theme.overlay;
+    border-radius: self.width / 2;
+
+    PlayIcon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: Theme.paused-icon-size;
+        height: Theme.paused-icon-size;
+        fill: Theme.text;
+    }
+
+    touch := TouchArea {
+        width: max(Theme.touch-target, parent.width);
+        height: max(Theme.touch-target, parent.height);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+
+        clicked => {
+            root.tapped();
+        }
+    }
+}

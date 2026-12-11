@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { BrowseScreen, CardData, PillData, TileData } from "browse.slint";
 import { HintData } from "hints.slint";
+import { BackButton, PausedGlyph } from "playback.slint";
 
 export { Theme, TileData, PillData, CardData, HintData }
 
@@ -23,8 +24,8 @@ export component AppWindow inherits Window {
     in property <bool> playing;
     in property <bool> info-visible;
     in property <string> info-text;
-    in property <bool> back-visible;
-    property <length> row-height: max(48px, root.height / 10);
+    // Whether the paused OSD shows: the Back button, the paused glyph and the bottom panel.
+    in property <bool> osd-visible;
     // The counts the core pages and scrolls by (specs/005-browse-screen.md, FR-6).
     out property <int> tiles-visible: Theme.tiles-per-row;
     out property <int> grid-columns: Theme.episode-columns;
@@ -34,6 +35,7 @@ export component AppWindow inherits Window {
     callback layout-changed(int, int, int);
     callback tap-video();
     callback back-clicked();
+    callback tap-paused-glyph();
     callback tiles-press <=> browse.tiles-press;
     callback tiles-move <=> browse.tiles-move;
     callback tiles-release <=> browse.tiles-release;
@@ -64,7 +66,6 @@ export component AppWindow inherits Window {
         root.layout-changed(root.tiles-visible, root.grid-columns, root.grid-rows);
     }
 
-    property <length> primary-font-size: max(24px, root.height * 0.03);
     property <length> secondary-font-size: max(16px, root.height * 0.02);
     property <length> side-padding: max(16px, root.width * 0.02);
 
@@ -131,27 +132,22 @@ export component AppWindow inherits Window {
         }
     }
 
-    // Declared after the video's touch area, so a tap on the button never reaches the video.
-    if root.playing && root.back-visible: Rectangle {
-        x: root.side-padding;
-        y: root.side-padding;
-        width: max(48px, root.row-height * 2);
-        height: max(48px, root.row-height);
-        background: #1f5fbf;
-        border-radius: root.side-padding / 2;
+    // Declared after the video's touch area, so a tap on either never reaches the video.
+    if root.osd-visible: paused-glyph := PausedGlyph {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
 
-        Text {
-            text: "Back";
-            color: white;
-            font-size: root.primary-font-size;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        tapped => {
+            root.tap-paused-glyph();
         }
+    }
 
-        TouchArea {
-            clicked => {
-                root.back-clicked();
-            }
+    if root.osd-visible: back-button := BackButton {
+        x: Theme.overlay-inset;
+        y: Theme.overlay-inset;
+
+        tapped => {
+            root.back-clicked();
         }
     }
 }

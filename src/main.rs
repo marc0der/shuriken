@@ -315,6 +315,11 @@ impl Shell {
         self.dispatch(Action::TapVideo(at), Source::Touch);
     }
 
+    fn tap_paused_glyph(&mut self) {
+        let at = self.process_start.elapsed();
+        self.dispatch(Action::TapPausedGlyph(at), Source::Touch);
+    }
+
     fn dispatch(&mut self, action: Action, source: Source) {
         self.last_input = format!("{}:{}", source.as_str(), action.name());
         let was_playing = self.is_playing();
@@ -545,6 +550,8 @@ fn main() -> ExitCode {
 
     let tapped_shell = Rc::clone(&shell);
     window.on_tap_video(move || tapped_shell.borrow_mut().tap_video());
+    let glyph_shell = Rc::clone(&shell);
+    window.on_tap_paused_glyph(move || glyph_shell.borrow_mut().tap_paused_glyph());
     let back_shell = Rc::clone(&shell);
     window.on_back_clicked(move || {
         back_shell
