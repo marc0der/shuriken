@@ -1,5 +1,6 @@
 mod run;
 mod steel_thread;
+mod tool;
 
 use std::env;
 use std::path::PathBuf;
