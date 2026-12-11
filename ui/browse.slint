@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { HintBar, HintData } from "hints.slint";
+import { PlayIcon } from "icons.slint";
 
 export struct TileData {
     name: string,
@@ -455,15 +456,12 @@ export component BrowseScreen inherits Rectangle {
             wrap: word-wrap;
         }
 
-        if card.focused: Path {
+        if card.focused: PlayIcon {
             x: parent.width - Theme.card-padding-x - self.width;
             y: overline.y + (overline.height - self.height) / 2;
             width: Theme.play-icon-size;
             height: Theme.play-icon-size;
-            viewbox-width: 24;
-            viewbox-height: 24;
             fill: Theme.focus-ink;
-            commands: "M 5 2 L 22 12 L 5 22 Z";
         }
 
         VerticalLayout {
