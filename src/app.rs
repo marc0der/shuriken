@@ -10,7 +10,7 @@ use crate::tracks::TracksPlaying;
 pub mod browse;
 pub mod osd;
 
-use browse::{Browse, Layout};
+use browse::{Browse, Hint, Layout};
 use osd::{Chips, Heading, Scrubber};
 
 /// A second tap on the video within this time of the first is a double tap.
@@ -200,9 +200,37 @@ impl App {
             .is_some_and(|playback| playback.info_visible)
     }
 
+    /// Whether the paused OSD shows: the Back button, the paused glyph and the bottom panel.
+    #[must_use]
+    pub fn osd_visible(&self) -> bool {
+        self.paused()
+    }
+
     #[must_use]
     pub fn back_visible(&self) -> bool {
-        self.paused()
+        self.osd_visible()
+    }
+
+    /// The bottom panel's hints; none while the paused OSD is hidden.
+    #[must_use]
+    pub fn osd_hints(&self) -> &'static [Hint] {
+        if !self.osd_visible() {
+            &[]
+        } else if self.info_visible() {
+            osd::PAUSED_HINTS_WITH_INFO
+        } else {
+            osd::PAUSED_HINTS
+        }
+    }
+
+    /// The hints below the info panel; none while it is hidden.
+    #[must_use]
+    pub fn info_hints(&self) -> &'static [Hint] {
+        if self.info_visible() {
+            osd::INFO_HINTS
+        } else {
+            &[]
+        }
     }
 
     /// The heading of the played episode; empty outside playback.
@@ -581,6 +609,106 @@ mod tests {
         let _ = app.handle(Action::Back);
         assert!(!app.back_visible());
         assert!(!app.paused());
+    }
+
+    #[test]
+    fn osd_visibility_follows_pause_and_resume() {
+        let mut app = browsing(3);
+        let _ = app.handle(Action::Down);
+        assert!(!app.osd_visible());
+
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(app.screen(), Screen::Playing);
+        assert!(!app.osd_visible());
+
+        assert_eq!(app.handle(Action::Confirm), vec![Command::Pause(true)]);
+        assert!(app.osd_visible());
+
+        assert_eq!(app.handle(Action::Confirm), vec![Command::Pause(false)]);
+        assert!(!app.osd_visible());
+
+        let _ = app.handle(Action::Confirm);
+        assert!(app.osd_visible());
+
+        assert_eq!(app.handle(Action::Back), vec![Command::Stop]);
+        assert_eq!(app.screen(), Screen::Browse);
+        assert!(!app.osd_visible());
+    }
+
+    fn glyphs_and_labels(hints: &[Hint]) -> Vec<(&str, &str)> {
+        hints.iter().map(|hint| (hint.glyph, hint.label)).collect()
+    }
+
+    #[test]
+    fn the_osd_hints_are_resume_both_seeks_info_and_back() {
+        let mut app = playing_card(3, 0);
+        let _ = app.handle(Action::Confirm);
+
+        assert_eq!(
+            glyphs_and_labels(app.osd_hints()),
+            [
+                ("A", "Resume"),
+                ("◀ ▶", "10 s"),
+                ("▲ ▼", "60 s"),
+                ("Y", "Info"),
+                ("B", "Back"),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_osd_hints_label_y_hide_while_the_info_panel_shows() {
+        let mut app = playing_card(3, 0);
+        let _ = app.handle(Action::Confirm);
+
+        assert_eq!(app.handle(Action::ToggleInfo), Vec::new());
+        assert_eq!(
+            glyphs_and_labels(app.osd_hints()),
+            [
+                ("A", "Resume"),
+                ("◀ ▶", "10 s"),
+                ("▲ ▼", "60 s"),
+                ("Y", "Hide"),
+                ("B", "Back"),
+            ]
+        );
+
+        let _ = app.handle(Action::ToggleInfo);
+        assert_eq!(glyphs_and_labels(app.osd_hints())[3], ("Y", "Info"));
+    }
+
+    #[test]
+    fn no_osd_hints_show_while_playing_or_browsing() {
+        let mut app = browsing(3);
+        let _ = app.handle(Action::Down);
+        assert_eq!(app.osd_hints(), &[]);
+
+        let _ = app.handle(Action::Confirm);
+        let _ = app.handle(Action::ToggleInfo);
+        assert_eq!(app.screen(), Screen::Playing);
+        assert_eq!(app.osd_hints(), &[]);
+    }
+
+    #[test]
+    fn the_info_hints_are_hide_and_snapshot_while_the_info_panel_shows() {
+        let mut app = playing_card(3, 0);
+        assert_eq!(app.info_hints(), &[]);
+
+        let _ = app.handle(Action::ToggleInfo);
+        assert_eq!(
+            glyphs_and_labels(app.info_hints()),
+            [("Y", "Hide"), ("X", "Snapshot")]
+        );
+
+        let _ = app.handle(Action::Confirm);
+        assert!(app.osd_visible());
+        assert_eq!(
+            glyphs_and_labels(app.info_hints()),
+            [("Y", "Hide"), ("X", "Snapshot")]
+        );
+
+        let _ = app.handle(Action::ToggleInfo);
+        assert_eq!(app.info_hints(), &[]);
     }
 
     #[test]

@@ -1,6 +1,7 @@
-//! What the paused OSD shows: the heading, the scrubber's times and the track chips
-//! (`specs/006-playback-overlays.md`).
+//! What the paused OSD and the info panel show: the heading, the scrubber's times, the track
+//! chips and the hints (`specs/006-playback-overlays.md`).
 
+use super::browse::{self, Hint};
 use crate::shows::{Episode, LOOSE_SEASON, Season, Series};
 use crate::tracks::{self, Track, TracksPlaying};
 
@@ -8,6 +9,39 @@ const SECONDS_PER_HOUR: u64 = 3600;
 const REMAINING_SIGN: char = '\u{2212}';
 const PART_SEPARATOR: &str = " · ";
 const UNDETERMINED_LANGUAGE: &str = "und";
+
+const RESUME: Hint = Hint {
+    glyph: "A",
+    label: "Resume",
+};
+const SEEK_SHORT: Hint = Hint {
+    glyph: "◀ ▶",
+    label: "10 s",
+};
+const SEEK_LONG: Hint = Hint {
+    glyph: "▲ ▼",
+    label: "60 s",
+};
+const SHOW_INFO: Hint = Hint {
+    glyph: "Y",
+    label: "Info",
+};
+const HIDE_INFO: Hint = Hint {
+    glyph: "Y",
+    label: "Hide",
+};
+const SNAPSHOT: Hint = Hint {
+    glyph: "X",
+    label: "Snapshot",
+};
+
+/// The bottom panel's hints of FR-9 while the info panel is hidden.
+pub(super) const PAUSED_HINTS: &[Hint] = &[RESUME, SEEK_SHORT, SEEK_LONG, SHOW_INFO, browse::BACK];
+/// The bottom panel's hints of FR-9 while the info panel shows.
+pub(super) const PAUSED_HINTS_WITH_INFO: &[Hint] =
+    &[RESUME, SEEK_SHORT, SEEK_LONG, HIDE_INFO, browse::BACK];
+/// The hints below the info panel, FR-12.
+pub(super) const INFO_HINTS: &[Hint] = &[HIDE_INFO, SNAPSHOT];
 
 /// The heading of FR-5: a line naming the series and season over the episode's title.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

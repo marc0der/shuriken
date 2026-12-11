@@ -49,7 +49,7 @@ const PAGE: Hint = Hint {
     glyph: "LB RB",
     label: "Page",
 };
-const BACK: Hint = Hint {
+pub(super) const BACK: Hint = Hint {
     glyph: "B",
     label: "Back",
 };
