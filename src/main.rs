@@ -38,7 +38,8 @@ enum WindowFit {
 }
 
 /// The test redraw hook (`specs/005-browse-screen.md`, FR-16): while it is on, F12 redraws the
-/// window, and the frame drawn after it writes a `redraw` line.
+/// window, and the frame drawn after it writes a `redraw` line. F12 also writes a visible info
+/// panel's rows, which then no longer refresh every second (`rules/ui-testing.md`, RULE-008).
 #[derive(Debug)]
 struct TestRedraw {
     enabled: bool,
@@ -280,9 +281,13 @@ impl Shell {
     }
 
     fn request_test_redraw(&mut self) {
-        if self.test_redraw.request()
-            && let Some(window) = self.window.upgrade()
-        {
+        if !self.test_redraw.request() {
+            return;
+        }
+        if self.app.info_visible() {
+            self.write_info_rows();
+        }
+        if let Some(window) = self.window.upgrade() {
             window.window().request_redraw();
         }
     }
@@ -363,19 +368,21 @@ impl Shell {
     }
 
     /// Writes `info-rows` when the panel appears and then every second while it stays visible.
+    /// While the test redraw hook is on, it writes them only when the panel appears, and
+    /// `request_test_redraw` writes them on each test redraw.
     fn refresh_info_panel(&mut self) {
         if !self.app.info_visible() {
             self.info_refreshed_at = None;
             return;
         }
         let now = self.process_start.elapsed();
-        let due = self
-            .info_refreshed_at
-            .is_none_or(|at| now.saturating_sub(at) >= INFO_REFRESH_INTERVAL);
-        if !due {
-            return;
+        if info_rows_due(self.info_refreshed_at, now, self.test_redraw.enabled) {
+            self.write_info_rows();
         }
-        self.info_refreshed_at = Some(now);
+    }
+
+    fn write_info_rows(&mut self) {
+        self.info_refreshed_at = Some(self.process_start.elapsed());
         if let Some(window) = self.window.upgrade() {
             let file_name = self.app.playing().map_or("", |video| video.name.as_str());
             let rows = diag::info_rows(
@@ -389,6 +396,13 @@ impl Shell {
             ui::show_info_rows(&window, &rows);
         }
     }
+}
+
+/// Whether the visible info panel's rows, last written at `written_at`, are due a write at `now`.
+/// While the test redraw hook is on, only a panel that has just appeared is due: a write every
+/// second would keep Xwayland from freeing its buffers (`rules/ui-testing.md`, RULE-008).
+fn info_rows_due(written_at: Option<Duration>, now: Duration, test_redraw: bool) -> bool {
+    written_at.is_none_or(|at| !test_redraw && now.saturating_sub(at) >= INFO_REFRESH_INTERVAL)
 }
 
 fn probe_enabled(value: Option<&OsStr>) -> bool {
@@ -712,6 +726,32 @@ mod tests {
         let mut redraw = TestRedraw::new(false);
         assert!(!redraw.request());
         assert_eq!(redraw.finish_frame(), None);
+    }
+
+    #[test]
+    fn the_info_rows_are_due_when_the_panel_appears() {
+        let now = Duration::from_secs(5);
+        assert!(info_rows_due(None, now, false));
+        assert!(info_rows_due(None, now, true));
+    }
+
+    #[test]
+    fn the_info_rows_are_due_every_second_while_the_panel_shows() {
+        let written_at = Some(Duration::from_secs(5));
+        assert!(!info_rows_due(
+            written_at,
+            Duration::from_millis(5_999),
+            false
+        ));
+        assert!(info_rows_due(written_at, Duration::from_secs(6), false));
+        assert!(info_rows_due(written_at, Duration::from_secs(60), false));
+    }
+
+    #[test]
+    fn with_the_test_redraw_hook_on_the_info_rows_are_never_due_again_while_the_panel_shows() {
+        let written_at = Some(Duration::from_secs(5));
+        assert!(!info_rows_due(written_at, Duration::from_secs(6), true));
+        assert!(!info_rows_due(written_at, Duration::from_secs(60), true));
     }
 
     #[test]
