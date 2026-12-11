@@ -324,8 +324,12 @@ fn centre(rect: Rect) -> (f32, f32) {
     (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
 }
 
+fn near(length: f32, other: f32) -> bool {
+    (length - other).abs() < TOLERANCE
+}
+
 fn same_point((x, y): (f32, f32), (other_x, other_y): (f32, f32)) -> bool {
-    (x - other_x).abs() < TOLERANCE && (y - other_y).abs() < TOLERANCE
+    near(x, other_x) && near(y, other_y)
 }
 
 #[test]
@@ -371,9 +375,9 @@ fn the_back_button_sits_at_the_overlay_inset_and_the_glyph_at_the_centre() {
         let back = only_visible(&tree, "::back-button", &at).rect;
         let inset = theme.get_overlay_inset();
         assert!(
-            (back.x - inset).abs() < TOLERANCE
-                && (back.y - inset).abs() < TOLERANCE
-                && (back.height - theme.get_back_height()).abs() < TOLERANCE,
+            near(back.x, inset)
+                && near(back.y, inset)
+                && near(back.height, theme.get_back_height()),
             "{at}: the Back button is at {back:?}, not {inset} px in and {} px tall",
             theme.get_back_height()
         );
@@ -381,8 +385,8 @@ fn the_back_button_sits_at_the_overlay_inset_and_the_glyph_at_the_centre() {
         let size = theme.get_paused_glyph_size();
         assert!(
             same_point(centre(glyph), centre(screen))
-                && (glyph.width - size).abs() < TOLERANCE
-                && (glyph.height - size).abs() < TOLERANCE,
+                && near(glyph.width, size)
+                && near(glyph.height, size),
             "{at}: the paused glyph is at {glyph:?}, not {size} px across in the centre of {screen:?}"
         );
     }
