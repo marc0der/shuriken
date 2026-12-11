@@ -96,6 +96,21 @@ impl From<Hint> for HintData {
     }
 }
 
+impl From<&(&str, String)> for InfoRow {
+    fn from((label, value): &(&str, String)) -> Self {
+        Self {
+            label: SharedString::from(*label),
+            value: SharedString::from(value.as_str()),
+        }
+    }
+}
+
+/// Writes `rows`, label and value pairs in order, into `window` as the info panel's rows.
+pub fn show_info_rows(window: &AppWindow, rows: &[(&str, String)]) {
+    let rows: Vec<InfoRow> = rows.iter().map(InfoRow::from).collect();
+    window.set_info_rows(ModelRc::new(VecModel::from(rows)));
+}
+
 /// Whether the browse screen uses its grid-focused layout: series row off screen, pills beside the name.
 #[must_use]
 fn grid_focused(zone: Option<Zone>) -> bool {
@@ -392,6 +407,14 @@ mod tests {
 
         assert_eq!(hint.glyph, "LB RB");
         assert_eq!(hint.label, "Page");
+    }
+
+    #[test]
+    fn info_row_keeps_label_and_value() {
+        let row = InfoRow::from(&("Frame rate", "23.98 fps".to_owned()));
+
+        assert_eq!(row.label, "Frame rate");
+        assert_eq!(row.value, "23.98 fps");
     }
 
     #[test]

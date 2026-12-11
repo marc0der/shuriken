@@ -88,7 +88,7 @@ struct Shell {
     last_input: String,
     sampled_at: Duration,
     playback_lines: diag::PlaybackLines,
-    /// When `info-text` was last written; `None` while the info panel is hidden.
+    /// When `info-rows` was last written; `None` while the info panel is hidden.
     info_refreshed_at: Option<Duration>,
     /// The file count of a finished scan whose first frame has not been drawn yet.
     list_ready_pending: Option<usize>,
@@ -362,7 +362,7 @@ impl Shell {
         self.refresh_info_panel();
     }
 
-    /// Writes `info-text` when the panel appears and then every second while it stays visible.
+    /// Writes `info-rows` when the panel appears and then every second while it stays visible.
     fn refresh_info_panel(&mut self) {
         if !self.app.info_visible() {
             self.info_refreshed_at = None;
@@ -377,24 +377,17 @@ impl Shell {
         }
         self.info_refreshed_at = Some(now);
         if let Some(window) = self.window.upgrade() {
-            window.set_info_text(self.info_text().into());
+            let file_name = self.app.playing().map_or("", |video| video.name.as_str());
+            let rows = diag::info_rows(
+                file_name,
+                self.video.display.get().as_str(),
+                self.player.stats(),
+                diag::cpu_percent(),
+                &self.last_input,
+                self.app.tracks(),
+            );
+            ui::show_info_rows(&window, &rows);
         }
-    }
-
-    fn info_text(&self) -> String {
-        let file_name = self.app.playing().map_or("", |video| video.name.as_str());
-        diag::info_rows(
-            file_name,
-            self.video.display.get().as_str(),
-            self.player.stats(),
-            diag::cpu_percent(),
-            &self.last_input,
-            self.app.tracks(),
-        )
-        .into_iter()
-        .map(|(label, value)| format!("{label}: {value}"))
-        .collect::<Vec<_>>()
-        .join("\n")
     }
 }
 

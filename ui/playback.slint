@@ -2,6 +2,12 @@ import { Theme } from "theme.slint";
 import { PlayIcon } from "icons.slint";
 import { HintBar, HintData } from "hints.slint";
 
+// A row of the info panel (specs/006-playback-overlays.md, FR-11).
+export struct InfoRow {
+    label: string,
+    value: string,
+}
+
 // The paused OSD's Back button: a left chevron and "Back" on an overlay pill
 // (specs/006-playback-overlays.md, FR-2).
 export component BackButton inherits Rectangle {
@@ -291,6 +297,72 @@ export component BottomPanel inherits Rectangle {
             alignment: start;
             hints: root.hints;
             label-color: Theme.text-on-overlay;
+        }
+    }
+}
+
+// An info row: the label whole on the left, the value right-aligned and elided when the row runs
+// out of room (specs/006-playback-overlays.md, FR-10 and FR-11).
+component InfoRowLine inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+
+    padding-top: Theme.info-row-padding-y;
+    padding-bottom: Theme.info-row-padding-y;
+    spacing: Theme.info-label-gap;
+
+    label-text := Text {
+        horizontal-stretch: 0;
+        text: root.label;
+        color: Theme.text-on-overlay;
+        font-size: Theme.caption-size;
+        font-weight: Theme.caption-weight;
+    }
+
+    value-text := Text {
+        horizontal-stretch: 1;
+        text: root.value;
+        color: Theme.text;
+        font-size: Theme.caption-size;
+        font-weight: Theme.caption-strong-weight;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+}
+
+// The info panel (specs/006-playback-overlays.md, FR-10): the heading, a divider, then a row per
+// value.
+export component InfoPanel inherits Rectangle {
+    in property <string> heading-series;
+    in property <string> heading-title;
+    in property <[InfoRow]> rows;
+
+    height: content.preferred-height;
+    background: Theme.overlay;
+    border-radius: Theme.panel-radius;
+
+    content := VerticalLayout {
+        padding-left: Theme.panel-padding-x;
+        padding-right: Theme.panel-padding-x;
+        padding-top: Theme.panel-padding-y;
+        padding-bottom: Theme.panel-padding-y;
+        spacing: Theme.info-divider-gap;
+
+        Heading {
+            series: root.heading-series;
+            title: root.heading-title;
+        }
+
+        divider := Rectangle {
+            height: 1px;
+            background: Theme.divider;
+        }
+
+        VerticalLayout {
+            for row in root.rows: InfoRowLine {
+                label: row.label;
+                value: row.value;
+            }
         }
     }
 }

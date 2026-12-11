@@ -1,9 +1,9 @@
 import { Theme } from "theme.slint";
 import { BrowseScreen, CardData, PillData, TileData } from "browse.slint";
 import { HintData } from "hints.slint";
-import { BackButton, BottomPanel, PausedGlyph } from "playback.slint";
+import { BackButton, BottomPanel, InfoPanel, InfoRow, PausedGlyph } from "playback.slint";
 
-export { Theme, TileData, PillData, CardData, HintData }
+export { Theme, TileData, PillData, CardData, HintData, InfoRow }
 
 export component AppWindow inherits Window {
     in property <string> header-folder;
@@ -23,7 +23,7 @@ export component AppWindow inherits Window {
     in property <int> first-row;
     in property <bool> playing;
     in property <bool> info-visible;
-    in property <string> info-text;
+    in property <[InfoRow]> info-rows;
     // Whether the paused OSD shows: the Back button, the paused glyph and the bottom panel.
     in property <bool> osd-visible;
     // The bottom panel's heading and track chips; an empty string leaves its line or chip out.
@@ -84,9 +84,6 @@ export component AppWindow inherits Window {
     function report-layout() {
         root.layout-changed(root.tiles-visible, root.grid-columns, root.grid-rows);
     }
-
-    property <length> secondary-font-size: max(16px, root.height * 0.02);
-    property <length> side-padding: max(16px, root.width * 0.02);
 
     title: "Shuriken";
     background: Theme.background;
@@ -152,24 +149,13 @@ export component AppWindow inherits Window {
         }
     }
 
-    if root.playing && root.info-visible: Rectangle {
-        x: root.width - self.width - root.side-padding;
-        y: root.side-padding;
-        width: root.width * 0.4;
-        height: info-layout.preferred-height;
-        background: #000000c0;
-        border-radius: root.side-padding / 2;
-
-        info-layout := VerticalLayout {
-            padding: root.side-padding;
-
-            Text {
-                text: root.info-text;
-                color: white;
-                font-size: root.secondary-font-size;
-                wrap: word-wrap;
-            }
-        }
+    if root.playing && root.info-visible: info-panel := InfoPanel {
+        x: root.width - Theme.overlay-inset - self.width;
+        y: Theme.overlay-inset;
+        width: root.width * Theme.info-panel-width;
+        heading-series: root.heading-series;
+        heading-title: root.heading-title;
+        rows: root.info-rows;
     }
 
     // Declared after the video's touch area, so a tap on either never reaches the video.
