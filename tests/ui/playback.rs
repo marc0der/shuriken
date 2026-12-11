@@ -544,21 +544,56 @@ struct Taps {
     bottom_panel: u32,
 }
 
-/// Taps `window` at `position`, in logical pixels, and counts the callbacks the tap runs.
-fn taps_at(window: &AppWindow, position: LogicalPosition) -> Taps {
-    let taps = Rc::new(Cell::new(Taps::default()));
-    let counted = |count: fn(&mut Taps)| {
-        let taps = Rc::clone(&taps);
+/// How often each tap, press, move and release callback of `AppWindow` ran: the playback layer's
+/// taps, and the browse screen's taps and drags.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct PointerCallbacks {
+    playback_taps: Taps,
+    tap_season: u32,
+    tap_series_name: u32,
+    tiles_press: u32,
+    tiles_move: u32,
+    tiles_release: u32,
+    grid_press: u32,
+    grid_move: u32,
+    grid_release: u32,
+}
+
+/// Counts each tap, press, move and release callback of `window` that runs from now on.
+fn count_pointer_callbacks(window: &AppWindow) -> Rc<Cell<PointerCallbacks>> {
+    let callbacks = Rc::new(Cell::new(PointerCallbacks::default()));
+    let counted = |count: fn(&mut PointerCallbacks)| {
+        let callbacks = Rc::clone(&callbacks);
         move || {
-            let mut counts = taps.get();
+            let mut counts = callbacks.get();
             count(&mut counts);
-            taps.set(counts);
+            callbacks.set(counts);
         }
     };
-    window.on_tap_video(counted(|taps| taps.video += 1));
-    window.on_tap_paused_glyph(counted(|taps| taps.paused_glyph += 1));
-    window.on_back_clicked(counted(|taps| taps.back += 1));
-    window.on_tap_bottom_panel(counted(|taps| taps.bottom_panel += 1));
+    window.on_tap_video(counted(|counts| counts.playback_taps.video += 1));
+    window.on_tap_paused_glyph(counted(|counts| counts.playback_taps.paused_glyph += 1));
+    window.on_back_clicked(counted(|counts| counts.playback_taps.back += 1));
+    window.on_tap_bottom_panel(counted(|counts| counts.playback_taps.bottom_panel += 1));
+    let tap_season = counted(|counts| counts.tap_season += 1);
+    window.on_tap_season(move |_| tap_season());
+    window.on_tap_series_name(counted(|counts| counts.tap_series_name += 1));
+    let tiles_press = counted(|counts| counts.tiles_press += 1);
+    window.on_tiles_press(move |_, _| tiles_press());
+    let tiles_move = counted(|counts| counts.tiles_move += 1);
+    window.on_tiles_move(move |_, _| tiles_move());
+    window.on_tiles_release(counted(|counts| counts.tiles_release += 1));
+    let grid_press = counted(|counts| counts.grid_press += 1);
+    window.on_grid_press(move |_, _| grid_press());
+    let grid_move = counted(|counts| counts.grid_move += 1);
+    window.on_grid_move(move |_, _| grid_move());
+    window.on_grid_release(counted(|counts| counts.grid_release += 1));
+    callbacks
+}
+
+/// Taps `window` at `position`, in logical pixels, and counts the playback layer's tap callbacks
+/// the tap runs.
+fn taps_at(window: &AppWindow, position: LogicalPosition) -> Taps {
+    let callbacks = count_pointer_callbacks(window);
     let button = PointerEventButton::Left;
     for event in [
         WindowEvent::PointerPressed { position, button },
@@ -567,7 +602,7 @@ fn taps_at(window: &AppWindow, position: LogicalPosition) -> Taps {
     ] {
         window.window().dispatch_event(event);
     }
-    taps.get()
+    callbacks.get().playback_taps
 }
 
 /// The centre of the one visible node of `tree` whose name ends with `suffix`, as a position to
@@ -610,6 +645,32 @@ fn a_tap_on_the_paused_glyph_or_the_back_button_never_reaches_the_video() {
             },
             "{at}: the video beside the Back button"
         );
+    }
+}
+
+#[test]
+fn pointer_motion_over_the_paused_osd_runs_no_callback() {
+    let library = screens::test_library();
+    for profile_name in ["deck-lcd", "tv-1080"] {
+        let (window, _) = draw(OsdState::Paused, &library, profile(profile_name).unwrap());
+        let tree = ElementTree::read(&window);
+        let at = format!("the paused state at {profile_name}");
+        let inset = window.global::<Theme>().get_overlay_inset();
+        let callbacks = count_pointer_callbacks(&window);
+
+        for position in [
+            centre_of(&tree, "::paused-glyph", &at),
+            centre_of(&tree, "::back-button", &at),
+            centre_of(&tree, "::bottom-panel", &at),
+            LogicalPosition::new(inset / 2.0, inset / 2.0),
+        ] {
+            window
+                .window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+        }
+        window.window().dispatch_event(WindowEvent::PointerExited);
+
+        assert_eq!(callbacks.get(), PointerCallbacks::default(), "{at}");
     }
 }
 
