@@ -26,7 +26,7 @@ How Shuriken's interface behaves for gamepad, touch and keyboard users on handhe
   |---|---|---|---|
   | Move (browse) | D-pad, left stick | Arrows | Drag the series row or the episodes, tap a series or season |
   | Page (browse) | LB / RB | Page Up / Page Down | |
-  | Play / pause | A | Enter, Space | Tap an episode / double tap the video |
+  | Play / pause | A | Enter, Space | Tap an episode / double tap the video / tap the paused glyph |
   | Seek 10 s / 60 s (playing) | Left, Right / Up, Down | Same arrows | |
   | Info panel | Y | y | Tap the video |
   | Snapshot to report | X | x | |

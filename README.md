@@ -32,7 +32,7 @@ Shuriken makes the decisions so you don't have to.
 | Move between series, seasons and episodes | D-pad or left stick | Drag the series row or the episodes, tap a series or season | Arrow keys |
 | Jump a page | LB / RB | | Page Up / Page Down |
 | Play the selected episode | A | Tap an episode | Enter or Space |
-| Pause or resume | A | Double tap the video | Enter or Space |
+| Pause or resume | A | Double tap the video, or tap the paused glyph to resume | Enter or Space |
 | Seek 10 s / 60 s | Left, right / up, down | | Left, right / up, down |
 | Show or hide the info panel | Y | Tap the video | y |
 | Write a snapshot to the report | X | | x |

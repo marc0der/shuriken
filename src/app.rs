@@ -13,8 +13,13 @@ pub mod osd;
 use browse::{Browse, Hint, Layout};
 use osd::{Chips, Heading, Scrubber};
 
-/// A second tap on the video within this time of the first is a double tap.
+/// A second tap on the video within this time of the first is a double tap, and a tap on the
+/// video within this time of a tap on the paused glyph is ignored.
 const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(300);
+
+fn within_double_tap(earlier: Duration, at: Duration) -> bool {
+    at.saturating_sub(earlier) <= DOUBLE_TAP_WINDOW
+}
 
 /// What the user asked for, independent of the gamepad, keyboard or touch that asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +54,9 @@ pub enum Action {
     GridDragEnded,
     /// A tap on the video, at its time since the process started.
     TapVideo(Duration),
+    /// A tap on the paused glyph, at its time since the process started.
+    TapPausedGlyph(Duration),
+    TapBottomPanel,
 }
 
 impl Action {
@@ -79,6 +87,8 @@ impl Action {
             Self::TilesDragEnded => "TilesDragEnded",
             Self::GridDragEnded => "GridDragEnded",
             Self::TapVideo(_) => "TapVideo",
+            Self::TapPausedGlyph(_) => "TapPausedGlyph",
+            Self::TapBottomPanel => "TapBottomPanel",
         }
     }
 }
@@ -110,6 +120,8 @@ struct Playback {
     info_visible: bool,
     /// The time of a tap on the video that a second tap can still turn into a double tap.
     pending_tap: Option<Duration>,
+    /// The time of the last tap on the paused glyph, which mutes taps on the video just after it.
+    glyph_tap: Option<Duration>,
     /// The latest `time-pos` mpv reported, in seconds; `None` while unknown.
     position: Option<f64>,
     /// The latest `duration` mpv reported, in seconds; `None` while unknown.
@@ -341,6 +353,7 @@ impl App {
             }
             (Screen::Playing, Action::Back) => self.stop_playback(),
             (Screen::Playing, Action::TapVideo(at)) => self.tap_video(at),
+            (Screen::Playing, Action::TapPausedGlyph(at)) => self.tap_paused_glyph(at),
             (Screen::Playing, _) => Vec::new(),
         }
     }
@@ -360,6 +373,7 @@ impl App {
             paused: false,
             info_visible: false,
             pending_tap: None,
+            glyph_tap: None,
             position: None,
             duration: None,
             tracks: None,
@@ -379,14 +393,31 @@ impl App {
         let Some(playback) = &mut self.playback else {
             return Vec::new();
         };
+        if playback
+            .glyph_tap
+            .is_some_and(|glyph| within_double_tap(glyph, at))
+        {
+            return Vec::new();
+        }
         playback.info_visible = !playback.info_visible;
         match playback.pending_tap.take() {
-            Some(first) if at.saturating_sub(first) <= DOUBLE_TAP_WINDOW => self.toggle_pause(),
+            Some(first) if within_double_tap(first, at) => self.toggle_pause(),
             _ => {
                 playback.pending_tap = Some(at);
                 Vec::new()
             }
         }
+    }
+
+    /// Resumes a paused playback. The tap ends a double tap on the video in progress and never
+    /// starts one.
+    fn tap_paused_glyph(&mut self, at: Duration) -> Vec<Command> {
+        let Some(playback) = self.playback.as_mut().filter(|playback| playback.paused) else {
+            return Vec::new();
+        };
+        playback.pending_tap = None;
+        playback.glyph_tap = Some(at);
+        self.toggle_pause()
     }
 
     fn stop_playback(&mut self) -> Vec<Command> {
@@ -876,6 +907,130 @@ mod tests {
         assert_eq!(tap_video_at(&mut app, 1_100), Vec::new());
         assert!(app.info_visible());
         assert!(!app.paused());
+    }
+
+    fn tap_paused_glyph_at(app: &mut App, millis: u64) -> Vec<Command> {
+        app.handle(Action::TapPausedGlyph(Duration::from_millis(millis)))
+    }
+
+    /// `playing_card(3, 0)` paused, with the info panel showing when `info_visible`.
+    fn paused_with_info(info_visible: bool) -> App {
+        let mut app = playing_card(3, 0);
+        if info_visible {
+            let _ = app.handle(Action::ToggleInfo);
+        }
+        let _ = app.handle(Action::Confirm);
+        assert!(app.paused());
+        assert_eq!(app.info_visible(), info_visible);
+        app
+    }
+
+    #[test]
+    fn a_tap_on_the_paused_glyph_resumes_and_keeps_the_info_panel() {
+        for info_visible in [false, true] {
+            let mut app = paused_with_info(info_visible);
+
+            assert_eq!(
+                tap_paused_glyph_at(&mut app, 1_000),
+                vec![Command::Pause(false)]
+            );
+            assert!(!app.paused());
+            assert!(!app.osd_visible());
+            assert_eq!(app.info_visible(), info_visible);
+            assert_eq!(app.screen(), Screen::Playing);
+        }
+    }
+
+    #[test]
+    fn two_quick_taps_at_the_paused_glyph_leave_playback_playing() {
+        for info_visible in [false, true] {
+            let mut app = paused_with_info(info_visible);
+            let _ = tap_paused_glyph_at(&mut app, 1_000);
+
+            assert_eq!(tap_video_at(&mut app, 1_300), Vec::new());
+            assert!(!app.paused());
+            assert_eq!(app.info_visible(), info_visible);
+        }
+    }
+
+    #[test]
+    fn a_video_tap_301_ms_after_a_glyph_tap_starts_a_tap_as_usual() {
+        let mut app = paused_with_info(false);
+        let _ = tap_paused_glyph_at(&mut app, 1_000);
+
+        assert_eq!(tap_video_at(&mut app, 1_301), Vec::new());
+        assert!(app.info_visible());
+        assert!(!app.paused());
+
+        assert_eq!(tap_video_at(&mut app, 1_400), vec![Command::Pause(true)]);
+        assert!(!app.info_visible());
+        assert!(app.paused());
+    }
+
+    #[test]
+    fn a_video_tap_ignored_after_a_glyph_tap_starts_no_double_tap() {
+        let mut app = paused_with_info(false);
+        let _ = tap_paused_glyph_at(&mut app, 1_000);
+        let _ = tap_video_at(&mut app, 1_200);
+
+        assert_eq!(tap_video_at(&mut app, 1_400), Vec::new());
+        assert!(app.info_visible());
+        assert!(!app.paused());
+    }
+
+    #[test]
+    fn a_tap_on_the_paused_glyph_while_playing_has_no_effect() {
+        let mut app = playing_card(3, 0);
+
+        assert_eq!(tap_paused_glyph_at(&mut app, 1_000), Vec::new());
+        assert!(!app.paused());
+        assert!(!app.info_visible());
+
+        assert_eq!(tap_video_at(&mut app, 1_100), Vec::new());
+        assert!(app.info_visible());
+    }
+
+    #[test]
+    fn the_glyph_tap_is_cleared_when_playback_starts() {
+        let mut app = paused_with_info(false);
+        let _ = tap_paused_glyph_at(&mut app, 1_000);
+        let _ = app.handle(Action::Back);
+        let _ = app.handle(Action::Confirm);
+
+        assert_eq!(tap_video_at(&mut app, 1_100), Vec::new());
+        assert!(app.info_visible());
+        assert!(!app.paused());
+    }
+
+    #[test]
+    fn a_tap_on_the_bottom_panel_has_no_effect() {
+        for info_visible in [false, true] {
+            let mut app = paused_with_info(info_visible);
+
+            assert_eq!(app.handle(Action::TapBottomPanel), Vec::new());
+            assert!(app.paused());
+            assert!(app.osd_visible());
+            assert_eq!(app.info_visible(), info_visible);
+
+            let _ = app.handle(Action::Confirm);
+            assert_eq!(app.handle(Action::TapBottomPanel), Vec::new());
+            assert!(!app.paused());
+            assert_eq!(app.info_visible(), info_visible);
+        }
+    }
+
+    #[test]
+    fn paused_glyph_and_bottom_panel_taps_on_the_browse_screen_have_no_effect() {
+        let mut app = browsing(3);
+        let _ = app.handle(Action::Down);
+
+        assert_eq!(tap_paused_glyph_at(&mut app, 1_000), Vec::new());
+        assert_eq!(app.handle(Action::TapBottomPanel), Vec::new());
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.card(), Some(0));
+        assert!(!app.paused());
+        assert!(!app.info_visible());
     }
 
     #[test]
@@ -1384,6 +1539,8 @@ mod tests {
             Action::TilesDragEnded,
             Action::GridDragEnded,
             Action::TapVideo(Duration::from_millis(5)),
+            Action::TapPausedGlyph(Duration::from_millis(6)),
+            Action::TapBottomPanel,
         ];
 
         for action in actions {
