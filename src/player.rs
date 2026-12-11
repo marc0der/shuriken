@@ -74,7 +74,6 @@ pub struct Player {
     playback: Playback,
     track_jobs: Sender<TrackJob>,
     track_replies: Receiver<TrackReply>,
-    tracks: Option<TracksPlaying>,
     /// Counts each queued `Command::Play` and `Command::Stop`, to drop older `Describe` replies.
     load: u64,
 }
@@ -235,7 +234,6 @@ impl Player {
             playback: Playback::default(),
             track_jobs,
             track_replies,
-            tracks: None,
             load: 0,
         })
     }
@@ -276,16 +274,9 @@ impl Player {
         &self.playback.stats
     }
 
-    /// The tracks the loaded file plays, `None` until mpv has loaded a file since the last
-    /// `Command::Play` or `Command::Stop`.
-    #[must_use]
-    pub fn tracks(&self) -> Option<&TracksPlaying> {
-        self.tracks.as_ref()
-    }
-
     /// Queues the mpv commands for `command` without waiting for mpv (`rules/platform.md`, RULE-001).
     /// After a queued `Command::Play`, the next playback restart is reported as `PlayerEvent::Started`.
-    /// A queued `Command::Play` or `Command::Stop` clears the playing tracks.
+    /// A queued `Command::Play` or `Command::Stop` makes `poll` drop the tracks described before it.
     ///
     /// # Errors
     ///
@@ -299,14 +290,13 @@ impl Player {
             self.playback.awaiting_start = true;
         }
         if matches!(command, Command::Play(_) | Command::Stop) {
-            self.tracks = None;
             self.load += 1;
         }
         Ok(())
     }
 
     /// Takes every event mpv has queued, without waiting for more (`rules/platform.md`, RULE-008),
-    /// hands track work to the `tracks` thread and takes its replies, keeping the playing tracks.
+    /// hands track work to the `tracks` thread and takes its replies.
     /// The playing tracks described before the last `Command::Play` or `Command::Stop` are dropped.
     #[must_use]
     pub fn poll(&mut self) -> Vec<PlayerEvent> {
@@ -315,15 +305,14 @@ impl Player {
         while let Some(event) = mpv.wait_event(0.0) {
             events.extend(self.on_mpv_event(event));
         }
-        for reply in self.track_replies.try_iter() {
-            if let TrackReply::Playing(load, playing) = &reply {
-                if *load != self.load {
-                    continue;
-                }
-                self.tracks = Some(playing.clone());
-            }
-            events.push(PlayerEvent::from(reply));
-        }
+        events.extend(
+            self.track_replies
+                .try_iter()
+                .filter(
+                    |reply| !matches!(reply, TrackReply::Playing(load, _) if *load != self.load),
+                )
+                .map(PlayerEvent::from),
+        );
         events
     }
 
@@ -1340,69 +1329,46 @@ mod tests {
         }
     }
 
-    fn polled_playing_reply() -> (Player, Vec<PlayerEvent>) {
+    fn player_with_playing_reply() -> Player {
         let mut player = test_player();
         let (replies, track_replies) = mpsc::channel();
         player.track_replies = track_replies;
         replies
             .send(TrackReply::Playing(player.load, playing_japanese()))
             .unwrap();
-        let events = player.poll();
-        (player, events)
-    }
-
-    fn player_with_tracks() -> Player {
-        polled_playing_reply().0
+        player
     }
 
     #[test]
-    fn poll_reports_and_keeps_the_playing_tracks() {
-        let (player, events) = polled_playing_reply();
+    fn poll_reports_the_playing_tracks() {
+        let events = player_with_playing_reply().poll();
         assert!(events.contains(&PlayerEvent::Tracks(playing_japanese())));
-        assert_eq!(player.tracks(), Some(&playing_japanese()));
+    }
+
+    fn polled_tracks_after(command: &Command) -> bool {
+        let mut player = player_with_playing_reply();
+        player.apply(command).unwrap();
+        player
+            .poll()
+            .iter()
+            .any(|event| matches!(event, PlayerEvent::Tracks(_)))
     }
 
     #[test]
     fn playing_reply_from_before_play_is_dropped() {
-        let mut player = test_player();
-        let (replies, track_replies) = mpsc::channel();
-        player.track_replies = track_replies;
-        replies
-            .send(TrackReply::Playing(player.load, playing_japanese()))
-            .unwrap();
-        player
-            .apply(&Command::Play("/no/such/file.mkv".into()))
-            .unwrap();
-        let events = player.poll();
-        assert!(
-            !events
-                .iter()
-                .any(|event| matches!(event, PlayerEvent::Tracks(_)))
-        );
-        assert_eq!(player.tracks(), None);
+        assert!(!polled_tracks_after(&Command::Play(
+            "/no/such/file.mkv".into()
+        )));
     }
 
     #[test]
-    fn play_clears_the_tracks() {
-        let mut player = player_with_tracks();
-        player
-            .apply(&Command::Play("/no/such/file.mkv".into()))
-            .unwrap();
-        assert_eq!(player.tracks(), None);
+    fn playing_reply_from_before_stop_is_dropped() {
+        assert!(!polled_tracks_after(&Command::Stop));
     }
 
     #[test]
-    fn stop_clears_the_tracks() {
-        let mut player = player_with_tracks();
-        player.apply(&Command::Stop).unwrap();
-        assert_eq!(player.tracks(), None);
-    }
-
-    #[test]
-    fn pause_keeps_the_tracks() {
-        let mut player = player_with_tracks();
-        player.apply(&Command::Pause(true)).unwrap();
-        assert_eq!(player.tracks(), Some(&playing_japanese()));
+    fn playing_reply_from_before_pause_is_kept() {
+        assert!(polled_tracks_after(&Command::Pause(true)));
     }
 
     #[test]
