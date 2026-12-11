@@ -41,6 +41,12 @@ const RUNTIME_FOLDER: &str = "runtime";
 const DATA_FOLDER: &str = "data";
 const LIBRARY_FOLDER: &str = "library";
 const DISPLAY_FILE: &str = "display";
+const ALSA_CONFIG_FILE: &str = "asound.conf";
+/// Makes ALSA's `null` device the default output, so mpv opens it where the run has no audio
+/// server and keeps the clip's audio track (`specs/006-playback-overlays.md`, Decisions).
+const NULL_ALSA_CONFIG: &str = "pcm.!default { type null }\n";
+/// The variable that turns on Shuriken's first-frame probe (`src/main.rs`).
+const PROBE_VARIABLE: &str = "SHURIKEN_PROBE";
 pub const SESSION_REPORT: &str = "session-report.txt";
 const MPV_LOG: &str = "mpv.log";
 /// The files of a run that Shuriken writes, kept as evidence (FR-13).
@@ -127,6 +133,8 @@ pub enum RunError {
     EvidenceFolder { folder: PathBuf, source: io::Error },
     #[error("cannot create the run's folder {}: {source}", folder.display())]
     RunFolder { folder: PathBuf, source: io::Error },
+    #[error("cannot write the run's ALSA configuration {}: {source}", file.display())]
+    AlsaConfig { file: PathBuf, source: io::Error },
     #[error("cannot generate the test library: {0}")]
     Library(#[from] GenerateError),
     #[error(transparent)]
@@ -263,8 +271,9 @@ impl BuildFolders {
     }
 }
 
-/// The private folders of one run: Gamescope's runtime folder, Shuriken's data folder and the
-/// test library with the playable clip installed, removed when the run ends (FR-16).
+/// The private folders of one run: Gamescope's runtime folder with the run's ALSA
+/// configuration, Shuriken's data folder and the test library with the playable clip installed,
+/// removed when the run ends (FR-16).
 #[derive(Debug)]
 struct RunFolders {
     root: TempDir,
@@ -273,7 +282,8 @@ struct RunFolders {
 }
 
 impl RunFolders {
-    /// Creates the folders, generates the test library in them and installs `clip` in it.
+    /// Creates the folders, writes the ALSA configuration, generates the test library in them
+    /// and installs `clip` in it.
     fn create(clip: &Path) -> Result<Self, RunError> {
         let mut folders = Self {
             root: temp_folder()?,
@@ -285,6 +295,7 @@ impl RunFolders {
                 .create(&folder)
                 .map_err(|source| RunError::RunFolder { folder, source })?;
         }
+        write_null_alsa_config(&folders.alsa_config())?;
         library::generate(&folders.library())?;
         folders.clip = clip::install(clip, &folders.library())?;
         Ok(folders)
@@ -315,6 +326,17 @@ impl RunFolders {
     fn display_file(&self) -> PathBuf {
         self.runtime().join(DISPLAY_FILE)
     }
+
+    fn alsa_config(&self) -> PathBuf {
+        self.runtime().join(ALSA_CONFIG_FILE)
+    }
+}
+
+fn write_null_alsa_config(file: &Path) -> Result<(), RunError> {
+    fs::write(file, NULL_ALSA_CONFIG).map_err(|source| RunError::AlsaConfig {
+        file: file.to_owned(),
+        source,
+    })
 }
 
 /// A running headless Gamescope, killed and waited for when dropped, so no run outlives its
@@ -958,8 +980,9 @@ fn run_profile(
 }
 
 /// Gamescope's headless backend at the profile's size, running Shuriken through [`LAUNCHER`] at
-/// the profile's `Xft.dpi` on the test library, with its test redraw key on, only the run's own
-/// folders and Mesa's software drivers (FR-12, FR-16 and FR-17).
+/// the profile's `Xft.dpi` on the test library, with its test redraw key and first-frame probe
+/// on, only the run's own folders, ALSA's `null` device as its audio output and Mesa's software
+/// drivers (FR-12, FR-16 and FR-17, and `specs/006-playback-overlays.md`, UT-9).
 fn gamescope_command(
     profile: &Profile,
     shuriken: &Path,
@@ -981,6 +1004,8 @@ fn gamescope_command(
         .env("XDG_DATA_HOME", folders.data())
         .env("SHURIKEN_X11", "1")
         .env(TEST_REDRAW_VARIABLE, "1")
+        .env(PROBE_VARIABLE, "1")
+        .env("ALSA_CONFIG_PATH", folders.alsa_config())
         .env("LIBGL_ALWAYS_SOFTWARE", "1")
         .env("VK_DRIVER_FILES", lavapipe_icd)
         .env("VK_ICD_FILENAMES", lavapipe_icd);
@@ -1659,6 +1684,30 @@ mod tests {
     }
 
     #[test]
+    fn run_folders_hold_a_null_alsa_config() {
+        let folders = run_folders();
+
+        assert_eq!(
+            fs::read_to_string(folders.runtime().join("asound.conf")).unwrap(),
+            "pcm.!default { type null }\n"
+        );
+    }
+
+    #[test]
+    fn an_alsa_config_it_cannot_write_is_named() {
+        let folder = TempDir::new().unwrap();
+        let file = folder.path().join("missing/asound.conf");
+
+        let error = write_null_alsa_config(&file).unwrap_err();
+
+        assert!(
+            matches!(&error, RunError::AlsaConfig { file: named, .. } if *named == file),
+            "{error:?}"
+        );
+        assert!(error.to_string().contains("missing/asound.conf"), "{error}");
+    }
+
+    #[test]
     fn run_folders_are_removed_when_the_run_ends() {
         let folders = run_folders();
         let root = folders.root.path().to_owned();
@@ -1815,11 +1864,18 @@ mod tests {
         let environment = environment(&command);
         let runtime = folders.runtime().to_string_lossy().into_owned();
         let data = folders.data().to_string_lossy().into_owned();
+        let alsa_config = folders
+            .runtime()
+            .join("asound.conf")
+            .to_string_lossy()
+            .into_owned();
         for (name, value) in [
             ("XDG_RUNTIME_DIR", runtime.as_str()),
             ("XDG_DATA_HOME", data.as_str()),
             ("SHURIKEN_X11", "1"),
             ("SHURIKEN_TEST_REDRAW", "1"),
+            ("SHURIKEN_PROBE", "1"),
+            ("ALSA_CONFIG_PATH", alsa_config.as_str()),
             ("LIBGL_ALWAYS_SOFTWARE", "1"),
             ("VK_DRIVER_FILES", icd),
             ("VK_ICD_FILENAMES", icd),
