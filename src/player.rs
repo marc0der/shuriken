@@ -896,19 +896,29 @@ mod tests {
 
     const PROPERTIES_GIVING_EVENTS: [&str; 3] = ["eof-reached", "time-pos", "duration"];
 
+    /// A change of the observed property `name`, in the format `PROPERTIES` observes it in.
+    fn observed_change(name: &str) -> PropertyData<'static> {
+        let Some((_, format)) = PROPERTIES
+            .into_iter()
+            .find(|(observed, _)| *observed == name)
+        else {
+            panic!("{name} is not observed");
+        };
+        match format {
+            Format::String => PropertyData::Str("x"),
+            Format::Int64 => PropertyData::Int64(1),
+            Format::Double => PropertyData::Double(1.0),
+            other => panic!("{name} has no test value for {other:?}"),
+        }
+    }
+
     #[test]
     fn every_observed_stat_property_changes_the_stats() {
-        for (name, format) in PROPERTIES
+        for (name, _) in PROPERTIES
             .into_iter()
             .filter(|(name, _)| !PROPERTIES_GIVING_EVENTS.contains(name))
         {
-            let data = match format {
-                Format::String => PropertyData::Str("x"),
-                Format::Int64 => PropertyData::Int64(1),
-                Format::Double => PropertyData::Double(1.0),
-                other => panic!("{name} has no test value for {other:?}"),
-            };
-            let (stats, _) = applied(name, data);
+            let (stats, _) = applied(name, observed_change(name));
             assert_ne!(stats, PlaybackStats::default(), "{name} changed nothing");
         }
     }
