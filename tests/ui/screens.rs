@@ -119,14 +119,14 @@ impl State {
 }
 
 /// Sends each of `actions` to `app`, ignoring the commands they return.
-fn press(app: &mut App, actions: &[Action]) {
+pub fn press(app: &mut App, actions: &[Action]) {
     for &action in actions {
         let _ = app.handle(action);
     }
 }
 
 /// Moves the selection right along the series row until it reaches the series called `name`.
-fn select_series(app: &mut App, name: &str) {
+pub fn select_series(app: &mut App, name: &str) {
     while app.selected_name() != name {
         let before = app.selected_series();
         press(app, &[Action::Right]);
@@ -145,7 +145,7 @@ pub fn draw(state: State, library: &TestLibrary, profile: &Profile) -> (AppWindo
     (window, app)
 }
 
-/// The browse screen of `app` at `profile`, after `drive` has acted on `app` with the layout the
+/// The window of `app` at `profile`, after `drive` has acted on `app` with the browse layout the
 /// window measures, every animation finished.
 pub fn browse(app: &mut App, profile: &Profile, drive: impl FnOnce(&mut App)) -> AppWindow {
     harness::init();
