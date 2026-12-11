@@ -26,6 +26,27 @@ export component Glyph inherits Rectangle {
     }
 }
 
+// A control: its glyph followed by its label.
+export component HintItem inherits HorizontalLayout {
+    in property <HintData> hint;
+    // The secondary colour of the surface below the hint (rules/design.md, RULE-106).
+    in property <color> label-color: Theme.text-secondary;
+
+    spacing: Theme.glyph-label-gap;
+
+    Glyph {
+        text: root.hint.glyph;
+    }
+
+    Text {
+        text: root.hint.label;
+        color: root.label-color;
+        font-size: Theme.caption-size;
+        font-weight: Theme.caption-weight;
+        vertical-alignment: center;
+    }
+}
+
 // The hint bar's controls, each a glyph followed by its label.
 export component HintBar inherits HorizontalLayout {
     in property <[HintData]> hints;
@@ -36,19 +57,8 @@ export component HintBar inherits HorizontalLayout {
     spacing: Theme.hint-gap;
     height: Theme.glyph-size;
 
-    for hint in root.hints: HorizontalLayout {
-        spacing: Theme.glyph-label-gap;
-
-        Glyph {
-            text: hint.glyph;
-        }
-
-        Text {
-            text: hint.label;
-            color: root.label-color;
-            font-size: Theme.caption-size;
-            font-weight: Theme.caption-weight;
-            vertical-alignment: center;
-        }
+    for hint in root.hints: HintItem {
+        hint: hint;
+        label-color: root.label-color;
     }
 }
