@@ -102,6 +102,7 @@ impl Shell {
     fn tick(&mut self) {
         diag::record_tick();
         self.fit_window();
+        self.tick_app();
         if let Ok(scan) = self.scan_result.try_recv() {
             self.finish_scan(scan);
         }
@@ -113,6 +114,15 @@ impl Shell {
         }
         self.write_due_auto_line();
         self.refresh_info_panel();
+    }
+
+    fn tick_app(&mut self) {
+        let osd_was_visible = self.app.osd_visible();
+        let commands = self.app.tick(self.process_start.elapsed());
+        self.apply(&commands);
+        if self.app.osd_visible() != osd_was_visible {
+            self.sync();
+        }
     }
 
     fn write_due_auto_line(&mut self) {

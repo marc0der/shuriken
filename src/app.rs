@@ -17,6 +17,10 @@ use osd::{Chips, Heading, Scrubber};
 /// video within this time of a tap on the paused glyph is ignored.
 const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(300);
 
+/// How long the paused OSD shows without input before it hides, so that it cannot burn into an
+/// OLED screen.
+const IDLE_HIDE: Duration = Duration::from_secs(300);
+
 fn within_double_tap(earlier: Duration, at: Duration) -> bool {
     at.saturating_sub(earlier) <= DOUBLE_TAP_WINDOW
 }
@@ -128,6 +132,10 @@ struct Playback {
     duration: Option<f64>,
     /// `None` until mpv reports the tracks the file plays.
     tracks: Option<TracksPlaying>,
+    /// When the last input while paused, or the pause itself, came.
+    last_input: Duration,
+    /// Whether the paused OSD hid after `IDLE_HIDE` without input.
+    idle_hidden: bool,
 }
 
 /// The single owner of application state.
@@ -148,6 +156,8 @@ pub struct App {
     playback: Option<Playback>,
     /// Why the last playback failed, shown on the browse screen until the next playback starts.
     error: Option<String>,
+    /// The time since the process started, as of the last `App::tick`.
+    now: Duration,
 }
 
 impl App {
@@ -162,7 +172,21 @@ impl App {
             layout: Layout::default(),
             playback: None,
             error: None,
+            now: Duration::ZERO,
         }
+    }
+
+    /// Takes the time since the process started and hides the paused OSD once it has shown for
+    /// `IDLE_HIDE` without input.
+    #[must_use]
+    pub fn tick(&mut self, now: Duration) -> Vec<Command> {
+        self.now = now;
+        if let Some(playback) = self.playback.as_mut().filter(|playback| playback.paused)
+            && now.saturating_sub(playback.last_input) >= IDLE_HIDE
+        {
+            playback.idle_hidden = true;
+        }
+        Vec::new()
     }
 
     pub fn finish_scan(&mut self, videos: Vec<Video>) {
@@ -215,7 +239,9 @@ impl App {
     /// Whether the paused OSD shows: the Back button, the paused glyph and the bottom panel.
     #[must_use]
     pub fn osd_visible(&self) -> bool {
-        self.paused()
+        self.playback
+            .as_ref()
+            .is_some_and(|playback| playback.paused && !playback.idle_hidden)
     }
 
     #[must_use]
@@ -334,8 +360,16 @@ impl App {
         vec![Command::Stop]
     }
 
+    /// Acts on `action`. While paused, every action is input that starts the idle hide's five
+    /// minutes again, and the first after the idle hide only brings the OSD back.
     #[must_use]
     pub fn handle(&mut self, action: Action) -> Vec<Command> {
+        if let Some(playback) = self.playback.as_mut().filter(|playback| playback.paused) {
+            playback.last_input = self.now;
+            if std::mem::take(&mut playback.idle_hidden) {
+                return Vec::new();
+            }
+        }
         match (self.screen(), action) {
             (_, Action::Snapshot) => vec![Command::Snapshot],
             (_, Action::Quit) => vec![Command::Quit],
@@ -377,6 +411,8 @@ impl App {
             position: None,
             duration: None,
             tracks: None,
+            last_input: self.now,
+            idle_hidden: false,
         });
         vec![Command::Play(path)]
     }
@@ -386,6 +422,8 @@ impl App {
             return Vec::new();
         };
         playback.paused = !playback.paused;
+        playback.idle_hidden = false;
+        playback.last_input = self.now;
         vec![Command::Pause(playback.paused)]
     }
 
@@ -1031,6 +1069,220 @@ mod tests {
         assert_eq!(app.card(), Some(0));
         assert!(!app.paused());
         assert!(!app.info_visible());
+    }
+
+    fn tick_at(app: &mut App, millis: u64) {
+        let _ = app.tick(Duration::from_millis(millis));
+    }
+
+    /// `paused_with_info(info_visible)`, paused at 0 s, after its OSD hid at 300 s.
+    fn idle_hidden(info_visible: bool) -> App {
+        let mut app = paused_with_info(info_visible);
+        tick_at(&mut app, 300_000);
+        assert!(!app.osd_visible());
+        app
+    }
+
+    /// Every action that can reach playback, each a press, a stick move past the dead zone or a
+    /// tap.
+    const PLAYBACK_INPUTS: [Action; 18] = [
+        Action::Up,
+        Action::Down,
+        Action::Left,
+        Action::Right,
+        Action::MoveUp,
+        Action::MoveDown,
+        Action::MoveLeft,
+        Action::MoveRight,
+        Action::PageUp,
+        Action::PageDown,
+        Action::Confirm,
+        Action::ToggleInfo,
+        Action::Snapshot,
+        Action::Back,
+        Action::Quit,
+        Action::TapVideo(Duration::from_secs(300)),
+        Action::TapPausedGlyph(Duration::from_secs(300)),
+        Action::TapBottomPanel,
+    ];
+
+    #[test]
+    fn the_paused_osd_hides_after_five_minutes_without_input() {
+        let mut app = playing_card(3, 0);
+        tick_at(&mut app, 10_000);
+        let _ = app.handle(Action::Confirm);
+        assert!(app.osd_visible());
+
+        tick_at(&mut app, 309_999);
+        assert!(app.osd_visible());
+        assert!(app.back_visible());
+
+        tick_at(&mut app, 310_000);
+        assert!(!app.osd_visible());
+        assert!(!app.back_visible());
+        assert_eq!(app.osd_hints(), &[]);
+        assert!(app.paused());
+        assert_eq!(app.screen(), Screen::Playing);
+    }
+
+    #[test]
+    fn the_five_minutes_start_at_the_pause() {
+        let mut app = playing_card(3, 0);
+        tick_at(&mut app, 400_000);
+        let _ = app.handle(Action::Confirm);
+        assert!(app.osd_visible());
+
+        tick_at(&mut app, 699_999);
+        assert!(app.osd_visible());
+
+        tick_at(&mut app, 700_000);
+        assert!(!app.osd_visible());
+    }
+
+    #[test]
+    fn every_input_while_paused_starts_the_five_minutes_again() {
+        let ending_the_pause = [
+            Action::Confirm,
+            Action::Back,
+            Action::TapPausedGlyph(Duration::from_secs(300)),
+        ];
+        for action in PLAYBACK_INPUTS
+            .into_iter()
+            .filter(|action| !ending_the_pause.contains(action))
+        {
+            let mut app = paused_with_info(false);
+            tick_at(&mut app, 200_000);
+            let _ = app.handle(action);
+            assert!(app.paused(), "{action:?}");
+
+            tick_at(&mut app, 499_999);
+            assert!(app.osd_visible(), "{action:?}");
+
+            tick_at(&mut app, 500_000);
+            assert!(!app.osd_visible(), "{action:?}");
+        }
+    }
+
+    #[test]
+    fn ticks_and_observed_changes_do_not_restart_the_five_minutes() {
+        let mut app = paused_with_info(false);
+        tick_at(&mut app, 200_000);
+        app.set_position(Some(40.0));
+        app.set_duration(Some(1440.0));
+        app.set_tracks(osd::tests::japanese_tracks());
+        tick_at(&mut app, 299_999);
+        assert!(app.osd_visible());
+
+        tick_at(&mut app, 300_000);
+        assert!(!app.osd_visible());
+    }
+
+    #[test]
+    fn the_first_input_after_the_idle_hide_only_wakes_the_osd() {
+        for info_visible in [false, true] {
+            for action in PLAYBACK_INPUTS {
+                let mut app = idle_hidden(info_visible);
+
+                assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+                assert!(app.osd_visible(), "{action:?}");
+                assert!(app.paused(), "{action:?}");
+                assert_eq!(app.screen(), Screen::Playing, "{action:?}");
+                assert_eq!(app.info_visible(), info_visible, "{action:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_input_after_the_wake_acts_as_usual() {
+        let acting = [
+            (Action::Confirm, vec![Command::Pause(false)]),
+            (
+                Action::TapPausedGlyph(Duration::from_secs(301)),
+                vec![Command::Pause(false)],
+            ),
+            (Action::Back, vec![Command::Stop]),
+            (Action::Left, vec![Command::Seek(-10)]),
+            (Action::Up, vec![Command::Seek(60)]),
+            (Action::Snapshot, vec![Command::Snapshot]),
+            (Action::Quit, vec![Command::Quit]),
+        ];
+        for (action, commands) in acting {
+            let mut app = idle_hidden(false);
+            let _ = app.handle(Action::TapBottomPanel);
+
+            assert_eq!(app.handle(action), commands, "{action:?}");
+        }
+    }
+
+    #[test]
+    fn y_after_the_wake_toggles_the_info_panel() {
+        let mut app = idle_hidden(false);
+        let _ = app.handle(Action::ToggleInfo);
+        assert!(!app.info_visible());
+
+        let _ = app.handle(Action::ToggleInfo);
+        assert!(app.info_visible());
+    }
+
+    #[test]
+    fn a_tap_where_the_glyph_was_wakes_and_a_tap_on_the_glyph_then_resumes() {
+        let mut app = idle_hidden(false);
+
+        assert_eq!(tap_video_at(&mut app, 300_000), Vec::new());
+        assert!(app.osd_visible());
+        assert!(app.paused());
+        assert!(!app.info_visible());
+
+        assert_eq!(
+            tap_paused_glyph_at(&mut app, 300_100),
+            vec![Command::Pause(false)]
+        );
+        assert!(!app.paused());
+    }
+
+    #[test]
+    fn a_waking_tap_on_the_video_starts_no_double_tap() {
+        let mut app = idle_hidden(false);
+        let _ = tap_video_at(&mut app, 300_000);
+
+        assert_eq!(tap_video_at(&mut app, 300_100), Vec::new());
+        assert!(app.info_visible());
+        assert!(app.paused());
+    }
+
+    #[test]
+    fn the_wake_starts_the_five_minutes_again() {
+        let mut app = idle_hidden(false);
+        tick_at(&mut app, 400_000);
+        let _ = app.handle(Action::Left);
+
+        tick_at(&mut app, 699_999);
+        assert!(app.osd_visible());
+
+        tick_at(&mut app, 700_000);
+        assert!(!app.osd_visible());
+    }
+
+    #[test]
+    fn the_info_panel_stays_through_the_idle_hide() {
+        let app = idle_hidden(true);
+
+        assert!(app.info_visible());
+        assert_eq!(
+            glyphs_and_labels(app.info_hints()),
+            [("Y", "Hide"), ("X", "Snapshot")]
+        );
+        assert_eq!(app.osd_hints(), &[]);
+    }
+
+    /// No input resumes while the OSD is hidden today; `toggle_pause` stands in for a later way.
+    #[test]
+    fn a_resume_while_the_osd_is_hidden_shows_it_at_the_next_pause() {
+        let mut app = idle_hidden(false);
+        assert_eq!(app.toggle_pause(), vec![Command::Pause(false)]);
+
+        assert_eq!(app.handle(Action::Confirm), vec![Command::Pause(true)]);
+        assert!(app.osd_visible());
     }
 
     #[test]

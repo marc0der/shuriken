@@ -34,7 +34,7 @@ How Shuriken's interface behaves for gamepad, touch and keyboard users on handhe
   | Quit | Start | q | |
 
 - *RULE-003:* On the browse screen, exactly one item has visible focus, and moving the focus scrolls it into view.
-- *RULE-004:* The info panel is hidden when playback starts; Y or a tap on the video toggles it.
+- *RULE-004:* The info panel is hidden when playback starts; Y or a tap on the video toggles it, except that the first input after the paused OSD's idle hide only brings the OSD back.
 - *RULE-005:* The on-screen Back button shows only while playback is paused.
 - *RULE-006:* Layout follows the window's physical size. Never hard-code a screen size, aspect ratio or scale; the OS scale factor changes only how sharp the screen is, never its layout, and the UI must read correctly at every display profile in `rules/ui-testing.md`.
 
