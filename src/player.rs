@@ -1304,7 +1304,7 @@ mod tests {
     }
 
     #[test]
-    fn tracks_thread_describes_under_the_last_chosen_rule() {
+    fn the_tracks_thread_describes_under_the_last_chosen_rule() {
         let (jobs, replies) = spawn_tracks_thread(FakeTrackMpv::japanese()).unwrap();
         jobs.send(TrackJob::Choose(42)).unwrap();
         jobs.send(TrackJob::Describe(5)).unwrap();
@@ -1462,7 +1462,7 @@ mod tests {
     }
 
     #[test]
-    fn tracks_thread_continues_the_preloaded_hook_of_a_played_file() {
+    fn the_tracks_thread_continues_the_preloaded_hook_of_a_played_file() {
         let mut player = test_player();
         player.mpv.set_property("ao", "null").unwrap();
         player
@@ -1486,7 +1486,7 @@ mod tests {
     }
 
     #[test]
-    fn tracks_thread_describes_the_audio_of_a_loaded_file() {
+    fn the_tracks_thread_describes_the_audio_of_a_loaded_file() {
         let mut player = test_player();
         player.mpv.set_property("ao", "null").unwrap();
         player
