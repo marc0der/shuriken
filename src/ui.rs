@@ -118,6 +118,13 @@ pub fn browse_layout(tiles: i32, columns: i32, rows: i32) -> Layout {
     }
 }
 
+/// The subtitle lift from the `subtitle-position` that `AppWindow` measures, a negative one read
+/// as 0.
+#[must_use]
+pub fn subtitle_lift(position: i32) -> u32 {
+    u32::try_from(position).unwrap_or_default()
+}
+
 /// The tile, pill and card models the browse screen shows for its whole life. `sync` changes their
 /// rows in place, so Slint keeps each item and animates its focus instead of re-creating it.
 #[derive(Default)]
@@ -417,6 +424,14 @@ mod tests {
                 rows: 0,
             }
         );
+    }
+
+    #[test]
+    fn subtitle_lift_keeps_the_measured_position_and_reads_a_negative_one_as_zero() {
+        assert_eq!(subtitle_lift(69), 69);
+        assert_eq!(subtitle_lift(100), 100);
+        assert_eq!(subtitle_lift(0), 0);
+        assert_eq!(subtitle_lift(-3), 0);
     }
 
     #[test]

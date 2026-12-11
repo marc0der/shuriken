@@ -625,6 +625,13 @@ fn main() -> ExitCode {
             .set_layout(ui::browse_layout(tiles, columns, rows));
         shell.sync();
     });
+    let lifted_shell = Rc::clone(&shell);
+    window.on_subtitle_position_changed(move |position| {
+        lifted_shell
+            .borrow_mut()
+            .app
+            .set_subtitle_lift(ui::subtitle_lift(position));
+    });
 
     {
         let mut shell = shell.borrow_mut();
@@ -633,6 +640,9 @@ fn main() -> ExitCode {
             window.get_grid_columns(),
             window.get_grid_rows(),
         ));
+        shell
+            .app
+            .set_subtitle_lift(ui::subtitle_lift(window.get_subtitle_position()));
         shell.sync();
     }
     let event_loop = window.show().and_then(|()| slint::run_event_loop());
