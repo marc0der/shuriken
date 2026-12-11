@@ -103,7 +103,7 @@ fn subtitles_chip(track: &Track) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::tracks::{Rule, TrackKind};
 
@@ -240,9 +240,9 @@ mod tests {
         Some(track(TrackKind::Sub, lang, title))
     }
 
-    #[test]
-    fn chips_show_the_audio_language_and_the_subtitles_row() {
-        let japanese = TracksPlaying {
+    /// 002's Japanese example: `jpn` FLAC 2.0 audio and `eng` subtitles titled `Full Subtitles`.
+    pub(in crate::app) fn japanese_tracks() -> TracksPlaying {
+        TracksPlaying {
             rule: Rule::Japanese,
             audio: Some(Track {
                 codec: Some("flac".to_owned()),
@@ -250,9 +250,13 @@ mod tests {
                 ..track(TrackKind::Audio, Some("jpn"), None)
             }),
             sub: sub(Some("eng"), Some("Full Subtitles")),
-        };
+        }
+    }
+
+    #[test]
+    fn chips_show_the_audio_language_and_the_subtitles_row() {
         assert_eq!(
-            chips(Some(&japanese)),
+            chips(Some(&japanese_tracks())),
             Chips {
                 audio: Some("Japanese".to_owned()),
                 subtitles: Some("English · Full Subtitles".to_owned()),
