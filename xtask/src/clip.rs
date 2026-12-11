@@ -1,16 +1,33 @@
 //! The playable clip Layer B plays: a still picture, silent Japanese audio and one English
-//! subtitle cue styled in Inter, encoded with `ffmpeg` (`specs/006-playback-overlays.md`, its
-//! override of `specs/003-ui-test-harness.md` FR-3).
+//! subtitle cue styled in Inter, encoded with `ffmpeg`, installed in the test library in place of
+//! one listed file and padded to that file's listed size, then checked with `ffprobe`
+//! (`specs/006-playback-overlays.md`, its override of `specs/003-ui-test-harness.md` FR-3).
 
 use std::ffi::OsString;
-use std::fs;
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use xtask::library::{self, MalformedLine};
+
 use crate::tool::{self, ToolError};
 
+/// The test library file the clip replaces, below the library root: 葬送のフリーレン's first
+/// episode (006, its override of 003 FR-3).
+pub const CLIP_PATH: &str = "葬送のフリーレン/葬送のフリーレン 第01話 冒険の終わり.mkv";
+
 const FFMPEG: &str = "ffmpeg";
+const FFPROBE: &str = "ffprobe";
+/// Makes `ffprobe` print the duration of the file named after these, in seconds alone.
+const DURATION_QUERY: [&str; 6] = [
+    "-v",
+    "error",
+    "-show_entries",
+    "format=duration",
+    "-of",
+    "default=noprint_wrappers=1:nokey=1",
+];
 const CLIP_FILE: &str = "clip.mkv";
 const SUBTITLES_FILE: &str = "clip.ass";
 const FONT_FILE: &str = "Inter-Regular.ttf";
@@ -18,6 +35,14 @@ const FONT_FILE: &str = "Inter-Regular.ttf";
 const INTER: &[u8] = include_bytes!("../../ui/fonts/Inter-Regular.ttf");
 /// Long enough that no Layer B step reaches the clip's end.
 const CLIP_SECONDS: u32 = 90;
+/// The shortest clip [`check`] passes (006, its override of 003 FR-3).
+const MIN_CLIP_SECONDS: f64 = 60.0;
+/// The ID of an EBML Void element, which Matroska readers skip wherever it lies.
+const EBML_VOID_ID: u8 = 0xEC;
+/// The first byte of an eight-byte EBML size: its length marker, before seven bytes of size.
+const EIGHT_BYTE_SIZE_MARKER: u8 = 0x01;
+/// The Void element's ID, then its eight-byte size.
+const VOID_HEADER_LEN: usize = 9;
 /// One frame every 10 s, so Shuriken draws nothing between frames and the buffer wait of
 /// `rules/ui-testing.md`, RULE-008 also works while the clip plays.
 const STILL_PICTURE: &str = "smptebars=size=640x360:rate=1/10";
@@ -45,6 +70,29 @@ pub enum ClipError {
     Write { file: PathBuf, source: io::Error },
     #[error("cannot encode the clip: {0}")]
     Encode(#[source] ToolError),
+    #[error(transparent)]
+    List(#[from] MalformedLine),
+    #[error("test-library.txt does not list `{CLIP_PATH}`, the file the clip replaces")]
+    NotListed,
+    #[error("cannot read {}: {source}", file.display())]
+    Read { file: PathBuf, source: io::Error },
+    #[error(
+        "a clip of {clip_size} bytes and its padding header exceed the {listed} bytes \
+         test-library.txt lists for it"
+    )]
+    TooLarge { clip_size: u64, listed: u64 },
+    #[error("{} is {size} bytes, not the {listed} test-library.txt lists", file.display())]
+    WrongSize {
+        file: PathBuf,
+        size: u64,
+        listed: u64,
+    },
+    #[error("cannot read the duration of the clip: {0}")]
+    Probe(#[source] ToolError),
+    #[error("`ffprobe` gave `{0}`, not a duration in seconds")]
+    NotADuration(String),
+    #[error("{} lasts {seconds} s, under {MIN_CLIP_SECONDS} s", file.display())]
+    TooShort { file: PathBuf, seconds: f64 },
 }
 
 /// Writes the clip's subtitles and font into `folder`, encodes the clip from them with `ffmpeg`
@@ -78,6 +126,120 @@ fn write(file: &Path, contents: &[u8]) -> Result<(), ClipError> {
     })
 }
 
+/// Copies `clip` over the file at [`CLIP_PATH`] below `library`, pads it with an EBML Void
+/// element to the size `test-library.txt` lists for that file, its zeros left sparse, and returns
+/// its path.
+///
+/// # Errors
+///
+/// Returns [`ClipError::List`] or [`ClipError::NotListed`] when the list gives no size,
+/// [`ClipError::Read`] naming a clip it cannot read, [`ClipError::TooLarge`] when the clip and
+/// the Void element's header exceed that size, and [`ClipError::Write`] naming the installed file
+/// when it cannot be written.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the Layer B run installs the clip once it encodes it for each run"
+    )
+)]
+pub fn install(clip: &Path, library: &Path) -> Result<PathBuf, ClipError> {
+    let listed = listed_size()?;
+    let clip_size = size(clip)?;
+    let header = void_header(clip_size, listed)?;
+    let installed = library.join(CLIP_PATH);
+    let pad = || -> io::Result<()> {
+        fs::copy(clip, &installed)?;
+        let mut file = OpenOptions::new().append(true).open(&installed)?;
+        file.write_all(&header)?;
+        file.set_len(listed)
+    };
+    pad().map_err(|source| ClipError::Write {
+        file: installed.clone(),
+        source,
+    })?;
+    Ok(installed)
+}
+
+/// The header of the EBML Void element that pads a clip of `clip_size` bytes to `listed` bytes:
+/// its ID, then an eight-byte size counting the zeros after the header.
+fn void_header(clip_size: u64, listed: u64) -> Result<[u8; VOID_HEADER_LEN], ClipError> {
+    let zeros = listed
+        .checked_sub(clip_size.saturating_add(VOID_HEADER_LEN as u64))
+        .ok_or(ClipError::TooLarge { clip_size, listed })?;
+    let mut header = [0; VOID_HEADER_LEN];
+    header[0] = EBML_VOID_ID;
+    header[1] = EIGHT_BYTE_SIZE_MARKER;
+    header[2..].copy_from_slice(&zeros.to_be_bytes()[1..]);
+    Ok(header)
+}
+
+/// Checks the clip installed at `file`: it has the size `test-library.txt` lists for
+/// [`CLIP_PATH`], and `ffprobe` finds it lasts at least [`MIN_CLIP_SECONDS`].
+///
+/// # Errors
+///
+/// Returns [`ClipError::List`] or [`ClipError::NotListed`] when the list gives no size,
+/// [`ClipError::Read`] or [`ClipError::WrongSize`] when `file` lacks that size,
+/// [`ClipError::Probe`] when `ffprobe` cannot start or fails, [`ClipError::NotADuration`] when it
+/// prints no duration, and [`ClipError::TooShort`] when the duration is shorter.
+#[expect(
+    dead_code,
+    reason = "the Layer B run checks the clip once it installs it in each run's library"
+)]
+pub fn check(file: &Path) -> Result<(), ClipError> {
+    check_with(Path::new(FFPROBE), file)
+}
+
+fn check_with(ffprobe: &Path, file: &Path) -> Result<(), ClipError> {
+    let listed = listed_size()?;
+    let size = size(file)?;
+    if size != listed {
+        return Err(ClipError::WrongSize {
+            file: file.to_owned(),
+            size,
+            listed,
+        });
+    }
+    let mut command = Command::new(ffprobe);
+    command.args(DURATION_QUERY).arg(file);
+    let seconds = parse_duration(&tool::run(command).map_err(ClipError::Probe)?)?;
+    if seconds < MIN_CLIP_SECONDS {
+        return Err(ClipError::TooShort {
+            file: file.to_owned(),
+            seconds,
+        });
+    }
+    Ok(())
+}
+
+/// The seconds in what `ffprobe` prints for [`DURATION_QUERY`], such as `90.000000`.
+fn parse_duration(output: &str) -> Result<f64, ClipError> {
+    let text = output.trim();
+    text.parse::<f64>()
+        .ok()
+        .filter(|seconds| seconds.is_finite())
+        .ok_or_else(|| ClipError::NotADuration(text.to_owned()))
+}
+
+/// The size `test-library.txt` lists for the file at [`CLIP_PATH`].
+fn listed_size() -> Result<u64, ClipError> {
+    library::entries()?
+        .into_iter()
+        .find(|entry| entry.path == Path::new(CLIP_PATH))
+        .map(|entry| entry.size)
+        .ok_or(ClipError::NotListed)
+}
+
+fn size(file: &Path) -> Result<u64, ClipError> {
+    fs::metadata(file)
+        .map(|metadata| metadata.len())
+        .map_err(|source| ClipError::Read {
+            file: file.to_owned(),
+            source,
+        })
+}
+
 /// The arguments that make `ffmpeg` encode [`CLIP_SECONDS`] of [`STILL_PICTURE`] in MPEG-4,
 /// [`SILENCE`] in FLAC tagged `jpn`, and `clip.ass` in `folder` as the default subtitles, tagged
 /// `eng` and titled `Full Subtitles`, with Inter attached, into `clip.mkv` in `folder`.
@@ -106,6 +268,8 @@ fn ffmpeg_arguments(folder: &Path) -> Vec<OsString> {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+    use std::fs::File;
+    use std::os::unix::fs::FileExt;
 
     use tempfile::TempDir;
 
@@ -113,6 +277,312 @@ mod tests {
 
     const REPOSITORY_INTER: &str =
         concat!(env!("CARGO_MANIFEST_DIR"), "/../ui/fonts/Inter-Regular.ttf");
+    /// Stands in for the encoded clip: the EBML magic number, then text.
+    const FAKE_CLIP: &[u8] = b"\x1a\x45\xdf\xa3 stands in for the encoded clip";
+    const MIB: u64 = 1024 * 1024;
+    /// How many bytes the tests read where they expect zeros.
+    const ZEROS_READ: usize = 4096;
+
+    fn listed() -> u64 {
+        listed_size().unwrap()
+    }
+
+    /// A folder holding a generated test library in `library`.
+    fn generated_library() -> (TempDir, PathBuf) {
+        let folder = TempDir::new().unwrap();
+        let library = folder.path().join("library");
+        library::generate(&library).unwrap();
+        (folder, library)
+    }
+
+    fn write_fake_clip(folder: &Path) -> PathBuf {
+        let clip = folder.join("clip.mkv");
+        fs::write(&clip, FAKE_CLIP).unwrap();
+        clip
+    }
+
+    /// A generated test library with the fake clip installed in it, at the path `install` gave.
+    struct InstalledClip {
+        _folder: TempDir,
+        library: PathBuf,
+        installed: PathBuf,
+    }
+
+    fn installed_fake_clip() -> InstalledClip {
+        let (folder, library) = generated_library();
+        let clip = write_fake_clip(folder.path());
+        let installed = install(&clip, &library).unwrap();
+        InstalledClip {
+            _folder: folder,
+            library,
+            installed,
+        }
+    }
+
+    fn read_at(file: &Path, offset: u64, len: usize) -> Vec<u8> {
+        let mut bytes = vec![0; len];
+        File::open(file)
+            .unwrap()
+            .read_exact_at(&mut bytes, offset)
+            .unwrap();
+        bytes
+    }
+
+    fn all_zero(bytes: &[u8]) -> bool {
+        bytes.iter().all(|byte| *byte == 0)
+    }
+
+    #[test]
+    fn the_clip_replaces_a_file_the_test_library_lists() {
+        let entries: Vec<_> = library::entries()
+            .unwrap()
+            .into_iter()
+            .filter(|entry| entry.path == Path::new(CLIP_PATH))
+            .collect();
+
+        assert_eq!(entries.len(), 1, "{entries:?}");
+        assert_eq!(listed(), entries[0].size);
+    }
+
+    #[test]
+    fn install_copies_the_clip_over_its_library_file_at_the_listed_size() {
+        let clip = installed_fake_clip();
+
+        assert_eq!(clip.installed, clip.library.join(CLIP_PATH));
+        assert_eq!(fs::metadata(&clip.installed).unwrap().len(), listed());
+        assert_eq!(read_at(&clip.installed, 0, FAKE_CLIP.len()), FAKE_CLIP);
+    }
+
+    #[test]
+    fn install_follows_the_clip_with_a_void_header_counting_the_zeros_after_it() {
+        let clip = installed_fake_clip();
+        let header_start = FAKE_CLIP.len() as u64;
+        let zeros_start = header_start + 9;
+
+        let mut expected = vec![0xEC, 0x01];
+        expected.extend_from_slice(&(listed() - zeros_start).to_be_bytes()[1..]);
+        assert_eq!(read_at(&clip.installed, header_start, 9), expected);
+        assert!(all_zero(&read_at(&clip.installed, zeros_start, ZEROS_READ)));
+        let last_bytes = read_at(&clip.installed, listed() - ZEROS_READ as u64, ZEROS_READ);
+        assert!(all_zero(&last_bytes));
+    }
+
+    #[test]
+    fn install_leaves_the_zeros_sparse() {
+        let clip = installed_fake_clip();
+
+        let space = library::disk_space(&fs::metadata(&clip.installed).unwrap());
+
+        assert!(
+            space < MIB,
+            "the installed clip takes {space} bytes of disk"
+        );
+    }
+
+    #[test]
+    fn install_refuses_a_clip_too_large_for_the_listed_size_and_leaves_the_library_file() {
+        let (folder, library) = generated_library();
+        let clip = folder.path().join("clip.mkv");
+        File::create(&clip).unwrap().set_len(listed() - 8).unwrap();
+
+        let error = install(&clip, &library).unwrap_err();
+
+        assert!(
+            matches!(error, ClipError::TooLarge { clip_size, listed: size }
+                if clip_size == listed() - 8 && size == listed()),
+            "{error:?}"
+        );
+        let library_file = fs::metadata(library.join(CLIP_PATH)).unwrap();
+        assert_eq!(library_file.len(), listed());
+        assert!(library::disk_space(&library_file) < MIB);
+    }
+
+    #[test]
+    fn install_names_a_clip_it_cannot_read() {
+        let (folder, library) = generated_library();
+        let missing = folder.path().join("missing.mkv");
+
+        let error = install(&missing, &library).unwrap_err();
+
+        assert!(
+            matches!(&error, ClipError::Read { file, .. } if *file == missing),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn install_names_the_library_file_it_cannot_write() {
+        let folder = TempDir::new().unwrap();
+        let clip = write_fake_clip(folder.path());
+        let ungenerated_library = folder.path().join("library");
+
+        let error = install(&clip, &ungenerated_library).unwrap_err();
+
+        assert!(
+            matches!(&error, ClipError::Write { file, .. }
+                if *file == ungenerated_library.join(CLIP_PATH)),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn void_header_counts_the_zeros_after_it_in_seven_big_endian_bytes() {
+        let header = void_header(1000, 1009 + 0x01_0203_0405_0607).unwrap();
+
+        assert_eq!(
+            header,
+            [0xEC, 0x01, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07]
+        );
+    }
+
+    #[test]
+    fn void_header_fits_a_clip_that_leaves_room_for_the_header_alone() {
+        assert_eq!(
+            void_header(91, 100).unwrap(),
+            [0xEC, 0x01, 0, 0, 0, 0, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn void_header_refuses_a_clip_without_room_for_the_header() {
+        let error = void_header(92, 100).unwrap_err();
+
+        assert!(
+            matches!(
+                error,
+                ClipError::TooLarge {
+                    clip_size: 92,
+                    listed: 100
+                }
+            ),
+            "{error:?}"
+        );
+    }
+
+    /// A stand-in `ffprobe` in `folder` that writes its arguments, one per line, to
+    /// `ffprobe.args` beside it, then runs `body`.
+    fn recording_ffprobe(folder: &Path, body: &str) -> PathBuf {
+        write_script(
+            folder,
+            "ffprobe",
+            &format!(
+                "printf '%s\\n' \"$@\" > '{}/ffprobe.args'\n{body}",
+                folder.display()
+            ),
+        )
+    }
+
+    /// What [`check_with`] gives for the generated library file at [`CLIP_PATH`], resized to
+    /// `size`, with a stand-in `ffprobe` that runs `ffprobe_body`, and the stand-in's arguments
+    /// when it ran.
+    fn check_library_file(
+        size: u64,
+        ffprobe_body: &str,
+    ) -> (Result<(), ClipError>, PathBuf, Option<String>) {
+        let (folder, library) = generated_library();
+        let ffprobe = recording_ffprobe(folder.path(), ffprobe_body);
+        let file = library.join(CLIP_PATH);
+        File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_len(size)
+            .unwrap();
+
+        let outcome = check_with(&ffprobe, &file);
+
+        let arguments = fs::read_to_string(folder.path().join("ffprobe.args")).ok();
+        (outcome, file, arguments)
+    }
+
+    #[test]
+    fn check_passes_a_file_of_the_listed_size_lasting_60_s() {
+        let (outcome, file, arguments) = check_library_file(listed(), "echo 60.000000");
+
+        outcome.unwrap();
+        let expected = [
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            file.to_str().unwrap(),
+        ];
+        assert_eq!(arguments.unwrap().lines().collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn check_fails_a_file_of_another_size_before_ffprobe_runs() {
+        let (outcome, file, arguments) = check_library_file(listed() + 1, "echo 90.000000");
+
+        let error = outcome.unwrap_err();
+        assert!(
+            matches!(&error, ClipError::WrongSize { file: checked, size, listed: expected }
+                if *checked == file && *size == listed() + 1 && *expected == listed()),
+            "{error:?}"
+        );
+        assert_eq!(arguments, None);
+    }
+
+    #[test]
+    fn check_fails_a_clip_under_60_s() {
+        let (outcome, file, _) = check_library_file(listed(), "echo 59.999000");
+
+        let error = outcome.unwrap_err();
+        assert!(
+            matches!(&error, ClipError::TooShort { file: checked, seconds }
+                if *checked == file && *seconds == 59.999),
+            "{error:?}"
+        );
+        assert!(
+            error.to_string().ends_with(" lasts 59.999 s, under 60 s"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn check_fails_when_ffprobe_prints_no_duration() {
+        let (outcome, ..) = check_library_file(listed(), "echo N/A");
+
+        let error = outcome.unwrap_err();
+        assert!(
+            matches!(&error, ClipError::NotADuration(output) if output == "N/A"),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn check_fails_with_the_error_output_of_a_failing_ffprobe() {
+        let (outcome, ..) = check_library_file(
+            listed(),
+            "echo 'Invalid data found when processing input' >&2; exit 1",
+        );
+
+        let error = outcome.unwrap_err();
+        let ClipError::Probe(ToolError::Failed { stderr, .. }) = &error else {
+            panic!("expected a failed ffprobe, got {error:?}");
+        };
+        assert_eq!(stderr, "Invalid data found when processing input");
+    }
+
+    #[test]
+    fn parse_duration_reads_the_seconds_ffprobe_prints() {
+        assert_eq!(parse_duration("90.000000\n").unwrap(), 90.0);
+        assert_eq!(parse_duration("59.999").unwrap(), 59.999);
+    }
+
+    #[test]
+    fn parse_duration_refuses_what_is_not_a_finite_number_of_seconds() {
+        for output in ["N/A\n", "", "nan", "inf", "90 s"] {
+            let error = parse_duration(output).unwrap_err();
+
+            assert!(
+                matches!(&error, ClipError::NotADuration(text) if text == output.trim()),
+                "{output:?}: {error:?}"
+            );
+        }
+    }
 
     #[test]
     fn ffmpeg_arguments_encode_the_tagged_tracks_and_inter_into_the_clip() {
