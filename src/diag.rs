@@ -532,39 +532,45 @@ fn of_playing<'a, T: std::fmt::Display>(
     track.map_or_else(|| NOT_PLAYING.to_owned(), |track| known(value(track)))
 }
 
-/// The info panel: one labelled line per 001 FR-15 item and per 002 FR-11 row, from the same
-/// values as the report; `tracks` is `None` before the file's tracks are known.
+/// The info panel's label and value rows (`specs/006-playback-overlays.md`, FR-11), in order,
+/// from the same values as the report, with the file name last; `tracks` is `None` before the
+/// file's tracks are known.
 #[must_use]
-pub fn panel_text(
-    title: &str,
+pub fn info_rows(
+    file_name: &str,
     display: &str,
     stats: &PlaybackStats,
     cpu_percent: Option<f64>,
     last_input: &str,
     tracks: Option<&TracksPlaying>,
-) -> String {
-    [
-        format!("Title: {title}"),
-        format!("Hardware decoding: {}", known(stats.hwdec.as_deref())),
-        format!(
-            "Video format: {} {} {}",
-            known(stats.codec.as_deref()),
-            resolution(stats),
-            known(stats.pixfmt.as_deref())
+) -> Vec<(&'static str, String)> {
+    vec![
+        ("Hardware decoding", known(stats.hwdec.as_deref())),
+        (
+            "Video format",
+            format!(
+                "{} {} {}",
+                known(stats.codec.as_deref()),
+                resolution(stats),
+                known(stats.pixfmt.as_deref())
+            ),
         ),
-        format!("Frame rate: {}", with_unit(stats.fps, 2, " fps")),
-        format!("Audio: {}", audio_row(tracks)),
-        format!("Subtitles: {}", subtitles_row(tracks)),
-        format!(
-            "Dropped frames: {} (vo) {} (decoder)",
-            known(stats.dropped_vo),
-            known(stats.dropped_decoder)
+        ("Frame rate", with_unit(stats.fps, 2, " fps")),
+        ("Audio", audio_row(tracks)),
+        ("Subtitles", subtitles_row(tracks)),
+        (
+            "Dropped frames",
+            format!(
+                "{} (vo) {} (decoder)",
+                known(stats.dropped_vo),
+                known(stats.dropped_decoder)
+            ),
         ),
-        format!("CPU: {}", with_unit(cpu_percent, 1, "%")),
-        format!("Display: {display}"),
-        format!("Last input: {last_input}"),
+        ("CPU", with_unit(cpu_percent, 1, "%")),
+        ("Display", display.to_owned()),
+        ("Last input", last_input.to_owned()),
+        ("File", file_name.to_owned()),
     ]
-    .join("\n")
 }
 
 fn audio_row(tracks: Option<&TracksPlaying>) -> String {
@@ -1087,9 +1093,15 @@ mod tests {
         assert_eq!(fields[1], ("resolution", "unknown".to_owned()));
     }
 
+    fn owned_rows(rows: &[(&'static str, &str)]) -> Vec<(&'static str, String)> {
+        rows.iter()
+            .map(|&(label, value)| (label, value.to_owned()))
+            .collect()
+    }
+
     #[test]
-    fn panel_text_has_one_labelled_line_per_fr15_item_and_track_kind() {
-        let text = panel_text(
+    fn info_rows_are_the_fr11_rows_in_order_with_the_file_last() {
+        let rows = info_rows(
             "Frieren - 10.mkv",
             "wayland",
             &measured_stats(),
@@ -1098,25 +1110,25 @@ mod tests {
             Some(&japanese_example()),
         );
         assert_eq!(
-            text.lines().collect::<Vec<_>>(),
-            vec![
-                "Title: Frieren - 10.mkv",
-                "Hardware decoding: vaapi",
-                "Video format: hevc 1920x1080 vaapi",
-                "Frame rate: 59.94 fps",
-                "Audio: Japanese · FLAC · 2.0",
-                "Subtitles: English · Full Subtitles",
-                "Dropped frames: 0 (vo) 2 (decoder)",
-                "CPU: 12.3%",
-                "Display: wayland",
-                "Last input: touch:toggle_info",
-            ]
+            rows,
+            owned_rows(&[
+                ("Hardware decoding", "vaapi"),
+                ("Video format", "hevc 1920x1080 vaapi"),
+                ("Frame rate", "59.94 fps"),
+                ("Audio", "Japanese · FLAC · 2.0"),
+                ("Subtitles", "English · Full Subtitles"),
+                ("Dropped frames", "0 (vo) 2 (decoder)"),
+                ("CPU", "12.3%"),
+                ("Display", "wayland"),
+                ("Last input", "touch:toggle_info"),
+                ("File", "Frieren - 10.mkv"),
+            ])
         );
     }
 
     #[test]
-    fn panel_text_writes_unknown_for_missing_values() {
-        let text = panel_text(
+    fn info_rows_write_unknown_for_missing_values() {
+        let rows = info_rows(
             "clip.mp4",
             "x11",
             &PlaybackStats::default(),
@@ -1125,19 +1137,19 @@ mod tests {
             None,
         );
         assert_eq!(
-            text.lines().collect::<Vec<_>>(),
-            vec![
-                "Title: clip.mp4",
-                "Hardware decoding: unknown",
-                "Video format: unknown unknown unknown",
-                "Frame rate: unknown",
-                "Audio: unknown",
-                "Subtitles: unknown",
-                "Dropped frames: unknown (vo) unknown (decoder)",
-                "CPU: unknown",
-                "Display: x11",
-                "Last input: keyboard:play",
-            ]
+            rows,
+            owned_rows(&[
+                ("Hardware decoding", "unknown"),
+                ("Video format", "unknown unknown unknown"),
+                ("Frame rate", "unknown"),
+                ("Audio", "unknown"),
+                ("Subtitles", "unknown"),
+                ("Dropped frames", "unknown (vo) unknown (decoder)"),
+                ("CPU", "unknown"),
+                ("Display", "x11"),
+                ("Last input", "keyboard:play"),
+                ("File", "clip.mp4"),
+            ])
         );
     }
 
@@ -1324,20 +1336,18 @@ mod tests {
         );
     }
 
-    fn panel_line(tracks: &TracksPlaying, label: &str) -> String {
-        let text = panel_text(
+    fn info_value(tracks: &TracksPlaying, label: &str) -> String {
+        info_rows(
             "clip.mkv",
             "x11",
             &PlaybackStats::default(),
             None,
             "keyboard:play",
             Some(tracks),
-        );
-        let prefix = format!("{label}: ");
-        text.lines()
-            .find_map(|line| line.strip_prefix(&prefix))
-            .unwrap()
-            .to_owned()
+        )
+        .into_iter()
+        .find_map(|(row_label, value)| (row_label == label).then_some(value))
+        .unwrap()
     }
 
     #[test]
@@ -1347,8 +1357,8 @@ mod tests {
             audio: None,
             sub: None,
         };
-        assert_eq!(panel_line(&playing, "Audio"), "None");
-        assert_eq!(panel_line(&playing, "Subtitles"), "None");
+        assert_eq!(info_value(&playing, "Audio"), "None");
+        assert_eq!(info_value(&playing, "Subtitles"), "None");
     }
 
     #[test]
@@ -1363,8 +1373,8 @@ mod tests {
             }),
             sub: Some(playing_track(2, TrackKind::Sub, "fre")),
         };
-        assert_eq!(panel_line(&playing, "Audio"), "EAC3 · 5.1");
-        assert_eq!(panel_line(&playing, "Subtitles"), "fre");
+        assert_eq!(info_value(&playing, "Audio"), "EAC3 · 5.1");
+        assert_eq!(info_value(&playing, "Subtitles"), "fre");
 
         let playing = TracksPlaying {
             rule: Rule::Defaults,
@@ -1375,8 +1385,8 @@ mod tests {
                 ..playing_track(2, TrackKind::Sub, "eng")
             }),
         };
-        assert_eq!(panel_line(&playing, "Audio"), "Japanese");
-        assert_eq!(panel_line(&playing, "Subtitles"), "Full Subtitles");
+        assert_eq!(info_value(&playing, "Audio"), "Japanese");
+        assert_eq!(info_value(&playing, "Subtitles"), "Full Subtitles");
     }
 
     #[test]
@@ -1392,8 +1402,8 @@ mod tests {
                 ..playing_track(2, TrackKind::Sub, "eng")
             }),
         };
-        assert_eq!(panel_line(&playing, "Audio"), "unknown");
-        assert_eq!(panel_line(&playing, "Subtitles"), "unknown");
+        assert_eq!(info_value(&playing, "Audio"), "unknown");
+        assert_eq!(info_value(&playing, "Subtitles"), "unknown");
     }
 
     #[test]
