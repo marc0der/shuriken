@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use libmpv2::events::{Event, PropertyData};
 use libmpv2::{Format, Mpv};
 
-use crate::app::Command;
+use crate::app::{Command, USUAL_SUBTITLE_POSITION};
 use crate::diag::PlaybackStats;
 use crate::tracks::{self, Rule, TrackProps, TracksPlaying};
 
@@ -489,8 +489,16 @@ fn mpv_commands(command: &Command) -> Vec<Vec<OsString>> {
             if paused { "yes" } else { "no" }.as_ref(),
         ])
     };
+    let sub_pos = |position: u32| {
+        args(&[
+            "set".as_ref(),
+            "sub-pos".as_ref(),
+            position.to_string().as_ref(),
+        ])
+    };
     match command {
         Command::Play(path) => vec![
+            sub_pos(USUAL_SUBTITLE_POSITION),
             pause(false),
             args(&["loadfile".as_ref(), path.as_os_str(), "replace".as_ref()]),
         ],
@@ -501,6 +509,7 @@ fn mpv_commands(command: &Command) -> Vec<Vec<OsString>> {
             "relative".as_ref(),
         ])],
         Command::Stop => vec![args(&["stop".as_ref()])],
+        Command::SubtitlePosition(position) => vec![sub_pos(*position)],
         Command::Snapshot | Command::Quit => Vec::new(),
     }
 }
@@ -633,11 +642,12 @@ mod tests {
     }
 
     #[test]
-    fn play_sends_unpause_then_loadfile() {
+    fn play_sends_the_usual_sub_pos_unpause_then_loadfile() {
         let commands = mpv_commands(&Command::Play("/media/a b.mkv".into()));
         assert_eq!(
             strings(commands),
             vec![
+                vec!["set", "sub-pos", "100"],
                 vec!["set", "pause", "no"],
                 vec!["loadfile", "/media/a b.mkv", "replace"],
             ]
@@ -648,7 +658,7 @@ mod tests {
     fn play_keeps_a_non_utf8_path_unchanged() {
         let path = OsStr::from_bytes(b"/media/\xff.mkv");
         let commands = mpv_commands(&Command::Play(path.into()));
-        assert_eq!(commands[1][1], path);
+        assert_eq!(commands[2][1], path);
     }
 
     #[test]
@@ -689,6 +699,14 @@ mod tests {
     }
 
     #[test]
+    fn subtitle_position_sets_sub_pos() {
+        assert_eq!(
+            strings(mpv_commands(&Command::SubtitlePosition(83))),
+            vec![vec!["set", "sub-pos", "83"]]
+        );
+    }
+
+    #[test]
     fn snapshot_sends_nothing_to_mpv() {
         assert!(mpv_commands(&Command::Snapshot).is_empty());
     }
@@ -715,16 +733,28 @@ mod tests {
         unsafe { libmpv2_sys::mpv_wait_async_requests(player.mpv_handle()) };
     }
 
+    /// The error code of the next command reply mpv queues, `None` when none comes.
+    fn next_command_reply(player: &Player) -> Option<c_int> {
+        (0..100).find_map(|_| {
+            let event = next_raw_event(player);
+            (event.event_id == libmpv2_sys::mpv_event_id_MPV_EVENT_COMMAND_REPLY)
+                .then_some(event.error)
+        })
+    }
+
     #[test]
     fn apply_queues_a_command_that_mpv_replies_to() {
         let mut player = test_player();
         player.apply(&Command::Stop).unwrap();
-        let reply = (0..100).find_map(|_| {
-            let event = next_raw_event(&player);
-            (event.event_id == libmpv2_sys::mpv_event_id_MPV_EVENT_COMMAND_REPLY)
-                .then_some(event.error)
-        });
-        assert_eq!(reply, Some(0));
+        assert_eq!(next_command_reply(&player), Some(0));
+    }
+
+    #[test]
+    fn mpv_takes_a_subtitle_position() {
+        let mut player = test_player();
+        player.apply(&Command::SubtitlePosition(83)).unwrap();
+        assert_eq!(next_command_reply(&player), Some(0));
+        assert_eq!(player.mpv.get_property::<f64>("sub-pos").unwrap(), 83.0);
     }
 
     #[test]
