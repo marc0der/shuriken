@@ -924,6 +924,14 @@ mod tests {
     }
 
     #[test]
+    fn the_observed_times_give_events_in_their_observed_format() {
+        let (_, position) = applied("time-pos", observed_change("time-pos"));
+        let (_, duration) = applied("duration", observed_change("duration"));
+        assert_eq!(position, Some(PlayerEvent::Position(Some(1.0))));
+        assert_eq!(duration, Some(PlayerEvent::Duration(Some(1.0))));
+    }
+
+    #[test]
     fn create_observes_every_property() {
         let player = test_player();
         let mut observed = std::collections::BTreeSet::new();
