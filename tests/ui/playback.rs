@@ -8,9 +8,10 @@ use std::time::Duration;
 
 use shuriken::app::osd::{Chips, Heading};
 use shuriken::app::{Action, App};
+use shuriken::diag::{self, PlaybackStats};
 use shuriken::library::Video;
 use shuriken::tracks::{Rule, Track, TrackKind, TracksPlaying};
-use shuriken::ui::{AppWindow, Theme};
+use shuriken::ui::{self, AppWindow, Theme};
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{Color, ComponentHandle, LogicalPosition, Rgba8Pixel};
 use xtask::profiles::{PROFILES, Profile, profile};
@@ -158,10 +159,36 @@ fn long_tracks() -> TracksPlaying {
     tracks_playing(Rule::Defaults, LONG_AUDIO_LANGUAGE, LONG_SUBTITLE_TITLE)
 }
 
+/// The info panel's rows for the file `app` plays, with fixed measurements: those of the info
+/// panel's mockup.
+fn info_rows(app: &App) -> Vec<(&'static str, String)> {
+    let stats = PlaybackStats {
+        codec: Some("hevc".to_owned()),
+        width: Some(1920),
+        height: Some(1080),
+        pixfmt: Some("p010".to_owned()),
+        hwdec: Some("vaapi".to_owned()),
+        fps: Some(23.976),
+        dropped_vo: Some(0),
+        dropped_decoder: Some(0),
+        ..PlaybackStats::default()
+    };
+    let file_name = app.playing().map_or("", |video| video.name.as_str());
+    diag::info_rows(
+        file_name,
+        "wayland",
+        &stats,
+        Some(6.0),
+        "gamepad:ToggleInfo",
+        app.tracks(),
+    )
+}
+
 /// `state` drawn from `library` at `profile`, and the `App` that drove it.
 pub fn draw(state: OsdState, library: &TestLibrary, profile: &Profile) -> (AppWindow, App) {
     let mut app = App::new(&library.folder, Some(library.home.path()));
     let window = screens::browse(&mut app, profile, |app| state.drive(app, library));
+    ui::show_info_rows(&window, &info_rows(&app));
     (window, app)
 }
 
@@ -1083,4 +1110,205 @@ fn the_window_reports_a_new_subtitle_position_by_the_next_frame() {
          {with_series_line}"
     );
     assert_eq!(reported.get(), Some(without_series_line));
+}
+
+/// The info rows `draw` writes for 葬送のフリーレン's first episode, in FR-11's order.
+const INFO_ROWS: [(&str, &str); 10] = [
+    ("Hardware decoding", "vaapi"),
+    ("Video format", "hevc 1920x1080 p010"),
+    ("Frame rate", "23.98 fps"),
+    ("Audio", "Japanese · FLAC · 2.0"),
+    ("Subtitles", "English · Full Subtitles"),
+    ("Dropped frames", "0 (vo) 0 (decoder)"),
+    ("CPU", "6.0%"),
+    ("Display", "wayland"),
+    ("Last input", "gamepad:ToggleInfo"),
+    ("File", "葬送のフリーレン 第01話 冒険の終わり.mkv"),
+];
+
+/// The visible label and value texts of the info rows of `tree`, row by row.
+fn info_row_texts(tree: &ElementTree) -> Vec<(&Node, &Node)> {
+    visible_named(tree, "InfoRowLine::label-text")
+        .into_iter()
+        .zip(visible_named(tree, "InfoRowLine::value-text"))
+        .collect()
+}
+
+#[test]
+fn the_info_panel_shows_ten_rows_in_order() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, _) = draw(OsdState::PausedInfo, &library, profile);
+        let tree = ElementTree::read(&window);
+        let theme = window.global::<Theme>();
+        let at = format!("the paused-info state at {}", profile.name);
+        let screen = tree.nodes.first().expect("the tree has a root").rect;
+        let inset = theme.get_overlay_inset();
+        let padding_x = theme.get_panel_padding_x();
+
+        let panel = only_visible(&tree, "::info-panel", &at);
+        let rect = panel.rect;
+        assert!(
+            near(rect.y, inset)
+                && near(right(rect), screen.width - inset)
+                && near(rect.width, screen.width * theme.get_info_panel_width()),
+            "{at}: the info panel is at {rect:?}, not {inset} px in from the top and right of \
+             {screen:?} and {} of its width",
+            theme.get_info_panel_width()
+        );
+        let texts = texts_within(&tree, panel);
+        assert_eq!(
+            texts
+                .iter()
+                .take(2)
+                .map(|node| text_of(node))
+                .collect::<Vec<_>>(),
+            [FRIEREN, FRIEREN_FIRST_EPISODE],
+            "{at}: the heading"
+        );
+        let title = texts[1].rect;
+        let divider = only_visible(&tree, "InfoPanel::divider", &at).rect;
+        assert!(
+            near(divider.height, 1.0)
+                && near(divider.x, rect.x + padding_x)
+                && near(right(divider), right(rect) - padding_x)
+                && bottom(title) < divider.y,
+            "{at}: the divider {divider:?} is not a line across the padding of {rect:?} below \
+             the title {title:?}"
+        );
+
+        let rows = info_row_texts(&tree);
+        let shown: Vec<_> = rows
+            .iter()
+            .map(|(label, value)| (text_of(label), text_of(value)))
+            .collect();
+        assert_eq!(shown, INFO_ROWS, "{at}");
+        let mut row_top = bottom(divider);
+        for (label, value) in rows {
+            assert!(
+                near(label.rect.x, rect.x + padding_x)
+                    && near(right(value.rect), right(rect) - padding_x)
+                    && near(label.rect.y, value.rect.y)
+                    && label.rect.y > row_top,
+                "{at}: the row {label:?} and {value:?} does not span the padding of {rect:?} \
+                 below the one above, which ends at {row_top}"
+            );
+            row_top = bottom(label.rect).max(bottom(value.rect));
+        }
+        assert!(
+            row_top < bottom(rect),
+            "{at}: the rows end at {row_top}, below {rect:?}"
+        );
+        let labels = INFO_ROWS.map(|(label, _)| label);
+        let violations = check_layout(&tree, &labels, &[], FocusGrowth::NO_SHADOW);
+        assert!(violations.is_empty(), "{at}: {violations:#?}");
+    }
+}
+
+/// A value too long for an info row at every profile.
+const LONG_INFO_VALUE: &str = "a value far longer than any row of the info panel has room for at \
+                               any display profile, so it ends in an ellipsis";
+
+#[test]
+fn the_info_panel_elides_a_long_value_and_never_its_label() {
+    let library = screens::test_library();
+    for profile_name in ["deck-lcd", "tv-1080"] {
+        let (window, _) = draw(OsdState::Info, &library, profile(profile_name).unwrap());
+        let long_rows = INFO_ROWS.map(|(label, _)| (label, LONG_INFO_VALUE.to_owned()));
+        ui::show_info_rows(&window, &long_rows);
+        let tree = ElementTree::read(&window);
+        let gap = window.global::<Theme>().get_info_label_gap();
+        let at = format!("the info state at {profile_name} with long values");
+
+        let rows = info_row_texts(&tree);
+        assert_eq!(rows.len(), INFO_ROWS.len(), "{at}");
+        for (label, value) in rows {
+            let natural = value.natural_size.expect("a value is a text");
+            assert!(
+                natural.width > value.rect.width && near(value.rect.x, right(label.rect) + gap),
+                "{at}: {value:?} is not elided, or not {gap} px right of {label:?}"
+            );
+        }
+        let labels = INFO_ROWS.map(|(label, _)| label);
+        let violations = check_layout(&tree, &labels, &[], FocusGrowth::NO_SHADOW);
+        assert!(violations.is_empty(), "{at}: {violations:#?}");
+    }
+}
+
+#[test]
+fn the_info_panel_shows_only_while_app_shows_it() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let library = screens::test_library();
+    for state in OsdState::ALL {
+        let (window, app) = draw(state, &library, tv_1080);
+        let tree = ElementTree::read(&window);
+
+        assert_eq!(
+            visible_named(&tree, "::info-panel").len(),
+            usize::from(app.info_visible()),
+            "the {} state at tv-1080",
+            state.name()
+        );
+    }
+}
+
+/// The first and last columns of `image` inside `rect`, which is in the image's pixels, that hold
+/// a pixel of text drawn on an overlay: one brighter than half white.
+fn lit_columns(image: &reference::Image, rect: Rect) -> (usize, usize) {
+    let lit = pixels_within(image, rect)
+        .filter(|&(_, pixel)| brightness(pixel) > 3 * 128)
+        .map(|(column, _)| column);
+    lit.fold(None, |span, column| match span {
+        None => Some((column, column)),
+        Some((first, last)) => Some((first.min(column), last.max(column))),
+    })
+    .expect("the rect holds text")
+}
+
+#[test]
+fn the_info_values_are_right_aligned() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    assert_eq!(
+        tv_1080.scale(),
+        1.0,
+        "tv-1080 draws a logical pixel as one pixel"
+    );
+    let (window, _) = draw(OsdState::Info, &library, tv_1080);
+    let tree = ElementTree::read(&window);
+    let image = harness::snapshot(&window);
+    let at = "the info state at tv-1080";
+
+    for (_, value) in info_row_texts(&tree) {
+        let natural = value.natural_size.expect("a value is a text");
+        let (first, last) = lit_columns(&image, value.rect);
+        let end = right(value.rect);
+        assert!(
+            first as f32 >= end - natural.width - 2.0 && (last as f32) < end,
+            "{at}: {:?} is drawn from column {first} to {last}, not right-aligned in {:?}",
+            text_of(value),
+            value.rect
+        );
+    }
+}
+
+#[test]
+fn the_info_labels_are_text_on_overlay_and_the_values_text() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    assert_eq!(
+        tv_1080.scale(),
+        1.0,
+        "tv-1080 draws a logical pixel as one pixel"
+    );
+    let (window, _) = draw(OsdState::Info, &library, tv_1080);
+    let tree = ElementTree::read(&window);
+    let image = harness::snapshot(&window);
+    let theme = window.global::<Theme>();
+    let at = "the info state at tv-1080";
+
+    for (label, value) in info_row_texts(&tree) {
+        assert_drawn_in(&image, label, theme.get_text_on_overlay(), at);
+        assert_drawn_in(&image, value, theme.get_text(), at);
+    }
 }
