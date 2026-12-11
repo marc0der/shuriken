@@ -768,6 +768,11 @@ const OSD_HINT_TEXTS: [&str; 10] = [
     "A", "Resume", "◀ ▶", "10 s", "▲ ▼", "60 s", "Y", "Info", "B", "Back",
 ];
 
+/// The bottom panel's hints of FR-9 while the info panel shows, each glyph before its label.
+const OSD_HINT_TEXTS_WITH_INFO: [&str; 10] = [
+    "A", "Resume", "◀ ▶", "10 s", "▲ ▼", "60 s", "Y", "Hide", "B", "Back",
+];
+
 /// The visible texts drawn inside `container`, in the order of the tree.
 fn texts_within<'a>(tree: &'a ElementTree, container: &Node) -> Vec<&'a Node> {
     tree.nodes
@@ -890,13 +895,7 @@ fn the_bottom_panels_hints_label_y_hide_while_the_info_panel_shows() {
 
     let hints = texts_within(&tree, only_visible(&tree, "BottomPanel::hint-bar", at));
     let texts: Vec<_> = hints.iter().map(|node| text_of(node)).collect();
-    assert_eq!(
-        texts,
-        [
-            "A", "Resume", "◀ ▶", "10 s", "▲ ▼", "60 s", "Y", "Hide", "B", "Back"
-        ],
-        "{at}"
-    );
+    assert_eq!(texts, OSD_HINT_TEXTS_WITH_INFO, "{at}");
 }
 
 #[test]
