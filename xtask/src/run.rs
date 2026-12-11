@@ -267,11 +267,9 @@ struct RunFolders {
 
 impl RunFolders {
     fn create() -> Result<Self, RunError> {
-        let root = TempDir::new().map_err(|source| RunError::RunFolder {
-            folder: env::temp_dir(),
-            source,
-        })?;
-        let folders = Self { root };
+        let folders = Self {
+            root: temp_folder()?,
+        };
         for folder in [folders.runtime(), folders.data()] {
             DirBuilder::new()
                 .mode(PRIVATE_FOLDER_MODE)
@@ -1065,6 +1063,14 @@ fn build_shuriken(cargo: &Path, build: &BuildFolders) -> Result<PathBuf, RunErro
 
 fn evidence_folder(target: &Path, profile: &Profile) -> PathBuf {
     target.join(EVIDENCE_FOLDER).join(profile.name)
+}
+
+/// A new folder below the system's temporary folder, removed when dropped.
+fn temp_folder() -> Result<TempDir, RunError> {
+    TempDir::new().map_err(|source| RunError::RunFolder {
+        folder: env::temp_dir(),
+        source,
+    })
 }
 
 /// Replaces `folder` with an empty one, so no file of an earlier run survives.
