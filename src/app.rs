@@ -7,6 +7,7 @@ use crate::library::Video;
 use crate::shows::{self, EpisodeAt, Shows};
 
 pub mod browse;
+pub mod osd;
 
 use browse::{Browse, Layout};
 
