@@ -270,3 +270,20 @@ Made in the same change as the implementation:
   FR-14, only with a playable file. Generating it with `ffmpeg` keeps binaries out of the
   repository; at about 3 s a step at `legion-go-2` (progress log, 10 Dec 2026), twelve steps take
   about 41 s warm.
+- **The clip carries its font.** Its subtitle track is styled in Inter, and Inter is attached to
+  the file, so mpv draws the cue without any system font, as Shuriken's own text needs none
+  (003 FR-5).
+- **Silent audio in Layer B.** A Layer B run keeps its own runtime folder (003 FR-16), where mpv
+  finds no audio server, and mpv drops an audio track whose output fails to open, so the `tracks`
+  line would read `audio=no`. Layer B makes ALSA's `null` device Shuriken's default output, so the
+  clip's audio plays to nowhere and stays selected. Assumption: mpv's ALSA output opens that
+  device, as mpv 0.42 does (11 Dec 2026).
+- **Input is a mapped press.** A key or button that maps to no action in `rules/ui.md`, RULE-002,
+  such as F12 or a trigger, is neither input for FR-15 nor a wake for FR-16. A press that maps to
+  an action is both, even where the action does nothing, such as LB during playback. Start, like
+  every other input, only wakes a hidden OSD. Assumption: 'what can trigger an action' means a
+  press that maps to one, and the core sees only actions (`rules/architecture.md`, RULE-002).
+- **Arrow glyphs are text.** The hint glyphs ◀ ▶ and ▲ ▼ are characters Inter draws, in the same
+  pill glyph as LB RB (`rules/design.md`, RULE-104), so every hint glyph comes from one component.
+  The icons of `rules/design.md`, RULE-105 are the drawn pictures: the play triangle of the paused
+  glyph and the chevron of the Back button are `Path` elements.
