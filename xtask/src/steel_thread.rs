@@ -1,6 +1,7 @@
 //! The Layer B steel-thread checks `cargo xtask ui-check` runs on a profile's evidence: no two
-//! steps left the same screen, and Shuriken drew at the profile's size and scale
-//! (`specs/005-browse-screen.md`, UT-5).
+//! steps left the same screen, Shuriken drew at the profile's size and scale
+//! (`specs/005-browse-screen.md`, UT-5), and it played the clip's Japanese audio and English
+//! subtitles (`specs/006-playback-overlays.md`, Acceptance criteria).
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -12,6 +13,15 @@ use xtask::profiles::Profile;
 use xtask::steps::Step;
 
 use crate::run::{self, SESSION_REPORT, WINDOW_LABEL};
+
+const TRACKS_LABEL: &str = "tracks";
+/// The fields the `tracks:` line of the clip's playback must hold, each whole.
+const CLIP_TRACKS: [&str; 4] = [
+    "rule=japanese",
+    "audio_lang=jpn",
+    "sub_lang=eng",
+    "sub_title=\"Full Subtitles\"",
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum CheckFailure {
@@ -37,10 +47,15 @@ pub enum CheckFailure {
         expected: String,
         profile: &'static str,
     },
+    #[error("the session report has no `tracks:` line")]
+    NoTracksLine,
+    #[error("the session report's `tracks:` line has no `{field}`")]
+    WrongTracks { field: &'static str },
 }
 
 /// Checks the evidence a run of `steps` left in `evidence` at `profile`, returning every failed
-/// check. Each step shows another screen, so no two of their screenshots may share their pixels.
+/// check. Each step shows another screen, so no two of their screenshots may share their pixels,
+/// and the session report's first `tracks:` line must be the clip's.
 #[must_use]
 pub fn check(profile: &Profile, steps: &[Step], evidence: &Path) -> Vec<CheckFailure> {
     let mut failures = Vec::new();
@@ -59,7 +74,10 @@ pub fn check(profile: &Profile, steps: &[Step], evidence: &Path) -> Vec<CheckFai
     failures.extend(unchanged_screens(&screens));
     let report = evidence.join(SESSION_REPORT);
     match fs::read_to_string(&report) {
-        Ok(text) => failures.extend(window_failures(&text, profile)),
+        Ok(text) => {
+            failures.extend(window_failures(&text, profile));
+            failures.extend(tracks_failures(&text));
+        }
         Err(source) => failures.push(CheckFailure::UnreadableReport { report, source }),
     }
     failures
@@ -142,6 +160,20 @@ fn window_failures(report: &str, profile: &Profile) -> Vec<CheckFailure> {
         Some(_) => None,
     })
     .collect()
+}
+
+/// A failure for each field of [`CLIP_TRACKS`] that the first `tracks:` line in `report` does not
+/// hold whole, or one for a report without that line.
+fn tracks_failures(report: &str) -> Vec<CheckFailure> {
+    let Some(entry) = run::report_entry(report, TRACKS_LABEL) else {
+        return vec![CheckFailure::NoTracksLine];
+    };
+    let fields: Vec<&str> = run::entry_fields(entry).collect();
+    CLIP_TRACKS
+        .into_iter()
+        .filter(|field| !fields.contains(field))
+        .map(|field| CheckFailure::WrongTracks { field })
+        .collect()
 }
 
 /// The `key=value` fields of the `window:` line in `report`, by key, if it has that line.
@@ -304,6 +336,92 @@ pub(crate) mod tests {
         );
     }
 
+    /// The `tracks:` report line of the clip playing, as Shuriken writes it.
+    const CLIP_TRACKS_LINE: &str = "22:32:14 UTC  tracks: rule=japanese audio=1 audio_lang=jpn \
+        audio_codec=flac audio_channels=2 sub=1 sub_lang=eng sub_title=\"Full Subtitles\" \
+        sub_external=no\n";
+
+    /// The text of each failure of the `tracks:` line in `report`.
+    fn tracks_failure_texts(report: &str) -> Vec<String> {
+        tracks_failures(report)
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn the_tracks_line_of_the_clip_passes() {
+        let failures = tracks_failures(CLIP_TRACKS_LINE);
+
+        assert!(failures.is_empty(), "{failures:?}");
+    }
+
+    #[test]
+    fn a_tracks_line_chosen_by_the_defaults_rule_fails_naming_the_rule() {
+        let report = CLIP_TRACKS_LINE.replace("rule=japanese", "rule=defaults");
+
+        assert_eq!(
+            tracks_failure_texts(&report),
+            ["the session report's `tracks:` line has no `rule=japanese`"]
+        );
+    }
+
+    #[test]
+    fn a_tracks_line_of_other_tracks_fails_naming_each_missing_field() {
+        let report = "22:32:14 UTC  tracks: rule=defaults audio=1 audio_lang=eng \
+                      audio_codec=eac3 audio_channels=6 sub=no sub_lang=none sub_title=none \
+                      sub_external=none\n";
+
+        assert_eq!(
+            tracks_failure_texts(report),
+            [
+                "the session report's `tracks:` line has no `rule=japanese`",
+                "the session report's `tracks:` line has no `audio_lang=jpn`",
+                "the session report's `tracks:` line has no `sub_lang=eng`",
+                "the session report's `tracks:` line has no `sub_title=\"Full Subtitles\"`",
+            ]
+        );
+    }
+
+    #[test]
+    fn only_whole_tracks_fields_match() {
+        let report = CLIP_TRACKS_LINE
+            .replace("audio_lang=jpn", "audio_lang=jpn-JP")
+            .replace("\"Full Subtitles\"", "\"Full Subtitles (SDH)\"");
+
+        assert_eq!(
+            tracks_failure_texts(&report),
+            [
+                "the session report's `tracks:` line has no `audio_lang=jpn`",
+                "the session report's `tracks:` line has no `sub_title=\"Full Subtitles\"`",
+            ]
+        );
+    }
+
+    #[test]
+    fn only_the_first_tracks_line_counts() {
+        let defaults = CLIP_TRACKS_LINE.replace("rule=japanese", "rule=defaults");
+
+        assert_eq!(
+            tracks_failure_texts(&format!("{defaults}{CLIP_TRACKS_LINE}")),
+            ["the session report's `tracks:` line has no `rule=japanese`"]
+        );
+    }
+
+    #[test]
+    fn a_report_without_a_tracks_line_fails() {
+        let failures = tracks_failures(&window_line(legion_go_2()));
+
+        assert!(
+            matches!(failures.as_slice(), [CheckFailure::NoTracksLine]),
+            "{failures:?}"
+        );
+        assert_eq!(
+            failures[0].to_string(),
+            "the session report has no `tracks:` line"
+        );
+    }
+
     /// Writes a 2x2 RGBA PNG whose pixels are all `value`.
     fn write_png(path: &Path, value: u8) {
         let mut encoder = png::Encoder::new(File::create(path).unwrap(), 2, 2);
@@ -315,7 +433,7 @@ pub(crate) mod tests {
     }
 
     /// An evidence folder with one screenshot for each of `steps`, filled with that step's value
-    /// in `values`, and a session report at the default profile.
+    /// in `values`, and a session report at the default profile that played the clip.
     pub(crate) fn evidence(steps: &[Step], values: &[u8]) -> TempDir {
         assert_eq!(steps.len(), values.len(), "one value for each step");
         let folder = TempDir::new().unwrap();
@@ -325,7 +443,7 @@ pub(crate) mod tests {
         }
         fs::write(
             folder.path().join(SESSION_REPORT),
-            window_line(default_profile()),
+            format!("{}{CLIP_TRACKS_LINE}", window_line(default_profile())),
         )
         .unwrap();
         folder
@@ -465,7 +583,7 @@ pub(crate) mod tests {
         let size = size_text(default_profile());
         fs::write(
             folder.path().join(SESSION_REPORT),
-            format!("22:32:10 UTC  window: screen={size} after={size}\n"),
+            format!("22:32:10 UTC  window: screen={size} after={size}\n{CLIP_TRACKS_LINE}"),
         )
         .unwrap();
 
@@ -481,6 +599,36 @@ pub(crate) mod tests {
                 ]
             ),
             "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn a_report_that_played_other_tracks_fails_the_check() {
+        let folder = evidence(&four_steps(), &[1, 2, 3, 4]);
+        let report = folder.path().join(SESSION_REPORT);
+        let other_subtitles = fs::read_to_string(&report)
+            .unwrap()
+            .replace("sub_lang=eng", "sub_lang=ger");
+        fs::write(&report, other_subtitles).unwrap();
+
+        assert_eq!(
+            failure_texts(folder.path()),
+            ["the session report's `tracks:` line has no `sub_lang=eng`"]
+        );
+    }
+
+    #[test]
+    fn a_report_without_a_tracks_line_fails_the_check() {
+        let folder = evidence(&four_steps(), &[1, 2, 3, 4]);
+        fs::write(
+            folder.path().join(SESSION_REPORT),
+            window_line(default_profile()),
+        )
+        .unwrap();
+
+        assert_eq!(
+            failure_texts(folder.path()),
+            ["the session report has no `tracks:` line"]
         );
     }
 }
