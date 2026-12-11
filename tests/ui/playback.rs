@@ -17,8 +17,10 @@ use slint::{Color, ComponentHandle, LogicalPosition, Rgba8Pixel};
 use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
-use crate::layout::{Check, FocusGrowth, TOLERANCE, check_layout, contains, intersect};
-use crate::reference;
+use crate::layout::{
+    Check, FocusGrowth, TOLERANCE, assert_layout, check_layout, contains, intersect,
+};
+use crate::reference::{self, assert_matches_reference};
 use crate::screens::{self, TestLibrary, press, select_series};
 use crate::tree::{ElementTree, Node, Rect};
 
@@ -303,32 +305,116 @@ fn osd_states_match_the_spec_table() {
     }
 }
 
-#[test]
-fn osd_states_draw_at_every_profile() {
-    let library = screens::test_library();
-    let output = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ui-playback");
-    for profile in PROFILES {
-        for state in OsdState::ALL {
-            let (window, app) = draw(state, &library, profile);
-            let image = harness::snapshot(&window);
-            let at = format!("the {} state at {}", state.name(), profile.name);
+/// The texts `app` hands the playback overlays that must fit whole where they show
+/// (`specs/006-playback-overlays.md`, Fit rules): "Back", the hint glyphs and labels, both
+/// scrubber times and every info label.
+fn must_fit_of(app: &App) -> Vec<String> {
+    let mut texts = Vec::new();
+    if app.osd_visible() {
+        let scrubber = app.scrubber();
+        texts.push("Back".to_owned());
+        texts.push(scrubber.position);
+        texts.extend(scrubber.remaining);
+    }
+    let hints = app.osd_hints().iter().chain(app.info_hints());
+    texts.extend(
+        hints
+            .flat_map(|hint| [hint.glyph, hint.label])
+            .map(String::from),
+    );
+    if app.info_visible() {
+        texts.extend(
+            info_rows(app)
+                .into_iter()
+                .map(|(label, _)| label.to_owned()),
+        );
+    }
+    texts
+}
 
-            assert_eq!(
-                (image.width(), image.height()),
-                (profile.width, profile.height),
-                "{at}"
-            );
-            assert!(window.get_playing(), "{at} shows the browse screen");
-            assert_eq!(
-                (window.get_osd_visible(), window.get_info_visible()),
-                (app.osd_visible(), app.info_visible()),
-                "{at}"
-            );
-            let path = output
-                .join(profile.name)
-                .join(format!("{}.png", state.name()));
-            reference::write_png(&image, &path);
-        }
+/// Draws `state` at every profile, runs every layout check with the fit rules of
+/// `specs/006-playback-overlays.md`, and compares the render with its reference image (UT-6).
+fn check_state(state: OsdState) {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, app) = draw(state, &library, profile);
+        let image = harness::snapshot(&window);
+        let tree = ElementTree::read(&window);
+
+        let texts = must_fit_of(&app);
+        let must_fit: Vec<_> = texts.iter().map(String::as_str).collect();
+        assert_layout(
+            &tree,
+            profile,
+            state.name(),
+            &must_fit,
+            &[],
+            FocusGrowth::NO_SHADOW,
+        );
+        assert_matches_reference(&image, profile, state.name());
+    }
+}
+
+#[test]
+fn ut6_paused() {
+    check_state(OsdState::Paused);
+}
+
+#[test]
+fn ut6_paused_info() {
+    check_state(OsdState::PausedInfo);
+}
+
+#[test]
+fn ut6_info() {
+    check_state(OsdState::Info);
+}
+
+#[test]
+fn ut6_paused_no_duration() {
+    check_state(OsdState::PausedNoDuration);
+}
+
+#[test]
+fn ut6_paused_long() {
+    check_state(OsdState::PausedLong);
+}
+
+#[test]
+fn ut6_paused_idle() {
+    check_state(OsdState::PausedIdle);
+}
+
+#[test]
+fn the_must_fit_texts_are_those_each_state_shows() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let library = screens::test_library();
+    let osd = |times: &[&'static str], hints: &[&'static str]| -> Vec<&'static str> {
+        ["Back"].iter().chain(times).chain(hints).copied().collect()
+    };
+    let info: Vec<_> = INFO_HINT_TEXTS
+        .into_iter()
+        .chain(INFO_ROWS.map(|(label, _)| label))
+        .collect();
+    let times = ["0:30", "−23:30"];
+    let expected = [
+        (OsdState::Paused, osd(&times, &OSD_HINT_TEXTS)),
+        (
+            OsdState::PausedInfo,
+            [osd(&times, &OSD_HINT_TEXTS_WITH_INFO), info.clone()].concat(),
+        ),
+        (OsdState::Info, info.clone()),
+        (OsdState::PausedNoDuration, osd(&["0:30"], &OSD_HINT_TEXTS)),
+        (
+            OsdState::PausedLong,
+            osd(&["0:00:30", "−1:23:15"], &OSD_HINT_TEXTS),
+        ),
+        (OsdState::PausedIdle, info),
+    ];
+
+    for (state, texts) in expected {
+        let (_, app) = draw(state, &library, tv_1080);
+        assert_eq!(must_fit_of(&app), texts, "the {} state", state.name());
     }
 }
 
