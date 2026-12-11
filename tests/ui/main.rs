@@ -5,6 +5,7 @@ mod broken;
 mod browse;
 mod harness;
 mod layout;
+mod playback;
 mod reference;
 mod screens;
 mod tree;
