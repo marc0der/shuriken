@@ -82,3 +82,117 @@ export component PausedGlyph inherits Rectangle {
         }
     }
 }
+
+// The heading: the series and season over the episode's title, each elided on one line, and an
+// empty series line left out (specs/006-playback-overlays.md, FR-5).
+component Heading inherits VerticalLayout {
+    in property <string> series;
+    in property <string> title;
+
+    if root.series != "": series-line := Text {
+        text: root.series;
+        color: Theme.text-on-overlay;
+        font-size: Theme.caption-size;
+        font-weight: Theme.caption-weight;
+        overflow: elide;
+    }
+
+    title-line := Text {
+        text: root.title;
+        color: Theme.text;
+        font-size: Theme.title-size;
+        font-weight: Theme.title-weight;
+        letter-spacing: Theme.title-tracking;
+        overflow: elide;
+    }
+}
+
+// A track chip: caption text on an overlay-chip fill, at most `widest` wide, the text elided past
+// that (specs/006-playback-overlays.md, FR-6).
+component TrackChip inherits Rectangle {
+    in property <string> text;
+    in property <length> widest;
+
+    width: min(label.preferred-width + 2 * Theme.chip-padding-x, root.widest);
+    height: Theme.chip-height;
+    background: Theme.overlay-chip;
+    border-radius: Theme.chip-radius;
+
+    label := Text {
+        x: Theme.chip-padding-x;
+        width: parent.width - 2 * Theme.chip-padding-x;
+        height: parent.height;
+        text: root.text;
+        color: Theme.text;
+        font-size: Theme.caption-size;
+        font-weight: Theme.caption-weight;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// The paused OSD's bottom panel (specs/006-playback-overlays.md, FR-4): the heading on the left
+// and the track chips on the right. Its touch area takes every tap on it, so none reaches the
+// video.
+export component BottomPanel inherits Rectangle {
+    in property <string> heading-series;
+    in property <string> heading-title;
+    // Empty when the chip does not show.
+    in property <string> audio-chip;
+    in property <string> subtitle-chip;
+
+    callback tapped();
+
+    property <length> inner-width: root.width - 2 * Theme.panel-padding-x;
+    property <bool> has-chips: root.audio-chip != "" || root.subtitle-chip != "";
+
+    height: content.preferred-height;
+    background: Theme.overlay;
+    border-radius: Theme.panel-radius;
+
+    touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+
+        clicked => {
+            root.tapped();
+        }
+    }
+
+    content := VerticalLayout {
+        padding-left: Theme.panel-padding-x;
+        padding-right: Theme.panel-padding-x;
+        padding-top: Theme.panel-padding-y;
+        padding-bottom: Theme.panel-padding-y;
+
+        HorizontalLayout {
+            spacing: root.has-chips ? Theme.heading-chips-gap : 0px;
+
+            Heading {
+                horizontal-stretch: 1;
+                series: root.heading-series;
+                title: root.heading-title;
+            }
+
+            // Bottom-aligned, so the chips sit beside the title, the heading's last line.
+            VerticalLayout {
+                horizontal-stretch: 0;
+                alignment: end;
+
+                HorizontalLayout {
+                    spacing: Theme.chip-gap;
+
+                    if root.audio-chip != "": audio-track := TrackChip {
+                        text: root.audio-chip;
+                        widest: root.inner-width / 3;
+                    }
+
+                    if root.subtitle-chip != "": subtitle-track := TrackChip {
+                        text: root.subtitle-chip;
+                        widest: root.inner-width / 3;
+                    }
+                }
+            }
+        }
+    }
+}

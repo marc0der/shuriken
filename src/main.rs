@@ -552,6 +552,12 @@ fn main() -> ExitCode {
     window.on_tap_video(move || tapped_shell.borrow_mut().tap_video());
     let glyph_shell = Rc::clone(&shell);
     window.on_tap_paused_glyph(move || glyph_shell.borrow_mut().tap_paused_glyph());
+    let panel_shell = Rc::clone(&shell);
+    window.on_tap_bottom_panel(move || {
+        panel_shell
+            .borrow_mut()
+            .dispatch(Action::TapBottomPanel, Source::Touch);
+    });
     let back_shell = Rc::clone(&shell);
     window.on_back_clicked(move || {
         back_shell
