@@ -1,0 +1,319 @@
+//! What the paused OSD shows: the scrubber's times and the track chips
+//! (`specs/006-playback-overlays.md`).
+
+use crate::tracks::{self, Track, TracksPlaying};
+
+const SECONDS_PER_HOUR: u64 = 3600;
+const REMAINING_SIGN: char = '\u{2212}';
+const PART_SEPARATOR: &str = " · ";
+const UNDETERMINED_LANGUAGE: &str = "und";
+
+/// The scrubber of FR-7: the position, the remaining time and how far the rail is filled.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Scrubber {
+    pub position: String,
+    /// `None` while the duration is unknown, which hides the rail, the knob and this time.
+    pub remaining: Option<String>,
+    /// The filled part of the rail, from 0 to 1; `None` while the duration is unknown.
+    pub progress: Option<f32>,
+}
+
+/// The scrubber for a position and a duration in seconds as mpv reports them, each `None` while
+/// unknown.
+#[must_use]
+pub fn scrubber(position: Option<f64>, duration: Option<f64>) -> Scrubber {
+    let position = position
+        .filter(|seconds| seconds.is_finite())
+        .map_or(0.0, |seconds| seconds.max(0.0));
+    let Some(duration) = duration.filter(|seconds| seconds.is_finite() && *seconds >= 0.0) else {
+        let whole_position = whole_seconds(position);
+        return Scrubber {
+            position: clock(whole_position, whole_position >= SECONDS_PER_HOUR),
+            remaining: None,
+            progress: None,
+        };
+    };
+    let position = position.min(duration);
+    let whole_position = whole_seconds(position);
+    let whole_duration = whole_seconds(duration);
+    let with_hours = whole_duration >= SECONDS_PER_HOUR;
+    let remaining = clock(whole_duration - whole_position, with_hours);
+    let progress = if duration > 0.0 {
+        (position / duration) as f32
+    } else {
+        0.0
+    };
+    Scrubber {
+        position: clock(whole_position, with_hours),
+        remaining: Some(format!("{REMAINING_SIGN}{remaining}")),
+        progress: Some(progress),
+    }
+}
+
+fn whole_seconds(seconds: f64) -> u64 {
+    seconds.floor() as u64
+}
+
+/// `h:mm:ss` with hours, otherwise `m:ss`.
+fn clock(seconds: u64, with_hours: bool) -> String {
+    let minutes = seconds / 60;
+    let seconds = seconds % 60;
+    if with_hours {
+        let hours = minutes / 60;
+        let minutes = minutes % 60;
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
+/// The track chips of FR-6, `None` for a chip that does not show.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Chips {
+    pub audio: Option<String>,
+    pub subtitles: Option<String>,
+}
+
+/// The chips for the playing tracks; `tracks` is `None` before the file's tracks are known, and
+/// then no chip shows.
+#[must_use]
+pub fn chips(tracks: Option<&TracksPlaying>) -> Chips {
+    let Some(playing) = tracks else {
+        return Chips::default();
+    };
+    Chips {
+        audio: playing.audio.as_ref().and_then(language),
+        subtitles: playing.sub.as_ref().and_then(subtitles_chip),
+    }
+}
+
+/// The language name of a track's tag, `None` for a missing, empty or `und` tag.
+fn language(track: &Track) -> Option<String> {
+    track
+        .lang
+        .as_deref()
+        .filter(|tag| !tag.is_empty() && !tag.eq_ignore_ascii_case(UNDETERMINED_LANGUAGE))
+        .map(tracks::language_name)
+}
+
+fn subtitles_chip(track: &Track) -> Option<String> {
+    let title = track.title.clone().filter(|title| !title.is_empty());
+    let parts: Vec<String> = [language(track), title].into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| parts.join(PART_SEPARATOR))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tracks::{Rule, TrackKind};
+
+    fn times(position: Option<f64>, duration: Option<f64>) -> (String, Option<String>) {
+        let scrubber = scrubber(position, duration);
+        (scrubber.position, scrubber.remaining)
+    }
+
+    fn shown(position: &str, remaining: &str) -> (String, Option<String>) {
+        (position.to_owned(), Some(remaining.to_owned()))
+    }
+
+    #[test]
+    fn times_under_an_hour_are_minutes_and_seconds() {
+        assert_eq!(times(Some(532.0), Some(1410.0)), shown("8:52", "−14:38"));
+    }
+
+    #[test]
+    fn times_under_a_minute_keep_a_zero_minute() {
+        assert_eq!(times(Some(7.0), Some(42.0)), shown("0:07", "−0:35"));
+    }
+
+    #[test]
+    fn times_of_an_hour_or_more_of_duration_show_hours() {
+        assert_eq!(
+            times(Some(30.0), Some(5025.0)),
+            shown("0:00:30", "−1:23:15")
+        );
+        assert_eq!(times(Some(0.0), Some(3600.0)), shown("0:00:00", "−1:00:00"));
+    }
+
+    #[test]
+    fn times_under_an_hour_of_duration_show_no_hours() {
+        assert_eq!(times(Some(3599.0), Some(3599.9)), shown("59:59", "−0:00"));
+    }
+
+    #[test]
+    fn times_round_the_position_and_duration_down() {
+        assert_eq!(times(Some(532.9), Some(1410.7)), shown("8:52", "−14:38"));
+    }
+
+    #[test]
+    fn an_unknown_duration_shows_the_position_alone() {
+        let scrubber = scrubber(Some(532.0), None);
+        assert_eq!(
+            scrubber,
+            Scrubber {
+                position: "8:52".to_owned(),
+                remaining: None,
+                progress: None,
+            }
+        );
+    }
+
+    #[test]
+    fn an_unknown_duration_shows_hours_from_an_hour_of_position() {
+        assert_eq!(times(Some(3599.0), None), ("59:59".to_owned(), None));
+        assert_eq!(times(Some(3600.0), None), ("1:00:00".to_owned(), None));
+    }
+
+    #[test]
+    fn an_unknown_position_counts_as_zero() {
+        assert_eq!(times(None, Some(1440.0)), shown("0:00", "−24:00"));
+        assert_eq!(times(None, Some(5025.0)), shown("0:00:00", "−1:23:45"));
+        assert_eq!(times(Some(f64::NAN), Some(1440.0)), shown("0:00", "−24:00"));
+        assert_eq!(times(None, None), ("0:00".to_owned(), None));
+    }
+
+    #[test]
+    fn a_position_past_the_duration_counts_as_the_duration() {
+        assert_eq!(times(Some(1450.0), Some(1440.0)), shown("24:00", "−0:00"));
+        assert_eq!(scrubber(Some(1450.0), Some(1440.0)).progress, Some(1.0));
+    }
+
+    #[test]
+    fn a_position_below_zero_counts_as_zero() {
+        assert_eq!(times(Some(-2.0), Some(1440.0)), shown("0:00", "−24:00"));
+        assert_eq!(scrubber(Some(-2.0), Some(1440.0)).progress, Some(0.0));
+        assert_eq!(times(Some(-2.0), None), ("0:00".to_owned(), None));
+    }
+
+    #[test]
+    fn progress_is_the_position_over_the_duration() {
+        assert_eq!(scrubber(Some(360.0), Some(1440.0)).progress, Some(0.25));
+    }
+
+    #[test]
+    fn a_zero_duration_shows_an_empty_rail() {
+        let scrubber = scrubber(Some(3.0), Some(0.0));
+        assert_eq!(
+            (scrubber.position, scrubber.remaining, scrubber.progress),
+            ("0:00".to_owned(), Some("−0:00".to_owned()), Some(0.0))
+        );
+    }
+
+    #[test]
+    fn a_nan_or_negative_duration_counts_as_unknown() {
+        assert_eq!(scrubber(Some(30.0), Some(f64::NAN)).remaining, None);
+        assert_eq!(scrubber(Some(30.0), Some(-1.0)).remaining, None);
+    }
+
+    fn track(kind: TrackKind, lang: Option<&str>, title: Option<&str>) -> Track {
+        Track {
+            id: 1,
+            kind,
+            lang: lang.map(str::to_owned),
+            title: title.map(str::to_owned),
+            codec: None,
+            channels: None,
+            default: false,
+            forced: false,
+            external: false,
+            hearing_impaired: false,
+        }
+    }
+
+    fn playing(audio: Option<Track>, sub: Option<Track>) -> TracksPlaying {
+        TracksPlaying {
+            rule: Rule::Defaults,
+            audio,
+            sub,
+        }
+    }
+
+    fn chips_of(audio: Option<Track>, sub: Option<Track>) -> Chips {
+        chips(Some(&playing(audio, sub)))
+    }
+
+    fn audio(lang: Option<&str>) -> Option<Track> {
+        Some(track(TrackKind::Audio, lang, None))
+    }
+
+    fn sub(lang: Option<&str>, title: Option<&str>) -> Option<Track> {
+        Some(track(TrackKind::Sub, lang, title))
+    }
+
+    #[test]
+    fn chips_show_the_audio_language_and_the_subtitles_row() {
+        let japanese = TracksPlaying {
+            rule: Rule::Japanese,
+            audio: Some(Track {
+                codec: Some("flac".to_owned()),
+                channels: Some(2),
+                ..track(TrackKind::Audio, Some("jpn"), None)
+            }),
+            sub: sub(Some("eng"), Some("Full Subtitles")),
+        };
+        assert_eq!(
+            chips(Some(&japanese)),
+            Chips {
+                audio: Some("Japanese".to_owned()),
+                subtitles: Some("English · Full Subtitles".to_owned()),
+            }
+        );
+    }
+
+    #[test]
+    fn no_chips_show_before_the_tracks_are_known() {
+        assert_eq!(chips(None), Chips::default());
+    }
+
+    #[test]
+    fn no_subtitle_chip_shows_when_no_subtitles_play() {
+        assert_eq!(
+            chips_of(audio(Some("jpn")), None),
+            Chips {
+                audio: Some("Japanese".to_owned()),
+                subtitles: None,
+            }
+        );
+    }
+
+    #[test]
+    fn no_audio_chip_shows_when_no_audio_plays() {
+        assert_eq!(chips_of(None, sub(Some("eng"), None)).audio, None);
+    }
+
+    #[test]
+    fn no_audio_chip_shows_for_an_untagged_or_undetermined_language() {
+        assert_eq!(chips_of(audio(None), None).audio, None);
+        assert_eq!(chips_of(audio(Some("und")), None).audio, None);
+        assert_eq!(chips_of(audio(Some("")), None).audio, None);
+    }
+
+    #[test]
+    fn a_tag_outside_japanese_and_english_shows_as_written() {
+        let chips = chips_of(audio(Some("fre")), sub(Some("ger"), None));
+        assert_eq!(chips.audio.as_deref(), Some("fre"));
+        assert_eq!(chips.subtitles.as_deref(), Some("ger"));
+    }
+
+    #[test]
+    fn the_subtitle_chip_leaves_an_undetermined_language_out() {
+        let chips = chips_of(None, sub(Some("und"), Some("Signs & Songs")));
+        assert_eq!(chips.subtitles.as_deref(), Some("Signs & Songs"));
+        let chips = chips_of(None, sub(None, Some("Signs & Songs")));
+        assert_eq!(chips.subtitles.as_deref(), Some("Signs & Songs"));
+    }
+
+    #[test]
+    fn the_subtitle_chip_shows_a_language_without_a_title() {
+        let chips = chips_of(None, sub(Some("eng"), None));
+        assert_eq!(chips.subtitles.as_deref(), Some("English"));
+        let chips = chips_of(None, sub(Some("eng"), Some("")));
+        assert_eq!(chips.subtitles.as_deref(), Some("English"));
+    }
+
+    #[test]
+    fn no_subtitle_chip_shows_without_a_language_or_title() {
+        assert_eq!(chips_of(None, sub(Some("und"), None)).subtitles, None);
+        assert_eq!(chips_of(None, sub(None, None)).subtitles, None);
+    }
+}
