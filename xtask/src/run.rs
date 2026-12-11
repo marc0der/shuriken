@@ -66,10 +66,10 @@ const BLACK_FIRST_FRAME: &str = "black=yes";
 /// (`specs/006-playback-overlays.md`, UT-9).
 const BLACK_FRAME_RERUNS: usize = 2;
 const REPORT_LINE_TIMEOUT: Duration = Duration::from_secs(30);
-/// How long a step waits after its keys before it asks Shuriken to redraw. Without a GPU, Xwayland
-/// draws into shared-memory buffers and frees one idle for 1 s; Gamescope keeps the texture it
-/// copied from a buffer when first shown, so a frame drawn into a reused buffer shows that
-/// buffer's first frame.
+/// How long a step waits after its keys, and again after the first video frame of a playback they
+/// started, before it asks Shuriken to redraw. Without a GPU, Xwayland draws into shared-memory
+/// buffers and frees one idle for 1 s; Gamescope keeps the texture it copied from a buffer when
+/// first shown, so a frame drawn into a reused buffer shows that buffer's first frame.
 const BUFFER_EXPIRY_TIME: Duration = Duration::from_millis(1500);
 /// The variable that turns on Shuriken's test redraw key (`src/main.rs`).
 const TEST_REDRAW_VARIABLE: &str = "SHURIKEN_TEST_REDRAW";
@@ -652,9 +652,10 @@ impl Session<'_> {
     /// While it has the pixels of an earlier step's screenshot, shoots it again, at most
     /// [`STALE_RETAKES`] times, then fails.
     fn take_step(&mut self, name: &str, keys: &[String]) -> Result<(), RunError> {
+        let first_frames = report_line_count(&self.report, FIRST_FRAME_LABEL)?;
         self.press_keys(keys)?;
         let screenshot = self.gamescope.evidence.join(format!("{name}.png"));
-        let mut screen = self.shoot(&screenshot)?;
+        let mut screen = self.shoot(&screenshot, first_frames)?;
         let mut retakes = 0;
         while let Some(earlier) = self.step_showing(screen) {
             if retakes == STALE_RETAKES {
@@ -665,7 +666,7 @@ impl Session<'_> {
                 });
             }
             retakes += 1;
-            screen = self.retake(name, retakes, &screenshot)?;
+            screen = self.retake(name, retakes, &screenshot, first_frames)?;
         }
         self.screens.push((name.to_owned(), screen));
         Ok(())
@@ -682,12 +683,18 @@ impl Session<'_> {
     /// Shoots the step `name`'s screenshot again into a path of its own, as Gamescope's log names
     /// each screenshot it saves by its path, then moves it to `screenshot`. Returns the hash of
     /// its pixels.
-    fn retake(&mut self, name: &str, retake: usize, screenshot: &Path) -> Result<u64, RunError> {
+    fn retake(
+        &mut self,
+        name: &str,
+        retake: usize,
+        screenshot: &Path,
+        first_frames: usize,
+    ) -> Result<u64, RunError> {
         let retaken = self
             .gamescope
             .evidence
             .join(format!("{name}-retake-{retake}.png"));
-        let screen = self.shoot(&retaken)?;
+        let screen = self.shoot(&retaken, first_frames)?;
         fs::rename(&retaken, screenshot).map_err(|source| RunError::RetakeNotKept {
             retake: retaken,
             screenshot: screenshot.to_owned(),
@@ -696,12 +703,18 @@ impl Session<'_> {
         Ok(screen)
     }
 
-    /// Waits until Xwayland has freed its idle buffers, has Shuriken redraw twice, so that
-    /// Gamescope shows the first redraw's frame, waits until it is on screen, then takes the
-    /// screenshot `screenshot`, which must have the profile's screen size (FR-15 as
-    /// `specs/005-browse-screen.md` overrides it). Returns the hash of its pixels.
-    fn shoot(&mut self, screenshot: &Path) -> Result<u64, RunError> {
+    /// Waits until Xwayland has freed its idle buffers and each playback has drawn its first video
+    /// frame. When the session report holds more `first_frame` lines than the `first_frames` it
+    /// held before the step's keys, waits for Xwayland again, as the frames that start playback
+    /// kept it from freeing them. Then has Shuriken redraw twice, so that Gamescope shows the
+    /// first redraw's frame, waits until it is on screen, and takes the screenshot `screenshot`,
+    /// which must have the profile's screen size (FR-15 as `specs/005-browse-screen.md` overrides
+    /// it). Returns the hash of its pixels.
+    fn shoot(&mut self, screenshot: &Path, first_frames: usize) -> Result<u64, RunError> {
         self.gamescope.settle(BUFFER_EXPIRY_TIME)?;
+        if self.await_first_frames()? > first_frames {
+            self.gamescope.settle(BUFFER_EXPIRY_TIME)?;
+        }
         self.redraw()?;
         self.redraw()?;
         self.gamescope.settle(DISPLAY_TIME)?;
@@ -710,6 +723,20 @@ impl Session<'_> {
             .await_screenshot(screenshot, SCREENSHOT_TIMEOUT)?;
         require_screen_size(screenshot, self.profile)?;
         pixels_hash(screenshot)
+    }
+
+    /// Waits until the session report holds a `first_frame` line for each `tracks` line, one each
+    /// per playback, for at most [`REPORT_LINE_TIMEOUT`]. Returns how many `first_frame` lines it
+    /// holds.
+    fn await_first_frames(&mut self) -> Result<usize, RunError> {
+        let playbacks = report_line_count(&self.report, TRACKS_LABEL)?;
+        self.gamescope.await_report_lines(
+            &self.report,
+            FIRST_FRAME_LABEL,
+            playbacks,
+            REPORT_LINE_TIMEOUT,
+        )?;
+        report_line_count(&self.report, FIRST_FRAME_LABEL)
     }
 
     /// Presses `q` in Shuriken's window and waits until Gamescope exits with it, for at most
@@ -3027,6 +3054,125 @@ mod tests {
                 wait / 1_000_000
             );
         }
+    }
+
+    /// Stand-in tools as [`stand_in_tools`] gives, whose `xdotool` on `key Return` starts a
+    /// playback as Shuriken does: it appends a `tracks:` line to the session report at once and a
+    /// `first_frame:` line `first_frame_delay` seconds later, logging that line's time in
+    /// `first_frame.times`.
+    fn playback_tools(folders: &StandInFolders, first_frame_delay: &str) -> Tools {
+        let stand_ins = stand_in_tools(folders, "9", 0);
+        let root = folders.root.path();
+        Tools {
+            xdotool: write_script(
+                root,
+                "playing-xdotool",
+                &format!(
+                    "if [ \"$*\" = 'key Return' ]; then\n\
+                       echo '00:00:01 UTC  tracks: rule=japanese' >> '{1}'\n\
+                       (\n\
+                         sleep {first_frame_delay}\n\
+                         echo '00:00:02 UTC  first_frame: black=no' >> '{1}'\n\
+                         date +%s%N >> '{0}/first_frame.times'\n\
+                       ) > /dev/null 2>&1 &\n\
+                     fi\n\
+                     exec '{2}' \"$@\"",
+                    root.display(),
+                    folders.session_report().display(),
+                    stand_ins.xdotool.display()
+                ),
+            ),
+            gamescopectl: stand_ins.gamescopectl,
+        }
+    }
+
+    #[test]
+    fn a_step_that_starts_playback_redraws_only_after_its_first_video_frame() {
+        let folders = StandInFolders::create();
+        write_frames(&folders, tv_720(), &[1]);
+        let tools = playback_tools(&folders, "2");
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("play", &["Return"])])
+            .unwrap();
+
+        let first_frame = times(&folders, "first_frame")[0];
+        let redraw_key = times(&folders, "f12")[0];
+        assert!(
+            redraw_key >= first_frame,
+            "the play redraw key came {} ms before the first_frame line",
+            first_frame.saturating_sub(redraw_key) / 1_000_000
+        );
+    }
+
+    #[test]
+    fn a_step_that_starts_playback_waits_for_xwayland_again_after_its_first_video_frame() {
+        let folders = StandInFolders::create();
+        write_frames(&folders, tv_720(), &[1]);
+        let tools = playback_tools(&folders, "0.5");
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("play", &["Return"])])
+            .unwrap();
+
+        let wait = times(&folders, "f12")[0].saturating_sub(times(&folders, "first_frame")[0]);
+        assert!(
+            wait >= RULE_008_BUFFER_WAIT.as_nanos(),
+            "the play redraw key came {} ms after the first_frame line",
+            wait / 1_000_000
+        );
+    }
+
+    #[test]
+    fn a_retake_of_a_step_that_started_playback_waits_for_xwayland_again() {
+        let folders = StandInFolders::create();
+        write_frames(&folders, tv_720(), &[1, 1, 2]);
+        let tools = playback_tools(&folders, "0");
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[]), step("play", &["Return"])])
+            .unwrap();
+
+        let screenshots = times(&folders, "screenshot");
+        let f12 = times(&folders, "f12");
+        assert_eq!(
+            (screenshots.len(), f12.len()),
+            (3, 6),
+            "a take of start, then a take and a retake of play, each with two redraw keys"
+        );
+        let wait = f12[4].saturating_sub(screenshots[1]);
+        assert!(
+            wait >= (2 * RULE_008_BUFFER_WAIT).as_nanos(),
+            "the retake's redraw key came {} ms after the stale screenshot",
+            wait / 1_000_000
+        );
+    }
+
+    #[test]
+    fn a_step_after_a_playbacks_first_video_frame_waits_for_xwayland_once() {
+        let folders = StandInFolders::create();
+        write_frames(&folders, tv_720(), &[1]);
+        fs::write(
+            folders.session_report(),
+            "00:00:01 UTC  tracks: rule=japanese\n00:00:02 UTC  first_frame: black=no\n",
+        )
+        .unwrap();
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("pause", &["space"])])
+            .unwrap();
+
+        let wait = times(&folders, "f12")[0].saturating_sub(times(&folders, "key")[0]);
+        assert!(
+            wait < (2 * RULE_008_BUFFER_WAIT).as_nanos(),
+            "the pause redraw key came {} ms after its key",
+            wait / 1_000_000
+        );
     }
 
     /// FR-15's least wait before a screenshot, written out so that a shorter wait fails.
