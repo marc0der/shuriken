@@ -271,11 +271,6 @@ impl App {
             .is_some_and(|playback| playback.paused && !playback.idle_hidden)
     }
 
-    #[must_use]
-    pub fn back_visible(&self) -> bool {
-        self.osd_visible()
-    }
-
     /// The bottom panel's hints; none while the paused OSD is hidden.
     #[must_use]
     pub fn osd_hints(&self) -> &'static [Hint] {
@@ -709,23 +704,6 @@ mod tests {
         assert_eq!(app.screen(), Screen::Browse);
         assert_eq!(app.zone(), Some(Zone::Series));
         assert_eq!(app.selected_series(), Some(0));
-    }
-
-    #[test]
-    fn back_button_shows_only_while_paused() {
-        let mut app = browsing(3);
-        let _ = app.handle(Action::Down);
-        assert!(!app.back_visible());
-
-        let _ = app.handle(Action::Confirm);
-        assert!(!app.back_visible());
-
-        let _ = app.handle(Action::Confirm);
-        assert!(app.back_visible());
-
-        let _ = app.handle(Action::Back);
-        assert!(!app.back_visible());
-        assert!(!app.paused());
     }
 
     #[test]
@@ -1163,11 +1141,9 @@ mod tests {
 
         tick_at(&mut app, 309_999);
         assert!(app.osd_visible());
-        assert!(app.back_visible());
 
         tick_at(&mut app, 310_000);
         assert!(!app.osd_visible());
-        assert!(!app.back_visible());
         assert_eq!(app.osd_hints(), &[]);
         assert!(app.paused());
         assert_eq!(app.screen(), Screen::Playing);
