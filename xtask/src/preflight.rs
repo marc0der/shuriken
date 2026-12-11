@@ -1,5 +1,6 @@
 //! The external tools and driver Layer B needs, checked before a run starts anything
-//! (`specs/003-ui-test-harness.md`, FR-17 and Errors and edge cases).
+//! (`specs/003-ui-test-harness.md`, FR-17 and Errors and edge cases, and the playable clip of
+//! `specs/006-playback-overlays.md`, its override of 003 FR-3).
 
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -7,7 +8,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 /// The programs Layer B runs, each looked up on `PATH`.
-const TOOLS: &[&str] = &["gamescope", "gamescopectl", "xdotool", "xrdb"];
+const TOOLS: &[&str] = &[
+    "gamescope",
+    "gamescopectl",
+    "xdotool",
+    "xrdb",
+    "ffmpeg",
+    "ffprobe",
+];
 
 /// Set by `shell.nix` to the ICD file of Mesa's software Vulkan driver, lavapipe.
 const LAVAPIPE_ICD_VARIABLE: &str = "SHURIKEN_LAVAPIPE_ICD";
@@ -29,8 +37,9 @@ pub enum PreflightError {
     MissingDriver { icd: PathBuf },
 }
 
-/// Finds `gamescope`, `gamescopectl`, `xdotool` and `xrdb` in `path`, a `PATH` value, and returns
-/// lavapipe's ICD file: the one `SHURIKEN_LAVAPIPE_ICD` names, else the NixOS system one.
+/// Finds `gamescope`, `gamescopectl`, `xdotool`, `xrdb`, `ffmpeg` and `ffprobe` in `path`, a
+/// `PATH` value, and returns lavapipe's ICD file: the one `SHURIKEN_LAVAPIPE_ICD` names, else the
+/// NixOS system one.
 ///
 /// # Errors
 ///
@@ -134,6 +143,29 @@ mod tests {
         let error = check_with_icd(toolbox.path().as_os_str(), icd_in(&toolbox)).unwrap_err();
 
         assert_eq!(error, PreflightError::MissingTool { tool: "xrdb" });
+    }
+
+    #[test]
+    fn check_names_a_missing_ffmpeg_and_shell_nix() {
+        let toolbox = toolbox();
+        fs::remove_file(toolbox.path().join("ffmpeg")).unwrap();
+
+        let error = check_with_icd(toolbox.path().as_os_str(), icd_in(&toolbox)).unwrap_err();
+
+        assert_eq!(error, PreflightError::MissingTool { tool: "ffmpeg" });
+        let message = error.to_string();
+        assert!(message.contains("`ffmpeg`"), "{message}");
+        assert!(message.contains("shell.nix"), "{message}");
+    }
+
+    #[test]
+    fn check_names_a_missing_ffprobe() {
+        let toolbox = toolbox();
+        fs::remove_file(toolbox.path().join("ffprobe")).unwrap();
+
+        let error = check_with_icd(toolbox.path().as_os_str(), icd_in(&toolbox)).unwrap_err();
+
+        assert_eq!(error, PreflightError::MissingTool { tool: "ffprobe" });
     }
 
     #[test]
