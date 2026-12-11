@@ -1,19 +1,25 @@
 //! The playback overlays of `specs/006-playback-overlays.md`, drawn through the testable core over
 //! the window's flat background, which stands in for the video.
 
+use std::cell::Cell;
 use std::path::Path;
+use std::rc::Rc;
 use std::time::Duration;
 
 use shuriken::app::osd::{Chips, Heading};
 use shuriken::app::{Action, App};
 use shuriken::library::Video;
 use shuriken::tracks::{Rule, Track, TrackKind, TracksPlaying};
-use shuriken::ui::AppWindow;
+use shuriken::ui::{AppWindow, Theme};
+use slint::platform::{PointerEventButton, WindowEvent};
+use slint::{ComponentHandle, LogicalPosition};
 use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
+use crate::layout::{Check, FocusGrowth, TOLERANCE, check_layout};
 use crate::reference;
 use crate::screens::{self, TestLibrary, press, select_series};
+use crate::tree::{ElementTree, Node, Rect};
 
 const FRIEREN: &str = "葬送のフリーレン";
 const FRIEREN_FIRST_EPISODE: &str = "葬送のフリーレン 第01話 冒険の終わり";
@@ -287,8 +293,8 @@ fn osd_states_draw_at_every_profile() {
             );
             assert!(window.get_playing(), "{at} shows the browse screen");
             assert_eq!(
-                (window.get_back_visible(), window.get_info_visible()),
-                (app.back_visible(), app.info_visible()),
+                (window.get_osd_visible(), window.get_info_visible()),
+                (app.osd_visible(), app.info_visible()),
                 "{at}"
             );
             let path = output
@@ -296,5 +302,180 @@ fn osd_states_draw_at_every_profile() {
                 .join(format!("{}.png", state.name()));
             reference::write_png(&image, &path);
         }
+    }
+}
+
+/// The tap areas of the paused OSD's Back button and paused glyph.
+const OSD_TOUCH_AREAS: [&str; 2] = ["BackButton::touch", "PausedGlyph::touch"];
+
+/// The visible nodes of `tree` whose name ends with `suffix`.
+fn visible_named<'a>(tree: &'a ElementTree, suffix: &'a str) -> Vec<&'a Node> {
+    tree.named(suffix).filter(|node| node.visible).collect()
+}
+
+/// The one visible node of `tree` whose name ends with `suffix`; `at` names the render.
+fn only_visible<'a>(tree: &'a ElementTree, suffix: &'a str, at: &str) -> &'a Node {
+    let nodes = visible_named(tree, suffix);
+    assert_eq!(nodes.len(), 1, "{at} shows one {suffix}: {nodes:#?}");
+    nodes[0]
+}
+
+fn centre(rect: Rect) -> (f32, f32) {
+    (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
+}
+
+fn same_point((x, y): (f32, f32), (other_x, other_y): (f32, f32)) -> bool {
+    (x - other_x).abs() < TOLERANCE && (y - other_y).abs() < TOLERANCE
+}
+
+#[test]
+fn ut8_the_back_button_and_paused_glyph_are_touch_targets() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, _) = draw(OsdState::Paused, &library, profile);
+        let tree = ElementTree::read(&window);
+        let at = format!("the paused state at {}", profile.name);
+
+        for name in OSD_TOUCH_AREAS {
+            let touch = only_visible(&tree, name, &at);
+            assert!(touch.taps, "{at}: {touch:?}");
+            let drawn = &tree.nodes[touch.parent.expect("a touch area has a parent")];
+            assert!(
+                same_point(centre(touch.rect), centre(drawn.rect)),
+                "{at}: {name} is not centred on what it covers, {drawn:?}: {touch:?}"
+            );
+        }
+        let small: Vec<_> = check_layout(&tree, &[], &[], FocusGrowth::NO_SHADOW)
+            .into_iter()
+            .filter(|violation| violation.check == Check::TouchTarget)
+            .filter(|violation| {
+                OSD_TOUCH_AREAS
+                    .iter()
+                    .any(|name| violation.elements.iter().any(|element| element == name))
+            })
+            .collect();
+        assert!(small.is_empty(), "{at}: {small:#?}");
+    }
+}
+
+#[test]
+fn the_back_button_sits_at_the_overlay_inset_and_the_glyph_at_the_centre() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, _) = draw(OsdState::Paused, &library, profile);
+        let tree = ElementTree::read(&window);
+        let theme = window.global::<Theme>();
+        let at = format!("the paused state at {}", profile.name);
+        let screen = tree.nodes.first().expect("the tree has a root").rect;
+
+        let back = only_visible(&tree, "::back-button", &at).rect;
+        let inset = theme.get_overlay_inset();
+        assert!(
+            (back.x - inset).abs() < TOLERANCE
+                && (back.y - inset).abs() < TOLERANCE
+                && (back.height - theme.get_back_height()).abs() < TOLERANCE,
+            "{at}: the Back button is at {back:?}, not {inset} px in and {} px tall",
+            theme.get_back_height()
+        );
+        let glyph = only_visible(&tree, "::paused-glyph", &at).rect;
+        let size = theme.get_paused_glyph_size();
+        assert!(
+            same_point(centre(glyph), centre(screen))
+                && (glyph.width - size).abs() < TOLERANCE
+                && (glyph.height - size).abs() < TOLERANCE,
+            "{at}: the paused glyph is at {glyph:?}, not {size} px across in the centre of {screen:?}"
+        );
+    }
+}
+
+#[test]
+fn the_back_button_and_paused_glyph_show_only_with_the_paused_osd() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let library = screens::test_library();
+    for state in OsdState::ALL {
+        let (window, app) = draw(state, &library, tv_1080);
+        let tree = ElementTree::read(&window);
+
+        for name in OSD_TOUCH_AREAS {
+            assert_eq!(
+                visible_named(&tree, name).len(),
+                usize::from(app.osd_visible()),
+                "{name} in the {} state at tv-1080",
+                state.name()
+            );
+        }
+    }
+}
+
+/// How often each of the playback layer's tap callbacks ran.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Taps {
+    video: u32,
+    paused_glyph: u32,
+    back: u32,
+}
+
+/// Taps `window` at `position`, in logical pixels, and counts the callbacks the tap runs.
+fn taps_at(window: &AppWindow, position: LogicalPosition) -> Taps {
+    let taps = Rc::new(Cell::new(Taps::default()));
+    let counted = |count: fn(&mut Taps)| {
+        let taps = Rc::clone(&taps);
+        move || {
+            let mut counts = taps.get();
+            count(&mut counts);
+            taps.set(counts);
+        }
+    };
+    window.on_tap_video(counted(|taps| taps.video += 1));
+    window.on_tap_paused_glyph(counted(|taps| taps.paused_glyph += 1));
+    window.on_back_clicked(counted(|taps| taps.back += 1));
+    let button = PointerEventButton::Left;
+    for event in [
+        WindowEvent::PointerPressed { position, button },
+        WindowEvent::PointerReleased { position, button },
+        WindowEvent::PointerExited,
+    ] {
+        window.window().dispatch_event(event);
+    }
+    taps.get()
+}
+
+#[test]
+fn a_tap_on_the_paused_glyph_or_the_back_button_never_reaches_the_video() {
+    let library = screens::test_library();
+    for profile_name in ["deck-lcd", "tv-1080"] {
+        let (window, _) = draw(OsdState::Paused, &library, profile(profile_name).unwrap());
+        let tree = ElementTree::read(&window);
+        let at = format!("the paused state at {profile_name}");
+        let centre_of = |suffix| {
+            let (x, y) = centre(only_visible(&tree, suffix, &at).rect);
+            LogicalPosition::new(x, y)
+        };
+        let inset = window.global::<Theme>().get_overlay_inset();
+
+        assert_eq!(
+            taps_at(&window, centre_of("::paused-glyph")),
+            Taps {
+                paused_glyph: 1,
+                ..Taps::default()
+            },
+            "{at}: the glyph"
+        );
+        assert_eq!(
+            taps_at(&window, centre_of("::back-button")),
+            Taps {
+                back: 1,
+                ..Taps::default()
+            },
+            "{at}: the Back button"
+        );
+        assert_eq!(
+            taps_at(&window, LogicalPosition::new(inset / 2.0, inset / 2.0)),
+            Taps {
+                video: 1,
+                ..Taps::default()
+            },
+            "{at}: the video beside the Back button"
+        );
     }
 }

@@ -70,6 +70,7 @@ export global Theme {
     out property <length> card-padding-y: 18px * root.scale;
     out property <length> panel-padding-x: 32px * root.scale;
     out property <length> panel-padding-y: 26px * root.scale;
+    out property <length> back-padding-x: 20px * root.scale; // either side of the Back button's chevron and label
 
     // Shape.
     out property <length> tile-radius: 20px * root.scale;
@@ -90,10 +91,13 @@ export global Theme {
     out property <length> chip-height: 32px * root.scale;
     out property <length> glyph-size: 30px * root.scale; // controller button in a hint
     out property <length> back-height: 48px * root.scale;
+    out property <length> chevron-size: 18px * root.scale; // the box of the Back button's chevron: this tall, half as wide
+    out property <length> icon-stroke: 2px * root.scale; // line width of stroked icons: the Back button's chevron
     out property <length> touch-target: 48px * root.scale; // smallest touch area (rules/design.md, RULE-107)
     out property <length> rail-height: 6px * root.scale;
     out property <length> knob-size: 20px * root.scale;
     out property <length> paused-glyph-size: 96px * root.scale;
+    out property <length> paused-icon-size: 28px * root.scale; // play triangle in the paused glyph
     out property <float> info-panel-width: 0.34; // fraction of the window's width
     out property <length> info-row-padding-y: 6px * root.scale; // above and below each info row; ten rows fit where the mockup's nine did
 
