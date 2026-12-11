@@ -992,3 +992,71 @@ fn the_scrubber_times_keep_one_width_that_fits_every_time_up_to_9_59_59() {
         }
     }
 }
+
+/// Panics unless the subtitle position of `window` is the top of its bottom panel, shown or not,
+/// in percent of the window's height rounded down; `at` names the render.
+fn assert_subtitle_position_at_the_panel_top(window: &AppWindow, at: &str) {
+    let tree = ElementTree::read(window);
+    let screen = tree.nodes.first().expect("the tree has a root").rect;
+    let panel = tree
+        .named("::bottom-panel")
+        .next()
+        .expect("the bottom panel is present while hidden")
+        .rect;
+    let top = 100.0 * panel.y / screen.height;
+    let position = window.get_subtitle_position() as f32;
+    assert!(
+        position <= top + TOLERANCE && top < position + 1.0,
+        "{at}: the subtitle position is {position}, not the panel's top {top} % rounded down"
+    );
+}
+
+#[test]
+fn the_subtitle_position_is_the_bottom_panels_top_in_percent_of_the_window() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, _) = draw(OsdState::Paused, &library, profile);
+        assert_subtitle_position_at_the_panel_top(
+            &window,
+            &format!("the paused state at {}", profile.name),
+        );
+    }
+}
+
+#[test]
+fn the_subtitle_position_is_known_while_the_bottom_panel_is_hidden() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    let (paused, _) = draw(OsdState::Paused, &library, tv_1080);
+    let (playing, _) = draw(OsdState::Info, &library, tv_1080);
+    assert!(!playing.get_osd_visible());
+
+    assert_subtitle_position_at_the_panel_top(&paused, "the paused state at tv-1080");
+    assert_subtitle_position_at_the_panel_top(&playing, "the info state at tv-1080");
+    assert_eq!(
+        playing.get_subtitle_position(),
+        paused.get_subtitle_position()
+    );
+}
+
+#[test]
+fn the_window_reports_a_new_subtitle_position_by_the_next_frame() {
+    let library = screens::test_library();
+    let (window, _) = draw(OsdState::Paused, &library, profile("tv-1080").unwrap());
+    let _ = harness::snapshot(&window);
+    let with_series_line = window.get_subtitle_position();
+    let reported = Rc::new(Cell::new(None));
+    let reporter = Rc::clone(&reported);
+    window.on_subtitle_position_changed(move |position| reporter.set(Some(position)));
+
+    window.set_heading_series("".into());
+    let _ = harness::snapshot(&window);
+
+    let without_series_line = window.get_subtitle_position();
+    assert!(
+        without_series_line > with_series_line,
+        "the panel without its series line is no lower: {without_series_line} after \
+         {with_series_line}"
+    );
+    assert_eq!(reported.get(), Some(without_series_line));
+}

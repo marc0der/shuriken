@@ -37,6 +37,9 @@ export component AppWindow inherits Window {
     in property <float> scrubber-progress;
     in property <string> scrubber-remaining;
     in property <[HintData]> osd-hints;
+    // The `sub-pos` that draws subtitles above the bottom panel: its top edge, in percent of the
+    // window's height (specs/006-playback-overlays.md, FR-14).
+    out property <int> subtitle-position: floor(100 * bottom-panel.y / root.height);
     // The counts the core pages and scrolls by (specs/005-browse-screen.md, FR-6).
     out property <int> tiles-visible: Theme.tiles-per-row;
     out property <int> grid-columns: Theme.episode-columns;
@@ -44,6 +47,7 @@ export component AppWindow inherits Window {
 
     callback key(string);
     callback layout-changed(int, int, int);
+    callback subtitle-position-changed(int);
     callback tap-video();
     callback back-clicked();
     callback tap-paused-glyph();
@@ -72,6 +76,9 @@ export component AppWindow inherits Window {
     }
     changed grid-rows => {
         root.report-layout();
+    }
+    changed subtitle-position => {
+        root.subtitle-position-changed(root.subtitle-position);
     }
 
     function report-layout() {
