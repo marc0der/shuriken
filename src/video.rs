@@ -6,7 +6,7 @@ use std::num::NonZeroU32;
 use std::ptr::{self, NonNull};
 use std::rc::Rc;
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use glow::HasContext;
 use libmpv2_sys::{
@@ -66,6 +66,38 @@ enum VideoError {
     SwapInterval,
 }
 
+/// What a frame drew of mpv's video before Slint's own items.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Drawn {
+    /// Nothing: no render context, not playing, or mpv failed to render.
+    Nothing,
+    /// mpv's frame, the same video frame as before.
+    SameFrame,
+    /// mpv's frame, a new video frame.
+    NewFrame,
+}
+
+/// Times Slint's drawing of its own items after mpv's frame, from `BeforeRendering` to
+/// `AfterRendering` (`specs/006-playback-overlays.md`, NFR-1).
+#[derive(Debug, Default)]
+struct UiRenderTimer {
+    started: Option<Instant>,
+}
+
+impl UiRenderTimer {
+    /// Starts timing at `now` when mpv's frame was drawn; otherwise leaves this frame untimed.
+    fn before_rendering(&mut self, drawn: Drawn, now: Instant) {
+        self.started = (drawn != Drawn::Nothing).then_some(now);
+    }
+
+    /// The time from the start to `now`, once per timed frame.
+    fn after_rendering(&mut self, now: Instant) -> Option<Duration> {
+        self.started
+            .take()
+            .map(|started| now.saturating_duration_since(started))
+    }
+}
+
 type GetProcAddress<'a> = &'a dyn Fn(&CStr) -> *const c_void;
 type RedrawRequest = Box<dyn Fn() + Send + Sync>;
 
@@ -109,16 +141,15 @@ impl RenderContext {
     }
 
     /// First fetches mpv's update flags, then, while `playing`, draws mpv's frame into the bound
-    /// framebuffer under the UI, without waiting for the frame's target time. Returns whether
-    /// the frame drawn is a new video frame.
-    fn draw_frame(&self, playing: bool, size: PhysicalSize) -> Result<bool, VideoError> {
+    /// framebuffer under the UI, without waiting for the frame's target time.
+    fn draw_frame(&self, playing: bool, size: PhysicalSize) -> Result<Drawn, VideoError> {
         let Some(context) = self.context else {
-            return Ok(false);
+            return Ok(Drawn::Nothing);
         };
         // SAFETY: the context is valid, and the UI thread is mpv's render thread.
         let update_flags = unsafe { libmpv2_sys::mpv_render_context_update(context.as_ptr()) };
         if !playing {
-            return Ok(false);
+            return Ok(Drawn::Nothing);
         }
         // SAFETY: Slint calls `BeforeRendering` with its OpenGL context current.
         let framebuffer = unsafe { self.gl.get_parameter_i32(glow::FRAMEBUFFER_BINDING) };
@@ -142,7 +173,11 @@ impl RenderContext {
             return Err(VideoError::Render(mpv_error_text(result)));
         }
         diag::record_render(render_time);
-        Ok(has_new_frame(update_flags))
+        Ok(if has_new_frame(update_flags) {
+            Drawn::NewFrame
+        } else {
+            Drawn::SameFrame
+        })
     }
 
     /// Reads the whole bound framebuffer back and tells whether it is black.
@@ -344,11 +379,38 @@ fn param(type_: mpv_render_param_type, data: *mut c_void) -> mpv_render_param {
     mpv_render_param { type_, data }
 }
 
+/// Draws mpv's frame under the UI while playing, and writes the `first_frame` line for the first
+/// new video frame after `VideoState::probe_armed` is set; reports the first failure to render.
+fn draw_video(
+    context: &mut RenderContext,
+    size: PhysicalSize,
+    state: &VideoState,
+    report: &Report,
+) -> Drawn {
+    match context.draw_frame(state.playing.get(), size) {
+        Ok(Drawn::NewFrame) if state.probe_armed.get() => {
+            let black = context.framebuffer_is_black(size);
+            report.line("first_frame", &first_frame_fields(black));
+            state.probe_armed.set(false);
+            Drawn::NewFrame
+        }
+        Ok(drawn) => drawn,
+        Err(error) => {
+            if !context.render_failure_reported {
+                context.render_failure_reported = true;
+                report.error(&format!("video: {error}"));
+            }
+            Drawn::Nothing
+        }
+    }
+}
+
 /// Creates mpv's render context when Slint sets up its OpenGL context, and writes the `display:`
 /// report line, or an error line when the context cannot be created. Before each frame it draws
 /// mpv's frame under the UI while playing, writes the `first_frame` line for the first new video
-/// frame after `VideoState::probe_armed` is set, after each frame it calls `after_frame`, and on
-/// teardown it frees the context.
+/// frame after `VideoState::probe_armed` is set, and starts timing Slint's drawing over a drawn
+/// frame. After each frame it records that time with `diag::record_ui_render`, then calls
+/// `after_frame`. On teardown it frees the context.
 ///
 /// # Errors
 ///
@@ -362,6 +424,7 @@ pub fn install<C: ComponentHandle + 'static>(
 ) -> Result<(), SetRenderingNotifierError> {
     let weak = component.as_weak();
     let mut render_context: Option<RenderContext> = None;
+    let mut ui_render_timer = UiRenderTimer::default();
     component
         .window()
         .set_rendering_notifier(move |rendering_state, graphics_api| match rendering_state {
@@ -386,26 +449,20 @@ pub fn install<C: ComponentHandle + 'static>(
                 Err(error) => report.error(&format!("video: {error}")),
             },
             RenderingState::BeforeRendering => {
-                let (Some(context), Some(component)) = (render_context.as_mut(), weak.upgrade())
-                else {
-                    return;
+                let drawn = match (render_context.as_mut(), weak.upgrade()) {
+                    (Some(context), Some(component)) => {
+                        draw_video(context, component.window().size(), &state, &report)
+                    }
+                    _ => Drawn::Nothing,
                 };
-                let size = component.window().size();
-                match context.draw_frame(state.playing.get(), size) {
-                    Ok(true) if state.probe_armed.get() => {
-                        let black = context.framebuffer_is_black(size);
-                        report.line("first_frame", &first_frame_fields(black));
-                        state.probe_armed.set(false);
-                    }
-                    Ok(_) => {}
-                    Err(error) if !context.render_failure_reported => {
-                        context.render_failure_reported = true;
-                        report.error(&format!("video: {error}"));
-                    }
-                    Err(_) => {}
-                }
+                ui_render_timer.before_rendering(drawn, Instant::now());
             }
-            RenderingState::AfterRendering => after_frame(),
+            RenderingState::AfterRendering => {
+                if let Some(ui_render_time) = ui_render_timer.after_rendering(Instant::now()) {
+                    diag::record_ui_render(ui_render_time);
+                }
+                after_frame();
+            }
             RenderingState::RenderingTeardown => {
                 if let Some(context) = render_context.take() {
                     context.free();
@@ -607,6 +664,55 @@ mod tests {
         assert!(has_new_frame(3));
         assert!(!has_new_frame(0));
         assert!(!has_new_frame(2));
+    }
+
+    #[test]
+    fn ui_render_time_runs_from_a_drawn_frame_to_after_rendering() {
+        let start = Instant::now();
+        for drawn in [Drawn::SameFrame, Drawn::NewFrame] {
+            let mut timer = UiRenderTimer::default();
+            timer.before_rendering(drawn, start);
+            assert_eq!(
+                timer.after_rendering(start + Duration::from_micros(1500)),
+                Some(Duration::from_micros(1500)),
+                "{drawn:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_frame_without_mpvs_frame_is_not_timed() {
+        let start = Instant::now();
+        let mut timer = UiRenderTimer::default();
+        timer.before_rendering(Drawn::Nothing, start);
+        assert_eq!(
+            timer.after_rendering(start + Duration::from_millis(2)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_timed_frame_gives_its_time_once() {
+        let start = Instant::now();
+        let mut timer = UiRenderTimer::default();
+        timer.before_rendering(Drawn::SameFrame, start);
+        assert!(timer.after_rendering(start).is_some());
+        assert_eq!(
+            timer.after_rendering(start + Duration::from_millis(2)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_frame_without_mpvs_frame_drops_a_start_left_unfinished() {
+        let start = Instant::now();
+        let mut timer = UiRenderTimer::default();
+        timer.before_rendering(Drawn::NewFrame, start);
+        timer.before_rendering(Drawn::Nothing, start + Duration::from_millis(16));
+        assert_eq!(
+            timer.after_rendering(start + Duration::from_millis(17)),
+            None
+        );
     }
 
     #[test]

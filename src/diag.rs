@@ -354,6 +354,12 @@ static RENDERS: AtomicU64 = AtomicU64::new(0);
 static RENDER_NANOS: AtomicU64 = AtomicU64::new(0);
 /// Longest render time in nanoseconds since the last `take_rates`.
 static MAX_RENDER_NANOS: AtomicU64 = AtomicU64::new(0);
+/// Frames in which Slint drew its own items after mpv's render, since the last `take_rates`.
+static UI_RENDERS: AtomicU64 = AtomicU64::new(0);
+/// Total time of Slint's drawing after mpv's render in nanoseconds since the last `take_rates`.
+static UI_RENDER_NANOS: AtomicU64 = AtomicU64::new(0);
+/// Longest time of Slint's drawing after mpv's render in nanoseconds since the last `take_rates`.
+static MAX_UI_RENDER_NANOS: AtomicU64 = AtomicU64::new(0);
 
 /// Counts one run of the event-loop timer.
 pub fn record_tick() {
@@ -362,19 +368,64 @@ pub fn record_tick() {
 
 /// Counts one rendered frame and the time it took.
 pub fn record_render(duration: Duration) {
-    let nanos = u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX);
-    RENDER_NANOS.fetch_add(nanos, Ordering::Relaxed);
-    MAX_RENDER_NANOS.fetch_max(nanos, Ordering::Relaxed);
-    RENDERS.fetch_add(1, Ordering::Relaxed);
+    record_time(&RENDERS, &RENDER_NANOS, &MAX_RENDER_NANOS, duration);
 }
 
-/// UI tick and render rates over one window; render times are `None` without renders.
+/// Counts one frame in which Slint drew its own items after mpv's render, and the time that took
+/// (`specs/006-playback-overlays.md`, NFR-1).
+pub fn record_ui_render(duration: Duration) {
+    record_time(
+        &UI_RENDERS,
+        &UI_RENDER_NANOS,
+        &MAX_UI_RENDER_NANOS,
+        duration,
+    );
+}
+
+fn record_time(count: &AtomicU64, total_nanos: &AtomicU64, max_nanos: &AtomicU64, time: Duration) {
+    let nanos = u64::try_from(time.as_nanos()).unwrap_or(u64::MAX);
+    total_nanos.fetch_add(nanos, Ordering::Relaxed);
+    max_nanos.fetch_max(nanos, Ordering::Relaxed);
+    count.fetch_add(1, Ordering::Relaxed);
+}
+
+/// How many draws of one kind one window timed, with their total and longest time.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct DrawTimes {
+    count: u64,
+    total_nanos: u64,
+    max_nanos: u64,
+}
+
+impl DrawTimes {
+    /// Reads the counters of one kind of draw, resetting each to zero.
+    fn take(count: &AtomicU64, total_nanos: &AtomicU64, max_nanos: &AtomicU64) -> Self {
+        Self {
+            count: count.swap(0, Ordering::Relaxed),
+            total_nanos: total_nanos.swap(0, Ordering::Relaxed),
+            max_nanos: max_nanos.swap(0, Ordering::Relaxed),
+        }
+    }
+
+    fn avg_ms(self) -> Option<f64> {
+        (self.count > 0).then(|| self.total_nanos as f64 / self.count as f64 / NANOS_PER_MILLI)
+    }
+
+    fn max_ms(self) -> Option<f64> {
+        (self.count > 0).then(|| self.max_nanos as f64 / NANOS_PER_MILLI)
+    }
+}
+
+/// UI tick and render rates over one window, with the times of mpv's renders and of Slint's
+/// drawing after them; a time is `None` when the window timed no draw of its kind.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rates {
     pub ui_ticks_per_s: f64,
     pub renders_per_s: f64,
     pub avg_render_ms: Option<f64>,
     pub max_render_ms: Option<f64>,
+    pub avg_ui_render_ms: Option<f64>,
+    pub max_ui_render_ms: Option<f64>,
 }
 
 /// The rates over `window` since the last call, resetting every counter to zero.
@@ -382,20 +433,13 @@ pub struct Rates {
 pub fn take_rates(window: Duration) -> Rates {
     rates_from(
         TICKS.swap(0, Ordering::Relaxed),
-        RENDERS.swap(0, Ordering::Relaxed),
-        RENDER_NANOS.swap(0, Ordering::Relaxed),
-        MAX_RENDER_NANOS.swap(0, Ordering::Relaxed),
+        DrawTimes::take(&RENDERS, &RENDER_NANOS, &MAX_RENDER_NANOS),
+        DrawTimes::take(&UI_RENDERS, &UI_RENDER_NANOS, &MAX_UI_RENDER_NANOS),
         window,
     )
 }
 
-fn rates_from(
-    ticks: u64,
-    renders: u64,
-    render_nanos: u64,
-    max_render_nanos: u64,
-    window: Duration,
-) -> Rates {
+fn rates_from(ticks: u64, renders: DrawTimes, ui_renders: DrawTimes, window: Duration) -> Rates {
     let per_second = |count: u64| {
         if window.is_zero() {
             0.0
@@ -403,12 +447,13 @@ fn rates_from(
             count as f64 / window.as_secs_f64()
         }
     };
-    let has_renders = renders > 0;
     Rates {
         ui_ticks_per_s: per_second(ticks),
-        renders_per_s: per_second(renders),
-        avg_render_ms: has_renders.then(|| render_nanos as f64 / renders as f64 / NANOS_PER_MILLI),
-        max_render_ms: has_renders.then(|| max_render_nanos as f64 / NANOS_PER_MILLI),
+        renders_per_s: per_second(renders.count),
+        avg_render_ms: renders.avg_ms(),
+        max_render_ms: renders.max_ms(),
+        avg_ui_render_ms: ui_renders.avg_ms(),
+        max_ui_render_ms: ui_renders.max_ms(),
     }
 }
 
@@ -469,7 +514,8 @@ impl PlaybackLines {
     }
 }
 
-/// The FR-19 playback keys in order, then `max_render_ms`, with `unknown` for missing values.
+/// The FR-19 playback keys in order, then `max_render_ms`, `avg_ui_render_ms` and
+/// `max_ui_render_ms`, with `unknown` for missing values.
 #[must_use]
 pub fn playback_fields(sample: &Sample) -> Vec<(&'static str, String)> {
     let stats = &sample.stats;
@@ -491,6 +537,8 @@ pub fn playback_fields(sample: &Sample) -> Vec<(&'static str, String)> {
         ("last_input", sample.last_input.clone()),
         ("gamepad", sample.gamepad.clone()),
         ("max_render_ms", decimals(rates.max_render_ms, 2)),
+        ("avg_ui_render_ms", decimals(rates.avg_ui_render_ms, 2)),
+        ("max_ui_render_ms", decimals(rates.max_ui_render_ms, 2)),
     ]
 }
 
@@ -949,9 +997,22 @@ mod tests {
         assert_eq!(percent_from_permille(UNKNOWN_PERMILLE), None);
     }
 
+    fn draw_times(count: u64, total_nanos: u64, max_nanos: u64) -> DrawTimes {
+        DrawTimes {
+            count,
+            total_nanos,
+            max_nanos,
+        }
+    }
+
     #[test]
-    fn rates_from_averages_render_time() {
-        let rates = rates_from(250, 120, 60_000_000, 3_250_000, Duration::from_secs(2));
+    fn rates_from_averages_render_and_ui_render_time() {
+        let rates = rates_from(
+            250,
+            draw_times(120, 60_000_000, 3_250_000),
+            draw_times(100, 150_000_000, 7_500_000),
+            Duration::from_secs(2),
+        );
         assert_eq!(
             rates,
             Rates {
@@ -959,13 +1020,20 @@ mod tests {
                 renders_per_s: 60.0,
                 avg_render_ms: Some(0.5),
                 max_render_ms: Some(3.25),
+                avg_ui_render_ms: Some(1.5),
+                max_ui_render_ms: Some(7.5),
             }
         );
     }
 
     #[test]
     fn rates_from_window_without_renders_has_no_render_times() {
-        let rates = rates_from(100, 0, 0, 0, Duration::from_secs(1));
+        let rates = rates_from(
+            100,
+            DrawTimes::default(),
+            DrawTimes::default(),
+            Duration::from_secs(1),
+        );
         assert_eq!(
             rates,
             Rates {
@@ -973,17 +1041,44 @@ mod tests {
                 renders_per_s: 0.0,
                 avg_render_ms: None,
                 max_render_ms: None,
+                avg_ui_render_ms: None,
+                max_ui_render_ms: None,
             }
         );
     }
 
     #[test]
+    fn rates_from_window_without_ui_renders_has_render_times_alone() {
+        let rates = rates_from(
+            100,
+            draw_times(2, 4_000_000, 3_000_000),
+            DrawTimes::default(),
+            Duration::from_secs(1),
+        );
+        assert_eq!(
+            (rates.avg_render_ms, rates.max_render_ms),
+            (Some(2.0), Some(3.0))
+        );
+        assert_eq!(
+            (rates.avg_ui_render_ms, rates.max_ui_render_ms),
+            (None, None)
+        );
+    }
+
+    #[test]
     fn rates_from_zero_length_window_has_zero_rates() {
-        let rates = rates_from(5, 2, 4_000_000, 3_000_000, Duration::ZERO);
+        let rates = rates_from(
+            5,
+            draw_times(2, 4_000_000, 3_000_000),
+            draw_times(2, 2_000_000, 1_500_000),
+            Duration::ZERO,
+        );
         assert_eq!(rates.ui_ticks_per_s, 0.0);
         assert_eq!(rates.renders_per_s, 0.0);
         assert_eq!(rates.avg_render_ms, Some(2.0));
         assert_eq!(rates.max_render_ms, Some(3.0));
+        assert_eq!(rates.avg_ui_render_ms, Some(1.0));
+        assert_eq!(rates.max_ui_render_ms, Some(1.5));
     }
 
     fn measured_stats() -> PlaybackStats {
@@ -1010,6 +1105,8 @@ mod tests {
                 renders_per_s: 60.24,
                 avg_render_ms: Some(0.357),
                 max_render_ms: Some(3.251),
+                avg_ui_render_ms: Some(1.234),
+                max_ui_render_ms: Some(6.789),
             },
             last_input: "gamepad:play".to_owned(),
             gamepad: "Legion Go 2".to_owned(),
@@ -1025,6 +1122,8 @@ mod tests {
                 renders_per_s: 0.0,
                 avg_render_ms: None,
                 max_render_ms: None,
+                avg_ui_render_ms: None,
+                max_ui_render_ms: None,
             },
             last_input: "keyboard:snapshot".to_owned(),
             gamepad: "none".to_owned(),
@@ -1032,7 +1131,7 @@ mod tests {
     }
 
     #[test]
-    fn playback_fields_use_fr19_keys_then_max_render_ms() {
+    fn playback_fields_use_fr19_keys_then_max_render_ms_then_the_ui_render_times() {
         let keys: Vec<&str> = playback_fields(&measured_sample())
             .into_iter()
             .map(|(key, _)| key)
@@ -1056,6 +1155,8 @@ mod tests {
                 "last_input",
                 "gamepad",
                 "max_render_ms",
+                "avg_ui_render_ms",
+                "max_ui_render_ms",
             ]
         );
     }
@@ -1068,7 +1169,8 @@ mod tests {
             "00:00:00 UTC  auto: codec=hevc resolution=1920x1080 pixfmt=vaapi hwdec=vaapi \
              fps=59.94 dropped(vo)=0 dropped(decoder)=2 mistimed=3 delayed=4 cpu=12.3 \
              ui_ticks/s=123 renders/s=60.2 avg_render_ms=0.36 last_input=gamepad:play \
-             gamepad=\"Legion Go 2\" max_render_ms=3.25"
+             gamepad=\"Legion Go 2\" max_render_ms=3.25 avg_ui_render_ms=1.23 \
+             max_ui_render_ms=6.79"
         );
     }
 
@@ -1081,7 +1183,7 @@ mod tests {
              hwdec=unknown fps=unknown dropped(vo)=unknown dropped(decoder)=unknown \
              mistimed=unknown delayed=unknown cpu=unknown ui_ticks/s=0 renders/s=0.0 \
              avg_render_ms=unknown last_input=keyboard:snapshot gamepad=none \
-             max_render_ms=unknown"
+             max_render_ms=unknown avg_ui_render_ms=unknown max_ui_render_ms=unknown"
         );
     }
 
@@ -1159,6 +1261,9 @@ mod tests {
         record_tick();
         record_render(Duration::from_millis(3));
         record_render(Duration::from_millis(1));
+        record_ui_render(Duration::from_millis(2));
+        record_ui_render(Duration::from_millis(6));
+        record_ui_render(Duration::from_millis(7));
         assert_eq!(
             take_rates(Duration::from_secs(1)),
             Rates {
@@ -1166,6 +1271,8 @@ mod tests {
                 renders_per_s: 2.0,
                 avg_render_ms: Some(2.0),
                 max_render_ms: Some(3.0),
+                avg_ui_render_ms: Some(5.0),
+                max_ui_render_ms: Some(7.0),
             }
         );
         assert_eq!(
@@ -1175,6 +1282,8 @@ mod tests {
                 renders_per_s: 0.0,
                 avg_render_ms: None,
                 max_render_ms: None,
+                avg_ui_render_ms: None,
+                max_ui_render_ms: None,
             }
         );
     }
