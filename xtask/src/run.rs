@@ -5,7 +5,8 @@
 //! (`specs/003-ui-test-harness.md`, FR-10, FR-12, FR-13, FR-16 and FR-17, and FR-15 as
 //! `specs/005-browse-screen.md` overrides it, with its NFR-3). Each run's test library holds the
 //! playable clip, encoded once per command (`specs/006-playback-overlays.md`, its override of
-//! 003 FR-3).
+//! 003 FR-3), and a profile whose first video frame is black runs again, at most twice (its
+//! UT-9).
 
 use std::any::Any;
 use std::env;
@@ -56,6 +57,13 @@ const STARTUP_LABEL: &str = "startup";
 pub const WINDOW_LABEL: &str = "window";
 /// The line Shuriken writes after each frame the test redraw key asked for (`src/main.rs`).
 const REDRAW_LABEL: &str = "redraw";
+/// The line the first-frame probe writes for the first new video frame of a playback
+/// (`src/video.rs`).
+const FIRST_FRAME_LABEL: &str = "first_frame";
+const BLACK_FIRST_FRAME: &str = "black=yes";
+/// How many times a profile runs again after a run whose first frame is black
+/// (`specs/006-playback-overlays.md`, UT-9).
+const BLACK_FRAME_RERUNS: usize = 2;
 const REPORT_LINE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a step waits after its keys before it asks Shuriken to redraw. Without a GPU, Xwayland
 /// draws into shared-memory buffers and frees one idle for 1 s; Gamescope keeps the texture it
@@ -175,6 +183,12 @@ pub enum RunError {
     ProfilesFailed { profiles: Vec<&'static str> },
     #[error("the run panicked: {message}")]
     RunPanicked { message: String },
+    #[error(
+        "the session report's `{}:` line said `{}` in each of {runs} runs",
+        FIRST_FRAME_LABEL,
+        BLACK_FIRST_FRAME
+    )]
+    BlackFirstFrame { runs: usize },
     #[error("gamescope exited ({0})")]
     GamescopeStopped(ExitStatus),
     #[error("gamescope still runs {} s after Shuriken was asked to quit", timeout.as_secs())]
@@ -810,8 +824,10 @@ fn require_screen_size(screenshot: &Path, profile: &'static Profile) -> Result<(
 /// `names` is empty: checks the tools, encodes the playable clip, builds Shuriken and empties each
 /// profile's evidence folder. Then starts Shuriken in headless Gamescope at [`PROFILES_AT_ONCE`]
 /// profiles at a time, on a test library holding the clip, takes the repository steps and quits
-/// it, printing each profile's result. Once `interrupted` is set, the run stops Gamescope and
-/// ends. Returns each profile with its evidence folder, in the run's order.
+/// it, printing each profile's result. A profile whose first frame was black runs again in an
+/// emptied evidence folder, at most [`BLACK_FRAME_RERUNS`] times. Once `interrupted` is set, the
+/// run stops Gamescope and ends. Returns each profile with its evidence folder, in the run's
+/// order.
 ///
 /// # Errors
 ///
@@ -819,9 +835,10 @@ fn require_screen_size(screenshot: &Path, profile: &'static Profile) -> Result<(
 /// then for a missing tool, a clip it cannot encode or an `xtask` outside a build folder before
 /// the build, then for a failed build, a build without Shuriken or an evidence folder it cannot
 /// recreate. After the last profile, returns [`RunError::ProfilesFailed`] when the run failed at
-/// any profile, also at its clip's install or check. When `interrupted` is set during a wait,
-/// returns at once an error whose [`RunError::is_interrupted`] holds: [`RunError::Interrupted`],
-/// which comes wrapped in [`RunError::Step`] when the interruption falls during a step.
+/// any profile, also at its clip's install or check, or at a black first frame in each of its
+/// runs. When `interrupted` is set during a wait, returns at once an error whose
+/// [`RunError::is_interrupted`] holds: [`RunError::Interrupted`], which comes wrapped in
+/// [`RunError::Step`] when the interruption falls during a step.
 pub fn evidence(
     names: &[String],
     interrupted: &Arc<AtomicBool>,
@@ -841,15 +858,17 @@ pub fn evidence(
         &profiles,
         &build.target,
         |profile, evidence| {
-            run_profile(
-                profile,
-                &shuriken,
-                &clip,
-                &lavapipe_icd,
-                evidence,
-                &steps,
-                interrupted,
-            )
+            run_until_frame_shows(evidence, || {
+                run_profile(
+                    profile,
+                    &shuriken,
+                    &clip,
+                    &lavapipe_icd,
+                    evidence,
+                    &steps,
+                    interrupted,
+                )
+            })
         },
         |line| println!("{line}"),
     )?;
@@ -944,6 +963,33 @@ fn profile_line(profile: &Profile, evidence: &Path, outcome: &Result<(), RunErro
     }
 }
 
+/// Runs `run`, which keeps its session report in `evidence`, again while that report's first
+/// frame is black, at most [`BLACK_FRAME_RERUNS`] times. Empties `evidence` before each run
+/// again, so it holds the last run's evidence alone. A run that fails, also when interrupted,
+/// ends it with its own error.
+///
+/// # Errors
+///
+/// Returns the error of a failed run, [`RunError::Report`] for a kept report it cannot read,
+/// [`RunError::EvidenceFolder`] for an evidence folder it cannot empty, and
+/// [`RunError::BlackFirstFrame`] when the first frame was black in every run.
+fn run_until_frame_shows(
+    evidence: &Path,
+    mut run: impl FnMut() -> Result<(), RunError>,
+) -> Result<(), RunError> {
+    let runs = BLACK_FRAME_RERUNS + 1;
+    for run_number in 1..=runs {
+        run()?;
+        if !first_frame_black(&read_report(&evidence.join(SESSION_REPORT))?) {
+            return Ok(());
+        }
+        if run_number < runs {
+            recreate_folder(evidence)?;
+        }
+    }
+    Err(RunError::BlackFirstFrame { runs })
+}
+
 /// Installs `clip` in the run's test library and checks it, then starts Shuriken in a private
 /// headless Gamescope at `profile`, waits for the `startup` and `window` lines of its session
 /// report, takes `steps` and quits it. Gamescope is stopped on every exit path, keeping the run's
@@ -1036,6 +1082,16 @@ fn count_report_lines(report: &str, label: &str) -> usize {
 #[must_use]
 pub fn report_entry<'report>(report: &'report str, label: &str) -> Option<&'report str> {
     report_entries(report, label).next()
+}
+
+/// Whether the first `first_frame` line of `report` holds the field `black=yes`. A report without
+/// one, as a run that plays nothing keeps, has no black first frame.
+fn first_frame_black(report: &str) -> bool {
+    report_entry(report, FIRST_FRAME_LABEL).is_some_and(|entry| {
+        entry
+            .split_whitespace()
+            .any(|field| field == BLACK_FIRST_FRAME)
+    })
 }
 
 /// What follows `label:` on each line of `report` that starts with it after its
@@ -1956,6 +2012,51 @@ mod tests {
                       startup: no timestamp\n";
 
         assert_eq!(count_report_lines(report, "startup"), 0);
+    }
+
+    /// A session report of a run that played a file, whose `first_frame:` line says `black`.
+    fn first_frame_report(black: &str) -> String {
+        format!(
+            "22:32:10 UTC  startup: list_ready_ms=178 files=12\n\
+             22:32:14 UTC  first_frame: black={black}\n"
+        )
+    }
+
+    #[test]
+    fn a_first_frame_line_saying_black_yes_is_a_black_first_frame() {
+        assert!(first_frame_black(&first_frame_report("yes")));
+    }
+
+    #[test]
+    fn a_first_frame_line_saying_black_no_is_no_black_first_frame() {
+        assert!(!first_frame_black(&first_frame_report("no")));
+    }
+
+    #[test]
+    fn a_report_without_a_first_frame_line_has_no_black_first_frame() {
+        let report = "22:32:10 UTC  startup: list_ready_ms=178 files=12\n\
+                      22:32:11 UTC  error: message=\"first_frame: black=yes\"\n";
+
+        assert!(!first_frame_black(report));
+        assert!(!first_frame_black(""));
+    }
+
+    #[test]
+    fn only_a_whole_black_yes_field_makes_the_first_frame_black() {
+        assert!(!first_frame_black(&first_frame_report("yesterday")));
+        assert!(!first_frame_black(
+            "22:32:14 UTC  first_frame: not_black=yes\n"
+        ));
+    }
+
+    #[test]
+    fn only_the_first_first_frame_line_counts() {
+        let report = format!(
+            "{}22:33:02 UTC  first_frame: black=yes\n",
+            first_frame_report("no")
+        );
+
+        assert!(!first_frame_black(&report));
     }
 
     #[test]
@@ -3271,6 +3372,149 @@ mod tests {
                 }),
             }
             .is_interrupted()
+        );
+    }
+
+    /// What [`run_until_frame_shows`] gives for a stand-in run that keeps, in turn, a report whose
+    /// `first_frame:` line says each of `first_frames`, with how many times it ran.
+    fn run_with_first_frames(first_frames: &[&str]) -> (Result<(), RunError>, usize) {
+        let evidence = TempDir::new().unwrap();
+        let mut runs = 0;
+        let result = run_until_frame_shows(evidence.path(), || {
+            let report = first_frame_report(first_frames[runs]);
+            runs += 1;
+            fs::write(evidence.path().join(SESSION_REPORT), report).unwrap();
+            Ok(())
+        });
+        (result, runs)
+    }
+
+    #[test]
+    fn a_first_frame_that_shows_ends_the_profile_after_one_run() {
+        let (result, runs) = run_with_first_frames(&["no"]);
+
+        result.unwrap();
+        assert_eq!(runs, 1);
+    }
+
+    #[test]
+    fn a_black_first_frame_runs_the_profile_again() {
+        let (result, runs) = run_with_first_frames(&["yes", "no"]);
+
+        result.unwrap();
+        assert_eq!(runs, 2);
+    }
+
+    #[test]
+    fn a_frame_that_shows_after_two_black_ones_passes_the_profile() {
+        let (result, runs) = run_with_first_frames(&["yes", "yes", "no"]);
+
+        result.unwrap();
+        assert_eq!(runs, 3);
+    }
+
+    #[test]
+    fn three_black_first_frames_fail_the_profile() {
+        let (result, runs) = run_with_first_frames(&["yes", "yes", "yes"]);
+
+        let error = result.unwrap_err();
+        assert!(
+            matches!(error, RunError::BlackFirstFrame { runs: 3 }),
+            "{error:?}"
+        );
+        assert_eq!(
+            error.to_string(),
+            "the session report's `first_frame:` line said `black=yes` in each of 3 runs"
+        );
+        assert_eq!(runs, 3);
+    }
+
+    #[test]
+    fn a_run_again_starts_in_an_emptied_evidence_folder() {
+        let target = TempDir::new().unwrap();
+        let evidence = target.path().join("tv-720");
+        fs::create_dir(&evidence).unwrap();
+        let mut found_at_start = Vec::new();
+
+        run_until_frame_shows(&evidence, || {
+            found_at_start.push(fs::read_dir(&evidence).unwrap().count());
+            let black = if found_at_start.len() == 1 {
+                "yes"
+            } else {
+                "no"
+            };
+            fs::write(evidence.join("09-play.png"), "black").unwrap();
+            fs::write(evidence.join(SESSION_REPORT), first_frame_report(black)).unwrap();
+            Ok(())
+        })
+        .unwrap();
+
+        assert_eq!(found_at_start, [0, 0]);
+        assert!(evidence.join("09-play.png").is_file());
+    }
+
+    #[test]
+    fn the_evidence_of_the_last_black_run_stays() {
+        let evidence = TempDir::new().unwrap();
+        let report = evidence.path().join(SESSION_REPORT);
+
+        run_until_frame_shows(evidence.path(), || {
+            fs::write(&report, first_frame_report("yes")).unwrap();
+            Ok(())
+        })
+        .unwrap_err();
+
+        assert_eq!(
+            fs::read_to_string(&report).unwrap(),
+            first_frame_report("yes")
+        );
+    }
+
+    #[test]
+    fn a_run_that_kept_no_session_report_ends_the_profile_after_one_run() {
+        let evidence = TempDir::new().unwrap();
+        let mut runs = 0;
+
+        run_until_frame_shows(evidence.path(), || {
+            runs += 1;
+            Ok(())
+        })
+        .unwrap();
+
+        assert_eq!(runs, 1);
+    }
+
+    #[test]
+    fn a_failed_run_ends_the_profile_with_its_error_and_no_run_again() {
+        let evidence = TempDir::new().unwrap();
+        let mut runs = 0;
+
+        let error = run_until_frame_shows(evidence.path(), || {
+            runs += 1;
+            fs::write(
+                evidence.path().join(SESSION_REPORT),
+                first_frame_report("yes"),
+            )
+            .unwrap();
+            Err(RunError::Interrupted)
+        })
+        .unwrap_err();
+
+        assert!(matches!(error, RunError::Interrupted), "{error:?}");
+        assert_eq!(runs, 1);
+    }
+
+    #[test]
+    fn a_kept_report_that_cannot_be_read_fails_the_profile() {
+        let evidence = TempDir::new().unwrap();
+        let report = evidence.path().join(SESSION_REPORT);
+        fs::create_dir(&report).unwrap();
+
+        let error = run_until_frame_shows(evidence.path(), || Ok(())).unwrap_err();
+
+        assert!(
+            matches!(&error, RunError::Report { report: named, .. } if *named == report),
+            "{error:?}"
         );
     }
 
