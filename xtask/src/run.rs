@@ -1084,14 +1084,25 @@ pub fn report_entry<'report>(report: &'report str, label: &str) -> Option<&'repo
     report_entries(report, label).next()
 }
 
+/// The `key=value` fields of a report `entry`, split at each space outside double quotes, as
+/// Shuriken quotes a value that holds a space (`sub_title="Full Subtitles"`).
+pub fn entry_fields(entry: &str) -> impl Iterator<Item = &str> {
+    let mut quoted = false;
+    entry
+        .split(move |character| {
+            if character == '"' {
+                quoted = !quoted;
+            }
+            character == ' ' && !quoted
+        })
+        .filter(|field| !field.is_empty())
+}
+
 /// Whether the first `first_frame` line of `report` holds the field `black=yes`. A report without
 /// one, as a run that plays nothing keeps, has no black first frame.
 fn first_frame_black(report: &str) -> bool {
-    report_entry(report, FIRST_FRAME_LABEL).is_some_and(|entry| {
-        entry
-            .split_whitespace()
-            .any(|field| field == BLACK_FIRST_FRAME)
-    })
+    report_entry(report, FIRST_FRAME_LABEL)
+        .is_some_and(|entry| entry_fields(entry).any(|field| field == BLACK_FIRST_FRAME))
 }
 
 /// What follows `label:` on each line of `report` that starts with it after its
@@ -2003,6 +2014,20 @@ mod tests {
             Some(format!(" screen={first}").as_str())
         );
         assert_eq!(report_entry(&report, "startup"), None);
+    }
+
+    #[test]
+    fn an_entry_splits_into_fields_at_spaces_outside_double_quotes() {
+        let entry = " rule=japanese sub_title=\"Full Subtitles\"  sub_external=no";
+
+        assert_eq!(
+            entry_fields(entry).collect::<Vec<_>>(),
+            [
+                "rule=japanese",
+                "sub_title=\"Full Subtitles\"",
+                "sub_external=no"
+            ]
+        );
     }
 
     #[test]

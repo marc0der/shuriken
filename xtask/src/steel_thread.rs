@@ -148,8 +148,7 @@ fn window_failures(report: &str, profile: &Profile) -> Vec<CheckFailure> {
 fn window_fields(report: &str) -> Option<BTreeMap<&str, &str>> {
     let entry = run::report_entry(report, WINDOW_LABEL)?;
     Some(
-        entry
-            .split_whitespace()
+        run::entry_fields(entry)
             .filter_map(|field| field.split_once('='))
             .collect(),
     )
