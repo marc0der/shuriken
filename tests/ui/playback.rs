@@ -570,6 +570,13 @@ fn taps_at(window: &AppWindow, position: LogicalPosition) -> Taps {
     taps.get()
 }
 
+/// The centre of the one visible node of `tree` whose name ends with `suffix`, as a position to
+/// dispatch a pointer event at; `at` names the render.
+fn centre_of(tree: &ElementTree, suffix: &str, at: &str) -> LogicalPosition {
+    let (x, y) = centre(only_visible(tree, suffix, at).rect);
+    LogicalPosition::new(x, y)
+}
+
 #[test]
 fn a_tap_on_the_paused_glyph_or_the_back_button_never_reaches_the_video() {
     let library = screens::test_library();
@@ -577,14 +584,10 @@ fn a_tap_on_the_paused_glyph_or_the_back_button_never_reaches_the_video() {
         let (window, _) = draw(OsdState::Paused, &library, profile(profile_name).unwrap());
         let tree = ElementTree::read(&window);
         let at = format!("the paused state at {profile_name}");
-        let centre_of = |suffix| {
-            let (x, y) = centre(only_visible(&tree, suffix, &at).rect);
-            LogicalPosition::new(x, y)
-        };
         let inset = window.global::<Theme>().get_overlay_inset();
 
         assert_eq!(
-            taps_at(&window, centre_of("::paused-glyph")),
+            taps_at(&window, centre_of(&tree, "::paused-glyph", &at)),
             Taps {
                 paused_glyph: 1,
                 ..Taps::default()
@@ -592,7 +595,7 @@ fn a_tap_on_the_paused_glyph_or_the_back_button_never_reaches_the_video() {
             "{at}: the glyph"
         );
         assert_eq!(
-            taps_at(&window, centre_of("::back-button")),
+            taps_at(&window, centre_of(&tree, "::back-button", &at)),
             Taps {
                 back: 1,
                 ..Taps::default()
@@ -810,9 +813,8 @@ fn a_tap_on_the_bottom_panel_never_reaches_the_video() {
         let at = format!("the paused state at {profile_name}");
 
         for name in ["::bottom-panel", "::audio-track", "Heading::title-line"] {
-            let (x, y) = centre(only_visible(&tree, name, &at).rect);
             assert_eq!(
-                taps_at(&window, LogicalPosition::new(x, y)),
+                taps_at(&window, centre_of(&tree, name, &at)),
                 Taps {
                     bottom_panel: 1,
                     ..Taps::default()
