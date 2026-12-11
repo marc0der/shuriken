@@ -3,7 +3,9 @@
 //! size and scale, two profiles at a time, driven through the repository steps with a screenshot
 //! after each, then quit, or stopped when the run is interrupted
 //! (`specs/003-ui-test-harness.md`, FR-10, FR-12, FR-13, FR-16 and FR-17, and FR-15 as
-//! `specs/005-browse-screen.md` overrides it, with its NFR-3).
+//! `specs/005-browse-screen.md` overrides it, with its NFR-3). Each run's test library holds the
+//! playable clip, encoded once per command (`specs/006-playback-overlays.md`, its override of
+//! 003 FR-3).
 
 use std::any::Any;
 use std::env;
@@ -25,6 +27,7 @@ use xtask::preflight::{self, PreflightError};
 use xtask::profiles::{self, PROFILES, Profile, UnknownProfile};
 use xtask::steps::{self, Step, StepsError};
 
+use crate::clip::{self, ClipError};
 use crate::steel_thread;
 use crate::tool::{self, ToolError};
 
@@ -126,6 +129,8 @@ pub enum RunError {
     RunFolder { folder: PathBuf, source: io::Error },
     #[error("cannot generate the test library: {0}")]
     Library(#[from] GenerateError),
+    #[error(transparent)]
+    Clip(#[from] ClipError),
     #[error("cannot create gamescope's log {}: {source}", log.display())]
     GamescopeLog { log: PathBuf, source: io::Error },
     #[error("cannot start gamescope: {0}")]
@@ -259,16 +264,20 @@ impl BuildFolders {
 }
 
 /// The private folders of one run: Gamescope's runtime folder, Shuriken's data folder and the
-/// test library, removed when the run ends (FR-16).
+/// test library with the playable clip installed, removed when the run ends (FR-16).
 #[derive(Debug)]
 struct RunFolders {
     root: TempDir,
+    /// The playable clip's file in the test library.
+    clip: PathBuf,
 }
 
 impl RunFolders {
-    fn create() -> Result<Self, RunError> {
-        let folders = Self {
+    /// Creates the folders, generates the test library in them and installs `clip` in it.
+    fn create(clip: &Path) -> Result<Self, RunError> {
+        let mut folders = Self {
             root: temp_folder()?,
+            clip: PathBuf::new(),
         };
         for folder in [folders.runtime(), folders.data()] {
             DirBuilder::new()
@@ -277,6 +286,7 @@ impl RunFolders {
                 .map_err(|source| RunError::RunFolder { folder, source })?;
         }
         library::generate(&folders.library())?;
+        folders.clip = clip::install(clip, &folders.library())?;
         Ok(folders)
     }
 
@@ -775,21 +785,21 @@ fn require_screen_size(screenshot: &Path, profile: &'static Profile) -> Result<(
 }
 
 /// Prepares a `cargo xtask ui-evidence` run of the profiles `names`, or of every profile when
-/// `names` is empty: checks the tools, builds Shuriken and empties each profile's evidence folder.
-/// Then starts Shuriken in headless Gamescope at [`PROFILES_AT_ONCE`] profiles at a time, takes
-/// the repository steps and quits it, printing each profile's result. Once `interrupted` is set,
-/// the run stops Gamescope and ends. Returns each profile with its evidence folder, in the run's
-/// order.
+/// `names` is empty: checks the tools, encodes the playable clip, builds Shuriken and empties each
+/// profile's evidence folder. Then starts Shuriken in headless Gamescope at [`PROFILES_AT_ONCE`]
+/// profiles at a time, on a test library holding the clip, takes the repository steps and quits
+/// it, printing each profile's result. Once `interrupted` is set, the run stops Gamescope and
+/// ends. Returns each profile with its evidence folder, in the run's order.
 ///
 /// # Errors
 ///
 /// Returns [`RunError`] for an unknown profile name or unreadable steps before anything else,
-/// then for a missing tool or an `xtask` outside a build folder before the build, then for a
-/// failed build, a build without Shuriken or an evidence folder it cannot recreate. After the
-/// last profile, returns [`RunError::ProfilesFailed`] when the run failed at any profile. When
-/// `interrupted` is set during a wait, returns at once an error whose
-/// [`RunError::is_interrupted`] holds: [`RunError::Interrupted`], which comes wrapped in
-/// [`RunError::Step`] when the interruption falls during a step.
+/// then for a missing tool, a clip it cannot encode or an `xtask` outside a build folder before
+/// the build, then for a failed build, a build without Shuriken or an evidence folder it cannot
+/// recreate. After the last profile, returns [`RunError::ProfilesFailed`] when the run failed at
+/// any profile, also at its clip's install or check. When `interrupted` is set during a wait,
+/// returns at once an error whose [`RunError::is_interrupted`] holds: [`RunError::Interrupted`],
+/// which comes wrapped in [`RunError::Step`] when the interruption falls during a step.
 pub fn evidence(
     names: &[String],
     interrupted: &Arc<AtomicBool>,
@@ -797,6 +807,8 @@ pub fn evidence(
     let profiles = selected_profiles(names)?;
     let steps = steps::repository()?;
     let lavapipe_icd = preflight::check(&env::var_os("PATH").unwrap_or_default())?;
+    let clip_folder = temp_folder()?;
+    let clip = clip::encode(clip_folder.path())?;
     let xtask = env::current_exe().map_err(RunError::NoExecutable)?;
     let build = BuildFolders::of(&xtask)?;
     let shuriken = build_shuriken(&cargo_program(env::var_os("CARGO")), &build)?;
@@ -810,6 +822,7 @@ pub fn evidence(
             run_profile(
                 profile,
                 &shuriken,
+                &clip,
                 &lavapipe_icd,
                 evidence,
                 &steps,
@@ -909,18 +922,21 @@ fn profile_line(profile: &Profile, evidence: &Path, outcome: &Result<(), RunErro
     }
 }
 
-/// Starts Shuriken in a private headless Gamescope at `profile`, waits for the `startup` and
-/// `window` lines of its session report, takes `steps` and quits it. Gamescope is stopped on
-/// every exit path, keeping the run's logs and screenshots in `evidence`.
+/// Installs `clip` in the run's test library and checks it, then starts Shuriken in a private
+/// headless Gamescope at `profile`, waits for the `startup` and `window` lines of its session
+/// report, takes `steps` and quits it. Gamescope is stopped on every exit path, keeping the run's
+/// logs and screenshots in `evidence`.
 fn run_profile(
     profile: &'static Profile,
     shuriken: &Path,
+    clip: &Path,
     lavapipe_icd: &Path,
     evidence: &Path,
     steps: &[Step],
     interrupted: &Arc<AtomicBool>,
 ) -> Result<(), RunError> {
-    let folders = RunFolders::create()?;
+    let folders = RunFolders::create(clip)?;
+    clip::check(&folders.clip)?;
     let mut gamescope = Gamescope::spawn(
         gamescope_command(profile, shuriken, &folders, lavapipe_icd),
         &folders.shuriken_data(),
@@ -1096,6 +1112,7 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    use crate::clip::tests::{FAKE_CLIP, listed, read_at, write_fake_clip};
     use crate::steel_thread::tests::size_text;
     use crate::tool::tests::{shell, write_script};
 
@@ -1594,9 +1611,15 @@ mod tests {
             .collect()
     }
 
+    /// The folders of a run whose test library holds the fake clip of `clip::tests`.
+    fn run_folders() -> RunFolders {
+        let clip_folder = TempDir::new().unwrap();
+        RunFolders::create(&write_fake_clip(clip_folder.path())).unwrap()
+    }
+
     #[test]
     fn run_folders_hold_the_runtime_data_and_test_library() {
-        let folders = RunFolders::create().unwrap();
+        let folders = run_folders();
 
         for folder in [folders.runtime(), folders.data()] {
             let mode = fs::metadata(&folder).unwrap().permissions().mode();
@@ -1613,8 +1636,31 @@ mod tests {
     }
 
     #[test]
+    fn run_folders_hold_the_clip_at_its_listed_size() {
+        let folders = run_folders();
+
+        assert_eq!(folders.clip, folders.library().join(clip::CLIP_PATH));
+        assert_eq!(fs::metadata(&folders.clip).unwrap().len(), listed());
+        assert_eq!(read_at(&folders.clip, 0, FAKE_CLIP.len()), FAKE_CLIP);
+    }
+
+    #[test]
+    fn run_folders_fail_naming_a_clip_they_cannot_install() {
+        let folder = TempDir::new().unwrap();
+        let missing = folder.path().join("clip.mkv");
+
+        let error = RunFolders::create(&missing).unwrap_err();
+
+        assert!(
+            matches!(&error, RunError::Clip(ClipError::Read { file, .. }) if *file == missing),
+            "{error:?}"
+        );
+        assert!(error.to_string().contains("clip.mkv"), "{error}");
+    }
+
+    #[test]
     fn run_folders_are_removed_when_the_run_ends() {
-        let folders = RunFolders::create().unwrap();
+        let folders = run_folders();
         let root = folders.root.path().to_owned();
 
         drop(folders);
@@ -1624,7 +1670,7 @@ mod tests {
 
     #[test]
     fn gamescope_runs_headless_at_the_profiles_size_on_the_test_library() {
-        let folders = RunFolders::create().unwrap();
+        let folders = run_folders();
         let profile = legion_go_2();
 
         let command = gamescope_command(
@@ -1704,7 +1750,7 @@ mod tests {
 
     #[test]
     fn the_launcher_sets_xft_dpi_then_runs_shuriken_on_the_library() {
-        let folders = RunFolders::create().unwrap();
+        let folders = run_folders();
         let record = TempDir::new().unwrap();
 
         let status = launcher_without_gamescope(&folders, record.path(), 0)
@@ -1726,7 +1772,7 @@ mod tests {
 
     #[test]
     fn the_launcher_writes_the_runs_displays_to_the_display_file() {
-        let folders = RunFolders::create().unwrap();
+        let folders = run_folders();
         let record = TempDir::new().unwrap();
 
         let status = launcher_without_gamescope(&folders, record.path(), 0)
@@ -1742,7 +1788,7 @@ mod tests {
 
     #[test]
     fn the_launcher_does_not_run_shuriken_when_xrdb_fails() {
-        let folders = RunFolders::create().unwrap();
+        let folders = run_folders();
         let record = TempDir::new().unwrap();
 
         let status = launcher_without_gamescope(&folders, record.path(), 1)
@@ -1756,7 +1802,7 @@ mod tests {
 
     #[test]
     fn gamescope_gets_the_runs_folders_and_software_drivers() {
-        let folders = RunFolders::create().unwrap();
+        let folders = run_folders();
         let icd = "/mesa/lvp_icd.x86_64.json";
 
         let command = gamescope_command(
@@ -1787,7 +1833,7 @@ mod tests {
 
     #[test]
     fn gamescope_gets_none_of_the_developers_display_or_scale_variables() {
-        let folders = RunFolders::create().unwrap();
+        let folders = run_folders();
 
         let command = gamescope_command(
             legion_go_2(),

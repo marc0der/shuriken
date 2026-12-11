@@ -102,10 +102,6 @@ pub enum ClipError {
 ///
 /// Returns [`ClipError::Write`] naming the file it cannot write, and [`ClipError::Encode`] when
 /// `ffmpeg` cannot start or fails.
-#[expect(
-    dead_code,
-    reason = "the Layer B run encodes the clip once it installs it in the test library"
-)]
 pub fn encode(folder: &Path) -> Result<PathBuf, ClipError> {
     encode_with(Path::new(FFMPEG), folder)
 }
@@ -136,13 +132,6 @@ fn write(file: &Path, contents: &[u8]) -> Result<(), ClipError> {
 /// [`ClipError::Read`] naming a clip it cannot read, [`ClipError::TooLarge`] when the clip and
 /// the Void element's header exceed that size, and [`ClipError::Write`] naming the installed file
 /// when it cannot be written.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the Layer B run installs the clip once it encodes it for each run"
-    )
-)]
 pub fn install(clip: &Path, library: &Path) -> Result<PathBuf, ClipError> {
     let listed = listed_size()?;
     let clip_size = size(clip)?;
@@ -183,10 +172,6 @@ fn void_header(clip_size: u64, listed: u64) -> Result<[u8; VOID_HEADER_LEN], Cli
 /// [`ClipError::Read`] or [`ClipError::WrongSize`] when `file` lacks that size,
 /// [`ClipError::Probe`] when `ffprobe` cannot start or fails, [`ClipError::NotADuration`] when it
 /// prints no duration, and [`ClipError::TooShort`] when the duration is shorter.
-#[expect(
-    dead_code,
-    reason = "the Layer B run checks the clip once it installs it in each run's library"
-)]
 pub fn check(file: &Path) -> Result<(), ClipError> {
     check_with(Path::new(FFPROBE), file)
 }
@@ -265,7 +250,7 @@ fn ffmpeg_arguments(folder: &Path) -> Vec<OsString> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::collections::BTreeMap;
     use std::fs::File;
@@ -278,12 +263,12 @@ mod tests {
     const REPOSITORY_INTER: &str =
         concat!(env!("CARGO_MANIFEST_DIR"), "/../ui/fonts/Inter-Regular.ttf");
     /// Stands in for the encoded clip: the EBML magic number, then text.
-    const FAKE_CLIP: &[u8] = b"\x1a\x45\xdf\xa3 stands in for the encoded clip";
+    pub(crate) const FAKE_CLIP: &[u8] = b"\x1a\x45\xdf\xa3 stands in for the encoded clip";
     const MIB: u64 = 1024 * 1024;
     /// How many bytes the tests read where they expect zeros.
     const ZEROS_READ: usize = 4096;
 
-    fn listed() -> u64 {
+    pub(crate) fn listed() -> u64 {
         listed_size().unwrap()
     }
 
@@ -295,7 +280,7 @@ mod tests {
         (folder, library)
     }
 
-    fn write_fake_clip(folder: &Path) -> PathBuf {
+    pub(crate) fn write_fake_clip(folder: &Path) -> PathBuf {
         let clip = folder.join("clip.mkv");
         fs::write(&clip, FAKE_CLIP).unwrap();
         clip
@@ -319,7 +304,7 @@ mod tests {
         }
     }
 
-    fn read_at(file: &Path, offset: u64, len: usize) -> Vec<u8> {
+    pub(crate) fn read_at(file: &Path, offset: u64, len: usize) -> Vec<u8> {
         let mut bytes = vec![0; len];
         File::open(file)
             .unwrap()
