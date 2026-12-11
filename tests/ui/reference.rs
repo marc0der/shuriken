@@ -200,7 +200,7 @@ fn read_png(path: &Path) -> Result<Image, String> {
 }
 
 /// Writes `image` to `path` as an 8-bit RGBA PNG, creating the folders on the way.
-pub fn write_png(image: &Image, path: &Path) {
+fn write_png(image: &Image, path: &Path) {
     let folder = path
         .parent()
         .expect("an image path names a file in a folder");
