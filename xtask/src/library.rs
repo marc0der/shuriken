@@ -1,12 +1,16 @@
 //! The test library both test layers browse: a fixed list of video files with realistic sizes
 //! (`specs/003-ui-test-harness.md`, FR-2 and FR-3).
 
-use std::fs::{self, File};
+use std::fs::{self, File, Metadata};
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 /// One line per file: its size in bytes, a tab, then its path below the library root.
 const LIST: &str = include_str!("../test-library.txt");
+
+/// `st_blocks` counts 512-byte units whatever the file system's block size.
+const STAT_BLOCK_BYTES: u64 = 512;
 
 /// A file of the test library.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +68,13 @@ pub fn generate(root: &Path) -> Result<(), GenerateError> {
     Ok(())
 }
 
+/// The bytes of disk the file of `metadata` takes, less than its length where it is sparse, as
+/// the files of the test library are.
+#[must_use]
+pub fn disk_space(metadata: &Metadata) -> u64 {
+    metadata.blocks() * STAT_BLOCK_BYTES
+}
+
 /// The files of the test library, in the order of its list.
 ///
 /// # Errors
@@ -110,13 +121,10 @@ fn is_below_root(path: &Path) -> bool {
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
-    use std::os::unix::fs::MetadataExt;
 
     const MIN_SIZE: u64 = 100_000_000;
     const MAX_SIZE: u64 = 4_000_000_000;
     const MIB: u64 = 1024 * 1024;
-    /// `st_blocks` counts 512-byte units whatever the file system's block size.
-    const STAT_BLOCK_BYTES: u64 = 512;
 
     const MIN_SERIES: usize = 20;
     const LONG_NAME_CHARS: usize = 200;
@@ -343,10 +351,25 @@ mod tests {
 
         let used: u64 = walk(root.path())
             .iter()
-            .map(|(_, metadata)| metadata.blocks() * STAT_BLOCK_BYTES)
+            .map(|(_, metadata)| disk_space(metadata))
             .sum();
 
         assert!(used < MIB, "the library takes {used} bytes of disk");
+    }
+
+    #[test]
+    fn disk_space_counts_the_written_bytes_of_a_file_and_not_its_holes() {
+        let folder = tempfile::tempdir().unwrap();
+        let written = folder.path().join("written");
+        fs::write(&written, [1; 64 * 1024]).unwrap();
+        let sparse = folder.path().join("sparse");
+        File::create(&sparse).unwrap().set_len(MAX_SIZE).unwrap();
+
+        let written_space = disk_space(&fs::metadata(&written).unwrap());
+        let sparse_space = disk_space(&fs::metadata(&sparse).unwrap());
+
+        assert!(written_space >= 64 * 1024, "{written_space}");
+        assert!(sparse_space < MIB, "{sparse_space}");
     }
 
     #[test]
