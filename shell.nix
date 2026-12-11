@@ -33,6 +33,7 @@ pkgs.mkShell {
     libva-utils # vainfo: check the hardware decoder
     xdotool # Layer B key presses
     xrdb # Layer B sets Xft.dpi to each profile's scale
+    ffmpeg # Layer B encodes its playable clip with ffmpeg and checks its length with ffprobe
     mesa # lavapipe: Layer B's software Vulkan driver
   ];
 

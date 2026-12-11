@@ -23,8 +23,8 @@ cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 
 The build needs Rust 1.96 or newer, `pkg-config`, and the libmpv, fontconfig and libudev
 development files, which `shell.nix` provides (`nix-shell --run "<command>"`). `shell.nix` also
-provides Gamescope, `xdotool` and Mesa, which `cargo xtask ui-check` and `cargo xtask ui-evidence`
-need.
+provides Gamescope, `xdotool`, `ffmpeg` and Mesa, which `cargo xtask ui-check` and
+`cargo xtask ui-evidence` need.
 
 The suite proves the testable core only. Hardware decoding, Gamescope behaviour and frame timing
 are verified by the owner on a device, from the session report (`rules/platform.md`, Quality
