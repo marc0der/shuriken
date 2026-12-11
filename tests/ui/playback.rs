@@ -17,7 +17,7 @@ use slint::{Color, ComponentHandle, LogicalPosition, Rgba8Pixel};
 use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
-use crate::layout::{Check, FocusGrowth, TOLERANCE, check_layout, contains};
+use crate::layout::{Check, FocusGrowth, TOLERANCE, check_layout, contains, intersect};
 use crate::reference;
 use crate::screens::{self, TestLibrary, press, select_series};
 use crate::tree::{ElementTree, Node, Rect};
@@ -1236,19 +1236,150 @@ fn the_info_panel_elides_a_long_value_and_never_its_label() {
 }
 
 #[test]
-fn the_info_panel_shows_only_while_app_shows_it() {
+fn the_info_panel_and_its_hints_show_only_while_app_shows_them() {
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();
     for state in OsdState::ALL {
         let (window, app) = draw(state, &library, tv_1080);
         let tree = ElementTree::read(&window);
 
+        for name in ["::info-panel", "::info-hints"] {
+            assert_eq!(
+                visible_named(&tree, name).len(),
+                usize::from(app.info_visible()),
+                "{name} in the {} state at tv-1080",
+                state.name()
+            );
+        }
+    }
+}
+
+/// The info hints of FR-12, each glyph before its label.
+const INFO_HINT_TEXTS: [&str; 4] = ["Y", "Hide", "X", "Snapshot"];
+
+/// The visible pills of the info hints of `tree`; `at` names the render, which shows both.
+fn info_hint_pills<'a>(tree: &'a ElementTree, at: &str) -> Vec<&'a Node> {
+    let pills = visible_named(tree, "InfoHints::pill");
+    assert_eq!(pills.len(), 2, "{at} shows two info hints: {pills:#?}");
+    pills
+}
+
+#[test]
+fn ut7_the_info_panel_and_its_hints_clear_the_bottom_panel() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, _) = draw(OsdState::PausedInfo, &library, profile);
+        let tree = ElementTree::read(&window);
+        let at = format!("the paused-info state at {}", profile.name);
+
+        let bottom_panel = only_visible(&tree, "::bottom-panel", &at).rect;
+        let info_panel = only_visible(&tree, "::info-panel", &at);
+        for drawn in [info_panel].into_iter().chain(info_hint_pills(&tree, &at)) {
+            assert!(
+                !intersect(drawn.rect, bottom_panel),
+                "{at}: {drawn:?} overlaps the bottom panel at {bottom_panel:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_info_hints_sit_on_pills_below_the_info_panel_aligned_to_its_right() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, _) = draw(OsdState::PausedInfo, &library, profile);
+        let tree = ElementTree::read(&window);
+        let theme = window.global::<Theme>();
+        let at = format!("the paused-info state at {}", profile.name);
+        let padding = theme.get_info_hint_padding();
+
+        let panel = only_visible(&tree, "::info-panel", &at).rect;
+        let texts = texts_within(&tree, only_visible(&tree, "::info-hints", &at));
         assert_eq!(
-            visible_named(&tree, "::info-panel").len(),
-            usize::from(app.info_visible()),
-            "the {} state at tv-1080",
-            state.name()
+            texts.iter().map(|node| text_of(node)).collect::<Vec<_>>(),
+            INFO_HINT_TEXTS,
+            "{at}"
         );
+        let pills = info_hint_pills(&tree, &at);
+        for (pill, hint) in pills.iter().map(|pill| pill.rect).zip(texts.chunks(2)) {
+            let &[glyph, label] = hint else {
+                panic!("{at}: an info hint is a glyph and a label: {hint:#?}");
+            };
+            assert!(
+                near(pill.y, bottom(panel) + theme.get_info_hints_gap())
+                    && near(pill.height, theme.get_glyph_size() + 2.0 * padding)
+                    && near(glyph.rect.x, pill.x + padding)
+                    && near(glyph.rect.y, pill.y + padding)
+                    && near(right(label.rect) + theme.get_chip_padding_x(), right(pill))
+                    && contains(pill, label.rect),
+                "{at}: the pill {pill:?} does not hold {glyph:?} and {label:?} with its padding, \
+                 below the info panel {panel:?}"
+            );
+        }
+        let (first, last) = (pills[0].rect, pills[1].rect);
+        assert!(
+            near(right(first) + theme.get_info_hint_gap(), last.x)
+                && near(right(last), right(panel)),
+            "{at}: the pills {first:?} and {last:?} are not a gap apart, ending at the right of \
+             {panel:?}"
+        );
+        let violations = check_layout(&tree, &INFO_HINT_TEXTS, &[], FocusGrowth::NO_SHADOW);
+        assert!(violations.is_empty(), "{at}: {violations:#?}");
+    }
+}
+
+/// The pixel of `image` at `(x, y)`, in the image's pixels.
+fn pixel_at(image: &reference::Image, (x, y): (f32, f32)) -> Rgba8Pixel {
+    image.as_slice()[y as usize * image.width() as usize + x as usize]
+}
+
+#[test]
+fn the_info_hints_pills_are_overlay_and_their_labels_text_on_overlay() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    assert_eq!(
+        tv_1080.scale(),
+        1.0,
+        "tv-1080 draws a logical pixel as one pixel"
+    );
+    let (window, _) = draw(OsdState::Info, &library, tv_1080);
+    let tree = ElementTree::read(&window);
+    let image = harness::snapshot(&window);
+    let theme = window.global::<Theme>();
+    let at = "the info state at tv-1080";
+
+    let panel = only_visible(&tree, "::info-panel", at).rect;
+    let overlay = pixel_at(
+        &image,
+        (panel.x + theme.get_panel_padding_x() / 2.0, centre(panel).1),
+    );
+    let background = theme.get_background().to_argb_u8();
+    assert_ne!(
+        (overlay.r, overlay.g, overlay.b),
+        (background.red, background.green, background.blue),
+        "{at}: the info panel's padding shows the overlay over the video"
+    );
+    for pill in info_hint_pills(&tree, at) {
+        let rect = pill.rect;
+        let padding = (
+            right(rect) - theme.get_chip_padding_x() / 2.0,
+            centre(rect).1,
+        );
+        let fill = pixel_at(&image, padding);
+        assert!(
+            [
+                (fill.r, overlay.r),
+                (fill.g, overlay.g),
+                (fill.b, overlay.b)
+            ]
+            .iter()
+            .all(|&(actual, wanted)| actual.abs_diff(wanted) <= 2),
+            "{at}: the pill {rect:?} is {fill:?} at {padding:?}, not the info panel's {overlay:?}"
+        );
+    }
+    let labels = texts_within(&tree, only_visible(&tree, "::info-hints", at));
+    for label in labels.into_iter().skip(1).step_by(2) {
+        assert_drawn_in(&image, label, theme.get_text_on_overlay(), at);
     }
 }
 

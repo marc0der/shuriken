@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { PlayIcon } from "icons.slint";
-import { HintBar, HintData } from "hints.slint";
+import { HintBar, HintData, HintItem } from "hints.slint";
 
 // A row of the info panel (specs/006-playback-overlays.md, FR-11).
 export struct InfoRow {
@@ -364,5 +364,38 @@ export component InfoPanel inherits Rectangle {
                 value: row.value;
             }
         }
+    }
+}
+
+// An info hint: its glyph and label on an overlay pill (specs/006-playback-overlays.md, FR-12).
+component InfoHintPill inherits Rectangle {
+    in property <HintData> hint;
+
+    width: content.preferred-width;
+    height: content.preferred-height;
+    background: Theme.overlay;
+    border-radius: self.height / 2;
+
+    content := HorizontalLayout {
+        padding: Theme.info-hint-padding;
+        padding-right: Theme.chip-padding-x;
+
+        HintItem {
+            hint: root.hint;
+            label-color: Theme.text-on-overlay;
+        }
+    }
+}
+
+// The info panel's hints, each on its own pill, aligned to the right
+// (specs/006-playback-overlays.md, FR-12).
+export component InfoHints inherits HorizontalLayout {
+    in property <[HintData]> hints;
+
+    alignment: end;
+    spacing: Theme.info-hint-gap;
+
+    for hint in root.hints: pill := InfoHintPill {
+        hint: hint;
     }
 }

@@ -372,7 +372,8 @@ pub fn contains(outer: Rect, inner: Rect) -> bool {
         && inner.y + inner.height <= outer.y + outer.height + TOLERANCE
 }
 
-fn intersect(first: Rect, second: Rect) -> bool {
+/// Whether `first` and `second` cover each other by more than `TOLERANCE` both ways.
+pub fn intersect(first: Rect, second: Rect) -> bool {
     let width = (first.x + first.width).min(second.x + second.width) - first.x.max(second.x);
     let height = (first.y + first.height).min(second.y + second.height) - first.y.max(second.y);
     width > TOLERANCE && height > TOLERANCE
