@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { BrowseScreen, CardData, PillData, TileData } from "browse.slint";
 import { HintData } from "hints.slint";
-import { BackButton, BottomPanel, InfoPanel, InfoRow, PausedGlyph } from "playback.slint";
+import { BackButton, BottomPanel, InfoHints, InfoPanel, InfoRow, PausedGlyph } from "playback.slint";
 
 export { Theme, TileData, PillData, CardData, HintData, InfoRow }
 
@@ -24,6 +24,7 @@ export component AppWindow inherits Window {
     in property <bool> playing;
     in property <bool> info-visible;
     in property <[InfoRow]> info-rows;
+    in property <[HintData]> info-hints;
     // Whether the paused OSD shows: the Back button, the paused glyph and the bottom panel.
     in property <bool> osd-visible;
     // The bottom panel's heading and track chips; an empty string leaves its line or chip out.
@@ -149,13 +150,22 @@ export component AppWindow inherits Window {
         }
     }
 
-    if root.playing && root.info-visible: info-panel := InfoPanel {
+    if root.playing && root.info-visible: VerticalLayout {
         x: root.width - Theme.overlay-inset - self.width;
         y: Theme.overlay-inset;
         width: root.width * Theme.info-panel-width;
-        heading-series: root.heading-series;
-        heading-title: root.heading-title;
-        rows: root.info-rows;
+        height: self.preferred-height;
+        spacing: Theme.info-hints-gap;
+
+        info-panel := InfoPanel {
+            heading-series: root.heading-series;
+            heading-title: root.heading-title;
+            rows: root.info-rows;
+        }
+
+        info-hints := InfoHints {
+            hints: root.info-hints;
+        }
     }
 
     // Declared after the video's touch area, so a tap on either never reaches the video.
