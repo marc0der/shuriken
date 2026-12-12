@@ -1,5 +1,5 @@
 //! Where the picture is and the frame the playback overlays sit on
-//! (`specs/006-playback-overlays.md`, FR-17 to FR-20).
+//! (`specs/006-playback-overlays.md`, FR-17 to FR-21).
 
 /// The picture's place as mpv's `osd-dimensions` reports it, in mpv's pixels: the size mpv draws
 /// into and the margins around the picture inside it.
@@ -148,6 +148,101 @@ pub fn frame(picture: Rect, sizes: &Sizes) -> Frame {
         },
         window_top_bottom,
         window_left_right,
+    }
+}
+
+/// Where the Back button, the info panel and the bottom panel sit, in the window's lengths: the
+/// Back button by its left and top, the info panel by its right and top, and the bottom panel by
+/// its left, right and bottom.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Places {
+    pub back_x: f32,
+    pub back_y: f32,
+    pub info_right: f32,
+    pub info_top: f32,
+    pub panel_left: f32,
+    pub panel_right: f32,
+    pub panel_bottom: f32,
+}
+
+/// The overlays on the frame of `picture`, moved clear of the picture's edges as FR-21 requires.
+#[must_use]
+pub fn places(picture: Rect, sizes: &Sizes) -> Places {
+    let Frame {
+        rect,
+        window_top_bottom,
+        window_left_right,
+    } = frame(picture, sizes);
+    let mut places = Places {
+        back_x: rect.left,
+        back_y: rect.top,
+        info_right: rect.right,
+        info_top: rect.top,
+        panel_left: rect.left,
+        panel_right: rect.right,
+        panel_bottom: rect.bottom,
+    };
+    let inset = sizes.picture_inset;
+    if window_top_bottom {
+        if picture.top > 0.0 {
+            let top = picture.top;
+            places.back_y = cleared(places.back_y, sizes.back_height, Toward::Lower, top, inset);
+            places.info_top = cleared(places.info_top, 0.0, Toward::Lower, top, inset);
+        }
+        if picture.bottom < sizes.window_height {
+            places.panel_bottom = cleared(
+                places.panel_bottom,
+                sizes.bottom_panel_height,
+                Toward::Higher,
+                picture.bottom,
+                inset,
+            );
+        }
+    }
+    if window_left_right {
+        if picture.left > 0.0 {
+            let left = picture.left;
+            places.back_x = cleared(places.back_x, sizes.back_width, Toward::Lower, left, inset);
+            places.panel_left = cleared(places.panel_left, 0.0, Toward::Lower, left, inset);
+        }
+        if picture.right < sizes.window_width {
+            let right = picture.right;
+            places.info_right = cleared(places.info_right, 0.0, Toward::Higher, right, inset);
+            places.panel_right = cleared(places.panel_right, 0.0, Toward::Higher, right, inset);
+        }
+    }
+    places
+}
+
+/// The way an overlay moves to clear a picture edge: towards the window's top or left, or towards
+/// its bottom or right.
+#[derive(Debug, Clone, Copy)]
+enum Toward {
+    Lower,
+    Higher,
+}
+
+impl Toward {
+    fn sign(self) -> f32 {
+        match self {
+            Self::Lower => -1.0,
+            Self::Higher => 1.0,
+        }
+    }
+}
+
+/// The overlay's edge `outer`, the one nearest the window's edge on its side, moved `toward` that
+/// edge when it or the edge `depth` further in lies less than `inset` from `picture_edge`. The
+/// edge that was near then lies `inset` outside `picture_edge`.
+fn cleared(outer: f32, depth: f32, toward: Toward, picture_edge: f32, inset: f32) -> f32 {
+    let sign = toward.sign();
+    let near = |edge: f32| (edge - picture_edge).abs() < inset;
+    let beyond = picture_edge + sign * inset;
+    let outer = if near(outer) { beyond } else { outer };
+    if near(outer - sign * depth) {
+        beyond + sign * depth
+    } else {
+        outer
     }
 }
 
@@ -459,5 +554,204 @@ mod tests {
 
         let too_narrow = frame(picture(Some(with_bars(bar + 1.0)), &sizes), &sizes);
         assert_flags(&too_narrow, false, true);
+    }
+
+    fn places_of(sizes: &Sizes, aspect: f32) -> Places {
+        places(picture(Some(centred(sizes, aspect)), sizes), sizes)
+    }
+
+    fn on_frame(frame: Rect) -> Places {
+        Places {
+            back_x: frame.left,
+            back_y: frame.top,
+            info_right: frame.right,
+            info_top: frame.top,
+            panel_left: frame.left,
+            panel_right: frame.right,
+            panel_bottom: frame.bottom,
+        }
+    }
+
+    #[track_caller]
+    fn assert_places(actual: Places, expected: Places) {
+        let close = |a: f32, b: f32| (a - b).abs() <= EDGE_TOLERANCE;
+        assert!(
+            close(actual.back_x, expected.back_x)
+                && close(actual.back_y, expected.back_y)
+                && close(actual.info_right, expected.info_right)
+                && close(actual.info_top, expected.info_top)
+                && close(actual.panel_left, expected.panel_left)
+                && close(actual.panel_right, expected.panel_right)
+                && close(actual.panel_bottom, expected.panel_bottom),
+            "{actual:?} is not {expected:?}"
+        );
+    }
+
+    #[test]
+    fn clearance_is_not_needed_where_the_frame_follows_the_picture() {
+        for sizes in [sizes_1280_by_800(), sizes_1280_by_720()] {
+            let window_aspect = sizes.window_width / sizes.window_height;
+            for aspect in [window_aspect, 16.0 / 9.0, 1.85, 4.0 / 3.0] {
+                let frame = frame_of(&sizes, aspect);
+                assert_places(places_of(&sizes, aspect), on_frame(frame.rect));
+            }
+            let unreported = picture(None, &sizes);
+            assert_places(
+                places(unreported, &sizes),
+                on_frame(frame(unreported, &sizes).rect),
+            );
+        }
+    }
+
+    #[test]
+    fn clearance_is_not_needed_for_a_portrait_picture_far_from_the_frame() {
+        for sizes in [sizes_1280_by_800(), sizes_1280_by_720()] {
+            let frame = frame_of(&sizes, 9.0 / 16.0);
+            assert_flags(&frame, false, true);
+            assert_places(places_of(&sizes, 9.0 / 16.0), on_frame(frame.rect));
+        }
+    }
+
+    #[test]
+    fn clearance_2_to_1_at_1280_by_800_moves_only_back() {
+        let sizes = sizes_1280_by_800();
+        let frame = frame_of(&sizes, 2.0);
+        assert_flags(&frame, true, false);
+        assert_places(
+            places_of(&sizes, 2.0),
+            Places {
+                back_y: 12.0,
+                ..on_frame(frame.rect)
+            },
+        );
+    }
+
+    #[test]
+    fn clearance_2_39_to_1_at_1280_by_720_moves_only_back() {
+        let sizes = sizes_1280_by_720();
+        let frame = frame_of(&sizes, 2.39);
+        assert_flags(&frame, true, false);
+        assert_places(
+            places_of(&sizes, 2.39),
+            Places {
+                back_y: 30.8,
+                ..on_frame(frame.rect)
+            },
+        );
+    }
+
+    #[test]
+    fn clearance_moves_the_bottom_panel_down_from_a_picture_bottom_near_its_edge() {
+        let sizes = sizes_1280_by_800();
+        let near_the_panel_bottom = Margins {
+            width: 1280,
+            height: 800,
+            top: 150,
+            bottom: 50,
+            left: 0,
+            right: 0,
+        };
+        let picture = picture(Some(near_the_panel_bottom), &sizes);
+        let frame = frame(picture, &sizes);
+        assert_flags(&frame, true, false);
+        assert_places(
+            places(picture, &sizes),
+            Places {
+                panel_bottom: 770.0,
+                ..on_frame(frame.rect)
+            },
+        );
+    }
+
+    #[test]
+    fn clearance_moves_the_bottom_panel_down_from_a_picture_bottom_near_its_top() {
+        let sizes = sizes_1280_by_800();
+        let near_the_panel_top = Margins {
+            width: 1280,
+            height: 800,
+            top: 258,
+            bottom: 258,
+            left: 0,
+            right: 0,
+        };
+        let picture = picture(Some(near_the_panel_top), &sizes);
+        let frame = frame(picture, &sizes);
+        assert_flags(&frame, true, false);
+        assert_places(
+            places(picture, &sizes),
+            Places {
+                panel_bottom: 766.0,
+                ..on_frame(frame.rect)
+            },
+        );
+    }
+
+    #[test]
+    fn clearance_moves_the_left_and_right_overlays_out_from_a_picture_edge_near_them() {
+        let sizes = Sizes {
+            hints_width: 1100.0,
+            ..sizes_1280_by_800()
+        };
+        let near_the_frame_sides = Margins {
+            width: 1280,
+            height: 800,
+            top: 0,
+            bottom: 0,
+            left: 50,
+            right: 50,
+        };
+        let picture = picture(Some(near_the_frame_sides), &sizes);
+        let frame = frame(picture, &sizes);
+        assert_flags(&frame, false, true);
+        assert_places(
+            places(picture, &sizes),
+            Places {
+                back_x: 30.0,
+                info_right: 1250.0,
+                panel_left: 30.0,
+                panel_right: 1250.0,
+                ..on_frame(frame.rect)
+            },
+        );
+    }
+
+    #[test]
+    fn clearance_moves_back_left_from_a_picture_left_near_its_right_edge() {
+        let sizes = Sizes {
+            hints_width: 1100.0,
+            ..sizes_1280_by_800()
+        };
+        let near_back_right = Margins {
+            width: 1280,
+            height: 800,
+            top: 0,
+            bottom: 0,
+            left: 140,
+            right: 140,
+        };
+        let picture = picture(Some(near_back_right), &sizes);
+        let frame = frame(picture, &sizes);
+        assert_flags(&frame, false, true);
+        assert_places(
+            places(picture, &sizes),
+            Places {
+                back_x: 10.0,
+                ..on_frame(frame.rect)
+            },
+        );
+    }
+
+    #[test]
+    fn clearance_leaves_the_overlays_beside_a_picture_edge_that_is_a_window_edge() {
+        let sizes = Sizes {
+            overlay_inset: 5.0,
+            info_stack_height: 600.0,
+            hints_width: 1300.0,
+            ..sizes_of(1280.0, 600.0)
+        };
+        let window = picture(None, &sizes);
+        let frame = frame(window, &sizes);
+        assert_flags(&frame, true, true);
+        assert_places(places(window, &sizes), on_frame(frame.rect));
     }
 }
