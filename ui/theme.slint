@@ -72,7 +72,7 @@ export global Theme {
     out property <length> panel-padding-x: 32px * root.scale;
     out property <length> panel-padding-y: 26px * root.scale;
     out property <length> back-padding-x: 20px * root.scale; // either side of the Back button's chevron and label
-    out property <length> chip-padding-x: 14px * root.scale; // either side of a track chip's text, and after an info hint's label
+    out property <length> chip-padding-x: 14px * root.scale; // either side of a track chip's icon and text, and after an info hint's label
     out property <length> chip-gap: 8px * root.scale; // between the track chips
     out property <length> heading-chips-gap: 24px * root.scale; // between the OSD heading and its track chips
     out property <length> panel-line-gap: 22px * root.scale; // between the bottom panel's lines: heading, scrubber and hints
@@ -98,6 +98,7 @@ export global Theme {
     out property <length> icon-size: 20px * root.scale; // wordmark star
     out property <length> icon-gap: 10px * root.scale; // between an icon and its label
     out property <length> play-icon-size: 16px * root.scale; // play triangle, top right of the focused episode card
+    out property <length> chip-icon-size: 16px * root.scale; // speaker and subtitles icons, at the start of a track chip (specs/006-playback-overlays.md, FR-24)
     out property <length> pill-height: 44px * root.scale; // drawn height; taps use touch-target
     out property <length> chip-height: 32px * root.scale;
     out property <length> glyph-size: 30px * root.scale; // controller button in a hint

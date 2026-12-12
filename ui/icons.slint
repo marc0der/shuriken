@@ -1,7 +1,46 @@
+import { Theme } from "theme.slint";
+
 // The play triangle (rules/design.md, RULE-105), fitted into the element's box and coloured by
 // `fill`.
 export component PlayIcon inherits Path {
     viewbox-width: 24;
     viewbox-height: 24;
     commands: "M 5 2 L 22 12 L 5 22 Z";
+}
+
+// The audio chip's icon (specs/006-playback-overlays.md, FR-24): a filled speaker and two stroked
+// sound waves in `Theme.text`, fitted into the element's box. One unit of its viewbox is one pixel
+// at the reference size, where the stroke is two.
+export component SpeakerIcon inherits Rectangle {
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        fill: Theme.text;
+        commands: "M 1.3 5.5 L 4.3 5.5 L 7.3 2.5 L 7.3 13.5 L 4.3 10.5 L 1.3 10.5 Z";
+    }
+
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        stroke: Theme.text;
+        stroke-width: Theme.icon-stroke;
+        stroke-line-cap: round;
+        commands: "M 9.3 5.5 A 3.5 3.5 0 0 1 9.3 10.5 M 11.3 3.5 A 5.5 5.5 0 0 1 11.3 12.5";
+    }
+}
+
+// The subtitle chip's icon (specs/006-playback-overlays.md, FR-24): a stroked rounded rectangle
+// with two short stroked lines along its bottom, in `Theme.text`, fitted into the element's box.
+// One unit of its viewbox is one pixel at the reference size, where the stroke is two.
+export component SubtitlesIcon inherits Path {
+    viewbox-width: 16;
+    viewbox-height: 16;
+    stroke: Theme.text;
+    stroke-width: Theme.icon-stroke;
+    stroke-line-join: round;
+    commands: "M 3.5 3 L 12.5 3 A 2.5 2.5 0 0 1 15 5.5 L 15 10.5 A 2.5 2.5 0 0 1 12.5 13 L 3.5 13 A 2.5 2.5 0 0 1 1 10.5 L 1 5.5 A 2.5 2.5 0 0 1 3.5 3 Z M 3.5 9 L 6.5 9 M 8.5 9 L 12.5 9";
 }

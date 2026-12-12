@@ -2,6 +2,7 @@
 //! the window's flat background, which stands in for the video.
 
 use std::cell::{Cell, RefCell};
+use std::ops::RangeInclusive;
 use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
@@ -888,6 +889,93 @@ fn the_bottom_panel_elides_the_heading_and_caps_each_chip_at_a_third_of_its_widt
     }
 }
 
+/// The visible nodes of `tree` inside `container` whose name ends with `suffix`.
+fn visible_within<'a>(tree: &'a ElementTree, container: &Node, suffix: &'a str) -> Vec<&'a Node> {
+    tree.named(suffix)
+        .filter(|node| node.visible)
+        .filter(|node| {
+            tree.ancestors(node)
+                .any(|ancestor| std::ptr::eq(ancestor, container))
+        })
+        .collect()
+}
+
+#[test]
+fn each_chip_holds_its_chip_icon_whole() {
+    let library = screens::test_library();
+    let chips = [
+        ("::audio-track", "::speaker-icon", "::subtitles-icon"),
+        ("::subtitle-track", "::subtitles-icon", "::speaker-icon"),
+    ];
+    for state in [OsdState::Paused, OsdState::PausedLong] {
+        for profile in PROFILES {
+            let (window, _) = draw(state, &library, profile);
+            let tree = ElementTree::read(&window);
+            let image = harness::snapshot(&window);
+            let theme = window.global::<Theme>();
+            let scale = profile.scale();
+            let size = theme.get_chip_icon_size();
+            let padding = theme.get_chip_padding_x();
+            let gap = theme.get_icon_gap();
+            let state_at = format!("the {} state at {}", state.name(), profile.name);
+            let panel = only_visible(&tree, "::bottom-panel", &state_at).rect;
+            let third = (panel.width - 2.0 * theme.get_panel_padding_x()) / 3.0;
+
+            for (chip_name, icon_name, other_icon_name) in chips {
+                let at = format!("{chip_name} of {state_at}");
+                let chip = only_visible(&tree, chip_name, &at);
+                let icons = visible_within(&tree, chip, icon_name);
+                assert_eq!(icons.len(), 1, "{at} holds one {icon_name}: {icons:#?}");
+                assert!(
+                    visible_within(&tree, chip, other_icon_name).is_empty(),
+                    "{at} holds a {other_icon_name} too"
+                );
+                let icon = icons[0].rect;
+                let labels = texts_within(&tree, chip);
+                assert_eq!(labels.len(), 1, "{at} holds one text: {labels:#?}");
+                let label = labels[0];
+                let natural = label.natural_size.expect("a chip's label is a text").width;
+                assert!(
+                    near(icon.width, size)
+                        && near(icon.height, size)
+                        && near(icon.x, chip.rect.x + padding)
+                        && near(centre(icon).1, centre(chip.rect).1)
+                        && near(label.rect.x, right(icon) + gap)
+                        && near(right(label.rect), right(chip.rect) - padding)
+                        && near(
+                            chip.rect.width,
+                            (2.0 * padding + size + gap + natural).min(third)
+                        ),
+                    "{at}: the icon {icon:?} and the text {:?} are not a {size} px icon, {gap} px \
+                     of gap and the text, between {padding} px of padding, in {:?}, at most \
+                     {third} px wide",
+                    label.rect,
+                    chip.rect
+                );
+
+                let before_text = Rect {
+                    width: label.rect.x - chip.rect.x,
+                    ..chip.rect
+                };
+                let (columns, rows) = lit_bounds(&image, scale, before_text)
+                    .unwrap_or_else(|| panic!("{at}: nothing is drawn before the text"));
+                let drawn_span =
+                    |bounds: &RangeInclusive<usize>| (*bounds.end() + 1 - *bounds.start()) as f32;
+                assert!(
+                    *columns.start() as f32 >= icon.x * scale - 1.0
+                        && (*columns.end() + 1) as f32 <= right(icon) * scale + 1.0
+                        && *rows.start() as f32 >= icon.y * scale - 1.0
+                        && (*rows.end() + 1) as f32 <= bottom(icon) * scale + 1.0
+                        && drawn_span(&columns) >= icon.width * scale / 2.0
+                        && drawn_span(&rows) >= icon.height * scale / 2.0,
+                    "{at}: the icon {icon:?} is drawn over pixel columns {columns:?} and rows \
+                     {rows:?} at scale {scale}, not whole inside it"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn the_bottom_panel_leaves_out_an_empty_series_line() {
     let library = screens::test_library();
@@ -1158,12 +1246,12 @@ fn assert_drawn_in(image: &reference::Image, scale: f32, text: &Node, colour: Co
 }
 
 /// The pixels of `image`, drawn at `scale`, inside `rect`, which is in logical pixels, each with
-/// its column in the image's pixels.
+/// its column and row in the image's pixels.
 fn pixels_within(
     image: &reference::Image,
     scale: f32,
     rect: Rect,
-) -> impl Iterator<Item = (usize, Rgba8Pixel)> {
+) -> impl Iterator<Item = (usize, usize, Rgba8Pixel)> {
     let width = image.width() as usize;
     let height = image.height() as usize;
     let rows =
@@ -1174,7 +1262,7 @@ fn pixels_within(
     rows.flat_map(move |row| {
         columns
             .clone()
-            .map(move |column| (column, pixels[row * width + column]))
+            .map(move |column| (column, row, pixels[row * width + column]))
     })
 }
 
@@ -1185,7 +1273,7 @@ fn brightness(pixel: Rgba8Pixel) -> u32 {
 /// The brightest pixel of `image`, drawn at `scale`, inside `rect`, which is in logical pixels.
 fn brightest_pixel(image: &reference::Image, scale: f32, rect: Rect) -> Rgba8Pixel {
     pixels_within(image, scale, rect)
-        .map(|(_, pixel)| pixel)
+        .map(|(_, _, pixel)| pixel)
         .max_by_key(|&pixel| brightness(pixel))
         .expect("the rect holds a pixel")
 }
@@ -1679,13 +1767,33 @@ fn the_info_hints_pills_are_overlay_and_their_labels_text_on_overlay() {
 /// columns are in the image's pixels.
 fn lit_columns(image: &reference::Image, scale: f32, rect: Rect) -> (usize, usize) {
     let lit = pixels_within(image, scale, rect)
-        .filter(|&(_, pixel)| brightness(pixel) > 3 * 128)
-        .map(|(column, _)| column);
+        .filter(|&(_, _, pixel)| brightness(pixel) > 3 * 128)
+        .map(|(column, _, _)| column);
     lit.fold(None, |span, column| match span {
         None => Some((column, column)),
         Some((first, last)) => Some((first.min(column), last.max(column))),
     })
     .expect("the rect holds text")
+}
+
+/// The columns and rows of `image`, drawn at `scale`, inside `rect`, which is in logical pixels,
+/// that span the pixels of an icon drawn on an overlay: those brighter than half white. They are
+/// in the image's pixels; `None` when no pixel is that bright.
+fn lit_bounds(
+    image: &reference::Image,
+    scale: f32,
+    rect: Rect,
+) -> Option<(RangeInclusive<usize>, RangeInclusive<usize>)> {
+    let lit = pixels_within(image, scale, rect)
+        .filter(|&(_, _, pixel)| brightness(pixel) > 3 * 128)
+        .map(|(column, row, _)| (column, row));
+    lit.fold(None, |bounds, (column, row)| match bounds {
+        None => Some((column..=column, row..=row)),
+        Some((columns, rows)) => Some((
+            *columns.start().min(&column)..=*columns.end().max(&column),
+            *rows.start().min(&row)..=*rows.end().max(&row),
+        )),
+    })
 }
 
 #[test]
