@@ -9,7 +9,7 @@ use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, Generic
 use slint::{Model, ModelRc, SharedString, VecModel};
 
 use crate::app::browse::{CardView, Hint, Layout, PillView, TileView, Zone};
-use crate::app::{App, Screen};
+use crate::app::{App, Screen, osd};
 
 slint::include_modules!();
 
@@ -195,8 +195,8 @@ fn update_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>
 
 /// Writes the browse screen's header, message, tiles, selected series, pills, cards, scroll positions,
 /// hints, position, error banner text and layout, and the playback layer's visibility, info hints,
-/// heading, track chips, scrubber and hints, from `app` into `window`, with the tiles, pills and
-/// cards going into `models`.
+/// heading, track chips, scrubber and hints, and what `AppWindow` measures the overlays with, from
+/// `app` into `window`, with the tiles, pills and cards going into `models`.
 pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_header_folder(SharedString::from(app.header_folder()));
     window.set_header_count(SharedString::from(app.header_count().unwrap_or_default()));
@@ -235,6 +235,9 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_scrubber_progress(scrubber.progress.unwrap_or_default());
     window.set_scrubber_remaining(SharedString::from(scrubber.remaining.unwrap_or_default()));
     window.set_osd_hints(hint_model(app.osd_hints()));
+    window.set_paused_hints(hint_model(osd::PAUSED_HINTS));
+    window.set_paused_hints_with_info(hint_model(osd::PAUSED_HINTS_WITH_INFO));
+    window.set_info_row_count(slint_index(osd::INFO_ROW_COUNT));
 }
 
 #[cfg(test)]

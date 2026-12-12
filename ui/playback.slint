@@ -303,7 +303,7 @@ export component BottomPanel inherits Rectangle {
 
 // An info row: the label whole on the left, the value right-aligned and elided when the row runs
 // out of room (specs/006-playback-overlays.md, FR-10 and FR-11).
-component InfoRowLine inherits HorizontalLayout {
+export component InfoRowLine inherits HorizontalLayout {
     in property <string> label;
     in property <string> value;
 
