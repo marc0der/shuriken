@@ -9,7 +9,7 @@ use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, Generic
 use slint::{Model, ModelRc, SharedString, VecModel};
 
 use crate::app::browse::{CardView, Hint, Layout, PillView, TileView, Zone};
-use crate::app::{App, Screen, osd};
+use crate::app::{App, Screen, frame, osd};
 
 slint::include_modules!();
 
@@ -144,6 +144,25 @@ pub fn browse_layout(tiles: i32, columns: i32, rows: i32) -> Layout {
 #[must_use]
 pub fn subtitle_lift(position: i32) -> u32 {
     u32::try_from(position).unwrap_or_default()
+}
+
+impl From<OverlaySizes> for frame::Sizes {
+    fn from(sizes: OverlaySizes) -> Self {
+        Self {
+            window_width: sizes.window_width,
+            window_height: sizes.window_height,
+            overlay_inset: sizes.overlay_inset,
+            picture_inset: sizes.picture_inset,
+            info_hints_gap: sizes.info_hints_gap,
+            panel_padding_x: sizes.panel_padding_x,
+            back_width: sizes.back_width,
+            back_height: sizes.back_height,
+            info_width: sizes.info_width,
+            info_stack_height: sizes.info_stack_height,
+            bottom_panel_height: sizes.bottom_panel_height,
+            hints_width: sizes.hints_width,
+        }
+    }
 }
 
 /// The tile, pill and card models the browse screen shows for its whole life. `sync` changes their
@@ -484,6 +503,42 @@ mod tests {
         assert_eq!(subtitle_lift(100), 100);
         assert_eq!(subtitle_lift(0), 0);
         assert_eq!(subtitle_lift(-3), 0);
+    }
+
+    #[test]
+    fn frame_sizes_keep_every_overlay_size_in_its_field() {
+        let sizes = frame::Sizes::from(OverlaySizes {
+            window_width: 1.0,
+            window_height: 2.0,
+            overlay_inset: 3.0,
+            picture_inset: 4.0,
+            info_hints_gap: 5.0,
+            panel_padding_x: 6.0,
+            back_width: 7.0,
+            back_height: 8.0,
+            info_width: 9.0,
+            info_stack_height: 10.0,
+            bottom_panel_height: 11.0,
+            hints_width: 12.0,
+        });
+
+        assert_eq!(
+            sizes,
+            frame::Sizes {
+                window_width: 1.0,
+                window_height: 2.0,
+                overlay_inset: 3.0,
+                picture_inset: 4.0,
+                info_hints_gap: 5.0,
+                panel_padding_x: 6.0,
+                back_width: 7.0,
+                back_height: 8.0,
+                info_width: 9.0,
+                info_stack_height: 10.0,
+                bottom_panel_height: 11.0,
+                hints_width: 12.0,
+            }
+        );
     }
 
     #[test]
