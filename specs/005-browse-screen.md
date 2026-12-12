@@ -1,7 +1,7 @@
 ---
 id: "005"
 title: "Browse Screen"
-status: draft
+status: implemented
 created: 2026-12-08
 amends: ["001", "003"]
 ---

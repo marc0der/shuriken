@@ -1,7 +1,7 @@
 ---
 id: "006"
 title: "Playback Overlays"
-status: draft
+status: implemented
 created: 2026-12-08
 amends: ["001", "002", "003", "005"]
 ---
