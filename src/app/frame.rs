@@ -207,7 +207,13 @@ pub fn places(picture: Rect, sizes: &Sizes) -> Places {
         }
         if picture.right < sizes.window_width {
             let right = picture.right;
-            places.info_right = cleared(places.info_right, 0.0, Toward::Higher, right, inset);
+            places.info_right = cleared(
+                places.info_right,
+                sizes.info_width,
+                Toward::Higher,
+                right,
+                inset,
+            );
             places.panel_right = cleared(places.panel_right, 0.0, Toward::Higher, right, inset);
         }
     }
@@ -736,6 +742,26 @@ pub(super) mod tests {
             places(picture, &sizes),
             Places {
                 back_x: 10.0,
+                ..on_frame(frame.rect)
+            },
+        );
+    }
+
+    #[test]
+    fn clearance_moves_the_info_panel_right_of_a_portrait_picture() {
+        let sizes = sizes_1280_by_720();
+        let picture = picture(Some(centred(&sizes, 9.0 / 19.5)), &sizes);
+        let frame = frame(picture, &sizes);
+        assert_flags(&frame, false, true);
+        let info_left_on_frame = frame.rect.right - sizes.info_width;
+        assert!(
+            (info_left_on_frame - picture.right).abs() < sizes.picture_inset,
+            "on the frame, the info panel's left edge lies near the picture's right edge"
+        );
+        assert_places(
+            places(picture, &sizes),
+            Places {
+                info_right: picture.right + sizes.picture_inset + sizes.info_width,
                 ..on_frame(frame.rect)
             },
         );

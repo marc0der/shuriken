@@ -759,6 +759,31 @@ fn the_overlays_sit_where_the_core_places_them_for_the_picture() {
             }
         }
     }
+
+    let tv_1080 = profile("tv-1080").unwrap();
+    let portrait = picture_margins(tv_1080, 1.0 / 2.0);
+    let (window, app) = draw_with_picture(OsdState::PausedInfo, &library, tv_1080, Some(portrait));
+    let tree = ElementTree::read(&window);
+    let at = "the paused-info state with a 1:2 portrait picture at tv-1080";
+    let places = app.overlay_places();
+    let overlays = LaidOutOverlays::read(&tree, &app, at);
+    assert_overlays_at_places(&overlays, &places, at);
+    assert!(
+        !near(places.info_right, places.panel_right),
+        "{at}: the info panel's right edge is not cleared apart from the bottom panel's: \
+         {places:?}"
+    );
+    let screen = tree.nodes.first().expect("the tree has a root").rect;
+    let picture = logical_picture(portrait, tv_1080, screen);
+    let info = overlays.info_panel.expect("the info panel shows");
+    let picture_inset = window.global::<Theme>().get_picture_inset();
+    assert!(
+        (info.x - right(picture)).abs() >= picture_inset - TOLERANCE,
+        "{at}: the info panel's left edge, at {}, lies less than {picture_inset} px from the \
+         picture's right edge at {}",
+        info.x,
+        right(picture)
+    );
 }
 
 /// The margins mpv reports for a picture of `aspect`, its width over its height, centred in the
@@ -872,7 +897,12 @@ fn picture_of(state: OsdState, profile: &Profile, window: Rect) -> Rect {
     let Some(aspect) = state.aspect() else {
         return window;
     };
-    let margins = picture_margins(profile, aspect);
+    logical_picture(picture_margins(profile, aspect), profile, window)
+}
+
+/// Where the picture of `margins`, reported in the physical pixels of `profile`, lies in `window`,
+/// in logical pixels.
+fn logical_picture(margins: frame::Margins, profile: &Profile, window: Rect) -> Rect {
     let logical = |physical: i64| physical as f32 / profile.scale();
     Rect {
         x: logical(margins.left),
