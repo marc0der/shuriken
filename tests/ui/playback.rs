@@ -1,13 +1,13 @@
 //! The playback overlays of `specs/006-playback-overlays.md`, drawn through the testable core over
 //! the window's flat background, which stands in for the video.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
 use shuriken::app::osd::{self, Chips, Heading};
-use shuriken::app::{Action, App};
+use shuriken::app::{Action, App, frame};
 use shuriken::diag::{self, PlaybackStats};
 use shuriken::library::Video;
 use shuriken::tracks::{Rule, Track, TrackKind, TracksPlaying};
@@ -1660,4 +1660,66 @@ fn the_overlay_sizes_are_those_of_the_overlays_drawn() {
             sizes.hints_width
         );
     }
+}
+
+#[test]
+fn overlay_sizes_ignore_which_overlays_show() {
+    let library = screens::test_library();
+    let shown_by = [
+        (OsdState::Paused, (true, false)),
+        (OsdState::PausedInfo, (true, true)),
+        (OsdState::Info, (false, true)),
+        (OsdState::PausedIdle, (false, true)),
+    ];
+    for profile in PROFILES {
+        let mut first = None;
+        for (state, (osd_visible, info_visible)) in shown_by {
+            let (window, app) = draw(state, &library, profile);
+            let at = format!("the {} state at {}", state.name(), profile.name);
+            assert_eq!(
+                (app.osd_visible(), app.info_visible()),
+                (osd_visible, info_visible),
+                "{at}: the overlays it shows"
+            );
+            let sizes = window.get_overlay_sizes();
+            let places = app.overlay_places();
+            let (first_sizes, first_places) = first.get_or_insert((sizes.clone(), places));
+            assert_eq!(&sizes, first_sizes, "{at}: the measured sizes");
+            assert_eq!(&places, first_places, "{at}: the overlays' places");
+        }
+        let (sizes, places) = first.expect("the states are not empty");
+        assert!(
+            sizes.window_width > 0.0 && sizes.bottom_panel_height > 0.0,
+            "{}: the window measured nothing: {sizes:?}",
+            profile.name
+        );
+        let measured = frame::Sizes::from(sizes);
+        assert_eq!(
+            places,
+            frame::places(frame::picture(None, &measured), &measured),
+            "{}: App was not given the sizes the window measured",
+            profile.name
+        );
+    }
+}
+
+#[test]
+fn the_window_reports_new_overlay_sizes_by_the_next_frame() {
+    let library = screens::test_library();
+    let (window, _) = draw(OsdState::Paused, &library, profile("tv-1080").unwrap());
+    let _ = harness::snapshot(&window);
+    let with_series_line = window.get_overlay_sizes();
+    let reported = Rc::new(RefCell::new(None));
+    let reporter = Rc::clone(&reported);
+    window.on_overlay_sizes_changed(move |sizes| *reporter.borrow_mut() = Some(sizes));
+
+    window.set_heading_series("".into());
+    let _ = harness::snapshot(&window);
+
+    let without_series_line = window.get_overlay_sizes();
+    assert!(
+        without_series_line.bottom_panel_height < with_series_line.bottom_panel_height,
+        "the panel without its series line is no shorter: {without_series_line:?}"
+    );
+    assert_eq!(*reported.borrow(), Some(without_series_line));
 }

@@ -637,6 +637,12 @@ fn main() -> ExitCode {
             .set_layout(ui::browse_layout(tiles, columns, rows));
         shell.sync();
     });
+    let sized_shell = Rc::clone(&shell);
+    window.on_overlay_sizes_changed(move |sizes| {
+        let mut shell = sized_shell.borrow_mut();
+        shell.app.set_overlay_sizes(sizes.into());
+        shell.sync();
+    });
     let lifted_shell = Rc::clone(&shell);
     window.on_subtitle_position_changed(move |position| {
         let mut shell = lifted_shell.borrow_mut();
@@ -651,6 +657,9 @@ fn main() -> ExitCode {
             window.get_grid_columns(),
             window.get_grid_rows(),
         ));
+        shell
+            .app
+            .set_overlay_sizes(window.get_overlay_sizes().into());
         let _ = shell
             .app
             .set_subtitle_lift(ui::subtitle_lift(window.get_subtitle_position()));
