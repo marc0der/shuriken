@@ -111,6 +111,7 @@ pub struct Pixels {
 impl Pixels {
     /// Whether every colour channel of every pixel is zero, whatever its alpha holds. An indexed
     /// image is never black: its palette, not its data, holds the colours.
+    #[must_use]
     pub fn is_black(&self) -> bool {
         let (samples, colour_samples) = match self.color_type {
             png::ColorType::Grayscale => (1, 1),
