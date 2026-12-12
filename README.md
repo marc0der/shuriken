@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/hero.jpg" alt="Shuriken media player: a ninja's hand throws a spinning shuriken across a moonlit night sky">
+</p>
+
 # Shuriken
 
 [![CI](https://github.com/marc0der/shuriken/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/marc0der/shuriken/actions/workflows/ci.yml)
