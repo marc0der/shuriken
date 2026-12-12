@@ -69,7 +69,7 @@ This spec overrides:
   a rewatch stopped partway (FR-5).
 - **Last played:** the series' episode that most recently started playing or was marked watched
   by hand. An episode starts playing when its first frame shows.
-- **Next up:** the episode of a series that the browse screen puts you on (FR-8).
+- **Next up:** the episode of a series that the browse screen puts you on (FR-9).
 - **Progress:** anything the store holds for an episode: a saved position, the watched state or a
   last-played time. A series has progress when any of its episodes that the scan found has some.
 
