@@ -634,10 +634,9 @@ fn main() -> ExitCode {
     });
     let lifted_shell = Rc::clone(&shell);
     window.on_subtitle_position_changed(move |position| {
-        lifted_shell
-            .borrow_mut()
-            .app
-            .set_subtitle_lift(ui::subtitle_lift(position));
+        let mut shell = lifted_shell.borrow_mut();
+        let commands = shell.app.set_subtitle_lift(ui::subtitle_lift(position));
+        shell.apply(&commands);
     });
 
     {
@@ -647,7 +646,7 @@ fn main() -> ExitCode {
             window.get_grid_columns(),
             window.get_grid_rows(),
         ));
-        shell
+        let _ = shell
             .app
             .set_subtitle_lift(ui::subtitle_lift(window.get_subtitle_position()));
         shell.sync();

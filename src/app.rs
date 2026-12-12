@@ -207,9 +207,18 @@ impl App {
     }
 
     /// Takes the `sub-pos` that draws subtitles above the bottom panel's top edge, capped at
-    /// `USUAL_SUBTITLE_POSITION`. Subtitles move there the next time the paused OSD shows.
-    pub fn set_subtitle_lift(&mut self, position: u32) {
-        self.subtitle_lift = position.min(USUAL_SUBTITLE_POSITION);
+    /// `USUAL_SUBTITLE_POSITION`. A changed lift moves the subtitles at once while the paused OSD
+    /// shows, and otherwise the next time it shows.
+    #[must_use]
+    pub fn set_subtitle_lift(&mut self, position: u32) -> Vec<Command> {
+        let lift = position.min(USUAL_SUBTITLE_POSITION);
+        let changed = lift != self.subtitle_lift;
+        self.subtitle_lift = lift;
+        if changed && self.osd_visible() {
+            vec![Command::SubtitlePosition(lift)]
+        } else {
+            Vec::new()
+        }
     }
 
     /// Takes where mpv draws the picture, `None` while it reports none or a size of nothing.
@@ -1236,7 +1245,7 @@ mod tests {
         for info_visible in [false, true] {
             for action in PLAYBACK_INPUTS {
                 let mut app = idle_hidden(info_visible);
-                app.set_subtitle_lift(83);
+                let _ = app.set_subtitle_lift(83);
 
                 assert_eq!(
                     app.handle(action),
@@ -1341,7 +1350,7 @@ mod tests {
     #[test]
     fn pausing_lifts_the_subtitles_to_the_reported_position() {
         let mut app = browsing(3);
-        app.set_subtitle_lift(83);
+        let _ = app.set_subtitle_lift(83);
         let _ = app.handle(Action::Down);
         assert_eq!(
             app.handle(Action::Confirm),
@@ -1358,26 +1367,73 @@ mod tests {
     #[test]
     fn the_subtitle_lift_is_capped_at_the_usual_position() {
         let mut app = playing_card(3, 0);
-        app.set_subtitle_lift(150);
+        let _ = app.set_subtitle_lift(150);
 
         assert_eq!(app.handle(Action::Confirm), pause_lifting_to(100));
     }
 
     #[test]
-    fn a_new_subtitle_lift_applies_at_the_next_pause() {
+    fn a_new_subtitle_lift_is_kept_for_the_next_pause() {
         let mut app = playing_card(3, 0);
-        app.set_subtitle_lift(83);
+        let _ = app.set_subtitle_lift(83);
         let _ = app.handle(Action::Confirm);
 
-        app.set_subtitle_lift(70);
+        let _ = app.set_subtitle_lift(70);
         assert_eq!(app.handle(Action::Confirm), resume());
         assert_eq!(app.handle(Action::Confirm), pause_lifting_to(70));
     }
 
     #[test]
+    fn a_new_subtitle_lift_while_paused_moves_the_subtitles() {
+        let mut app = playing_card(3, 0);
+        assert_eq!(app.set_subtitle_lift(83), Vec::new());
+
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(
+            app.set_subtitle_lift(70),
+            vec![Command::SubtitlePosition(70)]
+        );
+        assert_eq!(
+            app.set_subtitle_lift(150),
+            vec![usual_subtitles()],
+            "capped at the usual position"
+        );
+    }
+
+    #[test]
+    fn an_unchanged_subtitle_lift_while_paused_moves_nothing() {
+        let mut app = paused_with_info(false);
+        assert_eq!(app.set_subtitle_lift(100), Vec::new());
+
+        let _ = app.set_subtitle_lift(83);
+        assert_eq!(app.set_subtitle_lift(83), Vec::new());
+
+        assert_eq!(app.set_subtitle_lift(100), vec![usual_subtitles()]);
+        assert_eq!(app.set_subtitle_lift(150), Vec::new());
+    }
+
+    #[test]
+    fn a_new_subtitle_lift_while_the_osd_is_hidden_moves_the_subtitles_at_the_wake() {
+        let mut app = idle_hidden(false);
+
+        assert_eq!(app.set_subtitle_lift(83), Vec::new());
+        assert_eq!(
+            app.handle(Action::Left),
+            vec![Command::SubtitlePosition(83)]
+        );
+    }
+
+    #[test]
+    fn a_new_subtitle_lift_on_the_browse_screen_moves_nothing() {
+        let mut app = browsing(3);
+
+        assert_eq!(app.set_subtitle_lift(83), Vec::new());
+    }
+
+    #[test]
     fn waking_the_osd_lifts_the_subtitles() {
         let mut app = idle_hidden(false);
-        app.set_subtitle_lift(83);
+        let _ = app.set_subtitle_lift(83);
 
         assert_eq!(
             app.handle(Action::Left),
@@ -1397,7 +1453,7 @@ mod tests {
         ];
         for actions in resumes {
             let mut app = playing_card(3, 0);
-            app.set_subtitle_lift(83);
+            let _ = app.set_subtitle_lift(83);
             let _ = app.handle(Action::Confirm);
 
             let commands: Vec<Command> = actions
@@ -1412,7 +1468,7 @@ mod tests {
     #[test]
     fn the_idle_hide_returns_the_subtitles_to_their_usual_place() {
         let mut app = paused_with_info(false);
-        app.set_subtitle_lift(83);
+        let _ = app.set_subtitle_lift(83);
 
         assert_eq!(app.tick(Duration::from_millis(299_999)), Vec::new());
         assert_eq!(
@@ -1425,7 +1481,7 @@ mod tests {
     #[test]
     fn back_while_paused_returns_the_subtitles_to_their_usual_place() {
         let mut app = playing_card(3, 0);
-        app.set_subtitle_lift(83);
+        let _ = app.set_subtitle_lift(83);
         let _ = app.handle(Action::Confirm);
 
         assert_eq!(
@@ -1449,7 +1505,7 @@ mod tests {
         ];
         for (action, commands) in keeping {
             let mut app = paused_with_info(false);
-            app.set_subtitle_lift(83);
+            let _ = app.set_subtitle_lift(83);
 
             assert_eq!(app.handle(action), commands, "{action:?}");
             assert!(app.osd_visible(), "{action:?}");
