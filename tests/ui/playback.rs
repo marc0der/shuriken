@@ -6,7 +6,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
-use shuriken::app::osd::{Chips, Heading};
+use shuriken::app::osd::{self, Chips, Heading};
 use shuriken::app::{Action, App};
 use shuriken::diag::{self, PlaybackStats};
 use shuriken::library::Video;
@@ -1581,5 +1581,83 @@ fn the_info_labels_are_text_on_overlay_and_the_values_text() {
     for (label, value) in info_row_texts(&tree) {
         assert_drawn_in(&image, scale, label, theme.get_text_on_overlay(), at);
         assert_drawn_in(&image, scale, value, theme.get_text(), at);
+    }
+}
+
+/// How wide the hints of the bottom panel of `tree` are, from the first glyph to the last label.
+fn hints_extent(tree: &ElementTree, at: &str) -> f32 {
+    let hints = texts_within(tree, only_visible(tree, "BottomPanel::hint-bar", at));
+    let (first, last) = (hints.first().unwrap(), hints.last().unwrap());
+    right(last.rect) - first.rect.x
+}
+
+#[test]
+fn the_overlay_sizes_are_those_of_the_overlays_drawn() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (paused, _) = draw(OsdState::Paused, &library, profile);
+        let (window, _) = draw(OsdState::PausedInfo, &library, profile);
+        let tree = ElementTree::read(&window);
+        let theme = window.global::<Theme>();
+        let at = format!("the paused-info state at {}", profile.name);
+        let screen = tree.nodes.first().expect("the tree has a root").rect;
+        let sizes = window.get_overlay_sizes();
+
+        assert!(
+            near(sizes.window_width, screen.width) && near(sizes.window_height, screen.height),
+            "{at}: the window is {screen:?}, not {} by {}",
+            sizes.window_width,
+            sizes.window_height
+        );
+        assert!(
+            near(sizes.overlay_inset, theme.get_overlay_inset())
+                && near(sizes.picture_inset, theme.get_picture_inset())
+                && near(2.0 * sizes.picture_inset, sizes.overlay_inset)
+                && near(sizes.info_hints_gap, theme.get_info_hints_gap())
+                && near(sizes.panel_padding_x, theme.get_panel_padding_x()),
+            "{at}: {sizes:?} does not carry the insets, gap and padding of Theme"
+        );
+
+        let back = only_visible(&tree, "::back-button", &at).rect;
+        assert!(
+            near(sizes.back_width, back.width) && near(sizes.back_height, back.height),
+            "{at}: the Back button is {back:?}, not {} by {}",
+            sizes.back_width,
+            sizes.back_height
+        );
+        let panel = only_visible(&tree, "::bottom-panel", &at).rect;
+        assert!(
+            near(sizes.bottom_panel_height, panel.height),
+            "{at}: the bottom panel is {panel:?}, not {} tall",
+            sizes.bottom_panel_height
+        );
+        let info = only_visible(&tree, "::info-panel", &at).rect;
+        assert!(
+            near(sizes.info_width, info.width),
+            "{at}: the info panel is {info:?}, not {} wide",
+            sizes.info_width
+        );
+
+        let rows = visible_named(&tree, "InfoRowLine");
+        assert_eq!(rows.len(), osd::INFO_ROW_COUNT, "{at}: the info rows");
+        let rows_height: f32 = rows.iter().map(|row| row.rect.height).sum();
+        let hints_height = info_hint_pills(&tree, &at)[0].rect.height;
+        let stack = rows_height
+            + 2.0 * theme.get_panel_padding_y()
+            + theme.get_info_hints_gap()
+            + hints_height;
+        assert!(
+            near(sizes.info_stack_height, stack),
+            "{at}: the info stack, without its heading, is {stack} tall, not {}",
+            sizes.info_stack_height
+        );
+
+        let paused_tree = ElementTree::read(&paused);
+        let wider_hints = hints_extent(&paused_tree, &at).max(hints_extent(&tree, &at));
+        assert!(
+            near(sizes.hints_width, wider_hints),
+            "{at}: the wider row of hints is {wider_hints} wide, not {}",
+            sizes.hints_width
+        );
     }
 }

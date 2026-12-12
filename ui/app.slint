@@ -1,9 +1,28 @@
 import { Theme } from "theme.slint";
 import { BrowseScreen, CardData, PillData, TileData } from "browse.slint";
-import { HintData } from "hints.slint";
-import { BackButton, BottomPanel, InfoHints, InfoPanel, InfoRow, PausedGlyph } from "playback.slint";
+import { HintBar, HintData } from "hints.slint";
+import { BackButton, BottomPanel, InfoHints, InfoPanel, InfoRow, InfoRowLine, PausedGlyph } from "playback.slint";
 
 export { Theme, TileData, PillData, CardData, HintData, InfoRow }
+
+// The window and the overlays, in the window's lengths, from which the core places the overlays
+// (specs/006-playback-overlays.md, FR-17 to FR-22).
+export struct OverlaySizes {
+    window-width: length,
+    window-height: length,
+    overlay-inset: length,
+    picture-inset: length,
+    info-hints-gap: length,
+    panel-padding-x: length,
+    back-width: length,
+    back-height: length,
+    info-width: length,
+    // The info panel without its heading, its hints and the gap between them.
+    info-stack-height: length,
+    bottom-panel-height: length,
+    // The wider of the bottom panel's two hint rows.
+    hints-width: length,
+}
 
 export component AppWindow inherits Window {
     in property <string> header-folder;
@@ -38,9 +57,32 @@ export component AppWindow inherits Window {
     in property <float> scrubber-progress;
     in property <string> scrubber-remaining;
     in property <[HintData]> osd-hints;
+    // What the hidden measures below are fed: both rows the bottom panel's hints take
+    // (specs/006-playback-overlays.md, FR-9) and how many rows the info panel holds (FR-11).
+    in property <[HintData]> paused-hints;
+    in property <[HintData]> paused-hints-with-info;
+    in property <int> info-row-count;
     // The `sub-pos` that draws subtitles above the bottom panel: its top edge, in percent of the
     // window's height (specs/006-playback-overlays.md, FR-14).
     out property <int> subtitle-position: floor(100 * bottom-panel.y / root.height);
+    // The sizes the core places the overlays by. Every overlay is measured whether it shows or not,
+    // so they never depend on which overlays show (FR-22).
+    out property <OverlaySizes> overlay-sizes: {
+        window-width: root.width,
+        window-height: root.height,
+        overlay-inset: Theme.overlay-inset,
+        picture-inset: Theme.picture-inset,
+        info-hints-gap: Theme.info-hints-gap,
+        panel-padding-x: Theme.panel-padding-x,
+        back-width: back-button.width,
+        back-height: back-button.height,
+        info-width: root.width * Theme.info-panel-width,
+        info-stack-height: root.info-row-count * info-row-measure.preferred-height
+            + 2 * Theme.panel-padding-y + Theme.info-hints-gap
+            + Theme.glyph-size + 2 * Theme.info-hint-padding,
+        bottom-panel-height: bottom-panel.height,
+        hints-width: max(paused-hints-measure.preferred-width, paused-hints-with-info-measure.preferred-width),
+    };
     // The counts the core pages and scrolls by (specs/005-browse-screen.md, FR-6).
     out property <int> tiles-visible: Theme.tiles-per-row;
     out property <int> grid-columns: Theme.episode-columns;
@@ -150,6 +192,24 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Never drawn: `overlay-sizes` reads the size of a row of the info panel and of each row of
+    // hints from them.
+    info-row-measure := InfoRowLine {
+        visible: false;
+        label: "Label";
+        value: "Value";
+    }
+
+    paused-hints-measure := HintBar {
+        visible: false;
+        hints: root.paused-hints;
+    }
+
+    paused-hints-with-info-measure := HintBar {
+        visible: false;
+        hints: root.paused-hints-with-info;
+    }
+
     if root.playing && root.info-visible: VerticalLayout {
         x: root.width - Theme.overlay-inset - self.width;
         y: Theme.overlay-inset;
@@ -178,7 +238,9 @@ export component AppWindow inherits Window {
         }
     }
 
-    if root.osd-visible: back-button := BackButton {
+    // Present while hidden, so its size is known before it shows.
+    back-button := BackButton {
+        visible: root.osd-visible;
         x: Theme.overlay-inset;
         y: Theme.overlay-inset;
 
