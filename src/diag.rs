@@ -1255,6 +1255,27 @@ mod tests {
     }
 
     #[test]
+    fn info_rows_give_info_row_count_rows() {
+        let rows_with = |tracks| {
+            info_rows(
+                "clip.mp4",
+                "x11",
+                &PlaybackStats::default(),
+                None,
+                "keyboard:play",
+                tracks,
+            )
+            .len()
+        };
+
+        assert_eq!(rows_with(None), crate::app::osd::INFO_ROW_COUNT);
+        assert_eq!(
+            rows_with(Some(&japanese_example())),
+            crate::app::osd::INFO_ROW_COUNT
+        );
+    }
+
+    #[test]
     fn take_rates_reads_recorded_counts_then_resets_them() {
         record_tick();
         record_tick();
