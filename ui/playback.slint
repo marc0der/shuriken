@@ -330,9 +330,10 @@ export component InfoRowLine inherits HorizontalLayout {
     }
 }
 
-// The info panel (specs/006-playback-overlays.md, FR-10): the heading, a divider, then a row per
-// value.
+// The info panel (specs/006-playback-overlays.md, FR-10): the heading and a divider, while
+// `heading-visible` (FR-23), then a row per value.
 export component InfoPanel inherits Rectangle {
+    in property <bool> heading-visible;
     in property <string> heading-series;
     in property <string> heading-title;
     in property <[InfoRow]> rows;
@@ -348,12 +349,12 @@ export component InfoPanel inherits Rectangle {
         padding-bottom: Theme.panel-padding-y;
         spacing: Theme.info-divider-gap;
 
-        Heading {
+        if root.heading-visible: Heading {
             series: root.heading-series;
             title: root.heading-title;
         }
 
-        divider := Rectangle {
+        if root.heading-visible: divider := Rectangle {
             height: 1px;
             background: Theme.divider;
         }

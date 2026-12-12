@@ -1365,10 +1365,10 @@ fn info_row_texts(tree: &ElementTree) -> Vec<(&Node, &Node)> {
 fn the_info_panel_shows_ten_rows_in_order() {
     let library = screens::test_library();
     for profile in PROFILES {
-        let (window, _) = draw(OsdState::PausedInfo, &library, profile);
+        let (window, _) = draw(OsdState::Info, &library, profile);
         let tree = ElementTree::read(&window);
         let theme = window.global::<Theme>();
-        let at = format!("the paused-info state at {}", profile.name);
+        let at = format!("the info state at {}", profile.name);
         let screen = tree.nodes.first().expect("the tree has a root").rect;
         let inset = theme.get_overlay_inset();
         let padding_x = theme.get_panel_padding_x();
@@ -1429,6 +1429,72 @@ fn the_info_panel_shows_ten_rows_in_order() {
         let labels = INFO_ROWS.map(|(label, _)| label);
         let violations = check_layout(&tree, &labels, &[], FocusGrowth::NO_SHADOW);
         assert!(violations.is_empty(), "{at}: {violations:#?}");
+    }
+}
+
+#[test]
+fn the_paused_info_panel_leaves_out_its_heading() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (paused, _) = draw(OsdState::PausedInfo, &library, profile);
+        let (playing, _) = draw(OsdState::Info, &library, profile);
+        let paused_tree = ElementTree::read(&paused);
+        let playing_tree = ElementTree::read(&playing);
+        let theme = paused.global::<Theme>();
+        let at = format!("the paused-info state at {}", profile.name);
+        let info_at = format!("the info state at {}", profile.name);
+
+        let panel = only_visible(&paused_tree, "::info-panel", &at);
+        let rect = panel.rect;
+        let rows: Vec<_> = INFO_ROWS
+            .iter()
+            .flat_map(|(label, value)| [*label, *value])
+            .collect();
+        let texts: Vec<_> = texts_within(&paused_tree, panel)
+            .into_iter()
+            .map(text_of)
+            .collect();
+        assert_eq!(
+            texts, rows,
+            "{at}: the info panel holds its rows and nothing else"
+        );
+        let dividers = visible_named(&paused_tree, "InfoPanel::divider");
+        assert!(
+            dividers.is_empty(),
+            "{at}: the divider shows: {dividers:#?}"
+        );
+
+        let playing_panel = only_visible(&playing_tree, "::info-panel", &info_at);
+        let heading_top =
+            texts_within(&playing_tree, playing_panel)[0].rect.y - playing_panel.rect.y;
+        let first_label = info_row_texts(&paused_tree)[0].0.rect;
+        assert!(
+            near(rect.y, playing_panel.rect.y)
+                && near(
+                    first_label.y - rect.y - theme.get_info_row_padding_y(),
+                    heading_top
+                ),
+            "{at}: the panel at {rect:?} and its first row at {first_label:?} are not where the \
+             info panel at {:?} has its top and its heading, {heading_top} px below its top",
+            playing_panel.rect
+        );
+        let rows_height: f32 = visible_named(&paused_tree, "InfoRowLine")
+            .iter()
+            .map(|row| row.rect.height)
+            .sum();
+        assert!(
+            near(rect.height, rows_height + 2.0 * theme.get_panel_padding_y()),
+            "{at}: the panel {rect:?} is not its rows, {rows_height} px, and its padding tall"
+        );
+
+        let hints = info_hint_pills(&paused_tree, &at)[0].rect;
+        let stack_height = bottom(hints) - rect.y;
+        let measured = paused.get_overlay_sizes().info_stack_height;
+        assert!(
+            near(stack_height, measured),
+            "{at}: the info panel and its hints are {stack_height} tall, not the {measured} that \
+             FR-19's fit counts"
+        );
     }
 }
 
