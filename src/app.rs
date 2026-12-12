@@ -167,6 +167,10 @@ pub struct App {
     now: Duration,
     /// The `sub-pos` that draws subtitles above the bottom panel while the paused OSD shows.
     subtitle_lift: u32,
+    /// Where mpv last reported the picture; kept through playbacks, as mpv reports only changes.
+    picture: Option<frame::Margins>,
+    /// The window and the overlays as the UI last measured them.
+    overlay_sizes: frame::Sizes,
 }
 
 impl App {
@@ -183,6 +187,8 @@ impl App {
             error: None,
             now: Duration::ZERO,
             subtitle_lift: USUAL_SUBTITLE_POSITION,
+            picture: None,
+            overlay_sizes: frame::Sizes::default(),
         }
     }
 
@@ -204,6 +210,29 @@ impl App {
     /// `USUAL_SUBTITLE_POSITION`. Subtitles move there the next time the paused OSD shows.
     pub fn set_subtitle_lift(&mut self, position: u32) {
         self.subtitle_lift = position.min(USUAL_SUBTITLE_POSITION);
+    }
+
+    /// Takes where mpv draws the picture, `None` while it reports none or a size of nothing.
+    pub fn set_picture(&mut self, picture: Option<frame::Margins>) {
+        self.picture = picture;
+    }
+
+    /// Takes the sizes of the window and the overlays that the UI measured.
+    pub fn set_overlay_sizes(&mut self, sizes: frame::Sizes) {
+        self.overlay_sizes = sizes;
+    }
+
+    /// The picture in the window's lengths; the window until mpv reports one.
+    #[must_use]
+    pub fn picture(&self) -> frame::Rect {
+        frame::picture(self.picture, &self.overlay_sizes)
+    }
+
+    /// Where the Back button, the info panel and the bottom panel sit. They depend on the picture
+    /// and the window only, never on which overlays show.
+    #[must_use]
+    pub fn overlay_places(&self) -> frame::Places {
+        frame::places(self.picture(), &self.overlay_sizes)
     }
 
     /// The subtitles' new place when the paused OSD has shown or hidden since `osd_was_visible`.
@@ -1425,6 +1454,141 @@ mod tests {
             assert_eq!(app.handle(action), commands, "{action:?}");
             assert!(app.osd_visible(), "{action:?}");
         }
+    }
+
+    /// A 2:1 picture in a 1280×800 window: 80 px bars above and below.
+    fn two_to_one_picture() -> frame::Margins {
+        frame::Margins {
+            width: 1280,
+            height: 800,
+            top: 80,
+            bottom: 80,
+            left: 0,
+            right: 0,
+        }
+    }
+
+    /// A 16:9 picture in a 1280×800 window: 40 px bars above and below.
+    fn sixteen_to_nine_picture() -> frame::Margins {
+        frame::Margins {
+            top: 40,
+            bottom: 40,
+            ..two_to_one_picture()
+        }
+    }
+
+    /// The places for `two_to_one_picture`: it is too short for both panels, so the frame sits on
+    /// the window, and only the Back button moves clear of the picture's top.
+    fn two_to_one_places() -> frame::Places {
+        frame::Places {
+            back_x: 40.0,
+            back_y: 12.0,
+            info_right: 1240.0,
+            info_top: 40.0,
+            panel_left: 40.0,
+            panel_right: 1240.0,
+            panel_bottom: 760.0,
+        }
+    }
+
+    fn window_places() -> frame::Places {
+        frame::Places {
+            back_y: 40.0,
+            ..two_to_one_places()
+        }
+    }
+
+    fn with_two_to_one_picture(mut app: App) -> App {
+        app.set_overlay_sizes(frame::tests::sizes_1280_by_800());
+        app.set_picture(Some(two_to_one_picture()));
+        app
+    }
+
+    #[test]
+    fn overlay_places_ignore_which_overlays_show() {
+        let mut app = with_two_to_one_picture(playing_card(3, 0));
+        let mut seen = vec![("playing", app.overlay_places())];
+
+        let _ = app.handle(Action::Confirm);
+        seen.push(("paused", app.overlay_places()));
+        let _ = app.handle(Action::ToggleInfo);
+        seen.push(("paused with info", app.overlay_places()));
+        tick_at(&mut app, 300_000);
+        assert!(!app.osd_visible());
+        seen.push(("idle-hidden with info", app.overlay_places()));
+        let _ = app.handle(Action::Left);
+        let _ = app.handle(Action::Confirm);
+        assert!(!app.paused() && app.info_visible());
+        seen.push(("info alone", app.overlay_places()));
+
+        for (state, places) in seen {
+            assert_eq!(places, two_to_one_places(), "{state}");
+        }
+    }
+
+    #[test]
+    fn overlay_places_follow_a_new_picture_while_paused() {
+        let mut app = with_two_to_one_picture(paused_with_info(true));
+        assert_eq!(app.overlay_places(), two_to_one_places());
+
+        app.set_picture(Some(sixteen_to_nine_picture()));
+        assert_eq!(
+            app.overlay_places(),
+            frame::Places {
+                back_y: 60.0,
+                info_top: 60.0,
+                panel_bottom: 740.0,
+                ..two_to_one_places()
+            }
+        );
+        assert_eq!(
+            app.picture(),
+            frame::Rect {
+                left: 0.0,
+                top: 40.0,
+                right: 1280.0,
+                bottom: 760.0,
+            }
+        );
+
+        app.set_picture(None);
+        assert_eq!(app.overlay_places(), window_places());
+        assert!(app.osd_visible());
+    }
+
+    #[test]
+    fn overlay_places_keep_the_last_picture_in_the_next_playback() {
+        let mut app = with_two_to_one_picture(playing_card(3, 0));
+
+        assert_eq!(app.handle(Action::Back), vec![Command::Stop]);
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.overlay_places(), two_to_one_places());
+
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(app.screen(), Screen::Playing);
+        assert_eq!(app.overlay_places(), two_to_one_places());
+
+        let _ = app.playback_ended();
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(app.screen(), Screen::Playing);
+        assert_eq!(app.overlay_places(), two_to_one_places());
+    }
+
+    #[test]
+    fn overlay_places_sit_on_the_window_until_a_picture_is_reported() {
+        let mut app = playing_card(3, 0);
+        app.set_overlay_sizes(frame::tests::sizes_1280_by_800());
+
+        assert_eq!(app.overlay_places(), window_places());
+        assert_eq!(
+            app.picture(),
+            frame::Rect {
+                left: 0.0,
+                top: 0.0,
+                right: 1280.0,
+                bottom: 800.0,
+            }
+        );
     }
 
     #[test]
