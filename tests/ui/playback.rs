@@ -658,6 +658,7 @@ fn square_window_margins(top: i64, bottom: i64, left: i64, right: i64) -> frame:
 /// The overlays of the frame as `tree` lays them out for the overlays `app` shows. The Back button
 /// and the bottom panel are laid out while hidden; the info panel and its hints exist only while
 /// they show.
+#[derive(Debug)]
 struct LaidOutOverlays {
     back: Rect,
     bottom_panel: Rect,
