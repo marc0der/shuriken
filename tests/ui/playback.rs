@@ -58,17 +58,29 @@ pub enum OsdState {
     PausedNoDuration,
     PausedLong,
     PausedIdle,
+    PausedLetterbox,
+    PausedInfoLetterbox,
+    InfoLetterbox,
+    PausedInfoFlat,
+    PausedInfoScope,
+    PausedInfoPillarbox,
 }
 
 impl OsdState {
     /// Every state, in the order of the spec's table.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 12] = [
         Self::Paused,
         Self::PausedInfo,
         Self::Info,
         Self::PausedNoDuration,
         Self::PausedLong,
         Self::PausedIdle,
+        Self::PausedLetterbox,
+        Self::PausedInfoLetterbox,
+        Self::InfoLetterbox,
+        Self::PausedInfoFlat,
+        Self::PausedInfoScope,
+        Self::PausedInfoPillarbox,
     ];
 
     /// The state's name in the spec's table, such as `paused-no-duration`.
@@ -80,11 +92,30 @@ impl OsdState {
             Self::PausedNoDuration => "paused-no-duration",
             Self::PausedLong => "paused-long",
             Self::PausedIdle => "paused-idle",
+            Self::PausedLetterbox => "paused-letterbox",
+            Self::PausedInfoLetterbox => "paused-info-letterbox",
+            Self::InfoLetterbox => "info-letterbox",
+            Self::PausedInfoFlat => "paused-info-flat",
+            Self::PausedInfoScope => "paused-info-scope",
+            Self::PausedInfoPillarbox => "paused-info-pillarbox",
         }
     }
 
-    /// Brings `app`, made for `library` and not yet scanned, into this state.
-    fn drive(self, app: &mut App, library: &TestLibrary) {
+    /// The picture's width over its height; `None` where the picture fills the window.
+    fn aspect(self) -> Option<f64> {
+        match self {
+            Self::PausedLetterbox | Self::PausedInfoLetterbox | Self::InfoLetterbox => {
+                Some(16.0 / 9.0)
+            }
+            Self::PausedInfoFlat => Some(1.85),
+            Self::PausedInfoScope => Some(2.39),
+            Self::PausedInfoPillarbox => Some(4.0 / 3.0),
+            _ => None,
+        }
+    }
+
+    /// Brings `app`, made for `library` and not yet scanned, into this state at `profile`.
+    fn drive(self, app: &mut App, library: &TestLibrary, profile: &Profile) {
         if self == Self::PausedLong {
             app.finish_scan(vec![long_titled_video(&library.folder)]);
         } else {
@@ -106,15 +137,22 @@ impl OsdState {
             }
         }
         match self {
-            Self::Paused | Self::PausedNoDuration | Self::PausedLong => {
+            Self::Paused | Self::PausedNoDuration | Self::PausedLong | Self::PausedLetterbox => {
                 press(app, &[Action::Confirm]);
             }
-            Self::PausedInfo => press(app, &[Action::Confirm, Action::ToggleInfo]),
-            Self::Info => press(app, &[Action::ToggleInfo]),
+            Self::PausedInfo
+            | Self::PausedInfoLetterbox
+            | Self::PausedInfoFlat
+            | Self::PausedInfoScope
+            | Self::PausedInfoPillarbox => press(app, &[Action::Confirm, Action::ToggleInfo]),
+            Self::Info | Self::InfoLetterbox => press(app, &[Action::ToggleInfo]),
             Self::PausedIdle => {
                 press(app, &[Action::Confirm, Action::ToggleInfo]);
                 let _ = app.tick(IDLE_HIDE);
             }
+        }
+        if let Some(aspect) = self.aspect() {
+            app.set_picture(Some(picture_margins(profile, aspect)));
         }
     }
 }
@@ -192,7 +230,8 @@ pub fn draw(state: OsdState, library: &TestLibrary, profile: &Profile) -> (AppWi
     draw_with_picture(state, library, profile, None)
 }
 
-/// `state` drawn as `draw` does, with `picture` as the place mpv reports for the picture.
+/// `state` drawn as `draw` does, with `picture`, when given, as the place mpv reports for the
+/// picture instead of the state's own.
 fn draw_with_picture(
     state: OsdState,
     library: &TestLibrary,
@@ -201,8 +240,10 @@ fn draw_with_picture(
 ) -> (AppWindow, App) {
     let mut app = App::new(&library.folder, Some(library.home.path()));
     let window = screens::browse(&mut app, profile, |app| {
-        state.drive(app, library);
-        app.set_picture(picture);
+        state.drive(app, library, profile);
+        if let Some(picture) = picture {
+            app.set_picture(Some(picture));
+        }
     });
     window.set_video_stand_in(true);
     ui::show_info_rows(&window, &info_rows(&app));
@@ -261,24 +302,20 @@ fn osd_states_match_the_spec_table() {
         position: "0:30".to_owned(),
         remaining: Some("−23:30".to_owned()),
     };
+    let paused_info = Shown {
+        info_visible: true,
+        ..paused.clone()
+    };
+    let info = Shown {
+        paused: false,
+        osd_visible: false,
+        info_visible: true,
+        ..paused.clone()
+    };
     let spec_table = [
         ("paused", paused.clone()),
-        (
-            "paused-info",
-            Shown {
-                info_visible: true,
-                ..paused.clone()
-            },
-        ),
-        (
-            "info",
-            Shown {
-                paused: false,
-                osd_visible: false,
-                info_visible: true,
-                ..paused.clone()
-            },
-        ),
+        ("paused-info", paused_info.clone()),
+        ("info", info.clone()),
         (
             "paused-no-duration",
             Shown {
@@ -308,6 +345,12 @@ fn osd_states_match_the_spec_table() {
                 ..paused.clone()
             },
         ),
+        ("paused-letterbox", paused.clone()),
+        ("paused-info-letterbox", paused_info.clone()),
+        ("info-letterbox", info.clone()),
+        ("paused-info-flat", paused_info.clone()),
+        ("paused-info-scope", paused_info.clone()),
+        ("paused-info-pillarbox", paused_info.clone()),
     ];
     assert_eq!(
         OsdState::ALL.map(OsdState::name),
@@ -317,6 +360,40 @@ fn osd_states_match_the_spec_table() {
     for (state, (name, expected)) in OsdState::ALL.into_iter().zip(spec_table) {
         let (_, app) = draw(state, &library, tv_1080);
         assert_eq!(shown(&app), expected, "the {name} state at tv-1080");
+    }
+}
+
+#[test]
+fn each_state_draws_its_picture_at_the_aspect_the_spec_table_gives() {
+    let deck_lcd = profile("deck-lcd").unwrap();
+    let library = screens::test_library();
+    let window = f64::from(deck_lcd.width) / f64::from(deck_lcd.height);
+    let aspects = [
+        (OsdState::Paused, window),
+        (OsdState::PausedInfo, window),
+        (OsdState::Info, window),
+        (OsdState::PausedNoDuration, window),
+        (OsdState::PausedLong, window),
+        (OsdState::PausedIdle, window),
+        (OsdState::PausedLetterbox, 16.0 / 9.0),
+        (OsdState::PausedInfoLetterbox, 16.0 / 9.0),
+        (OsdState::InfoLetterbox, 16.0 / 9.0),
+        (OsdState::PausedInfoFlat, 1.85),
+        (OsdState::PausedInfoScope, 2.39),
+        (OsdState::PausedInfoPillarbox, 4.0 / 3.0),
+    ];
+    assert_eq!(aspects.map(|(state, _)| state), OsdState::ALL);
+
+    for (state, aspect) in aspects {
+        let (_, app) = draw(state, &library, deck_lcd);
+        let picture = app.picture();
+        let drawn =
+            f64::from(picture.right - picture.left) / f64::from(picture.bottom - picture.top);
+        assert!(
+            (drawn - aspect).abs() < 0.01,
+            "the {} state at deck-lcd draws a {drawn} picture, not {aspect}: {picture:?}",
+            state.name()
+        );
     }
 }
 
@@ -401,6 +478,36 @@ fn ut6_paused_idle() {
 }
 
 #[test]
+fn ut6_paused_letterbox() {
+    check_state(OsdState::PausedLetterbox);
+}
+
+#[test]
+fn ut6_paused_info_letterbox() {
+    check_state(OsdState::PausedInfoLetterbox);
+}
+
+#[test]
+fn ut6_info_letterbox() {
+    check_state(OsdState::InfoLetterbox);
+}
+
+#[test]
+fn ut6_paused_info_flat() {
+    check_state(OsdState::PausedInfoFlat);
+}
+
+#[test]
+fn ut6_paused_info_scope() {
+    check_state(OsdState::PausedInfoScope);
+}
+
+#[test]
+fn ut6_paused_info_pillarbox() {
+    check_state(OsdState::PausedInfoPillarbox);
+}
+
+#[test]
 fn the_must_fit_texts_are_those_each_state_shows() {
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();
@@ -412,19 +519,23 @@ fn the_must_fit_texts_are_those_each_state_shows() {
         .chain(INFO_ROWS.map(|(label, _)| label))
         .collect();
     let times = ["0:30", "−23:30"];
+    let paused_info = [osd(&times, &OSD_HINT_TEXTS_WITH_INFO), info.clone()].concat();
     let expected = [
         (OsdState::Paused, osd(&times, &OSD_HINT_TEXTS)),
-        (
-            OsdState::PausedInfo,
-            [osd(&times, &OSD_HINT_TEXTS_WITH_INFO), info.clone()].concat(),
-        ),
+        (OsdState::PausedInfo, paused_info.clone()),
         (OsdState::Info, info.clone()),
         (OsdState::PausedNoDuration, osd(&["0:30"], &OSD_HINT_TEXTS)),
         (
             OsdState::PausedLong,
             osd(&["0:00:30", "−1:23:15"], &OSD_HINT_TEXTS),
         ),
-        (OsdState::PausedIdle, info),
+        (OsdState::PausedIdle, info.clone()),
+        (OsdState::PausedLetterbox, osd(&times, &OSD_HINT_TEXTS)),
+        (OsdState::PausedInfoLetterbox, paused_info.clone()),
+        (OsdState::InfoLetterbox, info),
+        (OsdState::PausedInfoFlat, paused_info.clone()),
+        (OsdState::PausedInfoScope, paused_info.clone()),
+        (OsdState::PausedInfoPillarbox, paused_info),
     ];
 
     for (state, texts) in expected {
@@ -691,7 +802,7 @@ fn the_stand_in_stays_off_unless_a_test_turns_it_on() {
     let deck_lcd = profile("deck-lcd").unwrap();
     let mut app = App::new(&library.folder, Some(library.home.path()));
     let window = screens::browse(&mut app, deck_lcd, |app| {
-        OsdState::Info.drive(app, &library);
+        OsdState::Info.drive(app, &library, deck_lcd);
         app.set_picture(Some(picture_margins(deck_lcd, 16.0 / 9.0)));
     });
     let image = harness::snapshot(&window);
