@@ -162,6 +162,8 @@ pub fn browse(app: &mut App, profile: &Profile, drive: impl FnOnce(&mut App)) ->
     ));
     drive(app);
     ui::sync(&window, app, &models);
+    // Slint fills the hint rows' repeaters only once it walks the item tree, as drawing does.
+    let _ = harness::snapshot(&window);
     app.set_overlay_sizes(window.get_overlay_sizes().into());
     ui::sync(&window, app, &models);
     harness::finish_animations();
