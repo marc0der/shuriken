@@ -1,12 +1,12 @@
 ---
-id: "008"
+id: "007"
 title: "Watch Progress"
 status: draft
 created: 2026-12-12
 amends: ["001", "004", "005", "006"]
 ---
 
-# 008: Watch Progress
+# 007: Watch Progress
 
 Dec 12, 2026 · @Marco Vermeulen
 
