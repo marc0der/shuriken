@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { PlayIcon } from "icons.slint";
+import { PlayIcon, SpeakerIcon, SubtitlesIcon } from "icons.slint";
 import { HintBar, HintData, HintItem } from "hints.slint";
 
 // A row of the info panel (specs/006-playback-overlays.md, FR-11).
@@ -114,20 +114,39 @@ component Heading inherits VerticalLayout {
     }
 }
 
-// A track chip: caption text on an overlay-chip fill, at most `widest` wide, the text elided past
-// that (specs/006-playback-overlays.md, FR-6).
+// A track chip: its icon, then caption text, on an overlay-chip fill, at most `widest` wide, the
+// text elided past that and the icon never (specs/006-playback-overlays.md, FR-6 and FR-24).
 component TrackChip inherits Rectangle {
     in property <string> text;
+    // Whether the chip holds the subtitles icon rather than the speaker.
+    in property <bool> subtitles;
     in property <length> widest;
 
-    width: min(label.preferred-width + 2 * Theme.chip-padding-x, root.widest);
+    width: min(label.x + label.preferred-width + Theme.chip-padding-x, root.widest);
     height: Theme.chip-height;
     background: Theme.overlay-chip;
     border-radius: Theme.chip-radius;
 
-    label := Text {
+    chip-icon := Rectangle {
         x: Theme.chip-padding-x;
-        width: parent.width - 2 * Theme.chip-padding-x;
+        y: (parent.height - self.height) / 2;
+        width: Theme.chip-icon-size;
+        height: Theme.chip-icon-size;
+
+        if root.subtitles: subtitles-icon := SubtitlesIcon {
+            width: parent.width;
+            height: parent.height;
+        }
+
+        if !root.subtitles: speaker-icon := SpeakerIcon {
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+
+    label := Text {
+        x: chip-icon.x + chip-icon.width + Theme.icon-gap;
+        width: parent.width - self.x - Theme.chip-padding-x;
         height: parent.height;
         text: root.text;
         color: Theme.text;
@@ -280,6 +299,7 @@ export component BottomPanel inherits Rectangle {
                     }
 
                     if root.subtitle-chip != "": subtitle-track := TrackChip {
+                        subtitles: true;
                         text: root.subtitle-chip;
                         widest: root.inner-width / 3;
                     }
