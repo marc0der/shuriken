@@ -133,7 +133,7 @@ The controls during playback are otherwise unchanged.
 | Paused OSD hidden by FR-15, user taps where the glyph was | The OSD comes back and playback stays paused; a second tap on the glyph resumes. |
 | Info panel showing when FR-15 hides the paused OSD | The info panel stays and keeps refreshing every second. |
 | Playback resumes another way while the OSD is hidden (none exists today) | The idle state ends; on the next pause the OSD shows at once. |
-| Picture not yet reported (the file is loading) | The picture is the window: the overlays sit `overlay-inset` from the window's edges. They move as soon as mpv reports the picture (FR-17). |
+| Picture not yet reported since Shuriken started (the first file is loading) | The picture is the window: the overlays sit `overlay-inset` from the window's edges. They move as soon as mpv reports the picture (FR-17). |
 | A file with no video and no cover art | The picture is the window. |
 | 16:9 video on a 16:9 screen | The picture fills the window: the overlays sit `overlay-inset` from the window's edges. |
 | 16:9 video on a 16:10 screen | The bars are `overlay-inset` tall: the frame's top and bottom lie `picture-inset` inside the picture, its left and right `overlay-inset` inside the window. |
@@ -198,7 +198,7 @@ tall as the window allows.
 | `paused-letterbox` | `paused` with a 16:9 picture: bars above and below at the 16:10 profiles, the overlays `picture-inset` inside the picture's top and bottom. |
 | `paused-info-letterbox` | `paused-info` with a 16:9 picture: the info panel without its heading, above the bottom panel (FR-13, FR-19, FR-23). |
 | `info-letterbox` | Playing, the info panel showing with its heading, a 16:9 picture. |
-| `paused-info-flat` | `paused-info` with a 1.85:1 picture: at every profile, both panels fit with the frame's top and bottom placed by the picture. |
+| `paused-info-flat` | `paused-info` with a 1.85:1 picture: at every profile, both panels fit (FR-19), so the frame's top and bottom lie where FR-18 places them: by the picture at the 16:10 profiles. |
 | `paused-info-scope` | `paused-info` with a 2.39:1 picture: the frame's top and bottom are placed by the window (FR-19). |
 | `paused-info-pillarbox` | `paused-info` with a 4:3 picture: bars left and right, the overlays `picture-inset` inside the picture's left and right. |
 
@@ -386,3 +386,12 @@ icons. Until then, this spec wins where the picture disagrees (`docs/design/READ
   with a word in front.
 - **mpv reports the picture.** Assumption: mpv gives the picture's place as margins inside the
   window (its `osd-dimensions` property, mpv 0.42, 12 Dec 2026), and reports changes to observers.
+- **The last picture until the next report.** Assumption: mpv tells an observer about the
+  picture's place only when it changes (`mpv_observe_property`, mpv 0.42, 12 Dec 2026), so the
+  next episode of a series, with the same picture, brings no report. Shuriken keeps the last
+  picture mpv reported from one file to the next; 'not yet reported' means no report since
+  Shuriken started.
+- **Overlays on a side.** Assumption: for FR-21, the Back button sits on the top and left sides,
+  the info panel with its hints on the top and right, and the bottom panel on the bottom, left and
+  right. The bottom panel reaches both the left and the right, so each of its side edges moves on
+  its own and the panel widens.
