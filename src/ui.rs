@@ -214,8 +214,9 @@ fn update_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>
 
 /// Writes the browse screen's header, message, tiles, selected series, pills, cards, scroll positions,
 /// hints, position, error banner text and layout, and the playback layer's visibility, info hints,
-/// heading, track chips, scrubber and hints, what `AppWindow` measures the overlays with, and where
-/// the overlays sit, from `app` into `window`, with the tiles, pills and cards going into `models`.
+/// whether the info panel draws its heading, the heading, track chips, scrubber and hints, what
+/// `AppWindow` measures the overlays with, and where the overlays sit, from `app` into `window`,
+/// with the tiles, pills and cards going into `models`.
 pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_header_folder(SharedString::from(app.header_folder()));
     window.set_header_count(SharedString::from(app.header_count().unwrap_or_default()));
@@ -242,6 +243,7 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_playing(app.screen() == Screen::Playing);
     window.set_info_visible(app.info_visible());
     window.set_info_hints(hint_model(app.info_hints()));
+    window.set_info_heading_visible(app.info_heading_visible());
     window.set_osd_visible(app.osd_visible());
     let heading = app.heading();
     window.set_heading_series(SharedString::from(heading.series.unwrap_or_default()));

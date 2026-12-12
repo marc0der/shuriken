@@ -44,6 +44,9 @@ export component AppWindow inherits Window {
     in property <bool> info-visible;
     in property <[InfoRow]> info-rows;
     in property <[HintData]> info-hints;
+    // Whether the info panel draws its heading and divider; not while the bottom panel, which shows
+    // the same heading, does (specs/006-playback-overlays.md, FR-23).
+    in property <bool> info-heading-visible;
     // Whether the paused OSD shows: the Back button, the paused glyph and the bottom panel.
     in property <bool> osd-visible;
     // The bottom panel's heading and track chips; an empty string leaves its line or chip out.
@@ -232,6 +235,7 @@ export component AppWindow inherits Window {
         spacing: Theme.info-hints-gap;
 
         info-panel := InfoPanel {
+            heading-visible: root.info-heading-visible;
             heading-series: root.heading-series;
             heading-title: root.heading-title;
             rows: root.info-rows;
