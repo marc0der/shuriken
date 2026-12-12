@@ -332,6 +332,13 @@ impl App {
         }
     }
 
+    /// Whether the info panel shows its heading and divider: only while the bottom panel, which
+    /// shows the same heading, does not.
+    #[must_use]
+    pub fn info_heading_visible(&self) -> bool {
+        self.info_visible() && !self.osd_visible()
+    }
+
     /// The heading of the played episode; empty outside playback.
     #[must_use]
     pub fn heading(&self) -> Heading {
@@ -846,6 +853,44 @@ mod tests {
 
         let _ = app.handle(Action::ToggleInfo);
         assert_eq!(app.info_hints(), &[]);
+    }
+
+    #[test]
+    fn the_info_heading_hides_with_the_bottom_panel() {
+        let mut app = browsing(3);
+        let _ = app.handle(Action::Down);
+        assert!(!app.info_heading_visible(), "browsing");
+
+        let _ = app.handle(Action::Confirm);
+        assert!(!app.info_heading_visible(), "playing, no info panel");
+
+        let _ = app.handle(Action::ToggleInfo);
+        assert!(app.info_heading_visible(), "playing, info panel");
+
+        let _ = app.handle(Action::Confirm);
+        assert!(app.osd_visible());
+        assert!(!app.info_heading_visible(), "paused, info panel");
+
+        let _ = app.handle(Action::Confirm);
+        assert!(!app.paused());
+        assert!(app.info_heading_visible(), "resumed");
+
+        let _ = app.handle(Action::Confirm);
+        let _ = app.handle(Action::ToggleInfo);
+        assert!(!app.info_visible() && !app.info_heading_visible());
+        let _ = app.handle(Action::ToggleInfo);
+        assert!(
+            !app.info_heading_visible(),
+            "paused, info panel shown again"
+        );
+
+        tick_at(&mut app, 300_000);
+        assert!(!app.osd_visible() && app.info_visible());
+        assert!(app.info_heading_visible(), "idle-hidden");
+
+        let _ = app.handle(Action::Left);
+        assert!(app.osd_visible());
+        assert!(!app.info_heading_visible(), "woken");
     }
 
     #[test]
