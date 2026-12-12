@@ -91,6 +91,7 @@ export component AppWindow inherits Window {
     callback key(string);
     callback layout-changed(int, int, int);
     callback subtitle-position-changed(int);
+    callback overlay-sizes-changed(OverlaySizes);
     callback tap-video();
     callback back-clicked();
     callback tap-paused-glyph();
@@ -122,6 +123,9 @@ export component AppWindow inherits Window {
     }
     changed subtitle-position => {
         root.subtitle-position-changed(root.subtitle-position);
+    }
+    changed overlay-sizes => {
+        root.overlay-sizes-changed(root.overlay-sizes);
     }
 
     function report-layout() {

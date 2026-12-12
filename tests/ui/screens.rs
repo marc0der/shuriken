@@ -146,7 +146,8 @@ pub fn draw(state: State, library: &TestLibrary, profile: &Profile) -> (AppWindo
 }
 
 /// The window of `app` at `profile`, after `drive` has acted on `app` with the browse layout the
-/// window measures, every animation finished.
+/// window measures, then with the overlay sizes it measures once `app` has written what they are
+/// measured from, every animation finished.
 pub fn browse(app: &mut App, profile: &Profile, drive: impl FnOnce(&mut App)) -> AppWindow {
     harness::init();
     let window = AppWindow::new().expect("an off-screen AppWindow is created");
@@ -160,6 +161,8 @@ pub fn browse(app: &mut App, profile: &Profile, drive: impl FnOnce(&mut App)) ->
         window.get_grid_rows(),
     ));
     drive(app);
+    ui::sync(&window, app, &models);
+    app.set_overlay_sizes(window.get_overlay_sizes().into());
     ui::sync(&window, app, &models);
     harness::finish_animations();
     window
