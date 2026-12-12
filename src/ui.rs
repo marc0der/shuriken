@@ -214,8 +214,8 @@ fn update_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>
 
 /// Writes the browse screen's header, message, tiles, selected series, pills, cards, scroll positions,
 /// hints, position, error banner text and layout, and the playback layer's visibility, info hints,
-/// heading, track chips, scrubber and hints, and what `AppWindow` measures the overlays with, from
-/// `app` into `window`, with the tiles, pills and cards going into `models`.
+/// heading, track chips, scrubber and hints, what `AppWindow` measures the overlays with, and where
+/// the overlays sit, from `app` into `window`, with the tiles, pills and cards going into `models`.
 pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_header_folder(SharedString::from(app.header_folder()));
     window.set_header_count(SharedString::from(app.header_count().unwrap_or_default()));
@@ -257,6 +257,14 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_paused_hints(hint_model(osd::PAUSED_HINTS));
     window.set_paused_hints_with_info(hint_model(osd::PAUSED_HINTS_WITH_INFO));
     window.set_info_row_count(slint_index(osd::INFO_ROW_COUNT));
+    let places = app.overlay_places();
+    window.set_back_x(places.back_x);
+    window.set_back_y(places.back_y);
+    window.set_info_right(places.info_right);
+    window.set_info_top(places.info_top);
+    window.set_panel_left(places.panel_left);
+    window.set_panel_right(places.panel_right);
+    window.set_panel_bottom(places.panel_bottom);
 }
 
 #[cfg(test)]
