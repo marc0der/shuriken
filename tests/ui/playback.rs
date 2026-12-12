@@ -784,6 +784,24 @@ fn the_overlays_sit_where_the_core_places_them_for_the_picture() {
         info.x,
         right(picture)
     );
+
+    let sizes = window.get_overlay_sizes();
+    let units = |length: f32| (length * 1000.0 / sizes.window_width).round() as i64;
+    let back_right = sizes.overlay_inset + sizes.back_width;
+    let left = units(back_right - sizes.picture_inset / 2.0);
+    let too_narrow_for_the_hints = units(sizes.hints_width / 2.0);
+    let beside_back = square_window_margins(0, 0, left, 1000 - left - too_narrow_for_the_hints);
+    let (window, app) =
+        draw_with_picture(OsdState::PausedInfo, &library, tv_1080, Some(beside_back));
+    let tree = ElementTree::read(&window);
+    let at = "the paused-info state with a narrow picture beside the Back button at tv-1080";
+    let places = app.overlay_places();
+    assert!(
+        !near(places.back_x, places.panel_left),
+        "{at}: the Back button's left edge is not cleared apart from the bottom panel's: \
+         {places:?}"
+    );
+    assert_overlays_at_places(&LaidOutOverlays::read(&tree, &app, at), &places, at);
 }
 
 /// The margins mpv reports for a picture of `aspect`, its width over its height, centred in the
