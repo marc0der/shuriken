@@ -8,6 +8,7 @@ use crate::shows::{self, EpisodeAt, Shows};
 use crate::tracks::TracksPlaying;
 
 pub mod browse;
+pub mod frame;
 pub mod osd;
 
 use browse::{Browse, Hint, Layout};

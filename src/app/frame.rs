@@ -1,0 +1,463 @@
+//! Where the picture is and the frame the playback overlays sit on
+//! (`specs/006-playback-overlays.md`, FR-17 to FR-20).
+
+/// The picture's place as mpv's `osd-dimensions` reports it, in mpv's pixels: the size mpv draws
+/// into and the margins around the picture inside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Margins {
+    pub width: i64,
+    pub height: i64,
+    pub top: i64,
+    pub bottom: i64,
+    pub left: i64,
+    pub right: i64,
+}
+
+/// A rectangle in the window's lengths, given by its edges.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Rect {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+
+impl Rect {
+    fn width(self) -> f32 {
+        self.right - self.left
+    }
+
+    fn height(self) -> f32 {
+        self.bottom - self.top
+    }
+}
+
+/// The window and the overlays, measured by the UI, in the window's lengths.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Sizes {
+    pub window_width: f32,
+    pub window_height: f32,
+    pub overlay_inset: f32,
+    pub picture_inset: f32,
+    pub info_hints_gap: f32,
+    pub panel_padding_x: f32,
+    pub back_width: f32,
+    pub back_height: f32,
+    pub info_width: f32,
+    /// The info panel without its heading, its hints and the gap between them.
+    pub info_stack_height: f32,
+    pub bottom_panel_height: f32,
+    /// The wider of the bottom panel's two hint rows.
+    pub hints_width: f32,
+}
+
+impl Sizes {
+    fn window(&self) -> Rect {
+        Rect {
+            left: 0.0,
+            top: 0.0,
+            right: self.window_width,
+            bottom: self.window_height,
+        }
+    }
+
+    fn inside_window(&self) -> Rect {
+        Rect {
+            left: self.overlay_inset,
+            top: self.overlay_inset,
+            right: self.window_width - self.overlay_inset,
+            bottom: self.window_height - self.overlay_inset,
+        }
+    }
+}
+
+/// The overlay frame of FR-18 to FR-20.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Frame {
+    pub rect: Rect,
+    /// FR-19 placed the top and bottom by the window, as the info stack and the bottom panel do
+    /// not fit inside the picture.
+    pub window_top_bottom: bool,
+    /// FR-20 placed the left and right by the window, as the hints do not fit inside the picture.
+    pub window_left_right: bool,
+}
+
+/// The picture in the window's lengths. It is the window while mpv has reported no picture or a
+/// size of nothing, and never reaches beyond the window.
+#[must_use]
+pub fn picture(margins: Option<Margins>, sizes: &Sizes) -> Rect {
+    let window = sizes.window();
+    let Some(margins) = margins.filter(|margins| margins.width > 0 && margins.height > 0) else {
+        return window;
+    };
+    let across = sizes.window_width / margins.width as f32;
+    let down = sizes.window_height / margins.height as f32;
+    let left = between(margins.left as f32 * across, 0.0, window.right);
+    let top = between(margins.top as f32 * down, 0.0, window.bottom);
+    Rect {
+        left,
+        top,
+        right: between(
+            window.right - margins.right as f32 * across,
+            left,
+            window.right,
+        ),
+        bottom: between(
+            window.bottom - margins.bottom as f32 * down,
+            top,
+            window.bottom,
+        ),
+    }
+}
+
+/// `f32::clamp` panics when `low` exceeds `high`; this one gives `high`.
+fn between(value: f32, low: f32, high: f32) -> f32 {
+    value.max(low).min(high)
+}
+
+/// The frame for `picture`, as FR-18 places it and FR-19 and FR-20 move it.
+#[must_use]
+pub fn frame(picture: Rect, sizes: &Sizes) -> Frame {
+    let window = sizes.inside_window();
+    let by_picture = Rect {
+        left: window.left.max(picture.left + sizes.picture_inset),
+        top: window.top.max(picture.top + sizes.picture_inset),
+        right: window.right.min(picture.right - sizes.picture_inset),
+        bottom: window.bottom.min(picture.bottom - sizes.picture_inset),
+    };
+    let stacks_height = sizes.info_stack_height + sizes.info_hints_gap + sizes.bottom_panel_height;
+    let window_top_bottom = stacks_height > by_picture.height();
+    let hints_room = by_picture.width() - 2.0 * sizes.panel_padding_x;
+    let window_left_right = sizes.hints_width > hints_room;
+    let (top, bottom) = if window_top_bottom {
+        (window.top, window.bottom)
+    } else {
+        (by_picture.top, by_picture.bottom)
+    };
+    let (left, right) = if window_left_right {
+        (window.left, window.right)
+    } else {
+        (by_picture.left, by_picture.right)
+    };
+    Frame {
+        rect: Rect {
+            left,
+            top,
+            right,
+            bottom,
+        },
+        window_top_bottom,
+        window_left_right,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const REFERENCE_HEIGHT: f32 = 800.0;
+    const EDGE_TOLERANCE: f32 = 0.01;
+
+    /// The tokens of `Theme` and the overlays' sizes at the reference, scaled by the window's
+    /// height as `Theme.scale` does.
+    fn sizes_of(width: f32, height: f32) -> Sizes {
+        let scale = height / REFERENCE_HEIGHT;
+        Sizes {
+            window_width: width,
+            window_height: height,
+            overlay_inset: 40.0 * scale,
+            picture_inset: 20.0 * scale,
+            info_hints_gap: 15.0 * scale,
+            panel_padding_x: 32.0 * scale,
+            back_width: 110.0 * scale,
+            back_height: 48.0 * scale,
+            info_width: 0.34 * width,
+            info_stack_height: 401.0 * scale,
+            bottom_panel_height: 204.0 * scale,
+            hints_width: 560.0 * scale,
+        }
+    }
+
+    fn sizes_1280_by_800() -> Sizes {
+        sizes_of(1280.0, 800.0)
+    }
+
+    fn sizes_1280_by_720() -> Sizes {
+        sizes_of(1280.0, 720.0)
+    }
+
+    /// What mpv reports for a picture of `aspect` (width over height), centred and as large as
+    /// the window allows, in the window's pixels.
+    fn centred(sizes: &Sizes, aspect: f32) -> Margins {
+        let window_aspect = sizes.window_width / sizes.window_height;
+        let (width, height) = if aspect >= window_aspect {
+            (sizes.window_width, sizes.window_width / aspect)
+        } else {
+            (sizes.window_height * aspect, sizes.window_height)
+        };
+        let across = ((sizes.window_width - width) / 2.0).round() as i64;
+        let down = ((sizes.window_height - height) / 2.0).round() as i64;
+        Margins {
+            width: sizes.window_width as i64,
+            height: sizes.window_height as i64,
+            top: down,
+            bottom: down,
+            left: across,
+            right: across,
+        }
+    }
+
+    fn frame_of(sizes: &Sizes, aspect: f32) -> Frame {
+        frame(picture(Some(centred(sizes, aspect)), sizes), sizes)
+    }
+
+    fn rect(left: f32, top: f32, right: f32, bottom: f32) -> Rect {
+        Rect {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    #[track_caller]
+    fn assert_rect(actual: Rect, expected: Rect) {
+        let close = |a: f32, b: f32| (a - b).abs() <= EDGE_TOLERANCE;
+        assert!(
+            close(actual.left, expected.left)
+                && close(actual.top, expected.top)
+                && close(actual.right, expected.right)
+                && close(actual.bottom, expected.bottom),
+            "{actual:?} is not {expected:?}"
+        );
+    }
+
+    #[track_caller]
+    fn assert_flags(frame: &Frame, window_top_bottom: bool, window_left_right: bool) {
+        assert_eq!(
+            (frame.window_top_bottom, frame.window_left_right),
+            (window_top_bottom, window_left_right),
+            "window_top_bottom and window_left_right of {frame:?}"
+        );
+    }
+
+    #[test]
+    fn an_unreported_picture_is_the_window() {
+        let sizes = sizes_1280_by_800();
+        assert_rect(picture(None, &sizes), rect(0.0, 0.0, 1280.0, 800.0));
+    }
+
+    #[test]
+    fn a_report_of_no_size_is_the_window() {
+        let sizes = sizes_1280_by_800();
+        let nothing = Margins {
+            width: 0,
+            height: 0,
+            top: 0,
+            bottom: 0,
+            left: 0,
+            right: 0,
+        };
+        let no_height = Margins {
+            width: 1280,
+            top: 40,
+            bottom: 40,
+            ..nothing
+        };
+        let no_width = Margins {
+            height: 800,
+            left: 40,
+            right: 40,
+            ..nothing
+        };
+        for margins in [nothing, no_height, no_width] {
+            assert_rect(
+                picture(Some(margins), &sizes),
+                rect(0.0, 0.0, 1280.0, 800.0),
+            );
+        }
+    }
+
+    #[test]
+    fn margins_in_mpvs_pixels_scale_to_the_window() {
+        let sizes = sizes_1280_by_800();
+        let in_double_pixels = Margins {
+            width: 2560,
+            height: 1600,
+            top: 80,
+            bottom: 120,
+            left: 200,
+            right: 400,
+        };
+        assert_rect(
+            picture(Some(in_double_pixels), &sizes),
+            rect(100.0, 40.0, 1080.0, 740.0),
+        );
+    }
+
+    #[test]
+    fn a_picture_beyond_the_window_stops_at_its_edges() {
+        let sizes = sizes_1280_by_800();
+        let zoomed_in = Margins {
+            width: 1280,
+            height: 800,
+            top: -50,
+            bottom: -50,
+            left: -100,
+            right: -100,
+        };
+        assert_rect(
+            picture(Some(zoomed_in), &sizes),
+            rect(0.0, 0.0, 1280.0, 800.0),
+        );
+    }
+
+    #[test]
+    fn margins_that_overlap_leave_a_picture_of_nothing() {
+        let sizes = sizes_1280_by_800();
+        let overlapping = Margins {
+            width: 1280,
+            height: 800,
+            top: 500,
+            bottom: 500,
+            left: 900,
+            right: 900,
+        };
+        assert_rect(
+            picture(Some(overlapping), &sizes),
+            rect(900.0, 500.0, 900.0, 500.0),
+        );
+    }
+
+    #[test]
+    fn a_picture_that_fills_the_window_frames_overlay_inset_inside_it() {
+        for sizes in [sizes_1280_by_800(), sizes_1280_by_720()] {
+            let filling = centred(&sizes, sizes.window_width / sizes.window_height);
+            for margins in [None, Some(filling)] {
+                let frame = frame(picture(margins, &sizes), &sizes);
+                let inset = sizes.overlay_inset;
+                assert_rect(
+                    frame.rect,
+                    rect(
+                        inset,
+                        inset,
+                        sizes.window_width - inset,
+                        sizes.window_height - inset,
+                    ),
+                );
+                assert_flags(&frame, false, false);
+            }
+        }
+    }
+
+    #[test]
+    fn a_16_9_picture_on_a_16_10_window_frames_by_the_picture_top_and_bottom() {
+        let sizes = sizes_1280_by_800();
+        let frame = frame_of(&sizes, 16.0 / 9.0);
+        assert_rect(frame.rect, rect(40.0, 60.0, 1240.0, 740.0));
+        assert_flags(&frame, false, false);
+    }
+
+    #[test]
+    fn a_16_9_picture_on_a_16_9_window_frames_overlay_inset_inside_the_window() {
+        let sizes = sizes_1280_by_720();
+        let frame = frame_of(&sizes, 16.0 / 9.0);
+        assert_rect(frame.rect, rect(36.0, 36.0, 1244.0, 684.0));
+        assert_flags(&frame, false, false);
+    }
+
+    #[test]
+    fn a_1_85_film_on_a_16_10_window_still_fits_both_panels_inside_the_picture() {
+        let sizes = sizes_1280_by_800();
+        let frame = frame_of(&sizes, 1.85);
+        assert_rect(frame.rect, rect(40.0, 74.0, 1240.0, 726.0));
+        assert_flags(&frame, false, false);
+    }
+
+    #[test]
+    fn a_1_85_film_on_a_16_9_window_frames_overlay_inset_inside_the_window() {
+        let sizes = sizes_1280_by_720();
+        let frame = frame_of(&sizes, 1.85);
+        assert_rect(frame.rect, rect(36.0, 36.0, 1244.0, 684.0));
+        assert_flags(&frame, false, false);
+    }
+
+    #[test]
+    fn a_2_39_film_frames_the_top_and_bottom_by_the_window() {
+        for (sizes, inset) in [(sizes_1280_by_800(), 40.0), (sizes_1280_by_720(), 36.0)] {
+            let frame = frame_of(&sizes, 2.39);
+            assert_rect(
+                frame.rect,
+                rect(inset, inset, 1280.0 - inset, sizes.window_height - inset),
+            );
+            assert_flags(&frame, true, false);
+        }
+    }
+
+    #[test]
+    fn a_4_3_picture_frames_the_left_and_right_by_the_picture() {
+        let sizes = sizes_1280_by_800();
+        let frame = frame_of(&sizes, 4.0 / 3.0);
+        assert_rect(frame.rect, rect(127.0, 40.0, 1153.0, 760.0));
+        assert_flags(&frame, false, false);
+
+        let sizes = sizes_1280_by_720();
+        let frame = frame_of(&sizes, 4.0 / 3.0);
+        assert_rect(frame.rect, rect(178.0, 36.0, 1102.0, 684.0));
+        assert_flags(&frame, false, false);
+    }
+
+    #[test]
+    fn a_portrait_picture_frames_the_left_and_right_by_the_window() {
+        for (sizes, inset) in [(sizes_1280_by_800(), 40.0), (sizes_1280_by_720(), 36.0)] {
+            let frame = frame_of(&sizes, 9.0 / 16.0);
+            assert_rect(
+                frame.rect,
+                rect(inset, inset, 1280.0 - inset, sizes.window_height - inset),
+            );
+            assert_flags(&frame, false, true);
+        }
+    }
+
+    #[test]
+    fn the_stacks_fit_when_they_just_fill_the_height_between_the_frame_edges() {
+        let sizes = sizes_1280_by_800();
+        let stacks_height =
+            sizes.info_stack_height + sizes.info_hints_gap + sizes.bottom_panel_height;
+        let bar = (sizes.window_height - 2.0 * sizes.picture_inset - stacks_height) / 2.0;
+        let with_bars = |bar: f32| Margins {
+            top: bar as i64,
+            bottom: bar as i64,
+            ..centred(&sizes, 16.0 / 9.0)
+        };
+
+        let fits = frame(picture(Some(with_bars(bar)), &sizes), &sizes);
+        assert_rect(fits.rect, rect(40.0, bar + 20.0, 1240.0, 780.0 - bar));
+        assert_flags(&fits, false, false);
+
+        let too_short = frame(picture(Some(with_bars(bar + 1.0)), &sizes), &sizes);
+        assert_flags(&too_short, true, false);
+    }
+
+    #[test]
+    fn the_hints_fit_when_they_just_fill_the_width_between_the_padding() {
+        let sizes = sizes_1280_by_800();
+        let bar = (sizes.window_width
+            - 2.0 * sizes.picture_inset
+            - 2.0 * sizes.panel_padding_x
+            - sizes.hints_width)
+            / 2.0;
+        let with_bars = |bar: f32| Margins {
+            left: bar as i64,
+            right: bar as i64,
+            ..centred(&sizes, 4.0 / 3.0)
+        };
+
+        let fits = frame(picture(Some(with_bars(bar)), &sizes), &sizes);
+        assert_rect(fits.rect, rect(bar + 20.0, 40.0, 1260.0 - bar, 760.0));
+        assert_flags(&fits, false, false);
+
+        let too_narrow = frame(picture(Some(with_bars(bar + 1.0)), &sizes), &sizes);
+        assert_flags(&too_narrow, false, true);
+    }
+}
