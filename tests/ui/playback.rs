@@ -2360,7 +2360,7 @@ fn overlay_sizes_ignore_which_overlays_show() {
         }
         let (sizes, places) = first.expect("the states are not empty");
         assert!(
-            sizes.window_width > 0.0 && sizes.bottom_panel_height > 0.0,
+            sizes.window_width > 0.0 && sizes.bottom_panel_height > 0.0 && sizes.hints_width > 0.0,
             "{}: the window measured nothing: {sizes:?}",
             profile.name
         );
