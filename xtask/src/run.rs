@@ -80,8 +80,9 @@ const REDRAW_TIMEOUT: Duration = Duration::from_secs(10);
 /// shows a frame some time after Shuriken has written its `redraw` line.
 const DISPLAY_TIME: Duration = Duration::from_secs(1);
 const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
-/// How many times a step takes its screenshot again while it has the pixels of an earlier step's:
-/// at times headless Gamescope still shows an earlier step's frame after both redraws.
+/// How many times a step takes its screenshot again while it has the pixels of an earlier step's
+/// or is all black: at times headless Gamescope still shows an earlier step's frame, or none,
+/// after both redraws.
 const STALE_RETAKES: usize = 2;
 /// The key that quits Shuriken (`src/input.rs`), pressed after the last step.
 const QUIT_KEY: &str = "q";
@@ -223,6 +224,8 @@ pub enum RunError {
         earlier: String,
         retakes: usize,
     },
+    #[error("the screenshot {} is still all black after {retakes} retakes", screenshot.display())]
+    BlackScreenshot { screenshot: PathBuf, retakes: usize },
     #[error("cannot move the retaken screenshot {} to {}: {source}", retake.display(), screenshot.display())]
     RetakeNotKept {
         retake: PathBuf,
@@ -649,27 +652,40 @@ impl Session<'_> {
     }
 
     /// Presses `keys` in Shuriken's window one key per call, then shoots the step's screenshot.
-    /// While it has the pixels of an earlier step's screenshot, shoots it again, at most
-    /// [`STALE_RETAKES`] times, then fails.
+    /// While it is all black or has the pixels of an earlier step's screenshot, shoots it again,
+    /// at most [`STALE_RETAKES`] times, then fails.
     fn take_step(&mut self, name: &str, keys: &[String]) -> Result<(), RunError> {
         let first_frames = report_line_count(&self.report, FIRST_FRAME_LABEL)?;
         self.press_keys(keys)?;
         let screenshot = self.gamescope.evidence.join(format!("{name}.png"));
         let mut screen = self.shoot(&screenshot, first_frames)?;
         let mut retakes = 0;
-        while let Some(earlier) = self.step_showing(screen) {
+        while let Some(error) = self.unsettled(&screenshot, &screen, retakes) {
             if retakes == STALE_RETAKES {
-                return Err(RunError::StaleScreenshot {
-                    screenshot,
-                    earlier: earlier.to_owned(),
-                    retakes,
-                });
+                return Err(error);
             }
             retakes += 1;
             screen = self.retake(name, retakes, &screenshot, first_frames)?;
         }
-        self.screens.push((name.to_owned(), screen));
+        self.screens.push((name.to_owned(), screen.hash));
         Ok(())
+    }
+
+    /// The error `screenshot` fails its step with once its retakes are spent: `screen` is all
+    /// black or shows the pixels of an earlier step's. `None` when it is neither.
+    fn unsettled(&self, screenshot: &Path, screen: &Screen, retakes: usize) -> Option<RunError> {
+        if screen.black {
+            return Some(RunError::BlackScreenshot {
+                screenshot: screenshot.to_owned(),
+                retakes,
+            });
+        }
+        self.step_showing(screen.hash)
+            .map(|earlier| RunError::StaleScreenshot {
+                screenshot: screenshot.to_owned(),
+                earlier: earlier.to_owned(),
+                retakes,
+            })
     }
 
     /// The name of the earlier step whose screenshot's pixels have the hash `screen`.
@@ -681,15 +697,15 @@ impl Session<'_> {
     }
 
     /// Shoots the step `name`'s screenshot again into a path of its own, as Gamescope's log names
-    /// each screenshot it saves by its path, then moves it to `screenshot`. Returns the hash of
-    /// its pixels.
+    /// each screenshot it saves by its path, then moves it to `screenshot`. Returns what its
+    /// pixels show.
     fn retake(
         &mut self,
         name: &str,
         retake: usize,
         screenshot: &Path,
         first_frames: usize,
-    ) -> Result<u64, RunError> {
+    ) -> Result<Screen, RunError> {
         let retaken = self
             .gamescope
             .evidence
@@ -709,8 +725,8 @@ impl Session<'_> {
     /// kept it from freeing them. Then has Shuriken redraw twice, so that Gamescope shows the
     /// first redraw's frame, waits until it is on screen, and takes the screenshot `screenshot`,
     /// which must have the profile's screen size (FR-15 as `specs/005-browse-screen.md` overrides
-    /// it). Returns the hash of its pixels.
-    fn shoot(&mut self, screenshot: &Path, first_frames: usize) -> Result<u64, RunError> {
+    /// it). Returns what its pixels show.
+    fn shoot(&mut self, screenshot: &Path, first_frames: usize) -> Result<Screen, RunError> {
         self.gamescope.settle(BUFFER_EXPIRY_TIME)?;
         if self.await_first_frames()? > first_frames {
             self.gamescope.settle(BUFFER_EXPIRY_TIME)?;
@@ -722,7 +738,7 @@ impl Session<'_> {
         self.gamescope
             .await_screenshot(screenshot, SCREENSHOT_TIMEOUT)?;
         require_screen_size(screenshot, self.profile)?;
-        pixels_hash(screenshot)
+        read_screen(screenshot)
     }
 
     /// Waits until the session report holds a `first_frame` line for each `tracks` line, one each
@@ -810,8 +826,16 @@ pub fn step_name(number: usize, step: &str) -> String {
     format!("{number:02}-{step}")
 }
 
-/// The [`DefaultHasher`] hash of the pixels of the PNG at `screenshot`.
-fn pixels_hash(screenshot: &Path) -> Result<u64, RunError> {
+/// What the pixels of a screenshot show.
+#[derive(Debug)]
+struct Screen {
+    /// The [`DefaultHasher`] hash of the pixels.
+    hash: u64,
+    black: bool,
+}
+
+/// What the pixels of the PNG at `screenshot` show.
+fn read_screen(screenshot: &Path) -> Result<Screen, RunError> {
     let pixels =
         steel_thread::pixels(screenshot).map_err(|source| RunError::UnreadableScreenshot {
             screenshot: screenshot.to_owned(),
@@ -819,7 +843,10 @@ fn pixels_hash(screenshot: &Path) -> Result<u64, RunError> {
         })?;
     let mut hasher = DefaultHasher::new();
     pixels.hash(&mut hasher);
-    Ok(hasher.finish())
+    Ok(Screen {
+        hash: hasher.finish(),
+        black: pixels.is_black(),
+    })
 }
 
 /// Fails unless the PNG at `screenshot` has the profile's screen size.
@@ -3359,6 +3386,78 @@ mod tests {
             5,
             "one take each of start and move-down, then a take and two retakes of move-up"
         );
+    }
+
+    #[test]
+    fn an_all_black_screenshot_is_taken_again() {
+        let folders = StandInFolders::create();
+        write_frames(&folders, tv_720(), &[0, 2]);
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[])])
+            .unwrap();
+
+        let evidence = folders.evidence();
+        assert_eq!(
+            calls(&folders, "gamescopectl").last().unwrap(),
+            &format!(
+                "/run/runtime gamescope-0 unset screenshot {}",
+                evidence.join("01-start-retake-1.png").display()
+            )
+        );
+        assert_eq!(
+            fs::read(evidence.join("01-start.png")).unwrap(),
+            fs::read(folders.root.path().join("frame-2.png")).unwrap(),
+            "the step keeps its retaken screenshot"
+        );
+        assert_eq!(png_names(&evidence), ["01-start.png"]);
+    }
+
+    #[test]
+    fn a_screenshot_that_stays_black_fails_its_step() {
+        let folders = StandInFolders::create();
+        write_frames(&folders, tv_720(), &[1, 0, 0, 0]);
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        let error = session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[]), step("move-down", &["Down"])])
+            .unwrap_err();
+
+        let RunError::Step { step, source } = &error else {
+            panic!("expected a failed step, got {error:?}");
+        };
+        assert_eq!(step, "02-move-down");
+        assert!(
+            matches!(&**source, RunError::BlackScreenshot { screenshot, retakes: 2 }
+                if *screenshot == folders.evidence().join("02-move-down.png")),
+            "{source:?}"
+        );
+        assert_eq!(
+            calls(&folders, "gamescopectl").len(),
+            4,
+            "one take of start, then a take and two retakes of move-down"
+        );
+    }
+
+    #[test]
+    fn a_screenshot_that_shows_after_two_black_ones_passes_its_step() {
+        let folders = StandInFolders::create();
+        write_frames(&folders, tv_720(), &[0, 0, 3]);
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("start", &[])])
+            .unwrap();
+
+        assert_eq!(
+            fs::read(folders.evidence().join("01-start.png")).unwrap(),
+            fs::read(folders.root.path().join("frame-3.png")).unwrap()
+        );
+        assert_eq!(calls(&folders, "gamescopectl").len(), 3);
     }
 
     #[test]

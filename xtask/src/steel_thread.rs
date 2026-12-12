@@ -108,6 +108,31 @@ pub struct Pixels {
     data: Vec<u8>,
 }
 
+impl Pixels {
+    /// Whether every colour channel of every pixel is zero, whatever its alpha holds. An indexed
+    /// image is never black: its palette, not its data, holds the colours.
+    pub fn is_black(&self) -> bool {
+        let (samples, colour_samples) = match self.color_type {
+            png::ColorType::Grayscale => (1, 1),
+            png::ColorType::GrayscaleAlpha => (2, 1),
+            png::ColorType::Rgb => (3, 3),
+            png::ColorType::Rgba => (4, 3),
+            png::ColorType::Indexed => return false,
+        };
+        let sample_bytes = if self.bit_depth == png::BitDepth::Sixteen {
+            2
+        } else {
+            1
+        };
+        self.data.chunks(samples * sample_bytes).all(|pixel| {
+            pixel
+                .iter()
+                .take(colour_samples * sample_bytes)
+                .all(|&byte| byte == 0)
+        })
+    }
+}
+
 impl Hash for Pixels {
     fn hash<H: Hasher>(&self, state: &mut H) {
         // `png` derives no `Hash` for these `repr(u8)` enums.
@@ -419,6 +444,67 @@ pub(crate) mod tests {
             failures[0].to_string(),
             "the session report has no `tracks:` line"
         );
+    }
+
+    fn pixels_of(color_type: png::ColorType, bit_depth: png::BitDepth, data: &[u8]) -> Pixels {
+        Pixels {
+            width: 2,
+            height: 1,
+            color_type,
+            bit_depth,
+            data: data.to_vec(),
+        }
+    }
+
+    #[test]
+    fn pixels_with_no_lit_colour_channel_are_black_whatever_their_alpha() {
+        let rgba = [0, 0, 0, 255, 0, 0, 0, 0];
+
+        assert!(pixels_of(png::ColorType::Rgba, png::BitDepth::Eight, &rgba).is_black());
+    }
+
+    #[test]
+    fn one_lit_channel_of_one_pixel_makes_the_screen_not_black() {
+        for lit in 0..3 {
+            for pixel in 0..2 {
+                let mut rgba = [0, 0, 0, 255, 0, 0, 0, 255];
+                rgba[pixel * 4 + lit] = 1;
+
+                assert!(
+                    !pixels_of(png::ColorType::Rgba, png::BitDepth::Eight, &rgba).is_black(),
+                    "channel {lit} of pixel {pixel}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_alpha_channel_alone_does_not_light_a_screen() {
+        let grayscale_alpha = [0, 255, 0, 255];
+
+        assert!(
+            pixels_of(
+                png::ColorType::GrayscaleAlpha,
+                png::BitDepth::Eight,
+                &grayscale_alpha
+            )
+            .is_black()
+        );
+    }
+
+    #[test]
+    fn a_pixel_lit_in_its_low_byte_of_sixteen_bits_is_not_black() {
+        let black = [0; 12];
+        let mut lit = black;
+        lit[11] = 1;
+
+        assert!(pixels_of(png::ColorType::Rgb, png::BitDepth::Sixteen, &black).is_black());
+        assert!(!pixels_of(png::ColorType::Rgb, png::BitDepth::Sixteen, &lit).is_black());
+    }
+
+    #[test]
+    fn an_indexed_image_is_never_black() {
+        assert!(!pixels_of(png::ColorType::Indexed, png::BitDepth::Eight, &[0, 0]).is_black());
     }
 
     /// Writes a 2x2 RGBA PNG whose pixels are all `value`.
