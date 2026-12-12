@@ -655,6 +655,76 @@ fn square_window_margins(top: i64, bottom: i64, left: i64, right: i64) -> frame:
     }
 }
 
+/// The overlays of the frame as `tree` lays them out for the overlays `app` shows. The Back button
+/// and the bottom panel are laid out while hidden; the info panel and its hints exist only while
+/// they show.
+struct LaidOutOverlays {
+    back: Rect,
+    bottom_panel: Rect,
+    info_panel: Option<Rect>,
+    info_hints: Vec<Rect>,
+}
+
+impl LaidOutOverlays {
+    /// `at` names the render.
+    fn read(tree: &ElementTree, app: &App, at: &str) -> Self {
+        let only_laid_out = |suffix| {
+            let nodes: Vec<_> = tree.named(suffix).collect();
+            assert_eq!(nodes.len(), 1, "{at} lays out one {suffix}: {nodes:#?}");
+            nodes[0].rect
+        };
+        let (info_panel, info_hints) = if app.info_visible() {
+            let hints = info_hint_pills(tree, at);
+            (
+                Some(only_visible(tree, "::info-panel", at).rect),
+                hints.iter().map(|pill| pill.rect).collect(),
+            )
+        } else {
+            (None, Vec::new())
+        };
+        Self {
+            back: only_laid_out("::back-button"),
+            bottom_panel: only_laid_out("::bottom-panel"),
+            info_panel,
+            info_hints,
+        }
+    }
+
+    /// Every overlay of the frame, with the name a failure message gives it.
+    fn all(&self) -> Vec<(&'static str, Rect)> {
+        let mut overlays = vec![
+            ("the Back button", self.back),
+            ("the bottom panel", self.bottom_panel),
+        ];
+        overlays.extend(self.info_panel.map(|rect| ("the info panel", rect)));
+        overlays.extend(self.info_hints.iter().map(|&rect| ("an info hint", rect)));
+        overlays
+    }
+}
+
+/// Asserts that the Back button, the bottom panel and the info panel, where it shows, sit where
+/// `places` puts them.
+fn assert_overlays_at_places(overlays: &LaidOutOverlays, places: &frame::Places, at: &str) {
+    let back = overlays.back;
+    assert!(
+        near(back.x, places.back_x) && near(back.y, places.back_y),
+        "{at}: the Back button is at {back:?}, not at {places:?}"
+    );
+    if let Some(info) = overlays.info_panel {
+        assert!(
+            near(right(info), places.info_right) && near(info.y, places.info_top),
+            "{at}: the info panel is at {info:?}, not at {places:?}"
+        );
+    }
+    let panel = overlays.bottom_panel;
+    assert!(
+        near(panel.x, places.panel_left)
+            && near(right(panel), places.panel_right)
+            && near(bottom(panel), places.panel_bottom),
+        "{at}: the bottom panel is at {panel:?}, not at {places:?}"
+    );
+}
+
 #[test]
 fn the_overlays_sit_where_the_core_places_them_for_the_picture() {
     let library = screens::test_library();
@@ -671,24 +741,7 @@ fn the_overlays_sit_where_the_core_places_them_for_the_picture() {
                 profile.name
             );
             let places = app.overlay_places();
-
-            let back = only_visible(&tree, "::back-button", &at).rect;
-            let info = only_visible(&tree, "::info-panel", &at).rect;
-            let panel = only_visible(&tree, "::bottom-panel", &at).rect;
-            assert!(
-                near(back.x, places.back_x) && near(back.y, places.back_y),
-                "{at}: the Back button is at {back:?}, not at {places:?}"
-            );
-            assert!(
-                near(right(info), places.info_right) && near(info.y, places.info_top),
-                "{at}: the info panel is at {info:?}, not at {places:?}"
-            );
-            assert!(
-                near(panel.x, places.panel_left)
-                    && near(right(panel), places.panel_right)
-                    && near(bottom(panel), places.panel_bottom),
-                "{at}: the bottom panel is at {panel:?}, not at {places:?}"
-            );
+            assert_overlays_at_places(&LaidOutOverlays::read(&tree, &app, &at), &places, &at);
 
             if name == "letterbox" {
                 assert!(
@@ -811,6 +864,124 @@ fn the_stand_in_stays_off_unless_a_test_turns_it_on() {
         !window.get_video_stand_in() && rgb(image.as_slice()[0]) == background,
         "AppWindow draws the bars beside the picture without being asked to"
     );
+}
+
+/// Where the picture of `state` lies in the window of `profile`, in logical pixels, as the
+/// margins mpv reports for it give; `window` where the state has no picture of its own.
+fn picture_of(state: OsdState, profile: &Profile, window: Rect) -> Rect {
+    let Some(aspect) = state.aspect() else {
+        return window;
+    };
+    let margins = picture_margins(profile, aspect);
+    let logical = |physical: i64| physical as f32 / profile.scale();
+    Rect {
+        x: logical(margins.left),
+        y: logical(margins.top),
+        width: window.width - logical(margins.left + margins.right),
+        height: window.height - logical(margins.top + margins.bottom),
+    }
+}
+
+fn same_rect(rect: Rect, other: Rect) -> bool {
+    near(rect.x, other.x)
+        && near(rect.y, other.y)
+        && near(rect.width, other.width)
+        && near(rect.height, other.height)
+}
+
+/// Asserts that no top or bottom edge of an overlay lies less than `picture_inset` from the
+/// picture's top or bottom edge, and no left or right edge less than that from the picture's left
+/// or right edge, unless the picture's edge is the window's (FR-21).
+fn assert_clear_of_picture_edges(
+    overlays: &[(&str, Rect)],
+    picture: Rect,
+    window: Rect,
+    picture_inset: f32,
+    at: &str,
+) {
+    let by_picture = |picture_edge: f32, window_edge: f32| {
+        (!near(picture_edge, window_edge)).then_some(picture_edge)
+    };
+    let picture_rows = [
+        by_picture(picture.y, window.y),
+        by_picture(bottom(picture), bottom(window)),
+    ];
+    let picture_columns = [
+        by_picture(picture.x, window.x),
+        by_picture(right(picture), right(window)),
+    ];
+    for &(name, rect) in overlays {
+        let rows = [rect.y, bottom(rect)].into_iter().zip(["top", "bottom"]);
+        let columns = [rect.x, right(rect)].into_iter().zip(["left", "right"]);
+        for (edges, picture_edges) in [(rows, picture_rows), (columns, picture_columns)] {
+            for (edge, side) in edges {
+                for picture_edge in picture_edges.into_iter().flatten() {
+                    assert!(
+                        (edge - picture_edge).abs() >= picture_inset - TOLERANCE,
+                        "{at}: the {side} edge of {name}, at {edge}, lies less than {picture_inset} \
+                         px from the picture's edge at {picture_edge}: {rect:?}, picture {picture:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn ut10_the_overlays_sit_on_the_overlay_frame() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        for state in OsdState::ALL {
+            let (window, app) = draw(state, &library, profile);
+            let tree = ElementTree::read(&window);
+            let theme = window.global::<Theme>();
+            let (overlay_inset, picture_inset) =
+                (theme.get_overlay_inset(), theme.get_picture_inset());
+            let at = format!("the {} state at {}", state.name(), profile.name);
+            let screen = tree.nodes.first().expect("the tree has a root").rect;
+            let picture = picture_of(state, profile, screen);
+            let drawn_picture = only_visible(&tree, "::stand-in-picture", &at).rect;
+            assert!(
+                same_rect(drawn_picture, picture),
+                "{at}: the stand-in draws the picture at {drawn_picture:?}, not at {picture:?}"
+            );
+
+            let overlays = LaidOutOverlays::read(&tree, &app, &at);
+            assert_overlays_at_places(&overlays, &app.overlay_places(), &at);
+            assert_clear_of_picture_edges(&overlays.all(), picture, screen, picture_inset, &at);
+
+            match state {
+                OsdState::PausedLetterbox
+                | OsdState::PausedInfoLetterbox
+                | OsdState::InfoLetterbox
+                | OsdState::PausedInfoFlat => {
+                    let frame_top = (picture.y + picture_inset).max(overlay_inset);
+                    assert!(
+                        near(overlays.back.y, frame_top),
+                        "{at}: the Back button's top is at {}, not at the frame's top, {frame_top}",
+                        overlays.back.y
+                    );
+                }
+                OsdState::PausedInfoScope => {
+                    let gap = bottom(screen) - bottom(overlays.bottom_panel);
+                    assert!(
+                        near(gap, overlay_inset),
+                        "{at}: the bottom panel's bottom is {gap} px above the window's, not \
+                         {overlay_inset}"
+                    );
+                }
+                OsdState::PausedInfoPillarbox => {
+                    let gap = overlays.back.x - picture.x;
+                    assert!(
+                        near(gap, picture_inset),
+                        "{at}: the Back button's left is {gap} px right of the picture's, not \
+                         {picture_inset}"
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 #[test]
@@ -1866,18 +2037,48 @@ fn info_hint_pills<'a>(tree: &'a ElementTree, at: &str) -> Vec<&'a Node> {
 fn ut7_the_info_panel_and_its_hints_clear_the_bottom_panel() {
     let library = screens::test_library();
     for profile in PROFILES {
-        let (window, _) = draw(OsdState::PausedInfo, &library, profile);
-        let tree = ElementTree::read(&window);
-        let at = format!("the paused-info state at {}", profile.name);
-
-        let bottom_panel = only_visible(&tree, "::bottom-panel", &at).rect;
-        let info_panel = only_visible(&tree, "::info-panel", &at);
-        for drawn in [info_panel].into_iter().chain(info_hint_pills(&tree, &at)) {
+        let mut checked = Vec::new();
+        for state in OsdState::ALL {
+            if !state.name().starts_with("paused-info") {
+                continue;
+            }
+            checked.push(state.name());
+            let (window, app) = draw(state, &library, profile);
+            let tree = ElementTree::read(&window);
+            let at = format!("the {} state at {}", state.name(), profile.name);
             assert!(
-                !intersect(drawn.rect, bottom_panel),
-                "{at}: {drawn:?} overlaps the bottom panel at {bottom_panel:?}"
+                app.osd_visible() && app.info_visible(),
+                "{at} shows the bottom panel and the info panel"
             );
+
+            let gap = window.global::<Theme>().get_info_hints_gap();
+            let bottom_panel = only_visible(&tree, "::bottom-panel", &at).rect;
+            let info_panel = only_visible(&tree, "::info-panel", &at);
+            assert!(
+                !intersect(info_panel.rect, bottom_panel),
+                "{at}: {info_panel:?} overlaps the bottom panel at {bottom_panel:?}"
+            );
+            for pill in info_hint_pills(&tree, &at) {
+                let clearance = bottom_panel.y - bottom(pill.rect);
+                assert!(
+                    clearance >= gap - TOLERANCE,
+                    "{at}: {pill:?} lies {clearance} px above the bottom panel at \
+                     {bottom_panel:?}, less than {gap}"
+                );
+            }
         }
+        assert_eq!(
+            checked,
+            [
+                "paused-info",
+                "paused-info-letterbox",
+                "paused-info-flat",
+                "paused-info-scope",
+                "paused-info-pillarbox"
+            ],
+            "{}: the paused-info states",
+            profile.name
+        );
     }
 }
 
