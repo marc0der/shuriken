@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use libmpv2::events::{Event, PropertyData};
 use libmpv2::{Format, Mpv};
 
+use crate::app::frame::Margins;
 use crate::app::{Command, USUAL_SUBTITLE_POSITION};
 use crate::diag::PlaybackStats;
 use crate::tracks::{self, Rule, TrackProps, TracksPlaying};
@@ -21,7 +22,7 @@ const PRELOADED_HOOK: u64 = 1;
 const PRELOADED_HOOK_NAME: &CStr = c"on_preloaded";
 
 /// The observed mpv properties; each one's index is its observation id.
-const PROPERTIES: [(&str, Format); 13] = [
+const PROPERTIES: [(&str, Format); 19] = [
     ("video-format", Format::String),
     ("video-params/w", Format::Int64),
     ("video-params/h", Format::Int64),
@@ -35,6 +36,12 @@ const PROPERTIES: [(&str, Format); 13] = [
     ("vo-delayed-frame-count", Format::Int64),
     ("time-pos", Format::Double),
     ("duration", Format::Double),
+    ("osd-dimensions/w", Format::Int64),
+    ("osd-dimensions/h", Format::Int64),
+    ("osd-dimensions/mt", Format::Int64),
+    ("osd-dimensions/mb", Format::Int64),
+    ("osd-dimensions/ml", Format::Int64),
+    ("osd-dimensions/mr", Format::Int64),
 ];
 
 /// Why mpv could not be created or could not take a command.
@@ -65,6 +72,8 @@ pub enum PlayerEvent {
     Position(Option<f64>),
     /// The file's `duration` in seconds; `None` while mpv does not know it.
     Duration(Option<f64>),
+    /// Where mpv draws the picture; `None` until it reports all six values and a size above 0.
+    Picture(Option<Margins>),
 }
 
 /// The process's single mpv instance (`rules/platform.md`, RULE-007).
@@ -166,7 +175,45 @@ impl TrackMpv for MpvTrackProps {
 #[derive(Debug, Default)]
 struct Playback {
     stats: PlaybackStats,
+    picture: PictureValues,
     awaiting_start: bool,
+}
+
+/// The six `osd-dimensions` values, each `None` until mpv reports it and again while it has none.
+#[derive(Debug, Default)]
+struct PictureValues {
+    width: Option<i64>,
+    height: Option<i64>,
+    top: Option<i64>,
+    bottom: Option<i64>,
+    left: Option<i64>,
+    right: Option<i64>,
+}
+
+impl PictureValues {
+    fn value_mut(&mut self, name: &str) -> Option<&mut Option<i64>> {
+        match name {
+            "osd-dimensions/w" => Some(&mut self.width),
+            "osd-dimensions/h" => Some(&mut self.height),
+            "osd-dimensions/mt" => Some(&mut self.top),
+            "osd-dimensions/mb" => Some(&mut self.bottom),
+            "osd-dimensions/ml" => Some(&mut self.left),
+            "osd-dimensions/mr" => Some(&mut self.right),
+            _ => None,
+        }
+    }
+
+    fn margins(&self) -> Option<Margins> {
+        let margins = Margins {
+            width: self.width?,
+            height: self.height?,
+            top: self.top?,
+            bottom: self.bottom?,
+            left: self.left?,
+            right: self.right?,
+        };
+        (margins.width > 0 && margins.height > 0).then_some(margins)
+    }
 }
 
 impl Player {
@@ -447,9 +494,13 @@ fn track_job(event: &Event<'_>, load: u64) -> Option<TrackJob> {
 impl Playback {
     fn on_event(&mut self, event: libmpv2::Result<Event<'_>>) -> Option<PlayerEvent> {
         match event {
-            Ok(Event::PropertyChange { name, change, .. }) => {
-                apply_property(&mut self.stats, name, change)
-            }
+            Ok(Event::PropertyChange { name, change, .. }) => match self.picture.value_mut(name) {
+                Some(value) => {
+                    *value = integer(change);
+                    Some(PlayerEvent::Picture(self.picture.margins()))
+                }
+                None => apply_property(&mut self.stats, name, change),
+            },
             Ok(Event::PlaybackRestart) if self.awaiting_start => {
                 self.awaiting_start = false;
                 Some(PlayerEvent::Started)
@@ -894,7 +945,17 @@ mod tests {
         assert_eq!(event, Some(PlayerEvent::Duration(None)));
     }
 
-    const PROPERTIES_GIVING_EVENTS: [&str; 3] = ["eof-reached", "time-pos", "duration"];
+    const PROPERTIES_GIVING_EVENTS: [&str; 9] = [
+        "eof-reached",
+        "time-pos",
+        "duration",
+        "osd-dimensions/w",
+        "osd-dimensions/h",
+        "osd-dimensions/mt",
+        "osd-dimensions/mb",
+        "osd-dimensions/ml",
+        "osd-dimensions/mr",
+    ];
 
     /// A change of the observed property `name`, in the format `PROPERTIES` observes it in.
     fn observed_change(name: &str) -> PropertyData<'static> {
@@ -948,7 +1009,7 @@ mod tests {
     }
 
     #[test]
-    fn observed_properties_are_the_stats_eof_reached_position_and_duration() {
+    fn observed_properties_are_the_stats_eof_reached_position_duration_and_picture() {
         let names: Vec<&str> = PROPERTIES.iter().map(|(name, _)| *name).collect();
         assert_eq!(
             names,
@@ -966,6 +1027,12 @@ mod tests {
                 "vo-delayed-frame-count",
                 "time-pos",
                 "duration",
+                "osd-dimensions/w",
+                "osd-dimensions/h",
+                "osd-dimensions/mt",
+                "osd-dimensions/mb",
+                "osd-dimensions/ml",
+                "osd-dimensions/mr",
             ]
         );
     }
@@ -1038,6 +1105,116 @@ mod tests {
             reply_userdata: 4,
         }));
         assert_eq!(playback.stats.hwdec.as_deref(), Some("vaapi"));
+    }
+
+    const PICTURE_VALUES: [(&str, i64); 6] = [
+        ("osd-dimensions/w", 1920),
+        ("osd-dimensions/h", 1200),
+        ("osd-dimensions/mt", 60),
+        ("osd-dimensions/mb", 70),
+        ("osd-dimensions/ml", 80),
+        ("osd-dimensions/mr", 90),
+    ];
+
+    fn the_picture() -> Margins {
+        Margins {
+            width: 1920,
+            height: 1200,
+            top: 60,
+            bottom: 70,
+            left: 80,
+            right: 90,
+        }
+    }
+
+    fn property_change(
+        playback: &mut Playback,
+        name: &str,
+        change: PropertyData<'_>,
+    ) -> Option<PlayerEvent> {
+        playback.on_event(Ok(Event::PropertyChange {
+            name,
+            change,
+            reply_userdata: 0,
+        }))
+    }
+
+    fn playback_with_picture() -> Playback {
+        let mut playback = Playback::default();
+        for (name, value) in PICTURE_VALUES {
+            property_change(&mut playback, name, PropertyData::Int64(value));
+        }
+        playback
+    }
+
+    #[test]
+    fn the_picture_is_given_once_all_six_osd_dimensions_are_known() {
+        let mut playback = Playback::default();
+        let events: Vec<_> = PICTURE_VALUES
+            .into_iter()
+            .map(|(name, value)| property_change(&mut playback, name, PropertyData::Int64(value)))
+            .collect();
+        let mut expected = vec![Some(PlayerEvent::Picture(None)); 5];
+        expected.push(Some(PlayerEvent::Picture(Some(the_picture()))));
+        assert_eq!(events, expected);
+    }
+
+    #[test]
+    fn each_osd_dimension_change_gives_the_picture_with_that_value_changed() {
+        let fields: [fn(&mut Margins) -> &mut i64; 6] = [
+            |margins| &mut margins.width,
+            |margins| &mut margins.height,
+            |margins| &mut margins.top,
+            |margins| &mut margins.bottom,
+            |margins| &mut margins.left,
+            |margins| &mut margins.right,
+        ];
+        for ((name, _), field) in PICTURE_VALUES.into_iter().zip(fields) {
+            let mut expected = the_picture();
+            *field(&mut expected) = 5;
+            let event = property_change(&mut playback_with_picture(), name, PropertyData::Int64(5));
+            assert_eq!(event, Some(PlayerEvent::Picture(Some(expected))), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_osd_dimension_without_a_value_gives_no_picture() {
+        for (name, _) in PICTURE_VALUES {
+            let event = property_change(&mut playback_with_picture(), name, PropertyData::None);
+            assert_eq!(event, Some(PlayerEvent::Picture(None)), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_missing_osd_dimension_that_comes_back_gives_the_picture_again() {
+        let mut playback = playback_with_picture();
+        property_change(&mut playback, "osd-dimensions/mb", PropertyData::None);
+        assert_eq!(
+            property_change(&mut playback, "osd-dimensions/mb", PropertyData::Int64(70)),
+            Some(PlayerEvent::Picture(Some(the_picture())))
+        );
+    }
+
+    #[test]
+    fn a_zero_or_negative_osd_size_gives_no_picture() {
+        for (name, size) in [
+            ("osd-dimensions/w", 0),
+            ("osd-dimensions/h", 0),
+            ("osd-dimensions/w", -1),
+            ("osd-dimensions/h", -1),
+        ] {
+            let event = property_change(
+                &mut playback_with_picture(),
+                name,
+                PropertyData::Int64(size),
+            );
+            assert_eq!(event, Some(PlayerEvent::Picture(None)), "{name} {size}");
+        }
+    }
+
+    #[test]
+    fn the_osd_dimensions_leave_the_stats_alone() {
+        assert_eq!(playback_with_picture().stats, PlaybackStats::default());
     }
 
     #[test]

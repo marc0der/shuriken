@@ -244,6 +244,11 @@ impl Shell {
                 self.sync_while_osd_visible();
                 return;
             }
+            PlayerEvent::Picture(picture) => {
+                self.app.set_picture(picture);
+                self.sync();
+                return;
+            }
         };
         self.apply(&commands);
         self.follow_playback(was_playing);
