@@ -2,7 +2,7 @@
 
 How specs record what Shuriken should do: an append-only log of changes, where each spec builds on
 the ones before it and names what it overrides, so an agent can implement one spec without reading
-the whole history.
+the whole history. Only the latest spec stays open to edits, until a newer one is added.
 
 ## Context
 
@@ -13,7 +13,8 @@ the whole history.
 ## Core Principles
 
 1. *An event log, not a document set:* each spec is a change to the project. Read in order, the
-   specs build up what Shuriken does; no single spec describes it all.
+   specs build up what Shuriken does; no single spec describes it all. The log is append-only
+   except at its head: the latest spec may still be edited until a newer spec is added.
 2. *The latest spec wins:* where a spec contradicts an earlier one, the later spec holds and the
    earlier one is left as written.
 3. *Each spec stands on its own:* an agent reads the spec it is given and applies it to the code
@@ -38,6 +39,9 @@ the whole history.
 - *RULE-005:* An agent implements the spec it is given as written. It reads an earlier spec only
   to understand a clause that the given spec overrides or depends on, and never treats an earlier
   spec as a requirement of the current work.
+- *RULE-006:* Only the latest spec, the one with the highest number, may be edited, and only until
+  a newer spec is added; from then on it is immutable. Editing a spec whose `status` is
+  `implemented` sets it back to `draft` until the edit is implemented.
 
 ### Should Have (Important)
 
@@ -94,8 +98,9 @@ columns of its Controls by screen table.
    change.
 
 *When facing edge cases:*
-- A spec that is wrong before it is implemented: correct the spec itself.
-- A spec that is wrong after it is implemented: write a new spec that overrides the wrong clause.
+- A spec that is wrong while it is the latest: correct the spec itself (RULE-006), whether or not
+  it is implemented.
+- A spec that is wrong once a newer spec exists: write a new spec that overrides the wrong clause.
 - A clause that two earlier specs both changed: the new spec names the most recent one it
   overrides, and lists both in `amends` only if it overrides both.
 
@@ -118,9 +123,9 @@ columns of its Controls by screen table.
   ```bash
   rg -nU -i '(replaced|amended) by\s+`specs/' specs
   ```
-- *Code review focus:* a change under `specs/` to a spec other than the one being worked on; an
-  override in the body that is missing from `amends`; a "Changes to other documents" line that
-  names a spec.
+- *Code review focus:* a change under `specs/` to any spec but the latest; an `implemented` spec
+  edited without going back to `draft`; an override in the body that is missing from `amends`; a
+  "Changes to other documents" line that names a spec.
 - *Testing requirements:* none. Specs are checked by reading.
 
 ## Related Rules
@@ -134,11 +139,13 @@ columns of its Controls by screen table.
 
 *Key Principles:*
 - Specs are an append-only log; the latest spec wins.
+- Only the latest spec may be edited, until a newer one is added.
 - Each spec stands on its own and names what it overrides.
 - Overrides point backwards, never forwards.
 
 *Critical Rules:*
 - Must not edit an earlier spec to record an override
+- Must not edit any spec but the latest
 - Must list every overridden spec in `amends`
 - Must name every overridden clause in the Summary
 - Must not name a spec in "Changes to other documents"
