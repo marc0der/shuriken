@@ -1,5 +1,5 @@
 //! The playback overlays of `specs/006-playback-overlays.md`, drawn through the testable core over
-//! the window's flat background, which stands in for the video.
+//! the video stand-in: `Theme.video-bars` bars and the picture in `Theme.background`.
 
 use std::cell::{Cell, RefCell};
 use std::ops::RangeInclusive;
