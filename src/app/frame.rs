@@ -247,7 +247,7 @@ fn cleared(outer: f32, depth: f32, toward: Toward, picture_edge: f32, inset: f32
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     const REFERENCE_HEIGHT: f32 = 800.0;
@@ -273,7 +273,7 @@ mod tests {
         }
     }
 
-    fn sizes_1280_by_800() -> Sizes {
+    pub(in crate::app) fn sizes_1280_by_800() -> Sizes {
         sizes_of(1280.0, 800.0)
     }
 
