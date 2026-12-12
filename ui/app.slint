@@ -62,6 +62,16 @@ export component AppWindow inherits Window {
     in property <[HintData]> paused-hints;
     in property <[HintData]> paused-hints-with-info;
     in property <int> info-row-count;
+    // Where the core puts the overlays, in the window's lengths: the Back button by its left and
+    // top, the info panel by its right and top, the bottom panel by its left, right and bottom
+    // (specs/006-playback-overlays.md, FR-17 to FR-22).
+    in property <length> back-x;
+    in property <length> back-y;
+    in property <length> info-right;
+    in property <length> info-top;
+    in property <length> panel-left;
+    in property <length> panel-right;
+    in property <length> panel-bottom;
     // The `sub-pos` that draws subtitles above the bottom panel: its top edge, in percent of the
     // window's height (specs/006-playback-overlays.md, FR-14).
     out property <int> subtitle-position: floor(100 * bottom-panel.y / root.height);
@@ -179,9 +189,9 @@ export component AppWindow inherits Window {
     // area, so a tap on it never reaches the video, and before the info panel, which draws above it.
     bottom-panel := BottomPanel {
         visible: root.osd-visible;
-        x: Theme.overlay-inset;
-        y: root.height - Theme.overlay-inset - self.height;
-        width: root.width - 2 * Theme.overlay-inset;
+        x: root.panel-left;
+        y: root.panel-bottom - self.height;
+        width: root.panel-right - root.panel-left;
         heading-series: root.heading-series;
         heading-title: root.heading-title;
         audio-chip: root.audio-chip;
@@ -215,8 +225,8 @@ export component AppWindow inherits Window {
     }
 
     if root.playing && root.info-visible: VerticalLayout {
-        x: root.width - Theme.overlay-inset - self.width;
-        y: Theme.overlay-inset;
+        x: root.info-right - self.width;
+        y: root.info-top;
         width: root.width * Theme.info-panel-width;
         height: self.preferred-height;
         spacing: Theme.info-hints-gap;
@@ -245,8 +255,8 @@ export component AppWindow inherits Window {
     // Present while hidden, so its size is known before it shows.
     back-button := BackButton {
         visible: root.osd-visible;
-        x: Theme.overlay-inset;
-        y: Theme.overlay-inset;
+        x: root.back-x;
+        y: root.back-y;
 
         tapped => {
             root.back-clicked();

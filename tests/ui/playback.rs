@@ -188,8 +188,21 @@ fn info_rows(app: &App) -> Vec<(&'static str, String)> {
 
 /// `state` drawn from `library` at `profile`, and the `App` that drove it.
 pub fn draw(state: OsdState, library: &TestLibrary, profile: &Profile) -> (AppWindow, App) {
+    draw_with_picture(state, library, profile, None)
+}
+
+/// `state` drawn as `draw` does, with `picture` as the place mpv reports for the picture.
+fn draw_with_picture(
+    state: OsdState,
+    library: &TestLibrary,
+    profile: &Profile,
+    picture: Option<frame::Margins>,
+) -> (AppWindow, App) {
     let mut app = App::new(&library.folder, Some(library.home.path()));
-    let window = screens::browse(&mut app, profile, |app| state.drive(app, library));
+    let window = screens::browse(&mut app, profile, |app| {
+        state.drive(app, library);
+        app.set_picture(picture);
+    });
     ui::show_info_rows(&window, &info_rows(&app));
     (window, app)
 }
@@ -513,6 +526,72 @@ fn the_back_button_sits_at_the_overlay_inset_and_the_glyph_at_the_centre() {
                 && near(glyph.height, size),
             "{at}: the paused glyph is at {glyph:?}, not {size} px across in the centre of {screen:?}"
         );
+    }
+}
+
+/// A picture's margins as mpv reports them for a window of 1000 by 1000, which `App` scales to
+/// the window of each profile.
+fn picture_margins(top: i64, bottom: i64, left: i64, right: i64) -> frame::Margins {
+    frame::Margins {
+        width: 1000,
+        height: 1000,
+        top,
+        bottom,
+        left,
+        right,
+    }
+}
+
+#[test]
+fn the_overlays_sit_where_the_core_places_them_for_the_picture() {
+    let library = screens::test_library();
+    let letterbox = picture_margins(100, 100, 0, 0);
+    let pillarbox = picture_margins(0, 0, 150, 150);
+    for profile in PROFILES {
+        for (name, margins) in [("letterbox", letterbox), ("pillarbox", pillarbox)] {
+            let (window, app) =
+                draw_with_picture(OsdState::PausedInfo, &library, profile, Some(margins));
+            let tree = ElementTree::read(&window);
+            let inset = window.global::<Theme>().get_overlay_inset();
+            let at = format!(
+                "the paused-info state with a {name} picture at {}",
+                profile.name
+            );
+            let places = app.overlay_places();
+
+            let back = only_visible(&tree, "::back-button", &at).rect;
+            let info = only_visible(&tree, "::info-panel", &at).rect;
+            let panel = only_visible(&tree, "::bottom-panel", &at).rect;
+            assert!(
+                near(back.x, places.back_x) && near(back.y, places.back_y),
+                "{at}: the Back button is at {back:?}, not at {places:?}"
+            );
+            assert!(
+                near(right(info), places.info_right) && near(info.y, places.info_top),
+                "{at}: the info panel is at {info:?}, not at {places:?}"
+            );
+            assert!(
+                near(panel.x, places.panel_left)
+                    && near(right(panel), places.panel_right)
+                    && near(bottom(panel), places.panel_bottom),
+                "{at}: the bottom panel is at {panel:?}, not at {places:?}"
+            );
+
+            if name == "letterbox" {
+                assert!(
+                    places.back_y < inset && near(places.info_top, inset),
+                    "{at}: only the Back button leaves the overlay inset: {places:?}"
+                );
+            } else {
+                assert!(
+                    places.back_x > inset
+                        && places.panel_left > inset
+                        && places.info_right < window.get_overlay_sizes().window_width - inset
+                        && places.panel_right < window.get_overlay_sizes().window_width - inset,
+                    "{at}: the overlays do not sit inside the picture's sides: {places:?}"
+                );
+            }
+        }
     }
 }
 
