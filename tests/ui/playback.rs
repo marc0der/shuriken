@@ -204,6 +204,7 @@ fn draw_with_picture(
         state.drive(app, library);
         app.set_picture(picture);
     });
+    window.set_video_stand_in(true);
     ui::show_info_rows(&window, &info_rows(&app));
     (window, app)
 }
@@ -532,7 +533,7 @@ fn the_back_button_sits_at_the_overlay_inset_and_the_glyph_at_the_centre() {
 
 /// A picture's margins as mpv reports them for a window of 1000 by 1000, which `App` scales to
 /// the window of each profile.
-fn picture_margins(top: i64, bottom: i64, left: i64, right: i64) -> frame::Margins {
+fn square_window_margins(top: i64, bottom: i64, left: i64, right: i64) -> frame::Margins {
     frame::Margins {
         width: 1000,
         height: 1000,
@@ -546,8 +547,8 @@ fn picture_margins(top: i64, bottom: i64, left: i64, right: i64) -> frame::Margi
 #[test]
 fn the_overlays_sit_where_the_core_places_them_for_the_picture() {
     let library = screens::test_library();
-    let letterbox = picture_margins(100, 100, 0, 0);
-    let pillarbox = picture_margins(0, 0, 150, 150);
+    let letterbox = square_window_margins(100, 100, 0, 0);
+    let pillarbox = square_window_margins(0, 0, 150, 150);
     for profile in PROFILES {
         for (name, margins) in [("letterbox", letterbox), ("pillarbox", pillarbox)] {
             let (window, app) =
@@ -594,6 +595,111 @@ fn the_overlays_sit_where_the_core_places_them_for_the_picture() {
             }
         }
     }
+}
+
+/// The margins mpv reports for a picture of `aspect`, its width over its height, centred in the
+/// window of `profile` and as large as the window allows.
+fn picture_margins(profile: &Profile, aspect: f64) -> frame::Margins {
+    let (width, height) = (i64::from(profile.width), i64::from(profile.height));
+    let (picture_width, picture_height) = if aspect >= width as f64 / height as f64 {
+        (width, (width as f64 / aspect).round() as i64)
+    } else {
+        ((height as f64 * aspect).round() as i64, height)
+    };
+    let (left, top) = ((width - picture_width) / 2, (height - picture_height) / 2);
+    frame::Margins {
+        width,
+        height,
+        top,
+        bottom: height - picture_height - top,
+        left,
+        right: width - picture_width - left,
+    }
+}
+
+fn rgb(pixel: Rgba8Pixel) -> (u8, u8, u8) {
+    (pixel.r, pixel.g, pixel.b)
+}
+
+fn colour_rgb(colour: Color) -> (u8, u8, u8) {
+    let colour = colour.to_argb_u8();
+    (colour.red, colour.green, colour.blue)
+}
+
+#[test]
+fn the_stand_in_draws_black_bars_beside_the_picture() {
+    let library = screens::test_library();
+    let deck_lcd = profile("deck-lcd").unwrap();
+    let wide = f64::from(deck_lcd.width) / f64::from(deck_lcd.height);
+    let (width, height) = (deck_lcd.width as usize, deck_lcd.height as usize);
+    for (name, aspect) in [("16:9", 16.0 / 9.0), ("4:3", 4.0 / 3.0)] {
+        let margins = picture_margins(deck_lcd, aspect);
+        let (window, _) = draw_with_picture(OsdState::Info, &library, deck_lcd, Some(margins));
+        let image = harness::snapshot(&window);
+        let theme = window.global::<Theme>();
+        let bars = colour_rgb(theme.get_video_bars());
+        let picture = colour_rgb(theme.get_background());
+        assert_ne!(bars, picture, "the bars and the picture are told apart");
+        let at = format!("the info state with a {name} picture at deck-lcd");
+        let drawn = |column: usize, row: usize| rgb(image.as_slice()[row * width + column]);
+
+        if aspect > wide {
+            let (above, below) = (margins.top as usize, margins.bottom as usize);
+            assert!(above > 0, "{at}: a {name} picture leaves a bar above it");
+            for (row, wanted) in [
+                (0, bars),
+                (above - 1, bars),
+                (above, picture),
+                (height - below - 1, picture),
+                (height - below, bars),
+                (height - 1, bars),
+            ] {
+                assert_eq!(
+                    drawn(width / 2, row),
+                    wanted,
+                    "{at}: row {row} of the middle column"
+                );
+            }
+            assert_eq!(drawn(0, height / 2), picture, "{at}: left edge");
+            assert_eq!(drawn(width - 1, height / 2), picture, "{at}: right edge");
+        } else {
+            let (before, after) = (margins.left as usize, margins.right as usize);
+            assert!(before > 0, "{at}: a {name} picture leaves a bar beside it");
+            for (column, wanted) in [
+                (0, bars),
+                (before - 1, bars),
+                (before, picture),
+                (width - after - 1, picture),
+                (width - after, bars),
+                (width - 1, bars),
+            ] {
+                assert_eq!(
+                    drawn(column, height / 2),
+                    wanted,
+                    "{at}: column {column} of the middle row"
+                );
+            }
+            assert_eq!(drawn(width / 2, 0), picture, "{at}: top edge");
+            assert_eq!(drawn(width / 2, height - 1), picture, "{at}: bottom edge");
+        }
+    }
+}
+
+#[test]
+fn the_stand_in_stays_off_unless_a_test_turns_it_on() {
+    let library = screens::test_library();
+    let deck_lcd = profile("deck-lcd").unwrap();
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let window = screens::browse(&mut app, deck_lcd, |app| {
+        OsdState::Info.drive(app, &library);
+        app.set_picture(Some(picture_margins(deck_lcd, 16.0 / 9.0)));
+    });
+    let image = harness::snapshot(&window);
+    let background = colour_rgb(window.global::<Theme>().get_background());
+    assert!(
+        !window.get_video_stand_in() && rgb(image.as_slice()[0]) == background,
+        "AppWindow draws the bars beside the picture without being asked to"
+    );
 }
 
 #[test]
