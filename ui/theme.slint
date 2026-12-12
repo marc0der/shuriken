@@ -59,7 +59,7 @@ export global Theme {
     // Spacing.
     out property <length> page-x: 64px * root.scale;
     out property <length> page-y: 32px * root.scale;
-    out property <length> overlay-inset: 40px * root.scale; // overlays sit this far from the edges
+    out property <length> overlay-inset: 40px * root.scale; // overlays sit at least this far inside the window's edges (specs/006-playback-overlays.md, FR-18)
     out property <length> picture-inset: 20px * root.scale; // overlays sit this far inside the picture's edge (specs/006-playback-overlays.md, FR-18)
     out property <length> section-gap: 32px * root.scale;
     out property <length> tile-gap: 24px * root.scale; // series tiles and episode cards
