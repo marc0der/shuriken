@@ -46,9 +46,9 @@ images, and the `xtask` commands `cargo xtask ui-check` and `cargo xtask ui-evid
   line for each `tracks` line, and when a `first_frame` line came since its keys, waits
   `BUFFER_EXPIRY_TIME` again. Then it asks Shuriken to redraw through `SHURIKEN_TEST_REDRAW`
   twice, waiting for each redraw's `redraw` report line, then waits `DISPLAY_TIME` (1 s) and
-  takes its screenshot. While the screenshot has the pixels of an earlier step's, the step takes
-  it again, waits and redraws included, at most `STALE_RETAKES` (2) times, then fails. Never
-  shorten a wait or skip a redraw. While `SHURIKEN_TEST_REDRAW` is set, Shuriken writes the info
+  takes its screenshot. While the screenshot is all black or has the pixels of an earlier step's,
+  the step takes it again, waits and redraws included, at most `STALE_RETAKES` (2) times, then
+  fails. Never shorten a wait or skip a redraw. While `SHURIKEN_TEST_REDRAW` is set, Shuriken writes the info
   panel's rows when the panel appears and on each redraw request, not every second, so the
   panel's refresh does not keep Xwayland from freeing its buffers. *Why:* without a GPU,
   Xwayland draws into shared-memory buffers, reuses them and frees one only after 1 s idle,
@@ -60,8 +60,8 @@ images, and the `xtask` commands `cargo xtask ui-check` and `cargo xtask ui-evid
   can come after the first wait, so the step waits for that frame and then for Xwayland again.
   Gamescope shows an Xwayland frame only once the next frame arrives, so the second redraw brings
   the first one on screen. At 4K it gets there some time after the `redraw` line, which
-  `DISPLAY_TIME` waits out. Even so, Gamescope at times still shows an earlier step's frame,
-  which a retake replaces.
+  `DISPLAY_TIME` waits out. Even so, Gamescope at times still shows an earlier step's frame, or
+  none at all, which a retake replaces.
 
 ### Should Have (Important)
 
