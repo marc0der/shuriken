@@ -75,6 +75,13 @@ export component AppWindow inherits Window {
     in property <length> panel-left;
     in property <length> panel-right;
     in property <length> panel-bottom;
+    // Layer A's stand-in for the video, which mpv draws in the app: black bars with the picture
+    // on them, at the place the core gives the picture (specs/006-playback-overlays.md, FR-17).
+    in property <bool> video-stand-in;
+    in property <length> picture-x;
+    in property <length> picture-y;
+    in property <length> picture-width;
+    in property <length> picture-height;
     // The `sub-pos` that draws subtitles above the bottom panel: its top edge, in percent of the
     // window's height (specs/006-playback-overlays.md, FR-14).
     out property <int> subtitle-position: floor(100 * bottom-panel.y / root.height);
@@ -177,6 +184,21 @@ export component AppWindow inherits Window {
         grid-focused: root.grid-focused;
         first-tile: root.first-tile;
         first-row: root.first-row;
+    }
+
+    // Under the video's touch area and every overlay, as the video is.
+    if root.playing && root.video-stand-in: stand-in-bars := Rectangle {
+        width: root.width;
+        height: root.height;
+        background: Theme.video-bars;
+
+        stand-in-picture := Rectangle {
+            x: root.picture-x;
+            y: root.picture-y;
+            width: root.picture-width;
+            height: root.picture-height;
+            background: Theme.background;
+        }
     }
 
     if root.playing: TouchArea {
