@@ -441,7 +441,8 @@ impl App {
     }
 
     /// Selects the series with the most recently played episode, as `select_series_for_next_up`
-    /// does, and scrolls the series row to its tile. Keeps the first series without progress.
+    /// does, and scrolls the series row to its tile. Keeps the first series when no series has a
+    /// last-played time.
     pub(super) fn select_most_recently_played_series(&mut self) {
         if let Some(series) = self.most_recently_played_series() {
             self.select_series_for_next_up(series);
@@ -1046,7 +1047,7 @@ mod tests {
     }
 
     #[test]
-    fn finished_scan_keeps_the_first_tile_when_no_series_has_progress_in_the_scan() {
+    fn finished_scan_keeps_the_first_tile_when_no_series_in_the_scan_has_a_last_played_time() {
         let app = scanned_after_progress(
             &["/media/A.mkv", "/media/B.mkv"],
             2,

@@ -16,14 +16,20 @@ pub struct NextUp {
 
 /// The series' next-up episode. `entry_of` gives the store's entry for an episode's `video`.
 /// Only episodes the scan found count, so a last played that is missing gives way to the newest
-/// one that is found.
+/// one that is found, or, when no found episode has a last-played time, to the last one with
+/// progress in series order. Movies has none (FR-14).
 #[must_use]
 pub fn next_up<'a>(
     series: &Series,
     entry_of: impl Fn(usize) -> Option<&'a Entry>,
 ) -> Option<NextUp> {
+    if series.movies {
+        return None;
+    }
     let places = places(series);
-    let (last_played, entry, _) = newest_played(&places, &entry_of)?;
+    let (last_played, entry) = newest_played(&places, &entry_of)
+        .map(|(index, entry, _)| (index, entry))
+        .or_else(|| last_with_progress(&places, &entry_of))?;
     let follows_last_played = entry.watched && entry.position.is_none();
     let next = if follows_last_played {
         (last_played + 1) % places.len()
@@ -215,6 +221,22 @@ fn newest_played<'a>(
         .max_by_key(|&(_, _, stamp)| stamp)
 }
 
+/// The last episode in `places` whose entry has progress: its index in `places` and its entry.
+fn last_with_progress<'a>(
+    places: &[(NextUp, usize)],
+    entry_of: &impl Fn(usize) -> Option<&'a Entry>,
+) -> Option<(usize, &'a Entry)> {
+    places
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(index, &(_, video))| {
+            entry_of(video)
+                .filter(|entry| entry.has_progress())
+                .map(|entry| (index, entry))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -319,21 +341,81 @@ mod tests {
         assert_eq!(next_of(&two_seasons(), &[]), None);
     }
 
-    #[test]
-    fn entries_without_a_stamp_leave_the_series_with_no_next_up() {
-        let entries = [
-            (11, Entry::default()),
-            (12, unfinished(300, Entry::default())),
-            (
-                20,
-                Entry {
-                    watched: true,
-                    ..Entry::default()
-                },
-            ),
-        ];
+    fn marked() -> Entry {
+        Entry {
+            watched: true,
+            ..Entry::default()
+        }
+    }
 
-        assert_eq!(next_of(&two_seasons(), &entries), None);
+    #[test]
+    fn a_movies_series_has_no_next_up() {
+        let movies = Series {
+            movies: true,
+            ..two_seasons()
+        };
+        let entries = [(10, watched(1)), (11, unfinished(300, played(2)))];
+
+        assert_eq!(next_of(&movies, &entries), None);
+    }
+
+    #[test]
+    fn marks_without_a_last_played_time_give_the_episode_after_the_last_mark() {
+        let entries = [(10, marked()), (11, marked()), (12, marked())];
+
+        assert_eq!(next_of(&two_seasons(), &entries), at(1, 0));
+    }
+
+    #[test]
+    fn the_last_mark_in_series_order_leads_whatever_the_order_of_the_entries() {
+        let entries = [(20, marked()), (10, marked())];
+
+        assert_eq!(next_of(&two_seasons(), &entries), at(1, 1));
+    }
+
+    #[test]
+    fn an_unfinished_last_episode_with_progress_and_no_time_is_next_up() {
+        let entries = [(10, marked()), (12, unfinished(300, Entry::default()))];
+
+        assert_eq!(next_of(&two_seasons(), &entries), at(0, 2));
+    }
+
+    #[test]
+    fn a_last_mark_without_a_time_at_the_series_end_wraps_to_the_first_episode() {
+        assert_eq!(next_of(&two_seasons(), &[(21, marked())]), at(0, 0));
+    }
+
+    #[test]
+    fn a_duration_alone_gives_no_next_up() {
+        let duration_only = Entry {
+            duration: Some(1440),
+            ..Entry::default()
+        };
+
+        assert_eq!(next_of(&two_seasons(), &[(11, duration_only)]), None);
+    }
+
+    #[test]
+    fn an_episode_after_the_last_mark_with_a_duration_alone_does_not_lead() {
+        let duration_only = Entry {
+            duration: Some(1440),
+            ..Entry::default()
+        };
+        let entries = [(10, marked()), (20, duration_only)];
+
+        assert_eq!(next_of(&two_seasons(), &entries), at(0, 1));
+    }
+
+    #[test]
+    fn a_last_played_time_leads_over_a_later_mark_without_one() {
+        let entries = [(10, watched(1)), (20, marked())];
+
+        assert_eq!(next_of(&two_seasons(), &entries), at(0, 1));
+    }
+
+    #[test]
+    fn marks_without_a_time_on_missing_episodes_give_the_series_no_next_up() {
+        assert_eq!(next_of(&two_seasons(), &[(99, marked())]), None);
     }
 
     #[test]
