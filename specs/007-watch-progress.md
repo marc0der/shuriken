@@ -225,7 +225,7 @@ Layer B plays the clip in real time, so the position at each step depends only o
 
 ### Fit rules
 
-Added to 005's: **Must fit whole:** the check icon, the tile label (`S12, E1`, `Watched`, `999 min left`), and the progress bar's rail inside the card's shape.
+Added to 005's: **Must fit whole:** the check icon, the tile label (`S12, E1`, `Watched`, `2:59 · 179m left`), and the progress bar's rail inside the card's shape.
 
 ### Tests
 
