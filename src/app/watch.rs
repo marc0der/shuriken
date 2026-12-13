@@ -320,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_frame_stamps_last_played_from_the_wall_clock_and_asks_for_a_save() {
+    fn a_first_frame_without_a_duration_stamps_last_played_from_the_wall_clock_and_asks_to_save() {
         let mut app = show_of(2);
         app.set_wall_clock(1_000_000);
         let _ = app.tick(Duration::from_millis(2_500));
@@ -362,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_frame_stamps_only_the_played_episode() {
+    fn the_first_frame_without_a_duration_stamps_only_the_played_episode() {
         let mut app = playing_first(3);
 
         let _ = app.playback_started();
@@ -409,7 +409,7 @@ mod tests {
     }
 
     #[test]
-    fn each_playback_stamps_on_its_own_first_frame() {
+    fn each_playback_without_a_duration_stamps_on_its_own_first_frame() {
         let mut app = playing_first(2);
         app.set_wall_clock(1_000);
         let _ = app.playback_started();
