@@ -2,8 +2,8 @@
 //! steps left the same screen, Shuriken drew at the profile's size and scale
 //! (`specs/005-browse-screen.md`, UT-5), it played the clip's Japanese audio and English
 //! subtitles (`specs/006-playback-overlays.md`, Acceptance criteria), and it reported the clip's
-//! unfinished stop and both marks and saved the clip's last-played stamp
-//! (`specs/007-watch-progress.md`, UT-14).
+//! stop and both marks and saved the clip's last-played stamp (`specs/007-watch-progress.md`,
+//! UT-14). The run itself fails a profile whose stop is not partway at 10 s (`crate::run`).
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -23,15 +23,12 @@ const CLIP_TRACKS: [&str; 4] = [
     "sub_lang=eng",
     "sub_title=\"Full Subtitles\"",
 ];
-/// The field the stop's `progress:` line must hold: the clip stopped partway (Layer B playback).
-const STOP_UNFINISHED: &str = "unfinished=yes";
 /// The fields of the `progress:` lines of the `mark` and `unmark` steps (FR-21).
 const MARK_WATCHED: &str = "mark=watched";
 const MARK_UNWATCHED: &str = "mark=unwatched";
 /// The `progress.json` key of an entry's last-played stamp, which Shuriken writes as `null`
-/// until the episode first shows a frame, or is marked watched when no episode of its series
-/// the scan found has been played or when it comes at or after the last played in series
-/// order (`src/progress.rs`).
+/// until a playback of the episode counts as played, or until a mark makes it last played
+/// (`specs/007-watch-progress.md`, Played and FR-16).
 const LAST_PLAYED_KEY: &str = "\"last_played\"";
 
 #[derive(Debug, thiserror::Error)]
@@ -64,8 +61,6 @@ pub enum CheckFailure {
     WrongTracks { field: &'static str },
     #[error("the session report has no `progress:` line with `unfinished=`, as a stop writes")]
     NoStopProgressLine,
-    #[error("the session report's stop `progress:` line has no `unfinished=yes`")]
-    StopNotUnfinished,
     #[error("the session report has no `progress:` line with `mark=watched` after the stop's")]
     NoMarkWatchedLine,
     #[error(
@@ -81,7 +76,7 @@ pub enum CheckFailure {
 /// Checks the evidence a run of `steps` left in `evidence` at `profile`, returning every failed
 /// check. Each step shows another screen, so no two of their screenshots may share their pixels.
 /// The session report's first `tracks:` line must be the clip's, and its `progress:` lines must
-/// hold the clip's unfinished stop and then its two marks. The kept `progress.json` must hold a last-played
+/// hold the clip's stop and then its two marks. The kept `progress.json` must hold a last-played
 /// stamp.
 #[must_use]
 pub fn check(profile: &Profile, steps: &[Step], evidence: &Path) -> Vec<CheckFailure> {
@@ -233,8 +228,7 @@ fn tracks_failures(report: &str) -> Vec<CheckFailure> {
 
 /// A failure for each `progress:` line of the `stop`, `mark` and `unmark` steps that `report`
 /// lacks: a stop's, then [`MARK_WATCHED`], then [`MARK_UNWATCHED`]. Each line counts only after
-/// the last of the ones before it that the report holds. A stop line without
-/// [`STOP_UNFINISHED`] fails too.
+/// the last of the ones before it that the report holds.
 fn progress_line_failures(report: &str) -> Vec<CheckFailure> {
     let lines: Vec<Vec<&str>> = run::report_entries(report, PROGRESS_LABEL)
         .map(|entry| run::entry_fields(entry).collect())
@@ -242,12 +236,7 @@ fn progress_line_failures(report: &str) -> Vec<CheckFailure> {
     let mut failures = Vec::new();
     let mut next_line = 0;
     match lines.iter().position(|fields| run::is_stop(fields)) {
-        Some(stop_line) => {
-            next_line = stop_line + 1;
-            if !lines[stop_line].contains(&STOP_UNFINISHED) {
-                failures.push(CheckFailure::StopNotUnfinished);
-            }
-        }
+        Some(stop_line) => next_line = stop_line + 1,
         None => failures.push(CheckFailure::NoStopProgressLine),
     }
     for (mark, failure) in [
@@ -266,7 +255,7 @@ fn progress_line_failures(report: &str) -> Vec<CheckFailure> {
 }
 
 /// The failure of the `progress.json` at `file`, if it cannot be read or holds no last-played
-/// stamp, which the clip's first frame and its `mark` step each save.
+/// stamp, which a playback of the clip that counts as played and its `mark` step each save.
 fn progress_file_failure(file: &Path) -> Option<CheckFailure> {
     match fs::read_to_string(file) {
         Ok(json) if has_last_played_stamp(&json) => None,
@@ -539,8 +528,6 @@ pub(crate) mod tests {
     const PROGRESS_LOAD_LINE: &str = "22:32:09 UTC  progress: entries=0 load_ms=0 status=missing\n";
     const PROGRESS_STOP_LINE: &str =
         "22:32:40 UTC  progress: watched=no unfinished=yes position=10 duration=90\n";
-    const FINISHED_STOP_LINE: &str =
-        "22:32:40 UTC  progress: watched=yes unfinished=no position=90 duration=90\n";
     const MARK_WATCHED_LINE: &str = "22:32:43 UTC  progress: mark=watched\n";
     const MARK_UNWATCHED_LINE: &str = "22:32:46 UTC  progress: mark=unwatched\n";
 
@@ -583,28 +570,6 @@ pub(crate) mod tests {
         assert_eq!(
             failures[0].to_string(),
             "the session report has no `progress:` line with `unfinished=`, as a stop writes"
-        );
-    }
-
-    #[test]
-    fn a_stop_line_that_is_not_unfinished_fails_naming_it() {
-        let report = progress_lines().replace(PROGRESS_STOP_LINE, FINISHED_STOP_LINE);
-
-        assert_eq!(
-            progress_failure_texts(&report),
-            ["the session report's stop `progress:` line has no `unfinished=yes`"]
-        );
-    }
-
-    #[test]
-    fn only_a_whole_unfinished_yes_field_makes_the_stop_unfinished() {
-        let report = progress_lines().replace("unfinished=yes", "unfinished=yesterday");
-
-        let failures = progress_line_failures(&report);
-
-        assert!(
-            matches!(failures.as_slice(), [CheckFailure::StopNotUnfinished]),
-            "{failures:?}"
         );
     }
 
@@ -1094,21 +1059,6 @@ pub(crate) mod tests {
                 "the session report has no `progress:` line with `mark=unwatched` after \
                  `mark=watched`"
             ]
-        );
-    }
-
-    #[test]
-    fn a_report_whose_stop_is_not_unfinished_fails_the_check() {
-        let folder = evidence(&four_steps(), &[1, 2, 3, 4]);
-        let report = folder.path().join(SESSION_REPORT);
-        let finished = fs::read_to_string(&report)
-            .unwrap()
-            .replace(PROGRESS_STOP_LINE, FINISHED_STOP_LINE);
-        fs::write(&report, finished).unwrap();
-
-        assert_eq!(
-            failure_texts(folder.path()),
-            ["the session report's stop `progress:` line has no `unfinished=yes`"]
         );
     }
 

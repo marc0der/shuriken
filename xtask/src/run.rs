@@ -5,8 +5,9 @@
 //! (`specs/003-ui-test-harness.md`, FR-10, FR-12, FR-13, FR-16 and FR-17, and FR-15 as
 //! `specs/005-browse-screen.md` overrides it). Each run's test library holds the playable clip,
 //! encoded once per command (`specs/006-playback-overlays.md`, its override of 003 FR-3, with its
-//! NFR-3), and a profile whose first video frame is black (its UT-9), or whose stop is not at the
-//! clip's 10 s frame (`specs/007-watch-progress.md`, UT-14), runs again, at most twice.
+//! NFR-3). A profile whose first video frame is black (its UT-9) runs again, at most twice; one
+//! whose stop is not partway at the clip's 10 s frame fails at once (`specs/007-watch-progress.md`,
+//! Layer B playback).
 
 use std::any::Any;
 use std::env;
@@ -66,11 +67,14 @@ const BLACK_FIRST_FRAME: &str = "black=yes";
 pub const PROGRESS_LABEL: &str = "progress";
 /// The key only the `progress:` line of a stop holds (`specs/007-watch-progress.md`, FR-20).
 const STOP_KEY: &str = "unfinished=";
+/// The field of the stop's `progress:` line when the clip stopped partway
+/// (`specs/007-watch-progress.md`, Layer B playback).
+const STOP_PARTWAY: &str = "unfinished=yes";
 /// The field of the stop's `progress:` line when the clip stopped on its 10 s frame
 /// (`specs/007-watch-progress.md`, UT-14).
 const STOP_AT_TEN_SECONDS: &str = "position=10";
 /// How many times a profile runs again after a run whose first frame is black
-/// (`specs/006-playback-overlays.md`, UT-9) or whose stop is not at [`STOP_AT_TEN_SECONDS`].
+/// (`specs/006-playback-overlays.md`, UT-9).
 const PROFILE_RERUNS: usize = 2;
 const REPORT_LINE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a step waits after its keys, and again after the first video frame of a playback they
@@ -200,11 +204,12 @@ pub enum RunError {
     )]
     BlackFirstFrame { runs: usize },
     #[error(
-        "the session report's stop `{}:` line lacked `{}` in the last of {runs} runs",
+        "the session report's stop `{}:` line did not hold both `{}` and `{}`",
         PROGRESS_LABEL,
+        STOP_PARTWAY,
         STOP_AT_TEN_SECONDS
     )]
-    StopNotAtTenSeconds { runs: usize },
+    StopNotAtTenSeconds,
     #[error("gamescope exited ({0})")]
     GamescopeStopped(ExitStatus),
     #[error("gamescope still runs {} s after Shuriken was asked to quit", timeout.as_secs())]
@@ -880,10 +885,9 @@ fn require_screen_size(screenshot: &Path, profile: &'static Profile) -> Result<(
 /// `names` is empty: checks the tools, encodes the playable clip, builds Shuriken and empties each
 /// profile's evidence folder. Then starts Shuriken in headless Gamescope at [`PROFILES_AT_ONCE`]
 /// profiles at a time, on a test library holding the clip, takes the repository steps and quits
-/// it, printing each profile's result. A profile whose first frame was black, or whose stop was
-/// not at [`STOP_AT_TEN_SECONDS`], runs again in an emptied evidence folder, at most
-/// [`PROFILE_RERUNS`] times. Once `interrupted` is set, the run stops Gamescope and ends. Returns
-/// each profile with its evidence folder, in the run's order.
+/// it, printing each profile's result. A profile whose first frame was black runs again in an
+/// emptied evidence folder, at most [`PROFILE_RERUNS`] times. Once `interrupted` is set, the run
+/// stops Gamescope and ends. Returns each profile with its evidence folder, in the run's order.
 ///
 /// # Errors
 ///
@@ -891,10 +895,11 @@ fn require_screen_size(screenshot: &Path, profile: &'static Profile) -> Result<(
 /// then for a missing tool, a clip it cannot encode or an `xtask` outside a build folder before
 /// the build, then for a failed build, a build without Shuriken or an evidence folder it cannot
 /// recreate. After the last profile, returns [`RunError::ProfilesFailed`] when the run failed at
-/// any profile, also at its clip's install or check, or at a black first frame or a stop not at
-/// [`STOP_AT_TEN_SECONDS`] in the last of its runs. When `interrupted` is set during a wait,
-/// returns at once an error whose [`RunError::is_interrupted`] holds: [`RunError::Interrupted`],
-/// which comes wrapped in [`RunError::Step`] when the interruption falls during a step.
+/// any profile, also at its clip's install or check, at a black first frame in the last of its
+/// runs, or at a stop that lacks [`STOP_PARTWAY`] or [`STOP_AT_TEN_SECONDS`]. When `interrupted`
+/// is set during a wait, returns at once an error whose [`RunError::is_interrupted`] holds:
+/// [`RunError::Interrupted`], which comes wrapped in [`RunError::Step`] when the interruption
+/// falls during a step.
 pub fn evidence(
     names: &[String],
     interrupted: &Arc<AtomicBool>,
@@ -1020,16 +1025,17 @@ fn profile_line(profile: &Profile, evidence: &Path, outcome: &Result<(), RunErro
 }
 
 /// Runs `run`, which keeps its session report in `evidence`, again while that report's first
-/// frame is black or its stop is not at [`STOP_AT_TEN_SECONDS`], at most [`PROFILE_RERUNS`]
-/// times. Empties `evidence` before each run again, so it holds the last run's evidence alone. A
-/// run that fails, also when interrupted, ends it with its own error.
+/// frame is black, at most [`PROFILE_RERUNS`] times. Empties `evidence` before each run again, so
+/// it holds the last run's evidence alone. A run that fails, also when interrupted, ends it with
+/// its own error, and a run whose first frame shows ends it with the check of its stop.
 ///
 /// # Errors
 ///
 /// Returns the error of a failed run, [`RunError::Report`] for a kept report it cannot read and
 /// [`RunError::EvidenceFolder`] for an evidence folder it cannot empty. When the last run's
-/// first frame was black, returns [`RunError::BlackFirstFrame`], and else, when its stop was not
-/// at [`STOP_AT_TEN_SECONDS`], [`RunError::StopNotAtTenSeconds`].
+/// first frame was black, returns [`RunError::BlackFirstFrame`]. When a run's first frame showed
+/// but its stop lacked [`STOP_PARTWAY`] or [`STOP_AT_TEN_SECONDS`], returns
+/// [`RunError::StopNotAtTenSeconds`] at once.
 fn run_until_playback_passes(
     evidence: &Path,
     mut run: impl FnMut() -> Result<(), RunError>,
@@ -1039,15 +1045,15 @@ fn run_until_playback_passes(
     loop {
         run()?;
         let report = read_report(&evidence.join(SESSION_REPORT))?;
-        let failure = if first_frame_black(&report) {
-            RunError::BlackFirstFrame { runs }
-        } else if stop_not_at_ten_seconds(&report) {
-            RunError::StopNotAtTenSeconds { runs }
-        } else {
-            return Ok(());
-        };
+        if !first_frame_black(&report) {
+            return if stop_not_partway_at_ten_seconds(&report) {
+                Err(RunError::StopNotAtTenSeconds)
+            } else {
+                Ok(())
+            };
+        }
         if run_number == runs {
-            return Err(failure);
+            return Err(RunError::BlackFirstFrame { runs });
         }
         recreate_folder(evidence)?;
         run_number += 1;
@@ -1181,13 +1187,15 @@ pub fn is_stop(fields: &[&str]) -> bool {
     fields.iter().any(|field| field.starts_with(STOP_KEY))
 }
 
-/// Whether the first stop `progress:` line of `report` lacks the whole field
+/// Whether the first stop `progress:` line of `report` lacks the whole field [`STOP_PARTWAY`] or
 /// [`STOP_AT_TEN_SECONDS`]: false for a report without one, as a run that plays nothing keeps.
-fn stop_not_at_ten_seconds(report: &str) -> bool {
+fn stop_not_partway_at_ten_seconds(report: &str) -> bool {
     report_entries(report, PROGRESS_LABEL)
         .map(|entry| entry_fields(entry).collect::<Vec<_>>())
         .find(|fields| is_stop(fields))
-        .is_some_and(|fields| !fields.contains(&STOP_AT_TEN_SECONDS))
+        .is_some_and(|fields| {
+            !fields.contains(&STOP_PARTWAY) || !fields.contains(&STOP_AT_TEN_SECONDS)
+        })
 }
 
 /// What follows `label:` on each line of `report` that starts with it after its
@@ -2142,15 +2150,29 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_line_at_position_10_is_a_stop_at_ten_seconds() {
-        assert!(!stop_not_at_ten_seconds(&stop_report("10")));
+    fn an_unfinished_stop_line_at_position_10_is_a_stop_partway_at_ten_seconds() {
+        assert!(!stop_not_partway_at_ten_seconds(&stop_report("10")));
+    }
+
+    #[test]
+    fn a_finished_stop_line_at_position_10_is_not_a_stop_partway() {
+        let finished = stop_report("10").replace("unfinished=yes", "unfinished=no");
+
+        assert!(stop_not_partway_at_ten_seconds(&finished));
+    }
+
+    #[test]
+    fn only_a_whole_unfinished_yes_field_makes_the_stop_partway() {
+        let yesterday = stop_report("10").replace("unfinished=yes", "unfinished=yesterday");
+
+        assert!(stop_not_partway_at_ten_seconds(&yesterday));
     }
 
     #[test]
     fn a_stop_line_at_another_position_is_not_a_stop_at_ten_seconds() {
         for position in ["20", "0", "9", "unknown"] {
             assert!(
-                stop_not_at_ten_seconds(&stop_report(position)),
+                stop_not_partway_at_ten_seconds(&stop_report(position)),
                 "{position}"
             );
         }
@@ -2158,21 +2180,21 @@ mod tests {
 
     #[test]
     fn only_a_whole_position_10_field_puts_the_stop_at_ten_seconds() {
-        assert!(stop_not_at_ten_seconds(&stop_report("100")));
-        assert!(stop_not_at_ten_seconds(
+        assert!(stop_not_partway_at_ten_seconds(&stop_report("100")));
+        assert!(stop_not_partway_at_ten_seconds(
             "22:32:40 UTC  progress: unfinished=yes last_position=10\n"
         ));
     }
 
     #[test]
-    fn a_report_without_a_stop_line_has_no_stop_to_run_again() {
+    fn a_report_without_a_stop_line_has_no_stop_to_fail() {
         let without_stop = "22:32:09 UTC  progress: entries=0 load_ms=0 status=missing\n\
                             22:32:41 UTC  error: message=\"progress: unfinished=yes position=20\"\n\
                             22:32:43 UTC  progress: mark=watched position=20\n";
 
-        assert!(!stop_not_at_ten_seconds(without_stop));
-        assert!(!stop_not_at_ten_seconds(&first_frame_report("no")));
-        assert!(!stop_not_at_ten_seconds(""));
+        assert!(!stop_not_partway_at_ten_seconds(without_stop));
+        assert!(!stop_not_partway_at_ten_seconds(&first_frame_report("no")));
+        assert!(!stop_not_partway_at_ten_seconds(""));
     }
 
     #[test]
@@ -2184,8 +2206,8 @@ mod tests {
             stop_report("20")
         );
 
-        assert!(!stop_not_at_ten_seconds(&at_ten_then_later));
-        assert!(stop_not_at_ten_seconds(&later_then_at_ten));
+        assert!(!stop_not_partway_at_ten_seconds(&at_ten_then_later));
+        assert!(stop_not_partway_at_ten_seconds(&later_then_at_ten));
     }
 
     #[test]
@@ -3758,27 +3780,42 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_past_ten_seconds_runs_the_profile_again() {
+    fn a_stop_past_ten_seconds_fails_the_profile_after_one_run() {
         let (result, runs) = run_with_stops(&["20", "10"]);
 
-        result.unwrap();
-        assert_eq!(runs, 2);
+        let error = result.unwrap_err();
+        assert!(matches!(error, RunError::StopNotAtTenSeconds), "{error:?}");
+        assert_eq!(
+            error.to_string(),
+            "the session report's stop `progress:` line did not hold both `unfinished=yes` and \
+             `position=10`"
+        );
+        assert_eq!(runs, 1);
     }
 
     #[test]
-    fn three_stops_not_at_ten_seconds_fail_the_profile() {
-        let (result, runs) = run_with_stops(&["20", "0", "unknown"]);
+    fn a_finished_stop_at_ten_seconds_fails_the_profile_after_one_run() {
+        let finished = stop_report("10").replace("unfinished=yes", "unfinished=no");
+
+        let (result, runs) = run_with_reports(&[finished, stop_report("10")]);
 
         let error = result.unwrap_err();
-        assert!(
-            matches!(error, RunError::StopNotAtTenSeconds { runs: 3 }),
-            "{error:?}"
-        );
-        assert_eq!(
-            error.to_string(),
-            "the session report's stop `progress:` line lacked `position=10` in the last of 3 runs"
-        );
-        assert_eq!(runs, 3);
+        assert!(matches!(error, RunError::StopNotAtTenSeconds), "{error:?}");
+        assert_eq!(runs, 1);
+    }
+
+    #[test]
+    fn the_evidence_of_a_stop_past_ten_seconds_stays() {
+        let evidence = TempDir::new().unwrap();
+        let report = evidence.path().join(SESSION_REPORT);
+
+        run_until_playback_passes(evidence.path(), || {
+            fs::write(&report, stop_report("20")).unwrap();
+            Ok(())
+        })
+        .unwrap_err();
+
+        assert_eq!(fs::read_to_string(&report).unwrap(), stop_report("20"));
     }
 
     #[test]
@@ -3792,24 +3829,26 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_profile_names_the_fault_of_its_last_run() {
-        let black = first_frame_report("yes");
-        let late_stop = stop_report("20");
+    fn a_stop_past_ten_seconds_after_a_black_first_frame_fails_the_profile_at_once() {
+        let (result, runs) = run_with_reports(&[
+            first_frame_report("yes"),
+            stop_report("20"),
+            stop_report("10"),
+        ]);
 
-        let (ending_late, _) =
-            run_with_reports(&[black.clone(), late_stop.clone(), late_stop.clone()]);
-        let (ending_black, _) = run_with_reports(&[late_stop.clone(), late_stop, black]);
+        let error = result.unwrap_err();
+        assert!(matches!(error, RunError::StopNotAtTenSeconds), "{error:?}");
+        assert_eq!(runs, 2);
+    }
 
-        let ending_late = ending_late.unwrap_err();
-        assert!(
-            matches!(ending_late, RunError::StopNotAtTenSeconds { runs: 3 }),
-            "{ending_late:?}"
-        );
-        let ending_black = ending_black.unwrap_err();
-        assert!(
-            matches!(ending_black, RunError::BlackFirstFrame { runs: 3 }),
-            "{ending_black:?}"
-        );
+    #[test]
+    fn a_black_first_frame_runs_the_profile_again_whatever_its_stop() {
+        let black_with_late_stop = stop_report("20").replace("black=no", "black=yes");
+
+        let (result, runs) = run_with_reports(&[black_with_late_stop, stop_report("10")]);
+
+        result.unwrap();
+        assert_eq!(runs, 2);
     }
 
     #[test]
