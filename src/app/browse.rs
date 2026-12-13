@@ -2145,6 +2145,70 @@ mod tests {
     }
 
     #[test]
+    fn marking_a_card_in_a_season_after_the_last_played_moves_next_up_past_it() {
+        let mut app = a_then_two_seasons(&[("S/Season 1/S - 02.mkv", played_at(5))]);
+        app.set_wall_clock(5_000);
+        handle_all(
+            &mut app,
+            &[Action::Right, Action::Down, Action::Right, Action::Down],
+        );
+        assert_eq!(
+            (app.selected_series(), app.selected_season(), app.card()),
+            (Some(1), Some(1), Some(0))
+        );
+
+        let _ = app.handle(Action::ToggleWatched);
+
+        let snapshot = app.progress_snapshot();
+        let marked = snapshot.get("S/Season 2/S - 01.mkv").unwrap();
+        assert!(marked.watched);
+        assert_eq!(marked.last_played, Some(5_000));
+        assert_eq!(
+            app.series_next_up(1),
+            Some(NextUp {
+                season: 1,
+                episode: 1
+            })
+        );
+    }
+
+    #[test]
+    fn marking_a_card_in_a_season_before_the_last_played_keeps_next_up() {
+        let mut app = a_then_two_seasons(&[(SEASON_2_EPISODE_2, played_at(5))]);
+        app.set_wall_clock(5_000);
+        handle_all(
+            &mut app,
+            &[
+                Action::Right,
+                Action::Down,
+                Action::Left,
+                Action::Down,
+                Action::Down,
+            ],
+        );
+        assert_eq!(
+            (app.selected_series(), app.selected_season(), app.card()),
+            (Some(1), Some(0), Some(2))
+        );
+        let next_up = app.series_next_up(1);
+        assert_eq!(
+            next_up,
+            Some(NextUp {
+                season: 1,
+                episode: 1
+            })
+        );
+
+        let _ = app.handle(Action::ToggleWatched);
+
+        let snapshot = app.progress_snapshot();
+        let marked = snapshot.get("S/Season 1/S - 03.mkv").unwrap();
+        assert!(marked.watched);
+        assert_eq!(marked.last_played, None);
+        assert_eq!(app.series_next_up(1), next_up);
+    }
+
+    #[test]
     fn page_down_in_the_series_row_moves_one_page_of_tiles() {
         let mut app = series_row(10, 3);
 
