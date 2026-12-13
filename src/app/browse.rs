@@ -2119,8 +2119,12 @@ mod tests {
 
     #[test]
     fn toggle_watched_in_the_grid_marks_the_focused_card_of_the_selected_season() {
-        let [_, _, mut grid] = each_zone();
-        assert_eq!((grid.selected_season(), grid.card()), (Some(0), Some(1)));
+        let mut grid = seasons(2, 6);
+        handle_all(
+            &mut grid,
+            &[Action::Down, Action::Right, Action::Down, Action::Right],
+        );
+        assert_eq!((grid.selected_season(), grid.card()), (Some(1), Some(1)));
 
         let commands = grid.handle(Action::ToggleWatched);
 
@@ -2133,7 +2137,7 @@ mod tests {
         );
         let marked = grid.progress_snapshot();
         assert_eq!(marked.len(), 1);
-        assert!(marked.get("S/Season 1/S - 02.mkv").unwrap().watched);
+        assert!(marked.get("S/Season 2/S - 02.mkv").unwrap().watched);
     }
 
     #[test]
