@@ -2,12 +2,12 @@ use std::cell::RefCell;
 use std::env;
 use std::ffi::OsStr;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::{Rc, Weak};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use slint::{ComponentHandle, Timer, TimerMode};
 
@@ -18,6 +18,7 @@ use shuriken::input::{self, DragGesture, Source, TouchStrip};
 use shuriken::library::Scan;
 use shuriken::platform::Fit;
 use shuriken::player::{Player, PlayerEvent};
+use shuriken::progress::{self, LoadStatus, Loaded, Saver, Stopped, Store};
 use shuriken::ui::{self, AppWindow};
 use shuriken::video::{self, VideoState};
 use shuriken::{library, platform};
@@ -80,7 +81,9 @@ struct Shell {
     player: Player,
     window: slint::Weak<AppWindow>,
     browse_models: ui::BrowseModels,
-    scan_result: Receiver<Scan>,
+    scan_result: Receiver<Scanned>,
+    /// Writes the progress store; `None` without a data folder or when its thread did not start.
+    saver: Option<Saver>,
     pads: Pads,
     tile_gesture: DragGesture,
     grid_gesture: DragGesture,
@@ -172,9 +175,13 @@ impl Shell {
         }
     }
 
-    /// Writes the `stop` line for playback the closed window cut short, then flushes the report.
+    /// Writes the `stop` line for playback the closed window cut short, then flushes the progress
+    /// saver and the report.
     fn finish_session(&mut self) {
         self.write_stop_line();
+        if let Some(saver) = &self.saver {
+            saver.flush();
+        }
         self.report.flush();
     }
 
@@ -226,6 +233,8 @@ impl Shell {
                 if self.probe_enabled {
                     self.video.probe_armed.set(true);
                 }
+                let commands = self.app.playback_started();
+                self.apply(&commands);
                 return;
             }
             PlayerEvent::Tracks(playing) => {
@@ -255,7 +264,20 @@ impl Shell {
         self.sync();
     }
 
-    fn finish_scan(&mut self, scan: Scan) {
+    fn finish_scan(&mut self, scanned: Scanned) {
+        let Scanned { progress, scan } = scanned;
+        for error in &progress.errors {
+            self.report.error(&error.to_string());
+        }
+        self.report.line(
+            "progress",
+            &diag::progress_load_fields(
+                progress.store.len(),
+                progress.millis,
+                progress.status.as_str(),
+            ),
+        );
+        self.app.set_progress(progress.store);
         for error in &scan.errors {
             self.report.error(&error.to_string());
         }
@@ -346,6 +368,14 @@ impl Shell {
             }
             match command {
                 Command::Snapshot => self.write_playback_line("snapshot"),
+                Command::SaveProgress => {
+                    if let Some(saver) = &self.saver {
+                        saver.save(self.app.progress_snapshot());
+                    }
+                }
+                Command::ProgressStopped(stopped) => {
+                    self.report.line("progress", &stopped_fields(stopped));
+                }
                 Command::Quit => {
                     self.write_stop_line();
                     if let Err(error) = slint::quit_event_loop() {
@@ -429,15 +459,66 @@ fn startup_fields(list_ready: Duration, files: usize) -> [(&'static str, String)
     ]
 }
 
-fn spawn_scan(media_folder: PathBuf) -> io::Result<Receiver<Scan>> {
+fn stopped_fields(stopped: &Stopped) -> Vec<(&'static str, String)> {
+    diag::progress_stop_fields(
+        stopped.watched,
+        stopped.unfinished,
+        stopped.position,
+        stopped.duration,
+    )
+}
+
+/// The Unix time in milliseconds at which the process started, `since_start` before `now`.
+fn unix_millis_at_start(now: SystemTime, since_start: Duration) -> u64 {
+    let now_millis = now
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since_epoch| since_epoch.as_millis());
+    u64::try_from(now_millis.saturating_sub(since_start.as_millis())).unwrap_or(u64::MAX)
+}
+
+/// What the `scan` thread hands the UI: the progress store it read first, and the scan.
+struct Scanned {
+    progress: Loaded,
+    scan: Scan,
+}
+
+/// Reads the progress store from `data_dir`. Without a data folder, it is empty and `Missing`.
+fn load_progress(data_dir: Option<&Path>) -> Loaded {
+    data_dir.map_or_else(
+        || Loaded {
+            store: Store::default(),
+            status: LoadStatus::Missing,
+            millis: 0,
+            errors: Vec::new(),
+        },
+        progress::load_store,
+    )
+}
+
+fn spawn_scan(media_folder: PathBuf, data_dir: Option<PathBuf>) -> io::Result<Receiver<Scanned>> {
     let (sender, receiver) = mpsc::channel();
     thread::Builder::new()
         .name("scan".to_owned())
         .spawn(move || {
+            let progress = load_progress(data_dir.as_deref());
+            let scan = library::scan(&media_folder);
             // The receiver is gone only when the UI has already exited.
-            let _ = sender.send(library::scan(&media_folder));
+            let _ = sender.send(Scanned { progress, scan });
         })?;
     Ok(receiver)
+}
+
+/// Starts the progress saver for `data_dir`, and reports why it could not start. Without a data
+/// folder there is none, and progress stays in memory.
+fn spawn_saver(data_dir: Option<&Path>, report: &Report) -> Option<Saver> {
+    let folder = data_dir?;
+    match Saver::spawn(folder.to_owned(), report.clone()) {
+        Ok(saver) => Some(saver),
+        Err(error) => {
+            report.error(&format!("progress saver: {error}"));
+            None
+        }
+    }
 }
 
 /// Reports `text` and stops mpv, so that its threads cannot outlive the exit handlers.
@@ -469,7 +550,9 @@ fn main() -> ExitCode {
     if let Err(error) = diag::spawn_cpu_sampler() {
         report.error(&format!("cpu sampler: {error}"));
     }
-    let mpv_log = data_dir.map(|folder| folder.join(diag::MPV_LOG_FILE));
+    let mpv_log = data_dir
+        .as_deref()
+        .map(|folder| folder.join(diag::MPV_LOG_FILE));
     let player = match Player::new(mpv_log.as_deref()) {
         Ok(player) => player,
         Err(error) => {
@@ -509,26 +592,33 @@ fn main() -> ExitCode {
     ) {
         return exit_before_render(&report, player, &format!("video: {error}"));
     }
-    let scan_result = match spawn_scan(media_folder.clone()) {
+    let scan_result = match spawn_scan(media_folder.clone(), data_dir.clone()) {
         Ok(receiver) => receiver,
         Err(error) => {
             return exit_before_render(&report, player, &format!("scan thread: {error}"));
         }
     };
+    let saver = spawn_saver(data_dir.as_deref(), &report);
 
     let pads = Pads::new(report.clone());
     let browse_models = ui::BrowseModels::default();
     browse_models.show_in(&window);
+    let mut app = App::new(
+        &media_folder,
+        env::var_os("HOME").map(PathBuf::from).as_deref(),
+    );
+    app.set_wall_clock(unix_millis_at_start(
+        SystemTime::now(),
+        process_start.elapsed(),
+    ));
     let shell = Rc::new(RefCell::new(Shell {
-        app: App::new(
-            &media_folder,
-            env::var_os("HOME").map(PathBuf::from).as_deref(),
-        ),
+        app,
         report,
         player,
         window: window.as_weak(),
         browse_models,
         scan_result,
+        saver,
         pads,
         tile_gesture: DragGesture::new(TouchStrip::Tiles),
         grid_gesture: DragGesture::new(TouchStrip::Grid),
@@ -680,6 +770,9 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::sync::Arc;
+
     use super::*;
 
     #[test]
@@ -765,6 +858,129 @@ mod tests {
         let written_at = Some(Duration::from_secs(5));
         assert!(!info_rows_due(written_at, Duration::from_secs(6), true));
         assert!(!info_rows_due(written_at, Duration::from_secs(60), true));
+    }
+
+    fn store_of_one_watched_episode() -> Store {
+        let mut store = Store::default();
+        store.entry_mut("Paprika (2006).mkv").watched = true;
+        store
+    }
+
+    #[test]
+    fn without_a_data_folder_the_progress_store_is_empty_and_missing() {
+        let loaded = load_progress(None);
+
+        assert!(loaded.store.is_empty());
+        assert_eq!(loaded.status, LoadStatus::Missing);
+        assert!(loaded.errors.is_empty());
+    }
+
+    #[test]
+    fn the_progress_store_is_read_from_the_data_folder() {
+        let folder = tempfile::tempdir().expect("a temp folder");
+        progress::write_store(folder.path(), &store_of_one_watched_episode())
+            .expect("the store writes");
+
+        let loaded = load_progress(Some(folder.path()));
+
+        assert_eq!(loaded.store, store_of_one_watched_episode());
+        assert_eq!(loaded.status, LoadStatus::Ok);
+    }
+
+    #[test]
+    fn the_scan_thread_hands_over_the_progress_store_with_the_scan() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        progress::write_store(data.path(), &store_of_one_watched_episode())
+            .expect("the store writes");
+        let media = tempfile::tempdir().expect("a temp folder");
+        fs::write(media.path().join("Paprika (2006).mkv"), b"").expect("a fixture file");
+
+        let receiver = spawn_scan(media.path().to_path_buf(), Some(data.path().to_path_buf()))
+            .expect("the scan thread starts");
+        let scanned = receiver.recv().expect("the scan thread sends its result");
+
+        assert_eq!(scanned.progress.store, store_of_one_watched_episode());
+        assert_eq!(scanned.scan.videos.len(), 1);
+    }
+
+    #[test]
+    fn the_scan_thread_without_a_data_folder_hands_over_an_empty_missing_store() {
+        let media = tempfile::tempdir().expect("a temp folder");
+
+        let receiver =
+            spawn_scan(media.path().to_path_buf(), None).expect("the scan thread starts");
+        let scanned = receiver.recv().expect("the scan thread sends its result");
+
+        assert!(scanned.progress.store.is_empty());
+        assert_eq!(scanned.progress.status, LoadStatus::Missing);
+    }
+
+    #[test]
+    fn without_a_data_folder_there_is_no_saver() {
+        let report_folder = tempfile::tempdir().expect("a temp folder");
+        let report = Report::create(Some(report_folder.path()));
+
+        assert!(spawn_saver(None, &report).is_none());
+    }
+
+    #[test]
+    fn the_saver_writes_snapshots_to_the_data_folder() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let report_folder = tempfile::tempdir().expect("a temp folder");
+        let report = Report::create(Some(report_folder.path()));
+
+        let saver = spawn_saver(Some(data.path()), &report).expect("the saver starts");
+        saver.save(Arc::new(store_of_one_watched_episode()));
+        saver.flush();
+
+        assert_eq!(
+            progress::load_store(data.path()).store,
+            store_of_one_watched_episode()
+        );
+    }
+
+    #[test]
+    fn the_stop_line_fields_follow_the_stop() {
+        let stopped = Stopped {
+            watched: false,
+            unfinished: true,
+            position: Some(754),
+            duration: None,
+        };
+
+        assert_eq!(
+            stopped_fields(&stopped),
+            [
+                ("watched", "no".to_owned()),
+                ("unfinished", "yes".to_owned()),
+                ("position", "754".to_owned()),
+                ("duration", "unknown".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_process_started_its_elapsed_time_before_now() {
+        let now = UNIX_EPOCH + Duration::from_millis(1_765_540_002_500);
+
+        assert_eq!(
+            unix_millis_at_start(now, Duration::from_millis(2_500)),
+            1_765_540_000_000
+        );
+    }
+
+    #[test]
+    fn a_clock_before_the_epoch_starts_the_process_at_zero() {
+        let before_epoch = UNIX_EPOCH - Duration::from_secs(1);
+
+        assert_eq!(unix_millis_at_start(before_epoch, Duration::ZERO), 0);
+    }
+
+    #[test]
+    fn a_process_older_than_the_clock_starts_at_zero() {
+        let now = UNIX_EPOCH + Duration::from_millis(100);
+
+        assert_eq!(unix_millis_at_start(now, Duration::from_secs(5)), 0);
     }
 
     #[test]
