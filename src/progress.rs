@@ -10,7 +10,8 @@ mod file;
 
 pub use file::{LoadStatus, Loaded, ProgressError, Saver, load_store, write_store};
 
-/// A stop under this share of the duration clears the saved position.
+/// A stop under this share of the duration clears the saved position, and a playback counts as
+/// played from it.
 const START_SHARE: f64 = 0.05;
 /// A stop from this share of the duration marks the episode watched, unless `ENDING_SECONDS`
 /// starts later.
@@ -177,6 +178,16 @@ pub fn reaches_watched_point(position: u32, duration: u32) -> bool {
     duration > 0
         && share(position, duration) >= WATCHED_SHARE
         && position.saturating_add(ENDING_SECONDS) >= duration
+}
+
+/// Whether a playback at `position` of `duration` counts as played: from `START_SHARE` of the
+/// duration, or at once when mpv reports no duration above 0.
+#[must_use]
+pub fn counts_as_played(position: Option<u32>, duration: Option<u32>) -> bool {
+    match duration.filter(|&seconds| seconds > 0) {
+        None => true,
+        Some(duration) => position.is_some_and(|position| share(position, duration) >= START_SHARE),
+    }
 }
 
 fn share(position: u32, duration: u32) -> f64 {
@@ -537,6 +548,25 @@ mod tests {
 
         assert_eq!(entry.position, Some(6_600));
         assert!(!entry.watched);
+    }
+
+    #[test]
+    fn a_playback_counts_as_played_from_five_percent_and_not_just_under() {
+        assert!(!counts_as_played(Some(49), Some(1_000)));
+        assert!(counts_as_played(Some(50), Some(1_000)));
+        assert!(counts_as_played(Some(1_000), Some(1_000)));
+    }
+
+    #[test]
+    fn a_playback_with_a_duration_but_no_position_never_counts_as_played() {
+        assert!(!counts_as_played(None, Some(1_000)));
+    }
+
+    #[test]
+    fn a_playback_without_a_duration_above_nothing_counts_as_played_at_once() {
+        assert!(counts_as_played(None, None));
+        assert!(counts_as_played(Some(0), None));
+        assert!(counts_as_played(Some(0), Some(0)));
     }
 
     #[test]

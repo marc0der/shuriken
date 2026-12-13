@@ -53,9 +53,8 @@ impl App {
             .map(|(index, _)| index)
     }
 
-    /// The played file showed its first frame. The first call of a playback makes its episode the
-    /// series' last played and asks for a save; later calls, and calls outside playback, do
-    /// nothing.
+    /// The played file showed its first frame. Asks for a save when the playback counts as
+    /// played at once; later calls, and calls outside playback, do nothing.
     #[must_use]
     pub fn playback_started(&mut self) -> Vec<Command> {
         let Some(playback) = self.playback.as_mut().filter(|playback| !playback.started) else {
@@ -63,12 +62,39 @@ impl App {
         };
         playback.started = true;
         playback.last_saved = self.now;
+        if self.stamp_when_played(false) {
+            vec![Command::SaveProgress]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Makes the played episode played and the series' last played once the started playback
+    /// counts as played (Terms, Played) or, with `ended`, reaches the end of the file. Each
+    /// playback does so once, and one that resumed at or past the end of the file never. Returns
+    /// whether it did now.
+    fn stamp_when_played(&mut self, ended: bool) -> bool {
+        let Some(playback) = self.playback.as_ref().filter(|playback| {
+            playback.started && !playback.counted_as_played && !playback.resumed_past_end()
+        }) else {
+            return false;
+        };
+        let position = playback.position.and_then(whole_seconds);
+        let duration = playback.duration.and_then(whole_seconds);
+        if !ended && !progress::counts_as_played(position, duration) {
+            return false;
+        }
         let Some(key) = self.keys.get(playback.video) else {
-            return Vec::new();
+            return false;
         };
         let stamp = self.next_last_played();
-        Arc::make_mut(&mut self.progress).entry_mut(key).last_played = Some(stamp);
-        vec![Command::SaveProgress]
+        let entry = Arc::make_mut(&mut self.progress).entry_mut(key);
+        entry.played = true;
+        entry.last_played = Some(stamp);
+        if let Some(playback) = &mut self.playback {
+            playback.counted_as_played = true;
+        }
+        true
     }
 
     /// Marks the focused card's episode by hand (FR-16). A watched episode becomes new again,
@@ -150,11 +176,12 @@ impl App {
         Some(Command::SaveProgress)
     }
 
-    /// The save that a tick calls for: one every `SAVE_INTERVAL` while the playback plays, and
-    /// one as soon as the position is at the watched point and no save has seen it there, so that
-    /// reaching it marks the episode watched at once. A playback that has not shown its first
-    /// frame has none.
+    /// The save that a tick calls for: one every `SAVE_INTERVAL` while the playback plays, one as
+    /// soon as the position is at the watched point and no save has seen it there, so that
+    /// reaching it marks the episode watched at once, and one when the playback comes to count as
+    /// played. A playback that has not shown its first frame has none.
     pub(super) fn timed_save(&mut self) -> Option<Command> {
+        let stamped = self.stamp_when_played(false);
         let playback = self.playback.as_ref()?;
         let interval_passed =
             !playback.paused && self.now.saturating_sub(playback.last_saved) >= SAVE_INTERVAL;
@@ -162,7 +189,7 @@ impl App {
         if interval_passed || point_first_reached {
             self.save_position()
         } else {
-            None
+            stamped.then_some(Command::SaveProgress)
         }
     }
 
@@ -183,6 +210,7 @@ impl App {
     }
 
     fn apply_thresholds_at_position(&mut self, ended: bool) -> Option<Stopped> {
+        self.stamp_when_played(ended);
         let playback = self.playback.as_ref().filter(|playback| playback.started)?;
         let key = self.keys.get(playback.video)?;
         let position = playback.position.and_then(whole_seconds);
@@ -460,6 +488,166 @@ mod tests {
 
     fn first_entry(app: &App) -> Entry {
         app.progress_of(0).unwrap().clone()
+    }
+
+    /// `playing_first(2)` with `entry` stored for it, the wall clock at 1 000 000, and the position
+    /// and duration mpv reported before its first frame, which it then shows. Gives what the first
+    /// frame asked for.
+    fn first_frame_at(
+        entry: Entry,
+        position: Option<f64>,
+        duration: Option<f64>,
+    ) -> (App, Vec<Command>) {
+        let mut app = show_of(2);
+        app.set_progress(store_with(FIRST, entry));
+        app.set_wall_clock(1_000_000);
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        app.set_position(position);
+        app.set_duration(duration);
+        let commands = app.playback_started();
+        (app, commands)
+    }
+
+    fn played_and_stamp(app: &App) -> (bool, Option<u64>) {
+        let entry = first_entry(app);
+        (entry.played, entry.last_played)
+    }
+
+    #[test]
+    fn a_playback_counts_as_played_at_five_percent_and_saves_then() {
+        let (mut app, commands) = first_frame_at(Entry::default(), Some(0.0), Some(1_000.0));
+        assert_eq!(commands, Vec::new());
+        app.set_position(Some(49.0));
+        assert_eq!(tick_at(&mut app, 1_000), Vec::new());
+        assert_eq!(played_and_stamp(&app), (false, None));
+
+        app.set_position(Some(50.0));
+        assert_eq!(tick_at(&mut app, 2_000), vec![Command::SaveProgress]);
+
+        assert_eq!(played_and_stamp(&app), (true, Some(1_002_000)));
+    }
+
+    #[test]
+    fn a_playback_counts_as_played_once() {
+        let (mut app, _) = first_frame_at(Entry::default(), Some(0.0), Some(1_000.0));
+        app.set_position(Some(50.0));
+        assert_eq!(tick_at(&mut app, 1_000), vec![Command::SaveProgress]);
+        app.set_position(Some(60.0));
+
+        assert_eq!(tick_at(&mut app, 2_000), Vec::new());
+        let _ = app.handle(Action::Back);
+
+        assert_eq!(played_and_stamp(&app), (true, Some(1_001_000)));
+    }
+
+    #[test]
+    fn a_stop_just_under_five_percent_never_counts_as_played() {
+        let (mut app, _) = first_frame_at(Entry::default(), Some(49.0), Some(1_000.0));
+        let _ = tick_at(&mut app, 30_000);
+
+        let _ = app.handle(Action::Back);
+
+        assert_eq!(played_and_stamp(&app), (false, None));
+    }
+
+    #[test]
+    fn a_stop_at_five_percent_counts_as_played_before_its_tick() {
+        let (mut app, _) = first_frame_at(Entry::default(), Some(0.0), Some(1_000.0));
+        app.set_position(Some(50.0));
+
+        let _ = app.handle(Action::Back);
+
+        assert_eq!(played_and_stamp(&app), (true, Some(1_000_000)));
+    }
+
+    #[test]
+    fn a_playback_resumed_past_five_percent_counts_as_played_at_its_first_frame() {
+        let (app, commands) = first_frame_at(at_position(600), Some(595.0), Some(1_000.0));
+
+        assert_eq!(commands, vec![Command::SaveProgress]);
+        assert_eq!(played_and_stamp(&app), (true, Some(1_000_000)));
+    }
+
+    #[test]
+    fn a_playback_without_a_duration_counts_as_played_at_its_first_frame() {
+        let (app, commands) = first_frame_at(Entry::default(), None, None);
+
+        assert_eq!(commands, vec![Command::SaveProgress]);
+        assert_eq!(played_and_stamp(&app), (true, Some(1_000_000)));
+    }
+
+    #[test]
+    fn the_end_of_the_file_counts_as_played_under_five_percent() {
+        let (mut app, _) = first_frame_at(Entry::default(), Some(10.0), Some(1_000.0));
+
+        let _ = app.playback_ended();
+
+        assert_eq!(played_and_stamp(&app), (true, Some(1_000_000)));
+    }
+
+    #[test]
+    fn a_playback_resumed_past_the_end_never_counts_as_played() {
+        let (mut app, commands) = first_frame_at(at_position(1_000), Some(600.0), Some(600.0));
+        assert_eq!(commands, Vec::new());
+        let _ = tick_at(&mut app, 10_000);
+
+        let _ = app.playback_ended();
+
+        assert_eq!(played_and_stamp(&app), (false, None));
+    }
+
+    #[test]
+    fn a_play_that_never_counts_as_played_keeps_last_played_and_next_up() {
+        let mut app = show_of(3);
+        let _ = app.handle(Action::Down);
+        let second = Entry {
+            last_played: Some(7),
+            ..unfinished_entry()
+        };
+        app.set_progress(store_with(SECOND, second.clone()));
+        let _ = app.handle(Action::Confirm);
+        app.set_position(Some(40.0));
+        app.set_duration(Some(DURATION));
+        let _ = app.playback_started();
+
+        let _ = app.handle(Action::Back);
+
+        assert_eq!(played_and_stamp(&app), (false, None));
+        assert_eq!(entry_of(&app, SECOND), second);
+        assert_eq!(app.series_next_up(0), next_up_at(1));
+    }
+
+    #[test]
+    fn a_play_that_never_counts_as_played_keeps_the_startup_series() {
+        let mut app = scanned(&["Another/Another - 01.mkv", FIRST]);
+        let _ = app.handle(Action::Down);
+        app.set_progress(store_with(
+            FIRST,
+            Entry {
+                last_played: Some(7),
+                ..Entry::default()
+            },
+        ));
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(
+            app.playing().map(|video| video.name.as_str()),
+            Some("Another - 01.mkv")
+        );
+        app.set_position(Some(40.0));
+        app.set_duration(Some(DURATION));
+        let _ = app.playback_started();
+
+        let _ = app.handle(Action::Back);
+
+        assert_eq!(
+            app.progress_snapshot().get("Another/Another - 01.mkv"),
+            Some(&Entry {
+                duration: Some(1_423),
+                ..Entry::default()
+            })
+        );
+        assert_eq!(app.most_recently_played_series(), Some(1));
     }
 
     #[test]

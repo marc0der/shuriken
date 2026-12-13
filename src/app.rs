@@ -176,6 +176,8 @@ struct Playback {
     resumed_from: Option<u32>,
     /// Whether the file's first frame has shown.
     started: bool,
+    /// Whether this playback has made its episode played and the series' last played.
+    counted_as_played: bool,
     /// When the progress was last saved, or the first frame showed.
     last_saved: Duration,
     /// Whether a save has seen the position at or past the watched point.
@@ -563,6 +565,7 @@ impl App {
             tracks: None,
             resumed_from,
             started: false,
+            counted_as_played: false,
             last_saved: self.now,
             watched_point_reached: false,
             stop_recorded: false,
