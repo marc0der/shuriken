@@ -178,8 +178,8 @@ struct Playback {
     started: bool,
     /// When the progress was last saved, or the first frame showed.
     last_saved: Duration,
-    /// Whether a save has seen the position at `progress::WATCHED_SHARE` of the duration.
-    watched_share_reached: bool,
+    /// Whether a save has seen the position at or past the watched point.
+    watched_point_reached: bool,
     /// Whether this playback's stop is recorded. Quit records it and keeps the playback until the
     /// session ends, which must not record it again.
     stop_recorded: bool,
@@ -248,7 +248,7 @@ impl App {
 
     /// Takes the time since the process started and hides the paused OSD once it has shown for
     /// `IDLE_HIDE` without input, returning the subtitles to their usual place. The progress
-    /// saves that `SAVE_INTERVAL` and the watched share call for come before that move.
+    /// saves that `SAVE_INTERVAL` and the watched point call for come before that move.
     #[must_use]
     pub fn tick(&mut self, now: Duration) -> Vec<Command> {
         self.now = now;
@@ -564,7 +564,7 @@ impl App {
             resumed_from,
             started: false,
             last_saved: self.now,
-            watched_share_reached: false,
+            watched_point_reached: false,
             stop_recorded: false,
             last_input: self.now,
             idle_hidden: false,

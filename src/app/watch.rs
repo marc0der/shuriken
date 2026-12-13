@@ -146,20 +146,20 @@ impl App {
         let now = self.now;
         let playback = self.playback.as_mut()?;
         playback.last_saved = now;
-        playback.watched_share_reached |= playback.at_watched_share();
+        playback.watched_point_reached |= playback.at_watched_point();
         Some(Command::SaveProgress)
     }
 
     /// The save that a tick calls for: one every `SAVE_INTERVAL` while the playback plays, and
-    /// one as soon as the position is at the watched share and no save has seen it there, so that
+    /// one as soon as the position is at the watched point and no save has seen it there, so that
     /// reaching it marks the episode watched at once. A playback that has not shown its first
     /// frame has none.
     pub(super) fn timed_save(&mut self) -> Option<Command> {
         let playback = self.playback.as_ref()?;
         let interval_passed =
             !playback.paused && self.now.saturating_sub(playback.last_saved) >= SAVE_INTERVAL;
-        let share_reached = !playback.watched_share_reached && playback.at_watched_share();
-        if interval_passed || share_reached {
+        let point_first_reached = !playback.watched_point_reached && playback.at_watched_point();
+        if interval_passed || point_first_reached {
             self.save_position()
         } else {
             None
@@ -222,13 +222,13 @@ impl Playback {
             .is_some_and(|(resumed_from, duration)| resumed_from >= duration)
     }
 
-    /// Whether the latest position and duration are at the share that marks an episode watched.
-    fn at_watched_share(&self) -> bool {
+    /// Whether the latest position and duration are at or past the watched point.
+    fn at_watched_point(&self) -> bool {
         let position = self.position.and_then(whole_seconds);
         let duration = self.duration.and_then(whole_seconds);
         position
             .zip(duration)
-            .is_some_and(|(position, duration)| progress::reaches_watched_share(position, duration))
+            .is_some_and(|(position, duration)| progress::reaches_watched_point(position, duration))
     }
 }
 
@@ -1069,7 +1069,7 @@ mod tests {
     }
 
     #[test]
-    fn the_watched_share_saves_once_and_then_the_ten_seconds_rule_applies() {
+    fn the_watched_point_saves_once_and_then_the_ten_seconds_rule_applies() {
         let mut app = started_at(1_281.0);
         assert_eq!(tick_at(&mut app, 1_000), vec![Command::SaveProgress]);
 
@@ -1079,14 +1079,26 @@ mod tests {
     }
 
     #[test]
-    fn the_watched_share_needs_a_known_duration() {
+    fn a_tick_marks_two_hours_watched_from_1_55_00_not_1_50_00() {
+        let mut app = started_with(Entry::default(), Some(6_600.0), Some(7_200.0));
+
+        assert_eq!(tick_at(&mut app, 1_000), Vec::new());
+        assert!(!first_entry(&app).watched);
+
+        app.set_position(Some(6_900.0));
+        assert_eq!(tick_at(&mut app, 2_000), vec![Command::SaveProgress]);
+        assert!(first_entry(&app).watched);
+    }
+
+    #[test]
+    fn the_watched_point_needs_a_known_duration() {
         let mut app = started_with(Entry::default(), Some(1_281.0), None);
 
         assert_eq!(tick_at(&mut app, 1_000), Vec::new());
     }
 
     #[test]
-    fn a_pause_at_the_watched_share_leaves_no_second_save_for_it() {
+    fn a_pause_at_the_watched_point_leaves_no_second_save_for_it() {
         let mut app = started_at(1_281.0);
         let _ = app.handle(Action::Confirm);
         assert!(first_entry(&app).watched);
@@ -1096,7 +1108,7 @@ mod tests {
     }
 
     #[test]
-    fn a_seek_to_the_watched_share_while_paused_saves_at_the_next_tick() {
+    fn a_seek_to_the_watched_point_while_paused_saves_at_the_next_tick() {
         let mut app = started_at(600.0);
         let _ = app.handle(Action::Confirm);
         app.set_position(Some(1_281.0));
@@ -1119,7 +1131,7 @@ mod tests {
     }
 
     #[test]
-    fn each_playback_saves_at_its_own_watched_share() {
+    fn each_playback_saves_at_its_own_watched_point() {
         let mut app = started_at(1_281.0);
         assert_eq!(tick_at(&mut app, 1_000), vec![Command::SaveProgress]);
         let _ = app.handle(Action::Back);

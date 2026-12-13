@@ -12,8 +12,11 @@ pub use file::{LoadStatus, Loaded, ProgressError, Saver, load_store, write_store
 
 /// A stop under this share of the duration clears the saved position.
 const START_SHARE: f64 = 0.05;
-/// A stop from this share of the duration marks the episode watched.
+/// A stop from this share of the duration marks the episode watched, unless `ENDING_SECONDS`
+/// starts later.
 const WATCHED_SHARE: f64 = 0.90;
+/// The most a stop before the end can leave and still mark the episode watched.
+const ENDING_SECONDS: u32 = 300;
 /// How far before the saved position a resumed episode starts.
 const RESUME_REWIND_SECONDS: u32 = 5;
 
@@ -123,7 +126,7 @@ pub fn apply_thresholds(
     };
     if share(position, duration) < START_SHARE {
         entry.position = None;
-    } else if reaches_watched_share(position, duration) {
+    } else if reaches_watched_point(position, duration) {
         entry.watched = true;
         entry.position = None;
     } else {
@@ -131,11 +134,14 @@ pub fn apply_thresholds(
     }
 }
 
-/// Whether `position` is from `WATCHED_SHARE` of `duration`, where a stop marks the episode
-/// watched. A duration of 0 has no share.
+/// Whether `position` is at or past the watched point of `duration`, where a stop marks the
+/// episode watched: `WATCHED_SHARE` of it, or `ENDING_SECONDS` before its end when that is later.
+/// A duration of 0 has no watched point.
 #[must_use]
-pub fn reaches_watched_share(position: u32, duration: u32) -> bool {
-    duration > 0 && share(position, duration) >= WATCHED_SHARE
+pub fn reaches_watched_point(position: u32, duration: u32) -> bool {
+    duration > 0
+        && share(position, duration) >= WATCHED_SHARE
+        && position.saturating_add(ENDING_SECONDS) >= duration
 }
 
 fn share(position: u32, duration: u32) -> f64 {
@@ -393,16 +399,36 @@ mod tests {
     }
 
     #[test]
-    fn the_watched_share_is_reached_at_ninety_percent_and_not_just_under() {
-        assert!(!reaches_watched_share(899, 1_000));
-        assert!(reaches_watched_share(900, 1_000));
-        assert!(reaches_watched_share(1_000, 1_000));
+    fn the_watched_point_is_reached_at_ninety_percent_and_not_just_under() {
+        assert!(!reaches_watched_point(899, 1_000));
+        assert!(reaches_watched_point(900, 1_000));
+        assert!(reaches_watched_point(1_000, 1_000));
     }
 
     #[test]
-    fn the_watched_share_is_never_reached_with_a_duration_of_nothing() {
-        assert!(!reaches_watched_share(0, 0));
-        assert!(!reaches_watched_share(10, 0));
+    fn the_watched_point_is_never_reached_with_a_duration_of_nothing() {
+        assert!(!reaches_watched_point(0, 0));
+        assert!(!reaches_watched_point(10, 0));
+    }
+
+    #[test]
+    fn the_watched_point_of_24_minutes_is_at_21_36() {
+        assert!(!reaches_watched_point(21 * 60 + 35, 24 * 60));
+        assert!(reaches_watched_point(21 * 60 + 36, 24 * 60));
+    }
+
+    #[test]
+    fn the_watched_point_of_two_hours_is_at_1_55_00() {
+        assert!(!reaches_watched_point(6_899, 7_200));
+        assert!(reaches_watched_point(6_900, 7_200));
+    }
+
+    #[test]
+    fn a_stop_past_ninety_percent_of_two_hours_saves_the_position() {
+        let entry = stopped(Some(6_600), Some(7_200));
+
+        assert_eq!(entry.position, Some(6_600));
+        assert!(!entry.watched);
     }
 
     #[test]
