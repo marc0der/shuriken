@@ -7,6 +7,8 @@ export struct TileData {
     meta: string,
     // An index into Theme.series-tints.
     tint: int,
+    // The label reads `Watched`, and a check goes before it.
+    watched: bool,
     focused: bool,
 }
 
@@ -21,6 +23,10 @@ export struct CardData {
     overline: string,
     title: string,
     meta: string,
+    watched: bool,
+    // A saved position: `progress` is the share of the episode watched.
+    unfinished: bool,
+    progress: float,
     focused: bool,
 }
 

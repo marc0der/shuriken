@@ -51,6 +51,7 @@ impl From<TileView> for TileData {
             name: SharedString::from(tile.name),
             meta: SharedString::from(tile.meta),
             tint: i32::try_from(tile.tint).unwrap_or_default(),
+            watched: tile.watched,
             focused: tile.focused,
         }
     }
@@ -72,6 +73,9 @@ impl From<CardView> for CardData {
             overline: SharedString::from(card.overline),
             title: SharedString::from(card.title),
             meta: SharedString::from(card.meta),
+            watched: card.watched,
+            unfinished: card.progress.is_some(),
+            progress: card.progress.unwrap_or_default(),
             focused: card.focused,
         }
     }
@@ -371,16 +375,30 @@ mod tests {
     fn tile_data_keeps_every_tile_field() {
         let tile = TileData::from(TileView {
             name: "Frieren".to_owned(),
-            meta: "2 seasons".to_owned(),
-            watched: false,
+            meta: "Watched".to_owned(),
+            watched: true,
             tint: 5,
             focused: true,
         });
 
         assert_eq!(tile.name, "Frieren");
-        assert_eq!(tile.meta, "2 seasons");
+        assert_eq!(tile.meta, "Watched");
         assert_eq!(tile.tint, 5);
+        assert!(tile.watched);
         assert!(tile.focused);
+    }
+
+    #[test]
+    fn tile_data_is_not_watched_when_the_tile_is_not() {
+        let tile = TileData::from(TileView {
+            name: "Frieren".to_owned(),
+            meta: "2 seasons".to_owned(),
+            watched: false,
+            tint: 5,
+            focused: false,
+        });
+
+        assert!(!tile.watched);
     }
 
     #[test]
@@ -402,15 +420,54 @@ mod tests {
             overline: "EP 05".to_owned(),
             title: "Episode 5".to_owned(),
             meta: "1.5 GB".to_owned(),
-            watched: false,
-            progress: None,
+            watched: true,
+            progress: Some(0.4),
             focused: true,
         });
 
         assert_eq!(card.overline, "EP 05");
         assert_eq!(card.title, "Episode 5");
         assert_eq!(card.meta, "1.5 GB");
+        assert!(card.watched);
+        assert!(card.unfinished);
+        assert!((card.progress - 0.4).abs() < f32::EPSILON);
         assert!(card.focused);
+    }
+
+    fn card_with(watched: bool, progress: Option<f32>) -> CardData {
+        CardData::from(CardView {
+            overline: String::new(),
+            title: "Episode 5".to_owned(),
+            meta: "1.5 GB".to_owned(),
+            watched,
+            progress,
+            focused: false,
+        })
+    }
+
+    #[test]
+    fn a_card_with_no_progress_is_not_unfinished() {
+        let card = card_with(false, None);
+
+        assert!(!card.watched);
+        assert!(!card.unfinished);
+        assert!(card.progress.abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_card_with_progress_of_zero_is_unfinished() {
+        let card = card_with(false, Some(0.0));
+
+        assert!(card.unfinished);
+        assert!(card.progress.abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_watched_card_with_no_progress_is_watched_and_not_unfinished() {
+        let card = card_with(true, None);
+
+        assert!(card.watched);
+        assert!(!card.unfinished);
     }
 
     fn pill(name: &str, selected: bool) -> PillData {
