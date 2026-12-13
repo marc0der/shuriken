@@ -11,11 +11,16 @@ use libmpv2::{Format, Mpv};
 use crate::app::frame::Margins;
 use crate::app::{Command, USUAL_SUBTITLE_POSITION};
 use crate::diag::PlaybackStats;
+use crate::platform;
 use crate::tracks::{self, Rule, TrackProps, TracksPlaying};
 
 const DEFAULT_HWDEC: &str = "auto-safe";
 const VIDEO_OUTPUT: &str = "libmpv";
 const KEEP_OPEN: &str = "yes";
+/// The variable with which only the Layer B harness asks for mpv's null audio output, which
+/// takes the audio at the speed it plays (`specs/007-watch-progress.md`, Layer B playback).
+const TEST_NULL_AUDIO_VARIABLE: &str = "SHURIKEN_TEST_NULL_AUDIO";
+const NULL_AUDIO_OUTPUT: &str = "null";
 
 /// The `reply_userdata` of the `on_preloaded` hook's events.
 const PRELOADED_HOOK: u64 = 1;
@@ -217,8 +222,9 @@ impl PictureValues {
 }
 
 impl Player {
-    /// Creates mpv with `vo=libmpv`, `keep-open=yes` and the `hwdec` from `SHURIKEN_HWDEC`,
-    /// observing the playback properties and choosing each file's tracks at `on_preloaded`.
+    /// Creates mpv with `vo=libmpv`, `keep-open=yes`, the `hwdec` from `SHURIKEN_HWDEC` and
+    /// `ao=null` when `SHURIKEN_TEST_NULL_AUDIO` is set, observing the playback properties and
+    /// choosing each file's tracks at `on_preloaded`.
     ///
     /// # Errors
     ///
@@ -227,10 +233,15 @@ impl Player {
     /// observe a property or add the hook, or the `tracks` thread cannot start.
     pub fn new(log_file: Option<&Path>) -> Result<Self, PlayerError> {
         let hwdec = hwdec_option(std::env::var("SHURIKEN_HWDEC").ok().as_deref());
-        Self::create(log_file, hwdec)
+        let null_audio = platform::is_set(std::env::var_os(TEST_NULL_AUDIO_VARIABLE).as_deref());
+        Self::create(log_file, hwdec, null_audio)
     }
 
-    fn create(log_file: Option<&Path>, hwdec: String) -> Result<Self, PlayerError> {
+    fn create(
+        log_file: Option<&Path>,
+        hwdec: String,
+        null_audio: bool,
+    ) -> Result<Self, PlayerError> {
         let log_file = log_file
             .map(|path| {
                 path.to_str()
@@ -241,6 +252,9 @@ impl Player {
             init.set_option("vo", VIDEO_OUTPUT)?;
             init.set_option("keep-open", KEEP_OPEN)?;
             init.set_option("hwdec", hwdec.as_str())?;
+            if null_audio {
+                init.set_option("ao", NULL_AUDIO_OUTPUT)?;
+            }
             if let Some(log_file) = log_file {
                 init.set_option("log-file", log_file)?;
             }
@@ -815,7 +829,7 @@ mod tests {
     }
 
     fn test_player() -> Player {
-        Player::create(None, "no".to_owned()).unwrap()
+        Player::create(None, "no".to_owned(), false).unwrap()
     }
 
     fn next_raw_event(player: &Player) -> libmpv2_sys::mpv_event {
@@ -1117,6 +1131,20 @@ mod tests {
     }
 
     #[test]
+    fn null_audio_sets_mpvs_null_audio_output() {
+        let player = Player::create(None, "no".to_owned(), true).unwrap();
+        let ao: String = player.mpv.get_property("ao").unwrap();
+        assert_eq!(ao, "null");
+    }
+
+    #[test]
+    fn without_null_audio_mpv_picks_its_audio_output() {
+        let player = test_player();
+        let ao: String = player.mpv.get_property("ao").unwrap();
+        assert_eq!(ao, "");
+    }
+
+    #[test]
     fn report_fields_give_vo_hwdec_and_keep_open() {
         let player = test_player();
         assert_eq!(
@@ -1127,7 +1155,7 @@ mod tests {
 
     #[test]
     fn player_reports_the_hwdec_it_was_created_with() {
-        let player = Player::create(None, "vaapi-copy".to_owned()).unwrap();
+        let player = Player::create(None, "vaapi-copy".to_owned(), false).unwrap();
         assert_eq!(player.hwdec(), "vaapi-copy");
     }
 
