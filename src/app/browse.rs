@@ -72,7 +72,8 @@ const QUIT: Hint = Hint {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TileView {
     pub name: String,
-    /// The tile's label: its short meta, or where its progress stands.
+    /// The tile's label: its short meta, where its progress stands, or nothing for a film never
+    /// played.
     pub meta: String,
     /// Whether a check icon goes before `meta`.
     pub watched: bool,
@@ -3326,7 +3327,7 @@ mod tests {
     }
 
     #[test]
-    fn tiles_show_each_series_short_meta_and_tint() {
+    fn tiles_show_each_short_meta_a_new_film_nothing_and_each_tint() {
         let mut app = library();
         app.set_layout(Layout {
             tiles: 3,
@@ -3347,7 +3348,7 @@ mod tests {
                 .iter()
                 .map(|tile| tile.meta.as_str())
                 .collect::<Vec<_>>(),
-            ["2 episodes", "2 seasons", "1 episode"]
+            ["2 episodes", "2 seasons", ""]
         );
         assert_eq!(
             tiles.iter().map(|tile| tile.tint).collect::<Vec<_>>(),
@@ -3411,7 +3412,7 @@ mod tests {
             (tile.meta, tile.watched)
         };
 
-        assert_eq!(tile(&app), ("1 episode".to_owned(), false));
+        assert_eq!(tile(&app), (String::new(), false));
 
         handle_all(&mut app, &[Action::Down]);
         assert_eq!(
@@ -3430,7 +3431,7 @@ mod tests {
                 Command::ProgressMarked(Mark::Unwatched)
             ]
         );
-        assert_eq!(tile(&app), ("1 episode".to_owned(), false));
+        assert_eq!(tile(&app), (String::new(), false));
     }
 
     #[test]
