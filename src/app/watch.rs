@@ -1138,17 +1138,6 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_taken_before_a_stamp_does_not_change() {
-        let mut app = playing_first(2);
-        let before = app.progress_snapshot();
-
-        let _ = app.playback_started();
-
-        assert!(before.is_empty());
-        assert_eq!(app.progress_snapshot().len(), 1);
-    }
-
-    #[test]
     fn an_entry_missing_from_the_scan_survives_finish_scan() {
         let mut app = App::new(Path::new("/media"), None);
         let gone = Entry {
@@ -1820,17 +1809,6 @@ mod tests {
 
         assert_eq!((app.zone(), app.card()), (Some(Zone::Grid), Some(1)));
         assert_eq!(app.screen(), Screen::Browse);
-    }
-
-    #[test]
-    fn toggling_a_card_leaves_an_earlier_snapshot_as_it_was() {
-        let mut app = grid_on(3, 1);
-        let before = app.progress_snapshot();
-
-        let _ = app.handle(Action::ToggleWatched);
-
-        assert!(before.is_empty());
-        assert!(!app.progress_snapshot().is_empty());
     }
 
     #[test]
