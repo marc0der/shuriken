@@ -29,7 +29,9 @@ const STOP_UNFINISHED: &str = "unfinished=yes";
 const MARK_WATCHED: &str = "mark=watched";
 const MARK_UNWATCHED: &str = "mark=unwatched";
 /// The `progress.json` key of an entry's last-played stamp, which Shuriken writes as `null`
-/// until the episode first shows a frame or is marked watched (`src/progress.rs`).
+/// until the episode first shows a frame, or is marked watched when no episode of its series
+/// the scan found has been played or when it comes at or after the last played in series
+/// order (`src/progress.rs`).
 const LAST_PLAYED_KEY: &str = "\"last_played\"";
 
 #[derive(Debug, thiserror::Error)]

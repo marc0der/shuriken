@@ -73,7 +73,8 @@ impl App {
 
     /// Marks the focused card's episode by hand (FR-16). A watched episode becomes new again,
     /// and last played stays as it was. Any other becomes watched with no position, and the
-    /// series' last played only when it comes at or after the last played in series order.
+    /// series' last played only when the series has no last played among the episodes the scan
+    /// found, or when the episode comes at or after the last played in series order.
     /// Asks for a save and the mark's `progress` line.
     pub(super) fn toggle_watched(&mut self) -> Vec<Command> {
         let Some(key) = self.focused_video().and_then(|video| self.keys.get(video)) else {
