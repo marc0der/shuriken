@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { HintBar, HintData } from "hints.slint";
-import { PlayIcon } from "icons.slint";
+import { CheckIcon, PlayIcon } from "icons.slint";
 
 export struct TileData {
     name: string,
@@ -307,12 +307,27 @@ export component BrowseScreen inherits Rectangle {
                     overflow: elide;
                 }
 
-                Text {
-                    text: tile.meta;
-                    color: Theme.text-on-tile;
-                    font-size: Theme.caption-size;
-                    font-weight: Theme.caption-weight;
-                    overflow: elide;
+                HorizontalLayout {
+                    spacing: Theme.icon-gap;
+
+                    if tile.watched: VerticalLayout {
+                        alignment: center;
+
+                        tile-check := CheckIcon {
+                            width: Theme.check-size;
+                            height: Theme.check-size;
+                            stroke: Theme.text-on-tile;
+                        }
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: tile.meta;
+                        color: Theme.text-on-tile;
+                        font-size: Theme.caption-size;
+                        font-weight: Theme.caption-weight;
+                        overflow: elide;
+                    }
                 }
             }
         }
@@ -442,10 +457,12 @@ export component BrowseScreen inherits Rectangle {
             easing: ease-out;
         }
 
+        property <length> overline-x: Theme.card-padding-x + (card.watched ? Theme.check-size + Theme.icon-gap : 0px);
+
         overline := Text {
-            x: Theme.card-padding-x;
+            x: episode-card.overline-x;
             y: Theme.card-padding-y;
-            width: parent.width - 2 * Theme.card-padding-x - Theme.play-icon-size - Theme.icon-gap;
+            width: parent.width - episode-card.overline-x - Theme.card-padding-x - Theme.play-icon-size - Theme.icon-gap;
             text: card.overline;
             color: card.focused ? Theme.focus-ink-secondary : Theme.text-secondary;
             font-size: Theme.caption-size;
@@ -460,6 +477,14 @@ export component BrowseScreen inherits Rectangle {
             font-size: Theme.headline-size;
             font-weight: Theme.headline-weight;
             wrap: word-wrap;
+        }
+
+        if card.watched: card-check := CheckIcon {
+            x: Theme.card-padding-x;
+            y: overline.y + (overline.height - self.height) / 2;
+            width: Theme.check-size;
+            height: Theme.check-size;
+            stroke: card.focused ? Theme.focus-ink : Theme.text;
         }
 
         if card.focused: PlayIcon {
@@ -479,7 +504,7 @@ export component BrowseScreen inherits Rectangle {
 
             Text {
                 text: card.title;
-                color: card.focused ? Theme.focus-ink : Theme.text;
+                color: card.watched ? (card.focused ? Theme.focus-ink-secondary : Theme.text-secondary) : (card.focused ? Theme.focus-ink : Theme.text);
                 font-size: Theme.headline-size;
                 font-weight: Theme.headline-weight;
                 // Breaks only between words, so a word too wide for the line elides the title on one line (specs/005-browse-screen.md, FR-15).
@@ -494,6 +519,27 @@ export component BrowseScreen inherits Rectangle {
                 font-size: Theme.caption-size;
                 font-weight: Theme.caption-weight;
                 overflow: elide;
+            }
+        }
+
+        // Clips the rail to the card's rounded shape.
+        if card.unfinished: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            border-radius: Theme.card-radius;
+            clip: true;
+
+            progress-rail := Rectangle {
+                y: parent.height - self.height;
+                width: parent.width;
+                height: Theme.card-progress-height;
+                background: card.focused ? Theme.focus-ink-secondary : Theme.track;
+
+                progress-fill := Rectangle {
+                    x: 0px;
+                    width: parent.width * card.progress;
+                    background: card.focused ? Theme.focus-ink : Theme.text;
+                }
             }
         }
     }
