@@ -403,7 +403,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_write_removes_its_temp_file_and_keeps_the_older_file() {
+    fn a_failed_rename_removes_its_temp_file() {
         let folder = tempfile::tempdir().expect("a temp folder");
         let blocked = folder.path().join("progress.json");
         fs::create_dir(&blocked).expect("a folder in the way");
@@ -413,6 +413,18 @@ mod tests {
         assert!(matches!(&error, ProgressError::Write { path, .. } if path == &blocked));
         assert_eq!(names_in(folder.path()), ["progress.json"]);
         assert!(blocked.is_dir());
+    }
+
+    #[test]
+    fn a_failed_write_keeps_the_older_file() {
+        let folder = tempfile::tempdir().expect("a temp folder");
+        let older = store_of_two();
+        write_store(folder.path(), &older).expect("the first write");
+        fs::create_dir(folder.path().join("progress.json.tmp")).expect("a folder in the way");
+
+        write_store(folder.path(), &store_with_position(60)).expect_err("the second write fails");
+
+        assert_eq!(load_store(folder.path()).store, older);
     }
 
     #[test]
