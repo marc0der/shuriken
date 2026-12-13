@@ -1,7 +1,9 @@
 //! The Layer B steel-thread checks `cargo xtask ui-check` runs on a profile's evidence: no two
 //! steps left the same screen, Shuriken drew at the profile's size and scale
-//! (`specs/005-browse-screen.md`, UT-5), and it played the clip's Japanese audio and English
-//! subtitles (`specs/006-playback-overlays.md`, Acceptance criteria).
+//! (`specs/005-browse-screen.md`, UT-5), it played the clip's Japanese audio and English
+//! subtitles (`specs/006-playback-overlays.md`, Acceptance criteria), and it reported the clip's
+//! stop and both marks and saved the clip's last-played stamp (`specs/007-watch-progress.md`,
+//! UT-14).
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -12,7 +14,7 @@ use std::path::{Path, PathBuf};
 use xtask::profiles::Profile;
 use xtask::steps::Step;
 
-use crate::run::{self, SESSION_REPORT, TRACKS_LABEL, WINDOW_LABEL};
+use crate::run::{self, PROGRESS_FILE, SESSION_REPORT, TRACKS_LABEL, WINDOW_LABEL};
 
 /// The fields the `tracks:` line of the clip's playback must hold, each whole.
 const CLIP_TRACKS: [&str; 4] = [
@@ -21,6 +23,17 @@ const CLIP_TRACKS: [&str; 4] = [
     "sub_lang=eng",
     "sub_title=\"Full Subtitles\"",
 ];
+/// The lines Shuriken writes when it reads the progress store, when an episode stops and when a
+/// card is marked (`src/main.rs`).
+const PROGRESS_LABEL: &str = "progress";
+/// The key only the `progress:` line of a stop holds (`specs/007-watch-progress.md`, FR-20).
+const STOP_KEY: &str = "unfinished=";
+/// The fields of the `progress:` lines of the `mark` and `unmark` steps (FR-21).
+const MARK_WATCHED: &str = "mark=watched";
+const MARK_UNWATCHED: &str = "mark=unwatched";
+/// The `progress.json` key of an entry's last-played stamp, which Shuriken writes as `null`
+/// until the episode first shows a frame or is marked watched (`src/progress.rs`).
+const LAST_PLAYED_KEY: &str = "\"last_played\"";
 
 #[derive(Debug, thiserror::Error)]
 pub enum CheckFailure {
@@ -50,11 +63,25 @@ pub enum CheckFailure {
     NoTracksLine,
     #[error("the session report's `tracks:` line has no `{field}`")]
     WrongTracks { field: &'static str },
+    #[error("the session report has no `progress:` line with `unfinished=`, as a stop writes")]
+    NoStopProgressLine,
+    #[error("the session report has no `progress:` line with `mark=watched` after the stop's")]
+    NoMarkWatchedLine,
+    #[error(
+        "the session report has no `progress:` line with `mark=unwatched` after `mark=watched`"
+    )]
+    NoMarkUnwatchedLine,
+    #[error("cannot read the progress file {}: {source}", file.display())]
+    UnreadableProgress { file: PathBuf, source: io::Error },
+    #[error("the progress file {} has no entry with a `last_played` stamp", file.display())]
+    NoLastPlayedStamp { file: PathBuf },
 }
 
 /// Checks the evidence a run of `steps` left in `evidence` at `profile`, returning every failed
-/// check. Each step shows another screen, so no two of their screenshots may share their pixels,
-/// and the session report's first `tracks:` line must be the clip's.
+/// check. Each step shows another screen, so no two of their screenshots may share their pixels.
+/// The session report's first `tracks:` line must be the clip's, and its `progress:` lines must
+/// hold the clip's stop and then its two marks. The kept `progress.json` must hold a last-played
+/// stamp.
 #[must_use]
 pub fn check(profile: &Profile, steps: &[Step], evidence: &Path) -> Vec<CheckFailure> {
     let mut failures = Vec::new();
@@ -76,9 +103,11 @@ pub fn check(profile: &Profile, steps: &[Step], evidence: &Path) -> Vec<CheckFai
         Ok(text) => {
             failures.extend(window_failures(&text, profile));
             failures.extend(tracks_failures(&text));
+            failures.extend(progress_line_failures(&text));
         }
         Err(source) => failures.push(CheckFailure::UnreadableReport { report, source }),
     }
+    failures.extend(progress_file_failure(&evidence.join(PROGRESS_FILE)));
     failures
 }
 
@@ -199,6 +228,67 @@ fn tracks_failures(report: &str) -> Vec<CheckFailure> {
         .filter(|field| !fields.contains(field))
         .map(|field| CheckFailure::WrongTracks { field })
         .collect()
+}
+
+/// A failure for each `progress:` line of the `stop`, `mark` and `unmark` steps that `report`
+/// lacks: a stop's, then [`MARK_WATCHED`], then [`MARK_UNWATCHED`]. Each line counts only after
+/// the last of the ones before it that the report holds.
+fn progress_line_failures(report: &str) -> Vec<CheckFailure> {
+    type FieldTest = fn(&str) -> bool;
+    let lines: Vec<Vec<&str>> = run::report_entries(report, PROGRESS_LABEL)
+        .map(|entry| run::entry_fields(entry).collect())
+        .collect();
+    let sought: [(FieldTest, CheckFailure); 3] = [
+        (
+            |field| field.starts_with(STOP_KEY),
+            CheckFailure::NoStopProgressLine,
+        ),
+        (
+            |field| field == MARK_WATCHED,
+            CheckFailure::NoMarkWatchedLine,
+        ),
+        (
+            |field| field == MARK_UNWATCHED,
+            CheckFailure::NoMarkUnwatchedLine,
+        ),
+    ];
+    let mut failures = Vec::new();
+    let mut next_line = 0;
+    for (matches, failure) in sought {
+        match lines[next_line..]
+            .iter()
+            .position(|fields| fields.iter().any(|field| matches(field)))
+        {
+            Some(offset) => next_line += offset + 1,
+            None => failures.push(failure),
+        }
+    }
+    failures
+}
+
+/// The failure of the `progress.json` at `file`, if it cannot be read or holds no last-played
+/// stamp, which the clip's first frame and its `mark` step each save.
+fn progress_file_failure(file: &Path) -> Option<CheckFailure> {
+    match fs::read_to_string(file) {
+        Ok(json) if has_last_played_stamp(&json) => None,
+        Ok(_) => Some(CheckFailure::NoLastPlayedStamp {
+            file: file.to_owned(),
+        }),
+        Err(source) => Some(CheckFailure::UnreadableProgress {
+            file: file.to_owned(),
+            source,
+        }),
+    }
+}
+
+/// Whether some [`LAST_PLAYED_KEY`] in the JSON text `json` has a number for its value.
+fn has_last_played_stamp(json: &str) -> bool {
+    json.match_indices(LAST_PLAYED_KEY).any(|(start, key)| {
+        json[start + key.len()..]
+            .trim_start()
+            .strip_prefix(':')
+            .is_some_and(|value| value.trim_start().starts_with(|c: char| c.is_ascii_digit()))
+    })
 }
 
 /// The `key=value` fields of the `window:` line in `report`, by key, if it has that line.
@@ -447,6 +537,246 @@ pub(crate) mod tests {
         );
     }
 
+    const PROGRESS_LOAD_LINE: &str = "22:32:09 UTC  progress: entries=0 load_ms=0 status=missing\n";
+    const PROGRESS_STOP_LINE: &str =
+        "22:32:40 UTC  progress: watched=no unfinished=yes position=30 duration=90\n";
+    const MARK_WATCHED_LINE: &str = "22:32:43 UTC  progress: mark=watched\n";
+    const MARK_UNWATCHED_LINE: &str = "22:32:46 UTC  progress: mark=unwatched\n";
+
+    /// The `progress:` report lines of a run of the repository steps, as Shuriken writes them.
+    fn progress_lines() -> String {
+        [
+            PROGRESS_LOAD_LINE,
+            PROGRESS_STOP_LINE,
+            MARK_WATCHED_LINE,
+            MARK_UNWATCHED_LINE,
+        ]
+        .concat()
+    }
+
+    /// The text of each failure of the `progress:` lines in `report`.
+    fn progress_failure_texts(report: &str) -> Vec<String> {
+        progress_line_failures(report)
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn the_progress_lines_of_a_stop_and_two_marks_pass() {
+        let failures = progress_line_failures(&progress_lines());
+
+        assert!(failures.is_empty(), "{failures:?}");
+    }
+
+    #[test]
+    fn a_report_without_a_stop_line_fails_naming_it() {
+        let report = progress_lines().replace(PROGRESS_STOP_LINE, "");
+
+        let failures = progress_line_failures(&report);
+
+        assert!(
+            matches!(failures.as_slice(), [CheckFailure::NoStopProgressLine]),
+            "{failures:?}"
+        );
+        assert_eq!(
+            failures[0].to_string(),
+            "the session report has no `progress:` line with `unfinished=`, as a stop writes"
+        );
+    }
+
+    #[test]
+    fn a_report_without_a_watched_mark_fails_naming_it() {
+        let report = progress_lines().replace(MARK_WATCHED_LINE, "");
+
+        let failures = progress_line_failures(&report);
+
+        assert!(
+            matches!(failures.as_slice(), [CheckFailure::NoMarkWatchedLine]),
+            "{failures:?}"
+        );
+        assert_eq!(
+            failures[0].to_string(),
+            "the session report has no `progress:` line with `mark=watched` after the stop's"
+        );
+    }
+
+    #[test]
+    fn a_report_without_an_unwatched_mark_fails_naming_it() {
+        let report = progress_lines().replace(MARK_UNWATCHED_LINE, "");
+
+        let failures = progress_line_failures(&report);
+
+        assert!(
+            matches!(failures.as_slice(), [CheckFailure::NoMarkUnwatchedLine]),
+            "{failures:?}"
+        );
+        assert_eq!(
+            failures[0].to_string(),
+            "the session report has no `progress:` line with `mark=unwatched` after \
+             `mark=watched`"
+        );
+    }
+
+    #[test]
+    fn a_report_with_only_the_load_line_fails_naming_each_missing_line() {
+        let failures = progress_line_failures(PROGRESS_LOAD_LINE);
+
+        assert!(
+            matches!(
+                failures.as_slice(),
+                [
+                    CheckFailure::NoStopProgressLine,
+                    CheckFailure::NoMarkWatchedLine,
+                    CheckFailure::NoMarkUnwatchedLine,
+                ]
+            ),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn marks_before_the_stop_line_do_not_count() {
+        let report = [
+            PROGRESS_LOAD_LINE,
+            MARK_WATCHED_LINE,
+            MARK_UNWATCHED_LINE,
+            PROGRESS_STOP_LINE,
+        ]
+        .concat();
+
+        assert_eq!(
+            progress_failure_texts(&report),
+            [
+                "the session report has no `progress:` line with `mark=watched` after the stop's",
+                "the session report has no `progress:` line with `mark=unwatched` after \
+                 `mark=watched`",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_unwatched_mark_before_the_watched_one_does_not_count() {
+        let report = [
+            PROGRESS_LOAD_LINE,
+            PROGRESS_STOP_LINE,
+            MARK_UNWATCHED_LINE,
+            MARK_WATCHED_LINE,
+        ]
+        .concat();
+
+        assert_eq!(
+            progress_failure_texts(&report),
+            [
+                "the session report has no `progress:` line with `mark=unwatched` after \
+                 `mark=watched`"
+            ]
+        );
+    }
+
+    #[test]
+    fn only_whole_mark_fields_and_progress_lines_count() {
+        let report = [
+            PROGRESS_STOP_LINE,
+            "22:32:43 UTC  progress: mark=watched-twice\n",
+            "22:32:46 UTC  input: mark=unwatched\n",
+        ]
+        .concat();
+
+        assert_eq!(
+            progress_failure_texts(&report),
+            [
+                "the session report has no `progress:` line with `mark=watched` after the stop's",
+                "the session report has no `progress:` line with `mark=unwatched` after \
+                 `mark=watched`",
+            ]
+        );
+    }
+
+    /// The `progress.json` Shuriken saves after the repository steps: the clip's episode marked
+    /// unwatched, which keeps the stamp of its mark.
+    const PROGRESS_JSON: &str = r#"{
+  "episodes": {
+    "葬送のフリーレン/葬送のフリーレン 第01話 冒険の終わり.mkv": {
+      "position": null,
+      "duration": 90,
+      "watched": false,
+      "last_played": 1797136366000
+    }
+  }
+}"#;
+
+    /// The failure of `json` as the kept `progress.json`.
+    fn progress_file_failure_of(json: &str) -> Option<CheckFailure> {
+        let folder = TempDir::new().unwrap();
+        let file = folder.path().join(PROGRESS_FILE);
+        fs::write(&file, json).unwrap();
+        progress_file_failure(&file)
+    }
+
+    #[test]
+    fn a_progress_file_with_a_stamped_entry_passes() {
+        let failure = progress_file_failure_of(PROGRESS_JSON);
+
+        assert!(failure.is_none(), "{failure:?}");
+    }
+
+    #[test]
+    fn a_compact_progress_file_with_a_stamped_entry_passes() {
+        let failure =
+            progress_file_failure_of(r#"{"episodes":{"A.mkv":{"watched":false,"last_played":0}}}"#);
+
+        assert!(failure.is_none(), "{failure:?}");
+    }
+
+    #[test]
+    fn a_progress_file_without_a_stamp_fails_naming_it() {
+        let folder = TempDir::new().unwrap();
+        let file = folder.path().join(PROGRESS_FILE);
+        fs::write(&file, PROGRESS_JSON.replace("1797136366000", "null")).unwrap();
+
+        let failure = progress_file_failure(&file);
+
+        assert!(
+            matches!(&failure, Some(CheckFailure::NoLastPlayedStamp { file: named })
+                if *named == file),
+            "{failure:?}"
+        );
+        assert_eq!(
+            failure.unwrap().to_string(),
+            format!(
+                "the progress file {} has no entry with a `last_played` stamp",
+                file.display()
+            )
+        );
+    }
+
+    #[test]
+    fn a_file_named_last_played_is_no_stamp() {
+        let failure = progress_file_failure_of(
+            r#"{"episodes":{"last_played":{"watched":true,"last_played":null}}}"#,
+        );
+
+        assert!(
+            matches!(failure, Some(CheckFailure::NoLastPlayedStamp { .. })),
+            "{failure:?}"
+        );
+    }
+
+    #[test]
+    fn a_missing_progress_file_fails_naming_it() {
+        let folder = TempDir::new().unwrap();
+        let file = folder.path().join(PROGRESS_FILE);
+
+        let failure = progress_file_failure(&file);
+
+        assert!(
+            matches!(&failure, Some(CheckFailure::UnreadableProgress { file: named, .. })
+                if *named == file),
+            "{failure:?}"
+        );
+    }
+
     fn pixels_of(color_type: png::ColorType, bit_depth: png::BitDepth, data: &[u8]) -> Pixels {
         Pixels {
             width: 2,
@@ -529,9 +859,14 @@ pub(crate) mod tests {
         }
         fs::write(
             folder.path().join(SESSION_REPORT),
-            format!("{}{CLIP_TRACKS_LINE}", window_line(default_profile())),
+            format!(
+                "{}{CLIP_TRACKS_LINE}{}",
+                window_line(default_profile()),
+                progress_lines()
+            ),
         )
         .unwrap();
+        fs::write(folder.path().join(PROGRESS_FILE), PROGRESS_JSON).unwrap();
         folder
     }
 
@@ -669,7 +1004,10 @@ pub(crate) mod tests {
         let size = size_text(default_profile());
         fs::write(
             folder.path().join(SESSION_REPORT),
-            format!("22:32:10 UTC  window: screen={size} after={size}\n{CLIP_TRACKS_LINE}"),
+            format!(
+                "22:32:10 UTC  window: screen={size} after={size}\n{CLIP_TRACKS_LINE}{}",
+                progress_lines()
+            ),
         )
         .unwrap();
 
@@ -708,13 +1046,63 @@ pub(crate) mod tests {
         let folder = evidence(&four_steps(), &[1, 2, 3, 4]);
         fs::write(
             folder.path().join(SESSION_REPORT),
-            window_line(default_profile()),
+            format!("{}{}", window_line(default_profile()), progress_lines()),
         )
         .unwrap();
 
         assert_eq!(
             failure_texts(folder.path()),
             ["the session report has no `tracks:` line"]
+        );
+    }
+
+    #[test]
+    fn a_report_without_the_unwatched_mark_fails_the_check() {
+        let folder = evidence(&four_steps(), &[1, 2, 3, 4]);
+        let report = folder.path().join(SESSION_REPORT);
+        let without_unmark = fs::read_to_string(&report)
+            .unwrap()
+            .replace(MARK_UNWATCHED_LINE, "");
+        fs::write(&report, without_unmark).unwrap();
+
+        assert_eq!(
+            failure_texts(folder.path()),
+            [
+                "the session report has no `progress:` line with `mark=unwatched` after \
+                 `mark=watched`"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_run_that_kept_no_progress_file_fails_the_check() {
+        let folder = evidence(&four_steps(), &[1, 2, 3, 4]);
+        fs::remove_file(folder.path().join(PROGRESS_FILE)).unwrap();
+
+        let failures = check(default_profile(), &four_steps(), folder.path());
+
+        assert!(
+            matches!(
+                failures.as_slice(),
+                [CheckFailure::UnreadableProgress { file, .. }] if file.ends_with(PROGRESS_FILE)
+            ),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn a_progress_file_without_a_stamp_fails_the_check() {
+        let folder = evidence(&four_steps(), &[1, 2, 3, 4]);
+        fs::write(folder.path().join(PROGRESS_FILE), r#"{"episodes":{}}"#).unwrap();
+
+        let failures = check(default_profile(), &four_steps(), folder.path());
+
+        assert!(
+            matches!(
+                failures.as_slice(),
+                [CheckFailure::NoLastPlayedStamp { file }] if file.ends_with(PROGRESS_FILE)
+            ),
+            "{failures:?}"
         );
     }
 }

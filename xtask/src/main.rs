@@ -64,8 +64,9 @@ fn parse_command(arguments: &[String]) -> Option<(&'static str, &[String])> {
 
 /// Runs the repository steps at the default profile through `run`, which takes profile names
 /// and returns each profile's evidence folder as [`run::evidence`] does, then checks that
-/// evidence against UT-5 of `specs/005-browse-screen.md` and the clip's tracks of
-/// `specs/006-playback-overlays.md`, returning every failed check.
+/// evidence against UT-5 of `specs/005-browse-screen.md`, the clip's tracks of
+/// `specs/006-playback-overlays.md` and the progress lines and file of UT-14 of
+/// `specs/007-watch-progress.md`, returning every failed check.
 fn ui_check(
     run: impl FnOnce(&[String]) -> Result<Vec<(&'static Profile, PathBuf)>, RunError>,
 ) -> Result<Vec<CheckFailure>, RunError> {
@@ -172,6 +173,23 @@ mod tests {
         assert_eq!(
             ui_check_texts(folder.path()),
             ["`15-unmark.png` has the pixels of `01-start.png`"]
+        );
+    }
+
+    #[test]
+    fn ui_check_returns_the_failure_of_a_run_that_kept_no_progress_file() {
+        let folder = repository_evidence(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+        let progress = folder.path().join(run::PROGRESS_FILE);
+        std::fs::remove_file(&progress).unwrap();
+
+        let failures = ui_check_of(folder.path()).unwrap();
+
+        assert!(
+            matches!(
+                failures.as_slice(),
+                [CheckFailure::UnreadableProgress { file, .. }] if *file == progress
+            ),
+            "{failures:?}"
         );
     }
 

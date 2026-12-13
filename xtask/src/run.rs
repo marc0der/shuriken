@@ -1170,7 +1170,7 @@ fn first_frame_black(report: &str) -> bool {
 
 /// What follows `label:` on each line of `report` that starts with it after its
 /// `HH:MM:SS UTC  ` timestamp.
-fn report_entries<'report>(
+pub fn report_entries<'report>(
     report: &'report str,
     label: &str,
 ) -> impl Iterator<Item = &'report str> {
