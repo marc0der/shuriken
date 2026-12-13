@@ -10,6 +10,7 @@ to-last-page Escape Page_Down Page_Down
 play Down Return
 pause space
 pause-info y
+rewind Down
 seek Right
 resume space
 stop Escape
