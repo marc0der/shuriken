@@ -113,15 +113,25 @@ pub fn apply_thresholds(
     let (Some(position), Some(duration)) = (position, duration) else {
         return;
     };
-    let share = f64::from(position) / f64::from(duration);
-    if share < START_SHARE {
+    if share(position, duration) < START_SHARE {
         entry.position = None;
-    } else if share >= WATCHED_SHARE {
+    } else if reaches_watched_share(position, duration) {
         entry.watched = true;
         entry.position = None;
     } else {
         entry.position = Some(position);
     }
+}
+
+/// Whether `position` is from `WATCHED_SHARE` of `duration`, where a stop marks the episode
+/// watched. A duration of 0 has no share.
+#[must_use]
+pub fn reaches_watched_share(position: u32, duration: u32) -> bool {
+    duration > 0 && share(position, duration) >= WATCHED_SHARE
+}
+
+fn share(position: u32, duration: u32) -> f64 {
+    f64::from(position) / f64::from(duration)
 }
 
 /// Where an episode starts: the saved position less the rewind, or `None` for the start of the file.
@@ -372,6 +382,19 @@ mod tests {
 
         assert!(entry.watched);
         assert_eq!(entry.position, None);
+    }
+
+    #[test]
+    fn the_watched_share_is_reached_at_ninety_percent_and_not_just_under() {
+        assert!(!reaches_watched_share(899, 1_000));
+        assert!(reaches_watched_share(900, 1_000));
+        assert!(reaches_watched_share(1_000, 1_000));
+    }
+
+    #[test]
+    fn the_watched_share_is_never_reached_with_a_duration_of_nothing() {
+        assert!(!reaches_watched_share(0, 0));
+        assert!(!reaches_watched_share(10, 0));
     }
 
     #[test]
