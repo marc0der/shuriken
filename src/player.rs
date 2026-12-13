@@ -550,7 +550,7 @@ fn mpv_commands(command: &Command) -> Vec<Vec<OsString>> {
         ])],
         Command::Stop => vec![args(&["stop".as_ref()])],
         Command::SubtitlePosition(position) => vec![sub_pos(*position)],
-        Command::Snapshot | Command::Quit => Vec::new(),
+        Command::Snapshot | Command::SaveProgress | Command::Quit => Vec::new(),
     }
 }
 
@@ -749,6 +749,11 @@ mod tests {
     #[test]
     fn snapshot_sends_nothing_to_mpv() {
         assert!(mpv_commands(&Command::Snapshot).is_empty());
+    }
+
+    #[test]
+    fn save_progress_sends_nothing_to_mpv() {
+        assert!(mpv_commands(&Command::SaveProgress).is_empty());
     }
 
     #[test]

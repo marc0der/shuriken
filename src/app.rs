@@ -1,15 +1,18 @@
 //! Application state and the handling of every input action.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::library::Video;
+use crate::progress::{self, Store};
 use crate::shows::{self, EpisodeAt, Shows};
 use crate::tracks::TracksPlaying;
 
 pub mod browse;
 pub mod frame;
 pub mod osd;
+mod watch;
 
 use browse::{Browse, Hint, Layout};
 use osd::{Chips, Heading, Scrubber};
@@ -113,6 +116,8 @@ pub enum Command {
     /// Places the subtitles mpv draws at the bottom of the picture at this `sub-pos`.
     SubtitlePosition(u32),
     Snapshot,
+    /// The progress store changed: write `App::progress_snapshot` to disk.
+    SaveProgress,
     Quit,
 }
 
@@ -139,6 +144,8 @@ struct Playback {
     duration: Option<f64>,
     /// `None` until mpv reports the tracks the file plays.
     tracks: Option<TracksPlaying>,
+    /// Whether the file's first frame has shown.
+    started: bool,
     /// When the last input while paused, or the pause itself, came.
     last_input: Duration,
     /// Whether the paused OSD hid after `IDLE_HIDE` without input.
@@ -171,6 +178,13 @@ pub struct App {
     picture: Option<frame::Margins>,
     /// The window and the overlays as the UI last measured them.
     overlay_sizes: frame::Sizes,
+    /// Every episode's progress. Changed through `Arc::make_mut` only, so a snapshot handed to
+    /// the saver never changes.
+    progress: Arc<Store>,
+    /// The `progress::key` of each scanned video, by its index in `videos`.
+    keys: Vec<String>,
+    /// The Unix time in milliseconds at which the process started.
+    epoch_ms: u64,
 }
 
 impl App {
@@ -189,6 +203,9 @@ impl App {
             subtitle_lift: USUAL_SUBTITLE_POSITION,
             picture: None,
             overlay_sizes: frame::Sizes::default(),
+            progress: Arc::default(),
+            keys: Vec::new(),
+            epoch_ms: 0,
         }
     }
 
@@ -257,6 +274,7 @@ impl App {
 
     pub fn finish_scan(&mut self, videos: Vec<Video>) {
         let shows = shows::group(&self.folder, &videos);
+        self.keys = videos.iter().map(progress::key).collect();
         self.browse = Browse::after_scan(&shows);
         self.shows = Some(shows);
         self.videos = Some(videos);
@@ -487,6 +505,7 @@ impl App {
             position: None,
             duration: None,
             tracks: None,
+            started: false,
             last_input: self.now,
             idle_hidden: false,
         });
