@@ -281,8 +281,8 @@ fn ut13_progress_wide_labels() {
 /// A tile as the series row shows it: its name, its label and whether a check goes before it.
 type TileShown<'a> = (&'a str, &'a str, bool);
 
-/// A card as the grid shows it: whether it is watched, the percent of its width its bar fills
-/// when it has one, and whether it has focus.
+/// A card as the grid shows it: whether it is watched, the share of its rail's width its bar fills
+/// in percent when it has one, and whether it has focus.
 #[derive(Debug, PartialEq)]
 struct CardShown {
     watched: bool,
