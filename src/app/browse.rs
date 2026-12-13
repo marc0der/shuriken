@@ -2146,7 +2146,7 @@ mod tests {
     }
 
     #[test]
-    fn marking_a_card_in_a_season_after_the_last_played_moves_next_up_past_it() {
+    fn marking_a_card_in_a_season_after_next_up_moves_next_up_past_it() {
         let mut app = a_then_two_seasons(&[("S/Season 1/S - 02.mkv", played_at(5))]);
         app.set_wall_clock(5_000);
         handle_all(
@@ -2174,7 +2174,7 @@ mod tests {
     }
 
     #[test]
-    fn marking_a_card_in_a_season_before_the_last_played_keeps_next_up() {
+    fn marking_a_card_in_a_season_before_next_up_keeps_next_up() {
         let mut app = a_then_two_seasons(&[(SEASON_2_EPISODE_2, played_at(5))]);
         app.set_wall_clock(5_000);
         handle_all(
