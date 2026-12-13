@@ -121,13 +121,6 @@ impl Browse {
         self.pending_next_up = next_up;
     }
 
-    /// Selects `season` unless it is already selected, which keeps its card.
-    fn change_season(&mut self, season: usize) {
-        if season != self.season {
-            self.select_season(season);
-        }
-    }
-
     /// Selects `season` of the selected series, no card focused yet and its grid at the top.
     fn select_season(&mut self, season: usize) {
         self.season = season;
@@ -138,11 +131,14 @@ impl Browse {
     /// Focuses the card last focused in the selected season, or else next up's card when next up
     /// is in that season, or else its first card.
     fn enter_grid(&mut self) {
-        let next_up_card = self
-            .pending_next_up
+        self.focus_card(self.card.or(self.next_up_card()).unwrap_or(0));
+    }
+
+    /// The card of the pending next up, when it is in the selected season.
+    fn next_up_card(&self) -> Option<usize> {
+        self.pending_next_up
             .filter(|next_up| next_up.season == self.season)
-            .map(|next_up| next_up.episode);
-        self.focus_card(self.card.or(next_up_card).unwrap_or(0));
+            .map(|next_up| next_up.episode)
     }
 
     /// Focuses `card` in the grid, which ends the wait for next up's card.
@@ -324,13 +320,13 @@ impl App {
             }
             (Some(Zone::Seasons), Action::Left) => {
                 if let Some(previous) = self.browse.season.checked_sub(1) {
-                    self.browse.select_season(previous);
+                    self.change_season(previous);
                 }
             }
             (Some(Zone::Seasons), Action::Right) => {
                 let next = self.browse.season + 1;
                 if next < self.selected_seasons().len() {
-                    self.browse.select_season(next);
+                    self.change_season(next);
                 }
             }
             (Some(Zone::Series | Zone::Seasons), Action::Confirm)
@@ -400,6 +396,16 @@ impl App {
     pub(super) fn select_series_for_next_up(&mut self, series: usize) {
         let next_up = self.series_next_up(series);
         self.browse.select_series(series, next_up);
+        self.scroll_grid_to_focus();
+    }
+
+    /// Selects `season` unless it is already selected, which keeps its card and scroll, and
+    /// shows next up's row when next up is in `season`.
+    fn change_season(&mut self, season: usize) {
+        if season != self.browse.season {
+            self.browse.select_season(season);
+            self.scroll_grid_to_focus();
+        }
     }
 
     /// Moves the selected tile one tile or one page, stopping on the first and last tiles.
@@ -438,7 +444,7 @@ impl App {
         if !self.has_pills() || index >= self.selected_seasons().len() {
             return;
         }
-        self.browse.change_season(index);
+        self.change_season(index);
         self.browse.zone = Some(Zone::Seasons);
     }
 
@@ -567,13 +573,18 @@ impl App {
         );
     }
 
-    /// Scrolls the grid to the focused card, or keeps its last page full without one.
+    /// Scrolls the grid to the focused card. Without one, it puts a pending next up's row on top
+    /// with one row visible, or else keeps the last page full.
     fn scroll_grid_to_focus(&mut self) {
         let Layout { columns, rows, .. } = self.layout;
         let browse = &self.browse;
-        let card_row = browse.card.map_or(browse.first_row, |card| card / columns);
+        let (focus_row, visible_rows) = match (browse.card, browse.next_up_card()) {
+            (Some(card), _) => (card / columns, rows),
+            (None, Some(next_up_card)) => (next_up_card / columns, 1),
+            (None, None) => (browse.first_row, rows),
+        };
         let card_rows = self.selected_episodes().len().div_ceil(columns);
-        self.browse.first_row = scrolled_to(browse.first_row, card_row, rows, card_rows);
+        self.browse.first_row = scrolled_to(browse.first_row, focus_row, visible_rows, card_rows);
     }
 
     /// Moves the focus from the played card to the next one, or keeps it on the season's last.
@@ -762,6 +773,33 @@ mod tests {
             ..Entry::default()
         };
         a_then_two_seasons(&[(SEASON_2_EPISODE_2, unfinished)])
+    }
+
+    /// Series `A` of one episode, then `S` with two seasons of eight episodes each, two cards
+    /// across and two rows, focused on `A`'s tile. `S`'s next up is episode `number` of its second
+    /// season.
+    fn next_up_in_a_long_season(number: usize) -> App {
+        let mut paths = vec![String::from("/media/A/A - 01.mkv")];
+        for season in 1..=2 {
+            for episode in 1..=8 {
+                paths.push(format!("/media/S/Season {season}/S - {episode:02}.mkv"));
+            }
+        }
+        let mut app = scanned(&paths.iter().map(String::as_str).collect::<Vec<_>>());
+        app.set_layout(Layout {
+            tiles: 1,
+            columns: 2,
+            rows: 2,
+        });
+        let unfinished = Entry {
+            position: Some(300),
+            last_played: Some(5),
+            ..Entry::default()
+        };
+        let mut store = Store::default();
+        *store.entry_mut(&format!("S/Season 2/S - {number:02}.mkv")) = unfinished;
+        app.set_progress(store);
+        app
     }
 
     /// The zone, selected series and season, focused card, first tile and first row.
@@ -1625,6 +1663,116 @@ mod tests {
 
         assert_eq!(app.selected_season(), Some(1));
         assert_eq!(app.card(), Some(0));
+    }
+
+    #[test]
+    fn selecting_a_series_puts_next_up_s_row_on_top_of_its_grid() {
+        let ways: [&[Action]; 4] = [
+            &[Action::Right],
+            &[Action::PageDown],
+            &[Action::TapTile(1)],
+            &[Action::ScrollTiles(1), Action::TilesDragEnded],
+        ];
+        for way in ways {
+            let mut app = next_up_in_a_long_season(6);
+
+            handle_all(&mut app, way);
+
+            assert_eq!(app.selected_season(), Some(1), "{way:?}");
+            assert_eq!(app.card(), None, "{way:?}");
+            assert_eq!(app.first_row(), 2, "{way:?}");
+        }
+    }
+
+    #[test]
+    fn set_layout_keeps_next_up_s_row_on_top() {
+        let mut app = next_up_in_a_long_season(6);
+        handle_all(&mut app, &[Action::TapTile(1)]);
+
+        app.set_layout(Layout {
+            tiles: 1,
+            columns: 2,
+            rows: 3,
+        });
+        assert_eq!(app.first_row(), 2);
+
+        app.set_layout(Layout {
+            tiles: 1,
+            columns: 3,
+            rows: 3,
+        });
+        assert_eq!(app.first_row(), 1);
+    }
+
+    #[test]
+    fn entering_the_grid_keeps_next_up_s_row_on_top() {
+        let mut app = next_up_in_a_long_season(6);
+        handle_all(&mut app, &[Action::TapTile(1), Action::Confirm]);
+
+        assert_eq!(app.card(), Some(5));
+        assert_eq!(app.first_row(), 2);
+    }
+
+    #[test]
+    fn entering_the_grid_near_a_season_s_end_shows_its_last_rows() {
+        let mut app = next_up_in_a_long_season(8);
+        handle_all(&mut app, &[Action::TapTile(1)]);
+        assert_eq!(app.first_row(), 3);
+
+        handle_all(&mut app, &[Action::Confirm]);
+
+        assert_eq!(app.card(), Some(7));
+        assert_eq!(app.first_row(), 2);
+    }
+
+    #[test]
+    fn a_pill_move_to_another_season_shows_its_grid_from_the_top() {
+        let mut app = next_up_in_a_long_season(6);
+        handle_all(&mut app, &[Action::TapTile(1), Action::Down]);
+        assert_eq!(app.zone(), Some(Zone::Seasons));
+        assert_eq!(app.first_row(), 2);
+
+        handle_all(&mut app, &[Action::Left]);
+
+        assert_eq!(app.selected_season(), Some(0));
+        assert_eq!(app.first_row(), 0);
+    }
+
+    #[test]
+    fn a_pill_move_back_to_next_up_s_season_puts_its_row_on_top() {
+        let mut app = next_up_in_a_long_season(6);
+        handle_all(&mut app, &[Action::TapTile(1), Action::Down, Action::Left]);
+        assert_eq!(app.first_row(), 0);
+
+        handle_all(&mut app, &[Action::Right]);
+
+        assert_eq!(app.selected_season(), Some(1));
+        assert_eq!(app.first_row(), 2);
+    }
+
+    #[test]
+    fn a_pill_tap_selects_a_season_and_shows_its_grid_from_next_up_or_the_top() {
+        let mut app = next_up_in_a_long_season(6);
+        handle_all(&mut app, &[Action::TapTile(1)]);
+
+        handle_all(&mut app, &[Action::TapSeason(0)]);
+        assert_eq!(app.selected_season(), Some(0));
+        assert_eq!(app.first_row(), 0);
+
+        handle_all(&mut app, &[Action::TapSeason(1)]);
+        assert_eq!(app.selected_season(), Some(1));
+        assert_eq!(app.first_row(), 2);
+    }
+
+    #[test]
+    fn a_tap_on_the_selected_pill_keeps_a_dragged_grid() {
+        let mut app = next_up_in_a_long_season(6);
+        handle_all(&mut app, &[Action::TapTile(1), Action::ScrollGrid(-1)]);
+        assert_eq!(app.first_row(), 1);
+
+        handle_all(&mut app, &[Action::TapSeason(1)]);
+
+        assert_eq!(app.first_row(), 1);
     }
 
     #[test]
