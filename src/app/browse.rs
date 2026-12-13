@@ -50,6 +50,14 @@ const PAGE: Hint = Hint {
     glyph: "LB RB",
     label: "Page",
 };
+const WATCHED: Hint = Hint {
+    glyph: "X",
+    label: "Watched",
+};
+const UNWATCHED: Hint = Hint {
+    glyph: "X",
+    label: "Unwatched",
+};
 pub(super) const BACK: Hint = Hint {
     glyph: "B",
     label: "Back",
@@ -200,7 +208,8 @@ impl App {
             None => &[],
             Some(Zone::Series) => &[EPISODES, PAGE, QUIT],
             Some(Zone::Seasons) => &[EPISODES, BACK],
-            Some(Zone::Grid) => &[PLAY, PAGE, BACK],
+            Some(Zone::Grid) if self.focused_card_is_watched() => &[PLAY, PAGE, UNWATCHED, BACK],
+            Some(Zone::Grid) => &[PLAY, PAGE, WATCHED, BACK],
         }
     }
 
@@ -662,6 +671,12 @@ impl App {
         self.selected_episodes()
             .get(card)
             .map(|episode| episode.video)
+    }
+
+    fn focused_card_is_watched(&self) -> bool {
+        self.focused_video()
+            .and_then(|video| self.progress_of(video))
+            .is_some_and(|entry| entry.watched)
     }
 
     fn series_count(&self) -> usize {
@@ -3117,16 +3132,78 @@ mod tests {
     }
 
     #[test]
-    fn grid_hints_are_play_page_back() {
+    fn grid_hints_are_play_page_watched_back() {
         let app = grid(3, 2, 1);
 
         assert_eq!(app.zone(), Some(Zone::Grid));
-        assert_eq!(app.hints(), &[PLAY, PAGE, BACK]);
+        assert_eq!(app.hints(), &[PLAY, PAGE, WATCHED, BACK]);
     }
 
     #[test]
-    fn hint_glyphs_and_labels_follow_fr_12() {
-        let hints = [EPISODES, PLAY, PAGE, BACK, QUIT].map(|hint| (hint.glyph, hint.label));
+    fn grid_hints_read_unwatched_on_a_watched_card() {
+        let mut app = grid(3, 2, 1);
+        let _ = app.handle(Action::ToggleWatched);
+
+        assert_eq!(app.hints(), &[PLAY, PAGE, UNWATCHED, BACK]);
+    }
+
+    #[test]
+    fn toggle_watched_turns_the_grid_hint_to_unwatched_and_back() {
+        let mut app = grid(3, 2, 1);
+
+        let _ = app.handle(Action::ToggleWatched);
+        assert_eq!(app.hints(), &[PLAY, PAGE, UNWATCHED, BACK]);
+
+        let _ = app.handle(Action::ToggleWatched);
+        assert_eq!(app.hints(), &[PLAY, PAGE, WATCHED, BACK]);
+    }
+
+    #[test]
+    fn grid_hints_follow_the_focused_card() {
+        let mut app = grid(3, 3, 1);
+        let _ = app.handle(Action::ToggleWatched);
+        assert_eq!(app.hints(), &[PLAY, PAGE, UNWATCHED, BACK]);
+
+        handle_all(&mut app, &[Action::Right]);
+        assert_eq!(app.card(), Some(1));
+        assert_eq!(app.hints(), &[PLAY, PAGE, WATCHED, BACK]);
+
+        handle_all(&mut app, &[Action::Left]);
+        assert_eq!(app.hints(), &[PLAY, PAGE, UNWATCHED, BACK]);
+    }
+
+    #[test]
+    fn grid_hints_read_unwatched_on_a_watched_card_that_is_also_unfinished() {
+        let entry = Entry {
+            watched: true,
+            position: Some(300),
+            duration: Some(1400),
+            ..Entry::default()
+        };
+        let mut app = grid(3, 2, 1);
+        app.set_progress(store_of(&[("S/S - 01.mkv", entry)]));
+
+        assert_eq!(app.hints(), &[PLAY, PAGE, UNWATCHED, BACK]);
+    }
+
+    #[test]
+    fn grid_hints_read_watched_on_an_unfinished_card_that_is_not_watched() {
+        let entry = Entry {
+            position: Some(300),
+            duration: Some(1400),
+            last_played: Some(5),
+            ..Entry::default()
+        };
+        let mut app = grid(3, 2, 1);
+        app.set_progress(store_of(&[("S/S - 01.mkv", entry)]));
+
+        assert_eq!(app.hints(), &[PLAY, PAGE, WATCHED, BACK]);
+    }
+
+    #[test]
+    fn hint_glyphs_and_labels_follow_fr_12_and_fr_18() {
+        let hints = [EPISODES, PLAY, PAGE, WATCHED, UNWATCHED, BACK, QUIT]
+            .map(|hint| (hint.glyph, hint.label));
 
         assert_eq!(
             hints,
@@ -3134,6 +3211,8 @@ mod tests {
                 ("A", "Episodes"),
                 ("A", "Play"),
                 ("LB RB", "Page"),
+                ("X", "Watched"),
+                ("X", "Unwatched"),
                 ("B", "Back"),
                 ("Start", "Quit"),
             ]
