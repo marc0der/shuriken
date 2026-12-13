@@ -44,7 +44,8 @@ const EIGHT_BYTE_SIZE_MARKER: u8 = 0x01;
 /// The Void element's ID, then its eight-byte size.
 const VOID_HEADER_LEN: usize = 9;
 /// One frame every 10 s, so Shuriken draws nothing between frames and the buffer wait of
-/// `rules/ui-testing.md`, RULE-008 also works while the clip plays.
+/// `rules/ui-testing.md`, RULE-008 also works while the clip plays. [`ffmpeg_arguments`] makes
+/// each frame a keyframe, so a seek lands on the frame it asks for (007, Layer B playback).
 const STILL_PICTURE: &str = "smptebars=size=640x360:rate=1/10";
 const SILENCE: &str = "anullsrc";
 
@@ -225,8 +226,8 @@ fn size(file: &Path) -> Result<u64, ClipError> {
         })
 }
 
-/// The arguments that make `ffmpeg` encode [`CLIP_SECONDS`] of [`STILL_PICTURE`] in MPEG-4,
-/// [`SILENCE`] in FLAC tagged `jpn`, and `clip.ass` in `folder` as the default subtitles, tagged
+/// The arguments that make `ffmpeg` encode [`CLIP_SECONDS`] of [`STILL_PICTURE`] in MPEG-4 with a
+/// keyframe on every frame, [`SILENCE`] in FLAC tagged `jpn`, and `clip.ass` in `folder` as the default subtitles, tagged
 /// `eng` and titled `Full Subtitles`, with Inter attached, into `clip.mkv` in `folder`.
 fn ffmpeg_arguments(folder: &Path) -> Vec<OsString> {
     let words = |words: &[&str]| -> Vec<OsString> { words.iter().map(OsString::from).collect() };
@@ -238,7 +239,7 @@ fn ffmpeg_arguments(folder: &Path) -> Vec<OsString> {
         vec!["-attach".into(), folder.join(FONT_FILE).into()],
         words(&["-map", "0:v", "-map", "1:a", "-map", "2:s"]),
         vec!["-t".into(), CLIP_SECONDS.to_string().into()],
-        words(&["-c:v", "mpeg4", "-c:a", "flac", "-c:s", "ass"]),
+        words(&["-c:v", "mpeg4", "-g", "1", "-c:a", "flac", "-c:s", "ass"]),
         words(&["-metadata:s:t:0", "mimetype=font/ttf"]),
         words(&["-metadata:s:a:0", "language=jpn"]),
         words(&["-metadata:s:s:0", "language=eng"]),
@@ -601,6 +602,8 @@ pub(crate) mod tests {
             "90",
             "-c:v",
             "mpeg4",
+            "-g",
+            "1",
             "-c:a",
             "flac",
             "-c:s",
