@@ -125,15 +125,25 @@ pub fn press(app: &mut App, actions: &[Action]) {
     }
 }
 
-/// Moves the selection right along the series row until it reaches the series called `name`.
+/// Moves the selection along the series row, right or left, until it reaches the series called
+/// `name`.
 pub fn select_series(app: &mut App, name: &str) {
-    while app.selected_name() != name {
+    let target = app
+        .shows()
+        .and_then(|shows| shows.series.iter().position(|series| series.name == name))
+        .unwrap_or_else(|| panic!("the library holds no series called {name:?}"));
+    while app.selected_series() != Some(target) {
         let before = app.selected_series();
-        press(app, &[Action::Right]);
+        let direction = if before < Some(target) {
+            Action::Right
+        } else {
+            Action::Left
+        };
+        press(app, &[direction]);
         assert_ne!(
             app.selected_series(),
             before,
-            "the series row ends before a series called {name:?}"
+            "the series row stops before the series called {name:?}"
         );
     }
 }
@@ -168,4 +178,20 @@ pub fn browse(app: &mut App, profile: &Profile, drive: impl FnOnce(&mut App)) ->
     ui::sync(&window, app, &models);
     harness::finish_animations();
     window
+}
+
+#[test]
+fn select_series_moves_left_to_a_series_before_the_selection() {
+    let tv_1080 = xtask::profiles::profile("tv-1080").unwrap();
+    let library = test_library();
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+
+    let _window = browse(&mut app, tv_1080, |app| {
+        app.finish_scan(library.videos.clone());
+        select_series(app, "Pokémon");
+        assert_eq!(app.selected_name(), "Pokémon");
+        select_series(app, "Mushoku Tensei");
+    });
+
+    assert_eq!(app.selected_name(), "Mushoku Tensei");
 }
