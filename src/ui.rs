@@ -372,6 +372,7 @@ mod tests {
         let tile = TileData::from(TileView {
             name: "Frieren".to_owned(),
             meta: "2 seasons".to_owned(),
+            watched: false,
             tint: 5,
             focused: true,
         });

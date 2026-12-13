@@ -1,7 +1,7 @@
 //! Focus and selection on the browse screen: the series row, the season pills and the episode
 //! grid.
 
-use super::next_up::NextUp;
+use super::next_up::{NextUp, tile_label};
 use super::{Action, App, Command};
 use crate::shows::{Episode, Season, Series, Shows};
 
@@ -71,7 +71,10 @@ const QUIT: Hint = Hint {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TileView {
     pub name: String,
+    /// The tile's label: its short meta, or where its progress stands.
     pub meta: String,
+    /// Whether a check icon goes before `meta`.
+    pub watched: bool,
     /// An index into `Theme.series-tints`.
     pub tint: usize,
     pub focused: bool,
@@ -239,11 +242,15 @@ impl App {
             .enumerate()
             .skip(self.browse.first_tile)
             .take(self.layout.tiles)
-            .map(|(index, series)| TileView {
-                name: series.name.clone(),
-                meta: series.short_meta.clone(),
-                tint: series.tint,
-                focused: zone == Zone::Series && index == self.browse.series,
+            .map(|(index, series)| {
+                let label = tile_label(series, |video| self.progress_of(video));
+                TileView {
+                    name: series.name.clone(),
+                    meta: label.text,
+                    watched: label.check,
+                    tint: series.tint,
+                    focused: zone == Zone::Series && index == self.browse.series,
+                }
             })
             .collect()
     }
@@ -3320,6 +3327,84 @@ mod tests {
             tiles.iter().map(|tile| tile.tint).collect::<Vec<_>>(),
             tints
         );
+    }
+
+    #[test]
+    fn tiles_show_each_series_progress_label_and_check() {
+        let entries = [
+            (
+                "A/A - 01.mkv",
+                Entry {
+                    watched: true,
+                    last_played: Some(1),
+                    ..Entry::default()
+                },
+            ),
+            (
+                "B/B - 01.mkv",
+                Entry {
+                    watched: true,
+                    last_played: Some(2),
+                    ..Entry::default()
+                },
+            ),
+        ];
+        let app = scanned_after_progress(
+            &[
+                "/media/A/A - 01.mkv",
+                "/media/B/B - 01.mkv",
+                "/media/B/B - 02.mkv",
+                "/media/C/C - 01.mkv",
+                "/media/C/C - 02.mkv",
+            ],
+            4,
+            &entries,
+        );
+
+        let tiles: Vec<(String, bool)> = app
+            .tiles()
+            .into_iter()
+            .map(|tile| (tile.meta, tile.watched))
+            .collect();
+
+        assert_eq!(
+            tiles,
+            [
+                ("Watched".to_owned(), true),
+                ("S1, E2".to_owned(), false),
+                ("2 episodes".to_owned(), false),
+            ]
+        );
+    }
+
+    #[test]
+    fn tiles_follow_the_store_as_a_card_is_marked() {
+        let mut app = scanned_after_progress(&["/media/A/A - 01.mkv"], 1, &[]);
+        let tile = |app: &App| {
+            let tile = app.tiles().remove(0);
+            (tile.meta, tile.watched)
+        };
+
+        assert_eq!(tile(&app), ("1 episode".to_owned(), false));
+
+        handle_all(&mut app, &[Action::Down]);
+        assert_eq!(
+            app.handle(Action::ToggleWatched),
+            [
+                Command::SaveProgress,
+                Command::ProgressMarked(Mark::Watched)
+            ]
+        );
+        assert_eq!(tile(&app), ("Watched".to_owned(), true));
+
+        assert_eq!(
+            app.handle(Action::ToggleWatched),
+            [
+                Command::SaveProgress,
+                Command::ProgressMarked(Mark::Unwatched)
+            ]
+        );
+        assert_eq!(tile(&app), ("1 episode".to_owned(), false));
     }
 
     #[test]
