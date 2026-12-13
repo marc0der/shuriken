@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use xtask::profiles::Profile;
 use xtask::steps::Step;
 
-use crate::run::{self, PROGRESS_FILE, SESSION_REPORT, TRACKS_LABEL, WINDOW_LABEL};
+use crate::run::{self, PROGRESS_FILE, PROGRESS_LABEL, SESSION_REPORT, TRACKS_LABEL, WINDOW_LABEL};
 
 /// The fields the `tracks:` line of the clip's playback must hold, each whole.
 const CLIP_TRACKS: [&str; 4] = [
@@ -23,11 +23,6 @@ const CLIP_TRACKS: [&str; 4] = [
     "sub_lang=eng",
     "sub_title=\"Full Subtitles\"",
 ];
-/// The lines Shuriken writes when it reads the progress store, when an episode stops and when a
-/// card is marked (`src/main.rs`).
-const PROGRESS_LABEL: &str = "progress";
-/// The key only the `progress:` line of a stop holds (`specs/007-watch-progress.md`, FR-20).
-const STOP_KEY: &str = "unfinished=";
 /// The field the stop's `progress:` line must hold: the clip stopped partway (Layer B playback).
 const STOP_UNFINISHED: &str = "unfinished=yes";
 /// The fields of the `progress:` lines of the `mark` and `unmark` steps (FR-21).
@@ -244,10 +239,7 @@ fn progress_line_failures(report: &str) -> Vec<CheckFailure> {
         .collect();
     let mut failures = Vec::new();
     let mut next_line = 0;
-    match lines
-        .iter()
-        .position(|fields| fields.iter().any(|field| field.starts_with(STOP_KEY)))
-    {
+    match lines.iter().position(|fields| run::is_stop(fields)) {
         Some(stop_line) => {
             next_line = stop_line + 1;
             if !lines[stop_line].contains(&STOP_UNFINISHED) {

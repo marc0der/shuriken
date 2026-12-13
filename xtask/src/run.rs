@@ -60,6 +60,11 @@ const REDRAW_LABEL: &str = "redraw";
 /// (`src/video.rs`).
 const FIRST_FRAME_LABEL: &str = "first_frame";
 const BLACK_FIRST_FRAME: &str = "black=yes";
+/// The lines Shuriken writes when it reads the progress store, when an episode stops and when a
+/// card is marked (`src/main.rs`).
+pub const PROGRESS_LABEL: &str = "progress";
+/// The key only the `progress:` line of a stop holds (`specs/007-watch-progress.md`, FR-20).
+const STOP_KEY: &str = "unfinished=";
 /// How many times a profile runs again after a run whose first frame is black
 /// (`specs/006-playback-overlays.md`, UT-9).
 const BLACK_FRAME_RERUNS: usize = 2;
@@ -1152,6 +1157,12 @@ fn first_frame_black(report: &str) -> bool {
         .is_some_and(|entry| entry_fields(entry).any(|field| field == BLACK_FIRST_FRAME))
 }
 
+/// Whether the `fields` of a `progress:` entry are a stop's, the only ones holding [`STOP_KEY`].
+#[must_use]
+pub fn is_stop(fields: &[&str]) -> bool {
+    fields.iter().any(|field| field.starts_with(STOP_KEY))
+}
+
 /// What follows `label:` on each line of `report` that starts with it after its
 /// `HH:MM:SS UTC  ` timestamp.
 pub fn report_entries<'report>(
@@ -2090,6 +2101,13 @@ mod tests {
         assert!(!first_frame_black(
             "22:32:14 UTC  first_frame: not_black=yes\n"
         ));
+    }
+
+    #[test]
+    fn only_progress_fields_with_unfinished_are_a_stop() {
+        assert!(is_stop(&["watched=yes", "unfinished=no", "position=90"]));
+        assert!(!is_stop(&["mark=watched"]));
+        assert!(!is_stop(&["entries=0", "load_ms=0", "status=missing"]));
     }
 
     #[test]
