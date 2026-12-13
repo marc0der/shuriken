@@ -2,10 +2,11 @@
 //! chips and the hints (`specs/006-playback-overlays.md`).
 
 use super::browse::{self, Hint};
+use super::whole_seconds;
 use crate::shows::{Episode, LOOSE_SEASON, Season, Series};
 use crate::tracks::{self, Track, TracksPlaying};
 
-const SECONDS_PER_HOUR: u64 = 3600;
+const SECONDS_PER_HOUR: u32 = 3600;
 const REMAINING_SIGN: char = '\u{2212}';
 const UNDETERMINED_LANGUAGE: &str = "und";
 
@@ -86,8 +87,8 @@ pub fn scrubber(position: Option<f64>, duration: Option<f64>) -> Scrubber {
     let position = position
         .filter(|seconds| seconds.is_finite())
         .map_or(0.0, |seconds| seconds.max(0.0));
-    let Some(duration) = duration.filter(|seconds| seconds.is_finite() && *seconds >= 0.0) else {
-        let whole_position = whole_seconds(position);
+    let Some((duration, whole_duration)) = duration.zip(duration.and_then(whole_seconds)) else {
+        let whole_position = whole_seconds(position).unwrap_or_default();
         return Scrubber {
             position: clock(whole_position, whole_position >= SECONDS_PER_HOUR),
             remaining: None,
@@ -95,8 +96,7 @@ pub fn scrubber(position: Option<f64>, duration: Option<f64>) -> Scrubber {
         };
     };
     let position = position.min(duration);
-    let whole_position = whole_seconds(position);
-    let whole_duration = whole_seconds(duration);
+    let whole_position = whole_seconds(position).unwrap_or_default();
     let with_hours = whole_duration >= SECONDS_PER_HOUR;
     let remaining = clock(whole_duration - whole_position, with_hours);
     let progress = if duration > 0.0 {
@@ -111,12 +111,8 @@ pub fn scrubber(position: Option<f64>, duration: Option<f64>) -> Scrubber {
     }
 }
 
-fn whole_seconds(seconds: f64) -> u64 {
-    seconds.floor() as u64
-}
-
 /// `h:mm:ss` with hours, otherwise `m:ss`.
-fn clock(seconds: u64, with_hours: bool) -> String {
+fn clock(seconds: u32, with_hours: bool) -> String {
     let minutes = seconds / 60;
     let seconds = seconds % 60;
     if with_hours {

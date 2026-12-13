@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use super::next_up::{self, NextUp};
-use super::{App, Command, Playback, SAVE_INTERVAL};
+use super::{App, Command, Playback, SAVE_INTERVAL, whole_seconds};
 use crate::progress::{self, Entry, Mark, Stopped, Store};
 
 impl App {
@@ -212,11 +212,6 @@ impl Playback {
             .zip(duration)
             .is_some_and(|(position, duration)| progress::reaches_watched_share(position, duration))
     }
-}
-
-/// mpv's seconds rounded down; `None` for a time that is not a point in the file.
-fn whole_seconds(seconds: f64) -> Option<u32> {
-    (seconds.is_finite() && seconds >= 0.0).then_some(seconds as u32)
 }
 
 #[cfg(test)]

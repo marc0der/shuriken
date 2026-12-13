@@ -38,6 +38,11 @@ fn within_double_tap(earlier: Duration, at: Duration) -> bool {
     at.saturating_sub(earlier) <= DOUBLE_TAP_WINDOW
 }
 
+/// mpv's seconds rounded down; `None` for a time that is not a point in the file.
+fn whole_seconds(seconds: f64) -> Option<u32> {
+    (seconds.is_finite() && seconds >= 0.0).then_some(seconds as u32)
+}
+
 /// `Stop`, then the commands that recording the stop asked for.
 fn stop_and(recorded: Vec<Command>) -> Vec<Command> {
     let mut commands = vec![Command::Stop];
