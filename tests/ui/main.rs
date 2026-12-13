@@ -6,6 +6,7 @@ mod browse;
 mod harness;
 mod layout;
 mod playback;
+mod progress;
 mod reference;
 mod screens;
 mod tree;

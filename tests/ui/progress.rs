@@ -1,0 +1,594 @@
+//! The watch progress states of `specs/007-watch-progress.md` (UT-13), drawn through the testable
+//! core with progress seeded before the scan.
+
+use std::path::Path;
+
+use shuriken::app::browse::Zone;
+use shuriken::app::{Action, App};
+use shuriken::library::Video;
+use shuriken::progress::{self, Entry, Store};
+use shuriken::ui::{AppWindow, Theme};
+use slint::ComponentHandle;
+use xtask::profiles::{PROFILES, Profile, profile};
+
+use crate::browse::{check_drawn, season_name};
+use crate::layout::{TOLERANCE, contains};
+use crate::screens::{self, TestLibrary, press, select_series};
+use crate::tree::ElementTree;
+
+const ONE_PIECE: &str = "One Piece";
+const POKEMON: &str = "Pokémon";
+const FRIEREN: &str = "葬送のフリーレン";
+/// A series that exists in this module only: its file names hold no episode number, and sort in
+/// the order of its episodes.
+const SHORT_FILMS: &str = "Short Films";
+const SHORT_FILM_TITLES: [&str; 6] = [
+    "Dockside Dawn",
+    "Empty Platform",
+    "Fog Over the Bay",
+    "Glass Lanterns",
+    "Harbour Lights",
+    "Paper Boats",
+];
+
+/// The Unix time in milliseconds at which a seed plays its first episode.
+const SEED_CLOCK_MS: u64 = 1_800_000_000_000;
+/// The length in seconds of an episode a seed plays through.
+const EPISODE_SECONDS: u32 = 1420;
+/// Where a seed stops an unfinished episode: 40 % of `EPISODE_SECONDS`.
+const UNFINISHED_SECONDS: u32 = 568;
+
+/// A state of the browse screen with watch progress that Layer A draws
+/// (`specs/007-watch-progress.md`, "UI tests", "States").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProgressState {
+    Series,
+    Grid,
+    FocusedWatched,
+    NoOverline,
+    WideLabels,
+}
+
+impl ProgressState {
+    /// Every state, in the order of the spec's table.
+    const ALL: [Self; 5] = [
+        Self::Series,
+        Self::Grid,
+        Self::FocusedWatched,
+        Self::NoOverline,
+        Self::WideLabels,
+    ];
+
+    /// The state's name in the spec's table, such as `progress-grid`.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Series => "progress-series",
+            Self::Grid => "progress-grid",
+            Self::FocusedWatched => "progress-focused-watched",
+            Self::NoOverline => "progress-no-overline",
+            Self::WideLabels => "progress-wide-labels",
+        }
+    }
+
+    /// The videos the state scans: the test library's, and for `NoOverline` a series of
+    /// unnumbered episodes besides.
+    fn videos(self, library: &TestLibrary) -> Vec<Video> {
+        let mut videos = library.videos.clone();
+        if self == Self::NoOverline {
+            videos.extend(short_films(&library.folder));
+        }
+        videos
+    }
+
+    /// What the store holds when the state's scan finishes.
+    fn seed(self, videos: &[Video]) -> Store {
+        let seed = Seed::new(videos);
+        match self {
+            Self::Series => seed
+                .watched("Steins.Gate.S01E01")
+                .watched("Slime and Then Somehow")
+                .watched("Slime - S01E02")
+                // 1321 s left, which the label rounds up to 23 min.
+                .stopped("Tokyo Godfathers", 4079, 5400)
+                .watched("Vinland Saga - S01E01")
+                .watched("Vinland Saga - S01E02")
+                .watched("ぼっち・ざ・ろっく！ 第1話"),
+            Self::Grid | Self::FocusedWatched => seed
+                .watched("One Piece - S01E01")
+                .rewatch_stopped("One Piece - S01E02", 710, EPISODE_SECONDS)
+                .watched("One Piece - S01E03")
+                .watched("One Piece - S01E04")
+                .stopped("One Piece - S01E05", UNFINISHED_SECONDS, EPISODE_SECONDS),
+            Self::NoOverline => seed
+                .watched("Dockside Dawn")
+                .watched("Empty Platform")
+                .stopped("Fog Over the Bay", UNFINISHED_SECONDS, EPISODE_SECONDS),
+            // 59 900 s left, which the label rounds up to 999 min.
+            Self::WideLabels => seed.stopped("Paprika", 40_100, 100_000).watched("S11E01"),
+        }
+        .store
+    }
+
+    /// Brings `app`, which has finished its scan, into this state.
+    fn drive(self, app: &mut App) {
+        match self {
+            Self::Series => select_series(app, FRIEREN),
+            Self::Grid => {
+                select_series(app, ONE_PIECE);
+                press(app, &[Action::Confirm]);
+            }
+            Self::FocusedWatched => {
+                select_series(app, ONE_PIECE);
+                press(app, &[Action::Confirm, Action::Up, Action::Right]);
+            }
+            Self::NoOverline => {
+                select_series(app, SHORT_FILMS);
+                press(app, &[Action::Confirm]);
+            }
+            Self::WideLabels => select_series(app, POKEMON),
+        }
+    }
+}
+
+/// `SHORT_FILMS`' episodes, which exist only as scan results.
+fn short_films(root: &Path) -> Vec<Video> {
+    let sizes = [
+        412_000_000,
+        655_000_000,
+        380_000_000,
+        701_000_000,
+        529_000_000,
+        468_000_000,
+    ];
+    SHORT_FILM_TITLES
+        .into_iter()
+        .zip(sizes)
+        .map(|(title, size)| {
+            let path = root.join(format!("{SHORT_FILMS}/{title}.mkv"));
+            Video::new(root, path, size)
+        })
+        .collect()
+}
+
+/// A store being filled with the episodes a state has played, oldest first.
+struct Seed<'a> {
+    videos: &'a [Video],
+    store: Store,
+}
+
+impl<'a> Seed<'a> {
+    fn new(videos: &'a [Video]) -> Self {
+        Self {
+            videos,
+            store: Store::default(),
+        }
+    }
+
+    /// Plays the one episode whose key holds `name`, after every episode played so far, then
+    /// lets `change` record how it stopped.
+    fn play(mut self, name: &str, change: impl FnOnce(&mut Entry)) -> Self {
+        let keys: Vec<_> = self
+            .videos
+            .iter()
+            .map(progress::key)
+            .filter(|key| key.contains(name))
+            .collect();
+        let [key] = keys.as_slice() else {
+            panic!("{} episodes hold {name:?}: {keys:?}", keys.len());
+        };
+        let stamp = self.store.next_stamp(SEED_CLOCK_MS);
+        let entry = self.store.entry_mut(key);
+        entry.last_played = Some(stamp);
+        change(entry);
+        self
+    }
+
+    /// Plays the episode to the end.
+    fn watched(self, name: &str) -> Self {
+        self.play(name, |entry| {
+            entry.watched = true;
+            entry.duration = Some(EPISODE_SECONDS);
+        })
+    }
+
+    /// Stops the episode at `position` of `duration` seconds.
+    fn stopped(self, name: &str, position: u32, duration: u32) -> Self {
+        self.play(name, |entry| {
+            entry.position = Some(position);
+            entry.duration = Some(duration);
+        })
+    }
+
+    /// Stops a rewatch of the episode at `position` of `duration` seconds.
+    fn rewatch_stopped(self, name: &str, position: u32, duration: u32) -> Self {
+        self.play(name, |entry| {
+            entry.watched = true;
+            entry.position = Some(position);
+            entry.duration = Some(duration);
+        })
+    }
+}
+
+/// `state` drawn from `library` at `profile`, and the `App` that drove it.
+fn draw(state: ProgressState, library: &TestLibrary, profile: &Profile) -> (AppWindow, App) {
+    let videos = state.videos(library);
+    let store = state.seed(&videos);
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let window = screens::browse(&mut app, profile, |app| {
+        app.set_progress(store);
+        app.finish_scan(videos);
+        state.drive(app);
+    });
+    (window, app)
+}
+
+/// The tile labels of `app`, which must fit whole while the series row shows.
+fn tile_labels_shown(app: &App) -> Vec<String> {
+    match app.zone() {
+        Some(Zone::Grid) => Vec::new(),
+        _ => app.tiles().into_iter().map(|tile| tile.meta).collect(),
+    }
+}
+
+/// Draws `state` at every profile, runs every layout check with the fit rules of
+/// `specs/005-browse-screen.md` and each tile label as a text that must fit whole, and compares
+/// the render with its reference image (UT-13).
+fn check_state(state: ProgressState) {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, app) = draw(state, &library, profile);
+        check_drawn(
+            state.name(),
+            &window,
+            &app,
+            profile,
+            &tile_labels_shown(&app),
+        );
+    }
+}
+
+#[test]
+fn ut13_progress_series() {
+    check_state(ProgressState::Series);
+}
+
+#[test]
+fn ut13_progress_grid() {
+    check_state(ProgressState::Grid);
+}
+
+#[test]
+fn ut13_progress_focused_watched() {
+    check_state(ProgressState::FocusedWatched);
+}
+
+#[test]
+fn ut13_progress_no_overline() {
+    check_state(ProgressState::NoOverline);
+}
+
+#[test]
+fn ut13_progress_wide_labels() {
+    check_state(ProgressState::WideLabels);
+}
+
+/// A tile as the series row shows it: its name, its label and whether a check goes before it.
+type TileShown<'a> = (&'a str, &'a str, bool);
+
+/// A card as the grid shows it: whether it is watched, the percent of it watched when it is
+/// unfinished, and whether it has focus.
+#[derive(Debug, PartialEq)]
+struct CardShown {
+    watched: bool,
+    percent: Option<u32>,
+    focused: bool,
+}
+
+const fn card(watched: bool, percent: Option<u32>, focused: bool) -> CardShown {
+    CardShown {
+        watched,
+        percent,
+        focused,
+    }
+}
+
+/// What a progress state shows, as its `App` reports it.
+#[derive(Debug, PartialEq)]
+struct Shown<'a> {
+    zone: Option<Zone>,
+    series: &'a str,
+    season: Option<&'a str>,
+    first_row: usize,
+    /// Every visible tile, for the states whose series row the spec table spells out.
+    tiles: Option<Vec<TileShown<'a>>>,
+    /// The first visible cards, from the first row shown.
+    cards: Vec<CardShown>,
+    hints: Vec<String>,
+}
+
+#[test]
+fn progress_states_match_the_spec_table() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let library = screens::test_library();
+    let series_row_hints = ["A Episodes", "LB RB Page", "Start Quit"].map(String::from);
+    let watched_hints = ["A Play", "LB RB Page", "X Watched", "B Back"].map(String::from);
+    let unwatched_hints = ["A Play", "LB RB Page", "X Unwatched", "B Back"].map(String::from);
+    let spec_table = [
+        (
+            "progress-series",
+            Shown {
+                zone: Some(Zone::Series),
+                series: FRIEREN,
+                season: Some("Episodes"),
+                first_row: 0,
+                tiles: Some(vec![
+                    ("Steins;Gate", "S1, E2", false),
+                    ("That Time I Got Reincarnated as a Slime", "Watched", true),
+                    ("Tokyo Godfathers (2003)", "23 min left", false),
+                    ("Vinland Saga", "S2, E1", false),
+                    ("ぼっち・ざ・ろっく！", "Up next", false),
+                    (FRIEREN, "2 episodes", false),
+                ]),
+                cards: vec![card(false, None, false), card(false, None, false)],
+                hints: series_row_hints.to_vec(),
+            },
+        ),
+        (
+            "progress-grid",
+            Shown {
+                zone: Some(Zone::Grid),
+                series: ONE_PIECE,
+                season: Some("Season 1"),
+                first_row: 1,
+                tiles: None,
+                cards: vec![
+                    card(false, Some(40), true),
+                    card(false, None, false),
+                    card(false, None, false),
+                    card(false, None, false),
+                    card(false, None, false),
+                ],
+                hints: watched_hints.to_vec(),
+            },
+        ),
+        (
+            "progress-focused-watched",
+            Shown {
+                zone: Some(Zone::Grid),
+                series: ONE_PIECE,
+                season: Some("Season 1"),
+                first_row: 0,
+                tiles: None,
+                cards: vec![
+                    card(true, None, false),
+                    card(true, Some(50), true),
+                    card(true, None, false),
+                    card(true, None, false),
+                    card(false, Some(40), false),
+                    card(false, None, false),
+                ],
+                hints: unwatched_hints.to_vec(),
+            },
+        ),
+        (
+            "progress-no-overline",
+            Shown {
+                zone: Some(Zone::Grid),
+                series: SHORT_FILMS,
+                season: Some("Episodes"),
+                first_row: 0,
+                tiles: None,
+                cards: vec![
+                    card(true, None, false),
+                    card(true, None, false),
+                    card(false, Some(40), true),
+                    card(false, None, false),
+                    card(false, None, false),
+                    card(false, None, false),
+                ],
+                hints: watched_hints.to_vec(),
+            },
+        ),
+        (
+            "progress-wide-labels",
+            Shown {
+                zone: Some(Zone::Series),
+                series: POKEMON,
+                season: Some("Season 12"),
+                first_row: 0,
+                tiles: Some(vec![
+                    ("Mushoku Tensei", "2 episodes", false),
+                    ("Neon Genesis Evangelion", "3 episodes", false),
+                    ("One Piece", "52 episodes", false),
+                    ("Paprika (2006)", "999 min left", false),
+                    ("Perfect Blue (1997)", "1 episode", false),
+                    (POKEMON, "S12, E1", false),
+                ]),
+                cards: vec![card(false, None, false)],
+                hints: series_row_hints.to_vec(),
+            },
+        ),
+    ];
+    assert_eq!(
+        ProgressState::ALL.map(ProgressState::name),
+        spec_table.each_ref().map(|(name, _)| *name)
+    );
+
+    for (state, (name, expected)) in ProgressState::ALL.into_iter().zip(spec_table) {
+        let (_, app) = draw(state, &library, tv_1080);
+        let tiles = app.tiles();
+        let cards = app.cards();
+        let shown = Shown {
+            zone: app.zone(),
+            series: app.selected_name(),
+            season: season_name(&app),
+            first_row: app.first_row(),
+            tiles: expected.tiles.as_ref().map(|_| {
+                tiles
+                    .iter()
+                    .map(|tile| (tile.name.as_str(), tile.meta.as_str(), tile.watched))
+                    .collect()
+            }),
+            cards: cards
+                .iter()
+                .take(expected.cards.len())
+                .map(|card| CardShown {
+                    watched: card.watched,
+                    percent: card.progress.map(|share| (share * 100.0).round() as u32),
+                    focused: card.focused,
+                })
+                .collect(),
+            hints: app
+                .hints()
+                .iter()
+                .map(|hint| format!("{} {}", hint.glyph, hint.label))
+                .collect(),
+        };
+        assert_eq!(shown, expected, "the {name} state at tv-1080");
+    }
+}
+
+/// The visible elements of `tree` whose name ends with `suffix`, as indexes into its nodes.
+fn visible_named(tree: &ElementTree, suffix: &str) -> Vec<usize> {
+    (0..tree.nodes.len())
+        .filter(|&index| tree.nodes[index].visible && tree.nodes[index].name.ends_with(suffix))
+        .collect()
+}
+
+/// The nearest ancestor of node `index` whose name ends with `suffix`.
+fn enclosing(tree: &ElementTree, index: usize, suffix: &str) -> usize {
+    let mut at = index;
+    while let Some(parent) = tree.nodes[at].parent {
+        if tree.nodes[parent].name.ends_with(suffix) {
+            return parent;
+        }
+        at = parent;
+    }
+    panic!("no ancestor of {:?} ends with {suffix}", tree.nodes[index]);
+}
+
+#[test]
+fn progress_checks_and_rails_are_drawn_whole_inside_their_cards() {
+    let library = screens::test_library();
+    for state in [
+        ProgressState::Grid,
+        ProgressState::FocusedWatched,
+        ProgressState::NoOverline,
+    ] {
+        for profile in PROFILES {
+            let (window, app) = draw(state, &library, profile);
+            let tree = ElementTree::read(&window);
+            let cards = app.cards();
+            let context = format!("the {} state at {}", state.name(), profile.name);
+
+            let checks = visible_named(&tree, "::card-check");
+            let watched = cards.iter().filter(|card| card.watched).count();
+            assert_eq!(checks.len(), watched, "the checks of {context}");
+            let rails = visible_named(&tree, "::progress-rail");
+            let unfinished = cards.iter().filter(|card| card.progress.is_some()).count();
+            assert_eq!(rails.len(), unfinished, "the rails of {context}");
+
+            for &check in &checks {
+                let card = &tree.nodes[enclosing(&tree, check, "::episode-card")];
+                assert!(
+                    contains(card.rect, tree.nodes[check].rect),
+                    "the check leaves its card in {context}: {:?} in {card:?}",
+                    tree.nodes[check]
+                );
+            }
+            let fills = visible_named(&tree, "::progress-fill");
+            let shares = cards.iter().filter_map(|card| card.progress);
+            assert_eq!(fills.len(), rails.len(), "the fills of {context}");
+            for ((&rail, &fill), share) in rails.iter().zip(&fills).zip(shares) {
+                let (rail_width, fill_width) =
+                    (tree.nodes[rail].rect.width, tree.nodes[fill].rect.width);
+                assert!(
+                    (fill_width - rail_width * share).abs() <= TOLERANCE,
+                    "the fill of {context} is {fill_width} px of a {rail_width} px rail, \
+                     not {share} of it"
+                );
+                let card = &tree.nodes[enclosing(&tree, rail, "::episode-card")];
+                let rail = &tree.nodes[rail];
+                assert!(
+                    contains(card.rect, rail.rect),
+                    "the rail leaves its card in {context}: {rail:?} in {card:?}"
+                );
+                assert!(
+                    (rail.rect.width - card.rect.width).abs() <= TOLERANCE
+                        && (rail.rect.y + rail.rect.height - card.rect.y - card.rect.height).abs()
+                            <= TOLERANCE,
+                    "the rail does not run along the bottom of its card in {context}: \
+                     {rail:?} in {card:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_card_check_comes_an_icon_gap_before_its_overline_in_line_with_it() {
+    let library = screens::test_library();
+    for state in [ProgressState::FocusedWatched, ProgressState::NoOverline] {
+        for profile in PROFILES {
+            let (window, _) = draw(state, &library, profile);
+            let tree = ElementTree::read(&window);
+            let icon_gap = window.global::<Theme>().get_icon_gap();
+            let context = format!("the {} state at {}", state.name(), profile.name);
+
+            let checks = visible_named(&tree, "::card-check");
+            assert!(!checks.is_empty(), "{context} draws no check");
+            for check in checks {
+                let card = enclosing(&tree, check, "::episode-card");
+                let overline = visible_named(&tree, "::overline")
+                    .into_iter()
+                    .find(|&overline| enclosing(&tree, overline, "::episode-card") == card)
+                    .unwrap_or_else(|| panic!("a card of {context} draws no overline"));
+                let (check, overline) = (&tree.nodes[check].rect, &tree.nodes[overline].rect);
+
+                assert!(
+                    (overline.x - (check.x + check.width + icon_gap)).abs() <= TOLERANCE,
+                    "the overline of {context} does not start an icon gap after the check: \
+                     {overline:?} after {check:?}"
+                );
+                assert!(
+                    ((overline.y + overline.height / 2.0) - (check.y + check.height / 2.0)).abs()
+                        <= TOLERANCE,
+                    "the check of {context} is not in line with the overline: \
+                     {check:?} beside {overline:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_watched_tile_draws_its_check_an_icon_gap_before_its_label() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, app) = draw(ProgressState::Series, &library, profile);
+        let tree = ElementTree::read(&window);
+        let icon_gap = window.global::<Theme>().get_icon_gap();
+        let context = format!("the progress-series state at {}", profile.name);
+
+        let checks = visible_named(&tree, "::tile-check");
+        let watched = app.tiles().iter().filter(|tile| tile.watched).count();
+        assert_eq!((checks.len(), watched), (1, 1), "the checks of {context}");
+        let check = checks[0];
+        let tile = &tree.nodes[enclosing(&tree, check, "::series-tile")];
+        let check = &tree.nodes[check];
+        assert!(
+            contains(tile.rect, check.rect),
+            "the check leaves its tile in {context}: {check:?} in {tile:?}"
+        );
+        let label = tree
+            .nodes
+            .iter()
+            .find(|node| node.visible && node.text.as_deref() == Some("Watched"))
+            .unwrap_or_else(|| panic!("{context} draws no Watched label"));
+        assert!(
+            (label.rect.x - (check.rect.x + check.rect.width + icon_gap)).abs() <= TOLERANCE,
+            "the label of {context} does not start an icon gap after the check: \
+             {label:?} after {check:?}"
+        );
+    }
+}
