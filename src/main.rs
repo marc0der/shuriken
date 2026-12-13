@@ -271,18 +271,7 @@ impl Shell {
 
     fn finish_scan(&mut self, scanned: Scanned) {
         let Scanned { progress, scan } = scanned;
-        for error in &progress.errors {
-            self.report.error(&error.to_string());
-        }
-        self.report.line(
-            "progress",
-            &diag::progress_load_fields(
-                progress.store.len(),
-                progress.millis,
-                progress.status.as_str(),
-            ),
-        );
-        self.app.set_progress(progress.store);
+        self.app.set_progress(progress);
         for error in &scan.errors {
             self.report.error(&error.to_string());
         }
@@ -491,7 +480,7 @@ fn unix_millis_at_start(now: SystemTime, since_start: Duration) -> u64 {
 
 /// What the `scan` thread hands the UI: the progress store it read first, and the scan.
 struct Scanned {
-    progress: Loaded,
+    progress: Store,
     scan: Scan,
 }
 
@@ -508,12 +497,30 @@ fn load_progress(data_dir: Option<&Path>) -> Loaded {
     )
 }
 
-fn spawn_scan(media_folder: PathBuf, data_dir: Option<PathBuf>) -> io::Result<Receiver<Scanned>> {
+/// Writes the load's errors and its `progress` line, and gives its store.
+fn report_progress_load(loaded: Loaded, report: &Report) -> Store {
+    for error in &loaded.errors {
+        report.error(&error.to_string());
+    }
+    report.line(
+        "progress",
+        &diag::progress_load_fields(loaded.store.len(), loaded.millis, loaded.status.as_str()),
+    );
+    loaded.store
+}
+
+/// Reads and reports the progress store, then scans `media_folder`, on the `scan` thread. The
+/// load is reported before the scan starts, so a session that ends during the scan records it.
+fn spawn_scan(
+    media_folder: PathBuf,
+    data_dir: Option<PathBuf>,
+    report: Report,
+) -> io::Result<Receiver<Scanned>> {
     let (sender, receiver) = mpsc::channel();
     thread::Builder::new()
         .name("scan".to_owned())
         .spawn(move || {
-            let progress = load_progress(data_dir.as_deref());
+            let progress = report_progress_load(load_progress(data_dir.as_deref()), &report);
             let scan = library::scan(&media_folder);
             // The receiver is gone only when the UI has already exited.
             let _ = sender.send(Scanned { progress, scan });
@@ -605,7 +612,7 @@ fn main() -> ExitCode {
     ) {
         return exit_before_render(&report, player, &format!("video: {error}"));
     }
-    let scan_result = match spawn_scan(media_folder.clone(), data_dir.clone()) {
+    let scan_result = match spawn_scan(media_folder.clone(), data_dir.clone(), report.clone()) {
         Ok(receiver) => receiver,
         Err(error) => {
             return exit_before_render(&report, player, &format!("scan thread: {error}"));
@@ -900,6 +907,29 @@ mod tests {
         assert_eq!(loaded.status, LoadStatus::Ok);
     }
 
+    /// Runs `spawn_scan` until it hands over, without `Shell::finish_scan`, and gives what it
+    /// handed over and the lines of its report.
+    fn run_scan(media: &Path, data_dir: Option<&Path>) -> (Scanned, Vec<String>) {
+        let report_folder = tempfile::tempdir().expect("a temp folder");
+        let report = Report::create(Some(report_folder.path()));
+
+        let receiver = spawn_scan(
+            media.to_path_buf(),
+            data_dir.map(Path::to_path_buf),
+            report.clone(),
+        )
+        .expect("the scan thread starts");
+        let scanned = receiver.recv().expect("the scan thread sends its result");
+
+        report.flush();
+        let lines = fs::read_to_string(report_folder.path().join("session-report.txt"))
+            .expect("the report reads")
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        (scanned, lines)
+    }
+
     #[test]
     fn the_scan_thread_hands_over_the_progress_store_with_the_scan() {
         let data = tempfile::tempdir().expect("a temp folder");
@@ -908,24 +938,56 @@ mod tests {
         let media = tempfile::tempdir().expect("a temp folder");
         fs::write(media.path().join("Paprika (2006).mkv"), b"").expect("a fixture file");
 
-        let receiver = spawn_scan(media.path().to_path_buf(), Some(data.path().to_path_buf()))
-            .expect("the scan thread starts");
-        let scanned = receiver.recv().expect("the scan thread sends its result");
+        let (scanned, _) = run_scan(media.path(), Some(data.path()));
 
-        assert_eq!(scanned.progress.store, store_of_one_watched_episode());
+        assert_eq!(scanned.progress, store_of_one_watched_episode());
         assert_eq!(scanned.scan.videos.len(), 1);
     }
 
     #[test]
-    fn the_scan_thread_without_a_data_folder_hands_over_an_empty_missing_store() {
+    fn the_scan_thread_reports_a_read_store_as_ok_with_its_entries() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        progress::write_store(data.path(), &store_of_one_watched_episode())
+            .expect("the store writes");
         let media = tempfile::tempdir().expect("a temp folder");
 
-        let receiver =
-            spawn_scan(media.path().to_path_buf(), None).expect("the scan thread starts");
-        let scanned = receiver.recv().expect("the scan thread sends its result");
+        let (_, lines) = run_scan(media.path(), Some(data.path()));
 
-        assert!(scanned.progress.store.is_empty());
-        assert_eq!(scanned.progress.status, LoadStatus::Missing);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("  progress: entries=1 "), "{lines:?}");
+        assert!(lines[0].ends_with(" status=ok"), "{lines:?}");
+    }
+
+    #[test]
+    fn the_scan_thread_without_a_data_folder_hands_over_an_empty_store_reported_missing() {
+        let media = tempfile::tempdir().expect("a temp folder");
+
+        let (scanned, lines) = run_scan(media.path(), None);
+
+        assert!(scanned.progress.is_empty());
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            lines[0].ends_with("  progress: entries=0 load_ms=0 status=missing"),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn the_scan_thread_reports_a_malformed_progress_file_then_its_unreadable_load() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        fs::write(data.path().join("progress.json"), "{").expect("the file writes");
+        let media = tempfile::tempdir().expect("a temp folder");
+
+        let (scanned, lines) = run_scan(media.path(), Some(data.path()));
+
+        assert!(scanned.progress.is_empty());
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(
+            lines[0].contains("  error: message=\"cannot parse the progress file "),
+            "{lines:?}"
+        );
+        assert!(lines[1].contains("  progress: entries=0 "), "{lines:?}");
+        assert!(lines[1].ends_with(" status=unreadable"), "{lines:?}");
     }
 
     #[test]
