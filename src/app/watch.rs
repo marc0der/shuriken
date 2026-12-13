@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use super::{App, Command};
+use super::{App, Command, Playback, SAVE_INTERVAL};
 use crate::progress::{self, Entry, Stopped, Store};
 
 impl App {
@@ -39,6 +39,7 @@ impl App {
             return Vec::new();
         };
         playback.started = true;
+        playback.last_saved = self.now;
         let Some(key) = self.keys.get(playback.video) else {
             return Vec::new();
         };
@@ -51,28 +52,68 @@ impl App {
     /// save and the stop's `progress` line. Does nothing before the first frame showed, and
     /// leaves the playback in place for the caller to end.
     pub(super) fn record_stop(&mut self, ended: bool) -> Vec<Command> {
-        let Some(playback) = self.playback.as_ref().filter(|playback| playback.started) else {
-            return Vec::new();
-        };
-        let Some(key) = self.keys.get(playback.video) else {
-            return Vec::new();
-        };
+        match self.apply_thresholds_at_position(ended) {
+            Some(stopped) => vec![Command::SaveProgress, Command::ProgressStopped(stopped)],
+            None => Vec::new(),
+        }
+    }
+
+    /// Saves the progress of a playback that goes on, as if it had stopped at its position
+    /// (FR-4). Does nothing before the first frame showed.
+    pub(super) fn save_position(&mut self) -> Option<Command> {
+        self.apply_thresholds_at_position(false)?;
+        let now = self.now;
+        let playback = self.playback.as_mut()?;
+        playback.last_saved = now;
+        playback.watched_share_reached |= playback.at_watched_share();
+        Some(Command::SaveProgress)
+    }
+
+    /// The save that a tick calls for: one every `SAVE_INTERVAL` while the playback plays, and
+    /// one as soon as the position is at the watched share and no save has seen it there, so that
+    /// reaching it marks the episode watched at once. A playback that has not shown its first
+    /// frame has none.
+    pub(super) fn timed_save(&mut self) -> Option<Command> {
+        let playback = self.playback.as_ref()?;
+        let interval_passed =
+            !playback.paused && self.now.saturating_sub(playback.last_saved) >= SAVE_INTERVAL;
+        let share_reached = !playback.watched_share_reached && playback.at_watched_share();
+        if interval_passed || share_reached {
+            self.save_position()
+        } else {
+            None
+        }
+    }
+
+    fn apply_thresholds_at_position(&mut self, ended: bool) -> Option<Stopped> {
+        let playback = self.playback.as_ref().filter(|playback| playback.started)?;
+        let key = self.keys.get(playback.video)?;
         let position = playback.position.and_then(whole_seconds);
         let duration = playback.duration.and_then(whole_seconds);
         let entry = Arc::make_mut(&mut self.progress).entry_mut(key);
         progress::apply_thresholds(entry, position, duration, ended);
-        let stopped = Stopped {
+        Some(Stopped {
             watched: entry.watched,
             unfinished: entry.position.is_some(),
             position,
             duration,
-        };
-        vec![Command::SaveProgress, Command::ProgressStopped(stopped)]
+        })
     }
 
     fn wall_clock_ms(&self) -> u64 {
         let since_start = u64::try_from(self.now.as_millis()).unwrap_or(u64::MAX);
         self.epoch_ms.saturating_add(since_start)
+    }
+}
+
+impl Playback {
+    /// Whether the latest position and duration are at the share that marks an episode watched.
+    fn at_watched_share(&self) -> bool {
+        let position = self.position.and_then(whole_seconds);
+        let duration = self.duration.and_then(whole_seconds);
+        position
+            .zip(duration)
+            .is_some_and(|(position, duration)| progress::reaches_watched_share(position, duration))
     }
 }
 
@@ -575,6 +616,293 @@ mod tests {
         let entry = first_entry(&app);
         assert!(!entry.watched);
         assert_eq!(entry.position, Some(600));
+    }
+
+    fn tick_at(app: &mut App, millis: u64) -> Vec<Command> {
+        app.tick(Duration::from_millis(millis))
+    }
+
+    fn lowered_subtitles() -> Command {
+        Command::SubtitlePosition(crate::app::USUAL_SUBTITLE_POSITION)
+    }
+
+    #[test]
+    fn a_tick_saves_a_started_playback_ten_seconds_after_its_first_frame() {
+        let mut app = started_at(600.0);
+
+        assert_eq!(tick_at(&mut app, 9_999), Vec::new());
+        assert_eq!(first_entry(&app).position, None);
+
+        assert_eq!(tick_at(&mut app, 10_000), vec![Command::SaveProgress]);
+
+        let entry = first_entry(&app);
+        assert_eq!(entry.position, Some(600));
+        assert_eq!(entry.duration, Some(1_423));
+        assert!(!entry.watched);
+    }
+
+    #[test]
+    fn each_timed_save_starts_the_ten_seconds_again() {
+        let mut app = started_at(600.0);
+        let _ = tick_at(&mut app, 10_000);
+
+        assert_eq!(tick_at(&mut app, 19_999), Vec::new());
+        assert_eq!(tick_at(&mut app, 20_000), vec![Command::SaveProgress]);
+        assert_eq!(tick_at(&mut app, 29_999), Vec::new());
+    }
+
+    #[test]
+    fn the_ten_seconds_count_from_the_first_frame_not_from_the_start_of_the_load() {
+        let mut app = playing_first(2);
+        let _ = tick_at(&mut app, 30_000);
+        let _ = app.playback_started();
+        app.set_position(Some(600.0));
+        app.set_duration(Some(DURATION));
+
+        assert_eq!(tick_at(&mut app, 39_999), Vec::new());
+        assert_eq!(tick_at(&mut app, 40_000), vec![Command::SaveProgress]);
+    }
+
+    #[test]
+    fn a_timed_save_applies_the_thresholds_at_the_position() {
+        let mut app = started_with(unfinished_entry(), Some(40.0), Some(DURATION));
+
+        let _ = tick_at(&mut app, 10_000);
+
+        let entry = first_entry(&app);
+        assert_eq!(entry.position, None);
+        assert!(!entry.watched);
+    }
+
+    #[test]
+    fn a_timed_save_keeps_the_stamp_and_asks_for_no_stop_line() {
+        let mut app = started_at(600.0);
+        let stamp = last_played(&app, FIRST);
+
+        let commands = tick_at(&mut app, 10_000);
+
+        assert_eq!(commands, vec![Command::SaveProgress]);
+        assert_eq!(last_played(&app, FIRST), stamp);
+    }
+
+    #[test]
+    fn a_tick_saves_nothing_before_the_first_frame() {
+        let mut app = playing_first(2);
+        app.set_position(Some(600.0));
+        app.set_duration(Some(DURATION));
+
+        assert_eq!(tick_at(&mut app, 60_000), Vec::new());
+
+        assert!(app.progress_snapshot().is_empty());
+    }
+
+    #[test]
+    fn a_tick_saves_nothing_outside_playback() {
+        let mut app = show_of(2);
+
+        assert_eq!(tick_at(&mut app, 60_000), Vec::new());
+
+        assert!(app.progress_snapshot().is_empty());
+    }
+
+    #[test]
+    fn a_tick_saves_nothing_after_playback_ended() {
+        let mut app = started_at(600.0);
+        let _ = app.handle(Action::Back);
+
+        assert_eq!(tick_at(&mut app, 60_000), Vec::new());
+    }
+
+    #[test]
+    fn a_tick_does_not_save_a_paused_playback() {
+        let mut app = started_at(600.0);
+        let _ = app.handle(Action::Confirm);
+
+        assert_eq!(tick_at(&mut app, 60_000), Vec::new());
+    }
+
+    #[test]
+    fn pausing_a_started_playback_saves_the_position_after_the_pause() {
+        let mut app = started_at(600.0);
+
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![
+                Command::Pause(true),
+                Command::SaveProgress,
+                lowered_subtitles()
+            ]
+        );
+
+        assert_eq!(first_entry(&app).position, Some(600));
+    }
+
+    #[test]
+    fn pausing_with_a_double_tap_saves_the_position() {
+        let mut app = started_at(600.0);
+        let _ = app.handle(Action::TapVideo(Duration::from_millis(1_000)));
+
+        let commands = app.handle(Action::TapVideo(Duration::from_millis(1_100)));
+
+        assert_eq!(
+            commands,
+            vec![
+                Command::Pause(true),
+                Command::SaveProgress,
+                lowered_subtitles()
+            ]
+        );
+        assert_eq!(first_entry(&app).position, Some(600));
+    }
+
+    #[test]
+    fn resuming_saves_nothing() {
+        let mut app = started_at(600.0);
+        let _ = app.handle(Action::Confirm);
+
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![Command::Pause(false), lowered_subtitles()]
+        );
+    }
+
+    #[test]
+    fn pausing_before_the_first_frame_saves_nothing() {
+        let mut app = playing_first(2);
+        app.set_position(Some(600.0));
+        app.set_duration(Some(DURATION));
+
+        let commands = app.handle(Action::Confirm);
+
+        assert_eq!(commands, vec![Command::Pause(true), lowered_subtitles()]);
+        assert!(app.progress_snapshot().is_empty());
+    }
+
+    #[test]
+    fn pausing_applies_the_thresholds_at_the_position() {
+        let mut near_the_start = started_with(unfinished_entry(), Some(40.0), Some(DURATION));
+        let _ = near_the_start.handle(Action::Confirm);
+        assert_eq!(first_entry(&near_the_start).position, None);
+        assert!(!first_entry(&near_the_start).watched);
+
+        let mut near_the_end = started_with(unfinished_entry(), Some(1_281.0), Some(DURATION));
+        let _ = near_the_end.handle(Action::Confirm);
+        assert_eq!(first_entry(&near_the_end).position, None);
+        assert!(first_entry(&near_the_end).watched);
+    }
+
+    #[test]
+    fn pausing_asks_for_no_stop_line() {
+        let mut app = started_at(600.0);
+
+        let commands = app.handle(Action::Confirm);
+
+        assert!(
+            commands
+                .iter()
+                .all(|command| !matches!(command, Command::ProgressStopped(_))),
+            "{commands:?}"
+        );
+    }
+
+    #[test]
+    fn a_pause_save_starts_the_ten_seconds_again() {
+        let mut app = started_at(600.0);
+        let _ = tick_at(&mut app, 5_000);
+        let _ = app.handle(Action::Confirm);
+        let _ = app.handle(Action::Confirm);
+
+        assert_eq!(tick_at(&mut app, 14_999), Vec::new());
+        assert_eq!(tick_at(&mut app, 15_000), vec![Command::SaveProgress]);
+    }
+
+    #[test]
+    fn reaching_ninety_percent_marks_watched_at_the_next_tick() {
+        let mut app = started_at(1_000.0);
+        assert_eq!(tick_at(&mut app, 1_000), Vec::new());
+        app.set_position(Some(1_281.0));
+
+        assert_eq!(tick_at(&mut app, 2_000), vec![Command::SaveProgress]);
+
+        let entry = first_entry(&app);
+        assert!(entry.watched);
+        assert_eq!(entry.position, None);
+    }
+
+    #[test]
+    fn just_under_ninety_percent_waits_for_the_ten_seconds() {
+        let mut app = started_at(1_000.0);
+        app.set_position(Some(1_280.0));
+
+        assert_eq!(tick_at(&mut app, 1_000), Vec::new());
+        assert!(!first_entry(&app).watched);
+
+        assert_eq!(tick_at(&mut app, 10_000), vec![Command::SaveProgress]);
+        assert_eq!(first_entry(&app).position, Some(1_280));
+        assert!(!first_entry(&app).watched);
+    }
+
+    #[test]
+    fn the_watched_share_saves_once_and_then_the_ten_seconds_rule_applies() {
+        let mut app = started_at(1_281.0);
+        assert_eq!(tick_at(&mut app, 1_000), vec![Command::SaveProgress]);
+
+        assert_eq!(tick_at(&mut app, 2_000), Vec::new());
+        assert_eq!(tick_at(&mut app, 10_999), Vec::new());
+        assert_eq!(tick_at(&mut app, 11_000), vec![Command::SaveProgress]);
+    }
+
+    #[test]
+    fn the_watched_share_needs_a_known_duration() {
+        let mut app = started_with(Entry::default(), Some(1_281.0), None);
+
+        assert_eq!(tick_at(&mut app, 1_000), Vec::new());
+    }
+
+    #[test]
+    fn a_pause_at_the_watched_share_leaves_no_second_save_for_it() {
+        let mut app = started_at(1_281.0);
+        let _ = app.handle(Action::Confirm);
+        assert!(first_entry(&app).watched);
+        let _ = app.handle(Action::Confirm);
+
+        assert_eq!(tick_at(&mut app, 1_000), Vec::new());
+    }
+
+    #[test]
+    fn a_seek_to_the_watched_share_while_paused_saves_at_the_next_tick() {
+        let mut app = started_at(600.0);
+        let _ = app.handle(Action::Confirm);
+        app.set_position(Some(1_281.0));
+
+        assert_eq!(tick_at(&mut app, 1_000), vec![Command::SaveProgress]);
+
+        assert!(first_entry(&app).watched);
+    }
+
+    #[test]
+    fn a_tick_that_saves_and_hides_the_osd_returns_the_save_first() {
+        let mut app = started_at(600.0);
+        let _ = app.handle(Action::Confirm);
+        app.set_position(Some(1_281.0));
+
+        assert_eq!(
+            tick_at(&mut app, 300_000),
+            vec![Command::SaveProgress, lowered_subtitles()]
+        );
+    }
+
+    #[test]
+    fn each_playback_saves_at_its_own_watched_share() {
+        let mut app = started_at(1_281.0);
+        assert_eq!(tick_at(&mut app, 1_000), vec![Command::SaveProgress]);
+        let _ = app.handle(Action::Back);
+        let _ = app.handle(Action::Confirm);
+        let _ = app.playback_started();
+        app.set_position(Some(1_281.0));
+        app.set_duration(Some(DURATION));
+
+        assert_eq!(tick_at(&mut app, 2_000), vec![Command::SaveProgress]);
     }
 
     #[test]

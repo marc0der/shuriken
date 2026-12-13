@@ -25,6 +25,10 @@ const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(300);
 /// OLED screen.
 const IDLE_HIDE: Duration = Duration::from_secs(300);
 
+/// How long a started, unpaused playback goes between saves of its progress, so that a crash
+/// loses at most this much.
+const SAVE_INTERVAL: Duration = Duration::from_secs(10);
+
 /// The `sub-pos` that leaves subtitles in their usual place. mpv's `sub-pos` places them at a
 /// percentage of the window's height from its top.
 pub const USUAL_SUBTITLE_POSITION: u32 = 100;
@@ -155,6 +159,10 @@ struct Playback {
     tracks: Option<TracksPlaying>,
     /// Whether the file's first frame has shown.
     started: bool,
+    /// When the progress was last saved, or the first frame showed.
+    last_saved: Duration,
+    /// Whether a save has seen the position at `progress::WATCHED_SHARE` of the duration.
+    watched_share_reached: bool,
     /// When the last input while paused, or the pause itself, came.
     last_input: Duration,
     /// Whether the paused OSD hid after `IDLE_HIDE` without input.
@@ -219,7 +227,8 @@ impl App {
     }
 
     /// Takes the time since the process started and hides the paused OSD once it has shown for
-    /// `IDLE_HIDE` without input, returning the subtitles to their usual place.
+    /// `IDLE_HIDE` without input, returning the subtitles to their usual place. The progress
+    /// saves that `SAVE_INTERVAL` and the watched share call for come before that move.
     #[must_use]
     pub fn tick(&mut self, now: Duration) -> Vec<Command> {
         self.now = now;
@@ -229,7 +238,9 @@ impl App {
         {
             playback.idle_hidden = true;
         }
-        self.subtitle_move(osd_was_visible).into_iter().collect()
+        let mut commands: Vec<Command> = self.timed_save().into_iter().collect();
+        commands.extend(self.subtitle_move(osd_was_visible));
+        commands
     }
 
     /// Takes the `sub-pos` that draws subtitles above the bottom panel's top edge, capped at
@@ -522,6 +533,8 @@ impl App {
             duration: None,
             tracks: None,
             started: false,
+            last_saved: self.now,
+            watched_share_reached: false,
             last_input: self.now,
             idle_hidden: false,
         });
@@ -535,7 +548,11 @@ impl App {
         playback.paused = !playback.paused;
         playback.idle_hidden = false;
         playback.last_input = self.now;
-        vec![Command::Pause(playback.paused)]
+        let mut commands = vec![Command::Pause(playback.paused)];
+        if playback.paused {
+            commands.extend(self.save_position());
+        }
+        commands
     }
 
     fn tap_video(&mut self, at: Duration) -> Vec<Command> {
