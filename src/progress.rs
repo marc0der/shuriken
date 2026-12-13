@@ -339,6 +339,17 @@ mod tests {
             last_played: Some(1_765_540_000_123),
         };
         store.entry_mut("Paprika (2006).mkv").watched = true;
+        *store.entry_mut("Naruto/Season 1/Naruto - 06.mkv") = Entry {
+            duration: Some(1_420),
+            played: false,
+            last_played: Some(1_765_540_000_124),
+            ..Entry::default()
+        };
+        *store.entry_mut("Perfect Blue (1997).mkv") = Entry {
+            played: true,
+            last_played: Some(1_765_540_000_125),
+            ..Entry::default()
+        };
 
         let json = serde_json::to_string_pretty(&store).expect("a store serialises");
         let read: Store = serde_json::from_str(&json).expect("the json reads back");
