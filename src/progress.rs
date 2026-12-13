@@ -6,6 +6,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::library::Video;
 
+/// A stop under this share of the duration clears the saved position.
+const START_SHARE: f64 = 0.05;
+/// A stop from this share of the duration marks the episode watched.
+pub const WATCHED_SHARE: f64 = 0.90;
+/// How far before the saved position a resumed episode starts.
+const RESUME_REWIND_SECONDS: u32 = 5;
+
 /// What the store holds for one episode.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -70,6 +77,41 @@ pub fn key(video: &Video) -> String {
     } else {
         format!("{}/{}", video.folder, video.name)
     }
+}
+
+/// Records where playback stopped or was sampled: the thresholds of FR-3, or the end of the file.
+pub fn apply_thresholds(
+    entry: &mut Entry,
+    position: Option<u32>,
+    duration: Option<u32>,
+    ended: bool,
+) {
+    let duration = duration.filter(|&seconds| seconds > 0);
+    entry.duration = duration.or(entry.duration);
+    if ended {
+        entry.watched = true;
+        entry.position = None;
+        return;
+    }
+    let (Some(position), Some(duration)) = (position, duration) else {
+        return;
+    };
+    let share = f64::from(position) / f64::from(duration);
+    if share < START_SHARE {
+        entry.position = None;
+    } else if share >= WATCHED_SHARE {
+        entry.watched = true;
+        entry.position = None;
+    } else {
+        entry.position = Some(position);
+    }
+}
+
+/// Where an episode starts: the saved position less the rewind, or `None` for the start of the file.
+#[must_use]
+pub fn resume_start(entry: &Entry) -> Option<u32> {
+    let start = entry.position?.saturating_sub(RESUME_REWIND_SECONDS);
+    (start > 0).then_some(start)
 }
 
 #[cfg(test)]
@@ -235,5 +277,306 @@ mod tests {
                 ..Entry::default()
             })
         );
+    }
+
+    fn stopped(position: Option<u32>, duration: Option<u32>) -> Entry {
+        let mut entry = Entry::default();
+        apply_thresholds(&mut entry, position, duration, false);
+        entry
+    }
+
+    fn rewatch_stopped(position: u32) -> Entry {
+        let mut entry = Entry {
+            watched: true,
+            ..Entry::default()
+        };
+        apply_thresholds(&mut entry, Some(position), Some(1_000), false);
+        entry
+    }
+
+    #[test]
+    fn a_stop_at_the_very_start_saves_no_position() {
+        let entry = stopped(Some(0), Some(1_000));
+
+        assert_eq!(entry.position, None);
+        assert!(!entry.watched);
+    }
+
+    #[test]
+    fn a_stop_just_under_five_percent_clears_the_saved_position() {
+        let mut entry = Entry {
+            position: Some(300),
+            ..Entry::default()
+        };
+
+        apply_thresholds(&mut entry, Some(49), Some(1_000), false);
+
+        assert_eq!(entry.position, None);
+        assert!(!entry.watched);
+    }
+
+    #[test]
+    fn a_stop_at_five_percent_saves_the_position() {
+        let entry = stopped(Some(50), Some(1_000));
+
+        assert_eq!(entry.position, Some(50));
+        assert!(!entry.watched);
+    }
+
+    #[test]
+    fn a_stop_mid_episode_saves_the_position_over_an_older_one() {
+        let mut entry = Entry {
+            position: Some(100),
+            ..Entry::default()
+        };
+
+        apply_thresholds(&mut entry, Some(500), Some(1_000), false);
+
+        assert_eq!(entry.position, Some(500));
+        assert!(!entry.watched);
+    }
+
+    #[test]
+    fn a_stop_just_under_ninety_percent_saves_the_position() {
+        let entry = stopped(Some(899), Some(1_000));
+
+        assert_eq!(entry.position, Some(899));
+        assert!(!entry.watched);
+    }
+
+    #[test]
+    fn a_stop_at_ninety_percent_marks_watched_and_clears_the_position() {
+        let mut entry = Entry {
+            position: Some(500),
+            ..Entry::default()
+        };
+
+        apply_thresholds(&mut entry, Some(900), Some(1_000), false);
+
+        assert!(entry.watched);
+        assert_eq!(entry.position, None);
+    }
+
+    #[test]
+    fn a_stop_past_the_duration_marks_watched() {
+        let entry = stopped(Some(1_005), Some(1_000));
+
+        assert!(entry.watched);
+        assert_eq!(entry.position, None);
+    }
+
+    #[test]
+    fn the_thresholds_fall_between_whole_seconds_for_an_uneven_duration() {
+        assert_eq!(stopped(Some(71), Some(1_423)).position, None);
+        assert_eq!(stopped(Some(72), Some(1_423)).position, Some(72));
+        assert_eq!(stopped(Some(1_280), Some(1_423)).position, Some(1_280));
+        assert!(stopped(Some(1_281), Some(1_423)).watched);
+    }
+
+    #[test]
+    fn the_end_of_the_file_marks_watched_and_clears_the_position() {
+        let mut entry = Entry {
+            position: Some(300),
+            ..Entry::default()
+        };
+
+        apply_thresholds(&mut entry, Some(1_000), Some(1_000), true);
+
+        assert!(entry.watched);
+        assert_eq!(entry.position, None);
+    }
+
+    #[test]
+    fn the_end_of_the_file_wins_over_a_position_under_five_percent() {
+        let mut entry = Entry::default();
+
+        apply_thresholds(&mut entry, Some(10), Some(1_000), true);
+
+        assert!(entry.watched);
+        assert_eq!(entry.position, None);
+    }
+
+    #[test]
+    fn the_end_of_a_file_with_no_duration_marks_watched() {
+        let mut entry = Entry {
+            position: Some(300),
+            ..Entry::default()
+        };
+
+        apply_thresholds(&mut entry, None, None, true);
+
+        assert!(entry.watched);
+        assert_eq!(entry.position, None);
+        assert_eq!(entry.duration, None);
+    }
+
+    #[test]
+    fn a_stop_with_no_duration_leaves_the_entry_as_it_was() {
+        let before = Entry {
+            position: Some(300),
+            duration: Some(1_420),
+            watched: true,
+            last_played: Some(7),
+        };
+        let mut entry = before.clone();
+
+        apply_thresholds(&mut entry, Some(1_400), None, false);
+
+        assert_eq!(entry, before);
+    }
+
+    #[test]
+    fn a_stop_with_a_zero_duration_leaves_the_entry_as_it_was() {
+        let before = Entry {
+            position: Some(300),
+            duration: Some(1_420),
+            ..Entry::default()
+        };
+        let mut entry = before.clone();
+
+        apply_thresholds(&mut entry, Some(1), Some(0), false);
+
+        assert_eq!(entry, before);
+    }
+
+    #[test]
+    fn a_stop_with_no_position_keeps_the_saved_position_and_learns_the_duration() {
+        let mut entry = Entry {
+            position: Some(300),
+            ..Entry::default()
+        };
+
+        apply_thresholds(&mut entry, None, Some(1_420), false);
+
+        assert_eq!(entry.position, Some(300));
+        assert!(!entry.watched);
+        assert_eq!(entry.duration, Some(1_420));
+    }
+
+    #[test]
+    fn a_stop_records_the_duration_mpv_reported() {
+        let mut entry = Entry {
+            duration: Some(1_000),
+            ..Entry::default()
+        };
+
+        apply_thresholds(&mut entry, Some(500), Some(1_420), false);
+
+        assert_eq!(entry.duration, Some(1_420));
+    }
+
+    #[test]
+    fn a_stop_with_no_duration_keeps_the_known_duration() {
+        let mut entry = Entry {
+            duration: Some(1_420),
+            ..Entry::default()
+        };
+
+        apply_thresholds(&mut entry, Some(500), None, false);
+
+        assert_eq!(entry.duration, Some(1_420));
+    }
+
+    #[test]
+    fn a_stop_leaves_last_played_alone() {
+        let mut entry = Entry {
+            last_played: Some(42),
+            ..Entry::default()
+        };
+
+        apply_thresholds(&mut entry, Some(900), Some(1_000), false);
+        apply_thresholds(&mut entry, None, None, true);
+
+        assert_eq!(entry.last_played, Some(42));
+    }
+
+    #[test]
+    fn a_rewatch_stopped_under_five_percent_stays_watched_with_no_position() {
+        let entry = rewatch_stopped(49);
+
+        assert!(entry.watched);
+        assert_eq!(entry.position, None);
+    }
+
+    #[test]
+    fn a_rewatch_stopped_between_the_thresholds_is_watched_and_unfinished() {
+        let entry = rewatch_stopped(500);
+
+        assert!(entry.watched);
+        assert_eq!(entry.position, Some(500));
+    }
+
+    #[test]
+    fn a_rewatch_stopped_from_ninety_percent_stays_watched_with_no_position() {
+        let entry = rewatch_stopped(950);
+
+        assert!(entry.watched);
+        assert_eq!(entry.position, None);
+    }
+
+    #[test]
+    fn resume_start_is_none_without_a_saved_position() {
+        assert_eq!(resume_start(&Entry::default()), None);
+    }
+
+    #[test]
+    fn resume_start_is_none_for_a_position_under_the_rewind() {
+        let entry = Entry {
+            position: Some(3),
+            ..Entry::default()
+        };
+
+        assert_eq!(resume_start(&entry), None);
+    }
+
+    #[test]
+    fn resume_start_is_none_for_a_position_equal_to_the_rewind() {
+        let entry = Entry {
+            position: Some(5),
+            ..Entry::default()
+        };
+
+        assert_eq!(resume_start(&entry), None);
+    }
+
+    #[test]
+    fn resume_start_is_one_second_for_a_position_one_past_the_rewind() {
+        let entry = Entry {
+            position: Some(6),
+            ..Entry::default()
+        };
+
+        assert_eq!(resume_start(&entry), Some(1));
+    }
+
+    #[test]
+    fn resume_start_rewinds_a_normal_position_by_five_seconds() {
+        let entry = Entry {
+            position: Some(754),
+            ..Entry::default()
+        };
+
+        assert_eq!(resume_start(&entry), Some(749));
+    }
+
+    #[test]
+    fn resume_start_resumes_a_watched_episode_with_a_position() {
+        let entry = Entry {
+            position: Some(754),
+            watched: true,
+            ..Entry::default()
+        };
+
+        assert_eq!(resume_start(&entry), Some(749));
+    }
+
+    #[test]
+    fn resume_start_is_none_for_a_watched_episode_with_no_position() {
+        let entry = Entry {
+            watched: true,
+            ..Entry::default()
+        };
+
+        assert_eq!(resume_start(&entry), None);
     }
 }
