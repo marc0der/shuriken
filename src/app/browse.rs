@@ -98,8 +98,9 @@ pub struct CardView {
     pub meta: String,
     /// Whether a check icon goes before the overline.
     pub watched: bool,
-    /// The share of the duration watched, from 0 to 1, when the episode has a saved position
-    /// and a known duration.
+    /// How far the bar along the card's bottom edge fills, as a share of the card's width from
+    /// 0 to 1: the share of the duration watched at a saved position with a known duration,
+    /// and 1 for a watched episode with no position; `None` draws no bar.
     pub progress: Option<f32>,
     pub focused: bool,
 }
@@ -303,7 +304,7 @@ impl App {
                     title: episode.title.clone(),
                     meta: episode.meta.clone(),
                     watched: entry.is_some_and(|entry| entry.watched),
-                    progress: entry.and_then(watched_share),
+                    progress: entry.and_then(card_bar),
                     focused: zone == Zone::Grid && self.browse.card == Some(index),
                 }
             })
@@ -745,10 +746,12 @@ fn scrolled_to(first: usize, focus: usize, visible: usize, count: usize) -> usiz
         .min(count.saturating_sub(visible))
 }
 
-/// How much of the episode its saved position has watched, from 0 to 1; `None` without a
-/// position or a duration above 0.
-fn watched_share(entry: &Entry) -> Option<f32> {
-    let position = entry.position?;
+/// How far the card's bar fills, from 0 to 1: full for a watched episode with no position, else
+/// the share its saved position has watched; `None` without a position or a duration above 0.
+fn card_bar(entry: &Entry) -> Option<f32> {
+    let Some(position) = entry.position else {
+        return entry.watched.then_some(1.0);
+    };
     let duration = entry.duration.filter(|&seconds| seconds > 0)?;
     Some((f64::from(position) / f64::from(duration)).clamp(0.0, 1.0) as f32)
 }
@@ -3581,16 +3584,25 @@ mod tests {
     }
 
     #[test]
-    fn a_watched_card_is_watched_with_no_progress() {
-        let mut app = grid(2, 2, 1);
-        let watched = Entry {
+    fn a_watched_card_hands_a_full_bar() {
+        let mut app = grid(3, 3, 1);
+        let marked_before_any_play = Entry {
             watched: true,
-            duration: Some(1200),
             ..Entry::default()
         };
-        app.set_progress(store_of(&[("S/S - 01.mkv", watched)]));
+        let played = Entry {
+            duration: Some(1200),
+            ..marked_before_any_play.clone()
+        };
+        app.set_progress(store_of(&[
+            ("S/S - 01.mkv", played),
+            ("S/S - 02.mkv", marked_before_any_play),
+        ]));
 
-        assert_eq!(card_progress(&app), [(true, None), (false, None)]);
+        assert_eq!(
+            card_progress(&app),
+            [(true, Some(1.0)), (true, Some(1.0)), (false, None)]
+        );
     }
 
     #[test]
@@ -3664,7 +3676,7 @@ mod tests {
 
         let _ = app.handle(Action::ToggleWatched);
 
-        assert_eq!(card_progress(&app), [(true, None), (false, None)]);
+        assert_eq!(card_progress(&app), [(true, Some(1.0)), (false, None)]);
     }
 
     #[test]

@@ -24,8 +24,8 @@ export struct CardData {
     title: string,
     meta: string,
     watched: bool,
-    // A saved position: `progress` is the share of the episode watched.
-    unfinished: bool,
+    // A bar along the bottom edge, filled to `progress` as a share of the card's width.
+    has-bar: bool,
     progress: float,
     focused: bool,
 }
@@ -523,7 +523,7 @@ export component BrowseScreen inherits Rectangle {
         }
 
         // Clips the rail to the card's rounded shape.
-        if card.unfinished: Rectangle {
+        if card.has-bar: Rectangle {
             width: parent.width;
             height: parent.height;
             border-radius: Theme.card-radius;

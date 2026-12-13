@@ -275,8 +275,8 @@ fn ut13_progress_wide_labels() {
 /// A tile as the series row shows it: its name, its label and whether a check goes before it.
 type TileShown<'a> = (&'a str, &'a str, bool);
 
-/// A card as the grid shows it: whether it is watched, the percent of it watched when it is
-/// unfinished, and whether it has focus.
+/// A card as the grid shows it: whether it is watched, the percent of its width its bar fills
+/// when it has one, and whether it has focus.
 #[derive(Debug, PartialEq)]
 struct CardShown {
     watched: bool,
@@ -360,10 +360,10 @@ fn progress_states_match_the_spec_table() {
                 first_row: 0,
                 tiles: None,
                 cards: vec![
-                    card(true, None, false),
+                    card(true, Some(100), false),
                     card(true, Some(50), true),
-                    card(true, None, false),
-                    card(true, None, false),
+                    card(true, Some(100), false),
+                    card(true, Some(100), false),
                     card(false, Some(40), false),
                     card(false, None, false),
                 ],
@@ -379,8 +379,8 @@ fn progress_states_match_the_spec_table() {
                 first_row: 0,
                 tiles: None,
                 cards: vec![
-                    card(true, None, false),
-                    card(true, None, false),
+                    card(true, Some(100), false),
+                    card(true, Some(100), false),
                     card(false, Some(40), true),
                     card(false, None, false),
                     card(false, None, false),
@@ -485,8 +485,8 @@ fn progress_checks_and_rails_are_drawn_whole_inside_their_cards() {
             let watched = cards.iter().filter(|card| card.watched).count();
             assert_eq!(checks.len(), watched, "the checks of {context}");
             let rails = visible_named(&tree, "::progress-rail");
-            let unfinished = cards.iter().filter(|card| card.progress.is_some()).count();
-            assert_eq!(rails.len(), unfinished, "the rails of {context}");
+            let with_bar = cards.iter().filter(|card| card.progress.is_some()).count();
+            assert_eq!(rails.len(), with_bar, "the rails of {context}");
 
             for &check in &checks {
                 let card = &tree.nodes[enclosing(&tree, check, "::episode-card")];

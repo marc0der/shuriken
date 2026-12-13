@@ -74,7 +74,7 @@ impl From<CardView> for CardData {
             title: SharedString::from(card.title),
             meta: SharedString::from(card.meta),
             watched: card.watched,
-            unfinished: card.progress.is_some(),
+            has_bar: card.progress.is_some(),
             progress: card.progress.unwrap_or_default(),
             focused: card.focused,
         }
@@ -429,7 +429,7 @@ mod tests {
         assert_eq!(card.title, "Episode 5");
         assert_eq!(card.meta, "1.5 GB");
         assert!(card.watched);
-        assert!(card.unfinished);
+        assert!(card.has_bar);
         assert!((card.progress - 0.4).abs() < f32::EPSILON);
         assert!(card.focused);
     }
@@ -446,28 +446,28 @@ mod tests {
     }
 
     #[test]
-    fn a_card_with_no_progress_is_not_unfinished() {
+    fn a_card_with_no_progress_has_no_bar() {
         let card = card_with(false, None);
 
         assert!(!card.watched);
-        assert!(!card.unfinished);
+        assert!(!card.has_bar);
         assert!(card.progress.abs() < f32::EPSILON);
     }
 
     #[test]
-    fn a_card_with_progress_of_zero_is_unfinished() {
+    fn a_card_with_progress_of_zero_has_a_bar() {
         let card = card_with(false, Some(0.0));
 
-        assert!(card.unfinished);
+        assert!(card.has_bar);
         assert!(card.progress.abs() < f32::EPSILON);
     }
 
     #[test]
-    fn a_watched_card_with_no_progress_is_watched_and_not_unfinished() {
+    fn a_watched_card_with_no_progress_is_watched_with_no_bar() {
         let card = card_with(true, None);
 
         assert!(card.watched);
-        assert!(!card.unfinished);
+        assert!(!card.has_bar);
     }
 
     fn pill(name: &str, selected: bool) -> PillData {
