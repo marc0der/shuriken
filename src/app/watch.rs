@@ -252,6 +252,12 @@ impl Playback {
             .is_some_and(|(resumed_from, duration)| resumed_from >= duration)
     }
 
+    /// Whether stopping this playback now marks its episode watched by the watched point (FR-3),
+    /// so that the browse screen moves on to next up (FR-15).
+    pub(super) fn watched_by_stop(&self) -> bool {
+        self.started && !self.resumed_past_end() && self.at_watched_point()
+    }
+
     /// Whether the latest position and duration are at or past the watched point.
     fn at_watched_point(&self) -> bool {
         let position = self.position.and_then(whole_seconds);
@@ -1837,17 +1843,138 @@ mod tests {
         assert_eq!(app.card(), Some(1));
     }
 
-    #[test]
-    fn back_from_an_episode_watched_to_the_end_keeps_its_card_focused() {
-        let mut app = playing_in_season(two_seasons(), 0, 1);
-        app.set_position(Some(1_400.0));
-        app.set_duration(Some(1_423.0));
+    /// 24 minutes, whose watched point is 21:36.
+    const TWENTY_FOUR_MINUTES: f64 = 1_440.0;
+    const TWO_HOURS: f64 = 7_200.0;
 
+    /// Stops `app`'s playback with Back at `position` of `duration`.
+    fn back_at(app: &mut App, position: f64, duration: f64) {
+        app.set_position(Some(position));
+        app.set_duration(Some(duration));
         let _ = app.handle(Action::Back);
+        assert_eq!(app.screen(), Screen::Browse);
+    }
+
+    #[test]
+    fn back_at_the_watched_point_focuses_next_up() {
+        let mut app = playing_in_season(two_seasons(), 0, 1);
+
+        back_at(&mut app, 1_296.0, TWENTY_FOUR_MINUTES);
 
         assert!(app.progress_of(1).unwrap().watched);
-        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.selected_season(), Some(1));
+        assert_eq!(app.card(), Some(0));
+    }
+
+    #[test]
+    fn back_at_the_watched_point_scrolls_next_up_into_view() {
+        let mut app = show_of(3);
+        app.set_layout(Layout {
+            tiles: 1,
+            columns: 1,
+            rows: 1,
+        });
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        let _ = app.playback_started();
+
+        back_at(&mut app, 1_300.0, TWENTY_FOUR_MINUTES);
+
+        assert_eq!((app.card(), app.first_row()), (Some(1), 1));
+    }
+
+    #[test]
+    fn back_just_before_the_watched_point_keeps_the_played_card_focused() {
+        let mut app = playing_in_season(two_seasons(), 0, 1);
+
+        back_at(&mut app, 1_295.0, TWENTY_FOUR_MINUTES);
+
+        let entry = app.progress_of(1).unwrap();
+        assert!(!entry.watched);
+        assert_eq!(entry.position, Some(1_295));
         assert_eq!(app.selected_season(), Some(0));
+        assert_eq!(app.card(), Some(1));
+    }
+
+    #[test]
+    fn back_past_ninety_percent_of_two_hours_keeps_the_played_card_focused() {
+        let mut app = playing_in_season(two_seasons(), 0, 0);
+
+        back_at(&mut app, 6_600.0, TWO_HOURS);
+
+        let entry = app.progress_of(0).unwrap();
+        assert!(!entry.watched);
+        assert_eq!(entry.position, Some(6_600));
+        assert_eq!(app.selected_season(), Some(0));
+        assert_eq!(app.card(), Some(0));
+    }
+
+    #[test]
+    fn back_at_the_watched_point_of_a_file_resumed_past_its_end_keeps_its_card_focused() {
+        let mut store = store_with(FIRST, unfinished_entry());
+        *store.entry_mut("Show/Show - 02.mkv") = Entry {
+            position: Some(2_000),
+            played: true,
+            last_played: Some(5),
+            ..Entry::default()
+        };
+        let mut app = grid_on(2, 0);
+        app.set_progress(store);
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        app.set_duration(Some(TWENTY_FOUR_MINUTES));
+        let _ = app.playback_started();
+
+        back_at(&mut app, TWENTY_FOUR_MINUTES, TWENTY_FOUR_MINUTES);
+
+        assert!(!app.progress_of(1).unwrap().watched);
+        assert_eq!(
+            app.series_next_up(0),
+            Some(NextUp {
+                season: 0,
+                episode: 0
+            })
+        );
+        assert_eq!(app.card(), Some(1));
+    }
+
+    /// The series `Movies` of three films, playing film `card` after its first frame.
+    fn playing_film(card: usize) -> App {
+        let mut app = scanned(&[
+            "Movies/Akira (1988).mkv",
+            "Movies/Paprika (2006).mkv",
+            "Movies/Perfect Blue (1997).mkv",
+        ]);
+        let _ = app.handle(Action::Down);
+        for _ in 0..card {
+            let _ = app.handle(Action::Down);
+        }
+        assert_eq!(app.card(), Some(card));
+        let _ = app.handle(Action::Confirm);
+        let _ = app.playback_started();
+        app
+    }
+
+    #[test]
+    fn the_end_of_a_film_in_movies_keeps_its_card_focused() {
+        let mut app = playing_film(0);
+
+        let _ = app.playback_ended();
+
+        assert!(app.progress_of(0).unwrap().watched);
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.card(), Some(0));
+    }
+
+    #[test]
+    fn back_past_the_watched_point_of_a_film_in_movies_keeps_its_card_focused() {
+        let mut app = playing_film(1);
+
+        back_at(&mut app, 7_000.0, TWO_HOURS);
+
+        assert!(app.progress_of(1).unwrap().watched);
+        assert_eq!(app.zone(), Some(Zone::Grid));
         assert_eq!(app.card(), Some(1));
     }
 

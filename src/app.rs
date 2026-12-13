@@ -465,7 +465,7 @@ impl App {
     }
 
     /// The played file reached its end: focus the series' next up, or the next card in its
-    /// season when it has none. A file that a playback resumed at or past its end plays again
+    /// season when it has none, or keep the played film's card in Movies. A file that a playback resumed at or past its end plays again
     /// from 0:00 instead.
     #[must_use]
     pub fn playback_ended(&mut self) -> Vec<Command> {
@@ -620,10 +620,19 @@ impl App {
         self.toggle_pause()
     }
 
+    /// Back from playback: records the stop and focuses the series' next up when the stop was at
+    /// or past the watched point, or else keeps the played card focused (FR-15).
     fn stop_playback(&mut self) -> Vec<Command> {
+        let watched_by_stop = self
+            .playback
+            .as_ref()
+            .is_some_and(Playback::watched_by_stop);
         let recorded = self.record_stop(false);
         if self.playback.take().is_none() {
             return Vec::new();
+        }
+        if watched_by_stop {
+            self.focus_next_up();
         }
         stop_and(recorded)
     }

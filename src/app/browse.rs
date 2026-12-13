@@ -656,14 +656,26 @@ impl App {
     }
 
     /// Focuses the selected series' next up, in its season, after one of its episodes played to
-    /// its end. Moves on to the next card of the season when the series has no next up.
+    /// its end. Moves on to the next card of the season when the series has no next up, except
+    /// in Movies, where the focus stays on the played film (FR-14).
     pub(super) fn focus_next_up_after_end(&mut self) {
-        let Some(next_up) = self.series_next_up(self.browse.series) else {
+        let in_movies = self
+            .selected_series_entry()
+            .is_some_and(|series| series.movies);
+        if !self.focus_next_up() && !in_movies {
             self.focus_next_card();
-            return;
+        }
+    }
+
+    /// Focuses the selected series' next up, selecting its season, and scrolls it into view.
+    /// Returns false, and keeps the focus, when the series has no next up.
+    pub(super) fn focus_next_up(&mut self) -> bool {
+        let Some(next_up) = self.series_next_up(self.browse.series) else {
+            return false;
         };
         self.browse.focus_next_up(next_up);
         self.scroll_focus_into_view();
+        true
     }
 
     /// Moves the focus from the played card to the next one, or keeps it on the season's last.
