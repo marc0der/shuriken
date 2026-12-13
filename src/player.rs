@@ -21,6 +21,8 @@ const KEEP_OPEN: &str = "yes";
 /// takes the audio at the speed it plays (`specs/007-watch-progress.md`, Layer B playback).
 const TEST_NULL_AUDIO_VARIABLE: &str = "SHURIKEN_TEST_NULL_AUDIO";
 const NULL_AUDIO_OUTPUT: &str = "null";
+/// The report's `ao` value when mpv picks its own audio output.
+const AUTO_AUDIO_OUTPUT: &str = "auto";
 
 /// The `reply_userdata` of the `on_preloaded` hook's events.
 const PRELOADED_HOOK: u64 = 1;
@@ -85,6 +87,7 @@ pub enum PlayerEvent {
 pub struct Player {
     mpv: &'static Mpv,
     hwdec: String,
+    null_audio: bool,
     playback: Playback,
     track_jobs: Sender<TrackJob>,
     track_replies: Receiver<TrackReply>,
@@ -292,6 +295,7 @@ impl Player {
         Ok(Self {
             mpv,
             hwdec,
+            null_audio,
             playback: Playback::default(),
             track_jobs,
             track_replies,
@@ -313,13 +317,21 @@ impl Player {
         &self.hwdec
     }
 
-    /// The `vo`, `hwdec` and `keep_open` fields of the report's `player:` line, as mpv was configured.
+    /// The `vo`, `hwdec`, `keep_open` and `ao` fields of the report's `player:` line, as mpv was
+    /// configured: `ao` is `null` with mpv's null audio output (`SHURIKEN_TEST_NULL_AUDIO`), else
+    /// `auto`.
     #[must_use]
-    pub fn report_fields(&self) -> [(&'static str, &str); 3] {
+    pub fn report_fields(&self) -> [(&'static str, &str); 4] {
+        let audio_output = if self.null_audio {
+            NULL_AUDIO_OUTPUT
+        } else {
+            AUTO_AUDIO_OUTPUT
+        };
         [
             ("vo", VIDEO_OUTPUT),
             ("hwdec", self.hwdec()),
             ("keep_open", KEEP_OPEN),
+            ("ao", audio_output),
         ]
     }
 
@@ -1145,12 +1157,23 @@ mod tests {
     }
 
     #[test]
-    fn report_fields_give_vo_hwdec_and_keep_open() {
+    fn report_fields_give_vo_hwdec_keep_open_and_ao() {
         let player = test_player();
         assert_eq!(
             player.report_fields(),
-            [("vo", "libmpv"), ("hwdec", "no"), ("keep_open", "yes")]
+            [
+                ("vo", "libmpv"),
+                ("hwdec", "no"),
+                ("keep_open", "yes"),
+                ("ao", "auto")
+            ]
         );
+    }
+
+    #[test]
+    fn report_fields_give_ao_null_with_null_audio() {
+        let player = Player::create(None, "no".to_owned(), true).unwrap();
+        assert_eq!(player.report_fields()[3], ("ao", "null"));
     }
 
     #[test]

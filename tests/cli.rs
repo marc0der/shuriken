@@ -19,6 +19,7 @@ fn run_without_display(data_home: &Path, media_folder: &Path) -> Output {
         .arg(media_folder)
         .env("XDG_DATA_HOME", data_home)
         .env_remove("SHURIKEN_HWDEC")
+        .env_remove("SHURIKEN_TEST_NULL_AUDIO")
         .env_remove("WAYLAND_DISPLAY")
         .env_remove("WAYLAND_SOCKET")
         .env_remove("DISPLAY")
@@ -111,7 +112,7 @@ fn startup_reports_player_options_and_writes_mpv_log() {
     assert!(
         report
             .lines()
-            .any(|line| line.ends_with("  player: vo=libmpv hwdec=auto-safe keep_open=yes")),
+            .any(|line| line.ends_with("  player: vo=libmpv hwdec=auto-safe keep_open=yes ao=auto")),
         "no player line in report:\n{report}"
     );
     let mpv_log = fs::metadata(data_home.path().join("shuriken/mpv.log")).expect("mpv.log exists");
