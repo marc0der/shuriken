@@ -94,6 +94,7 @@ mod tests {
                         .map(|&video| Episode {
                             title: format!("Episode {video}"),
                             overline: None,
+                            number: None,
                             meta: String::new(),
                             video,
                         })

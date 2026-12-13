@@ -78,6 +78,8 @@ pub struct Season {
 pub struct Episode {
     pub title: String,
     pub overline: Option<String>,
+    /// The episode number the file name gives, which `title` and `overline` show.
+    pub number: Option<u32>,
     pub meta: String,
     /// The index of the episode's video in the list `group` was given.
     pub video: usize,
@@ -121,6 +123,7 @@ pub fn group(root: &Path, videos: &[Video]) -> Shows {
         seasons[season].episodes.push(Episode {
             title: number.map_or(file_title, |number| format!("Episode {number}")),
             overline: number.map(|number| format!("EP {number:02}")),
+            number,
             meta: format_size(video.size),
             video: index,
         });
@@ -556,6 +559,7 @@ mod tests {
             Episode {
                 title: "Frieren Special".to_owned(),
                 overline: None,
+                number: None,
                 meta: "1.5 KB".to_owned(),
                 video: 1,
             }
@@ -582,6 +586,23 @@ mod tests {
                 ("Episode 123", Some("EP 123"))
             ]
         );
+    }
+
+    #[test]
+    fn episode_number_is_the_parsed_number_without_padding_or_none() {
+        let shows = grouped(&[
+            "/media/Show/Show S01E05.mkv",
+            "/media/Show/Show S01E123.mkv",
+            "/media/Show/Show Special.mkv",
+        ]);
+
+        let numbers: Vec<Option<u32>> = shows.series[0].seasons[0]
+            .episodes
+            .iter()
+            .map(|episode| episode.number)
+            .collect();
+
+        assert_eq!(numbers, [Some(5), Some(123), None]);
     }
 
     #[test]
