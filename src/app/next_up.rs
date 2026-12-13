@@ -65,13 +65,12 @@ pub fn last_played_in_season<'a>(
     season: &Season,
     entry_of: impl Fn(usize) -> Option<&'a Entry>,
 ) -> Option<usize> {
-    season
+    let indexed_videos = season
         .episodes
         .iter()
-        .enumerate()
-        .filter_map(|(index, episode)| Some((index, entry_of(episode.video)?.last_played?)))
-        .max_by_key(|&(_, stamp)| stamp)
-        .map(|(index, _)| index)
+        .map(|episode| episode.video)
+        .enumerate();
+    newest_last_played(indexed_videos, &entry_of).map(|(index, _, _)| index)
 }
 
 /// The newest `last_played` among the series' episodes that the scan found.
@@ -189,10 +188,18 @@ fn newest_played<'a>(
     places: &[(NextUp, usize)],
     entry_of: &impl Fn(usize) -> Option<&'a Entry>,
 ) -> Option<(usize, &'a Entry, u64)> {
-    places
-        .iter()
-        .enumerate()
-        .filter_map(|(index, &(_, video))| {
+    let indexed_videos = places.iter().map(|&(_, video)| video).enumerate();
+    newest_last_played(indexed_videos, entry_of)
+}
+
+/// The `(index, video)` pair whose entry has the newest `last_played`: its index, its entry and
+/// its stamp.
+fn newest_last_played<'a>(
+    indexed_videos: impl Iterator<Item = (usize, usize)>,
+    entry_of: &impl Fn(usize) -> Option<&'a Entry>,
+) -> Option<(usize, &'a Entry, u64)> {
+    indexed_videos
+        .filter_map(|(index, video)| {
             let entry = entry_of(video)?;
             Some((index, entry, entry.last_played?))
         })
