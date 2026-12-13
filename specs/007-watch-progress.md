@@ -16,8 +16,9 @@ Shuriken remembers what you have watched. It saves where you stopped in each epi
 restarts, and plays it from there next time. An episode watched almost to the end counts as
 watched, and one stopped in its first moments starts again from the beginning. The browse screen
 uses this to put you on the next episode: open Naruto and the episode you are up to is already
-selected, with A to play it. Cards show a progress bar or a watched check, series tiles show
-where you are (`S1, E5`), and X marks an episode watched or unwatched by hand.
+selected, with A to play it. Cards show a progress bar and a watched check, series tiles show
+where you are (`S1, E5`), film tiles show their runtime and the time left, and X marks an episode
+watched or unwatched by hand.
 
 The playback screen shows nothing new. It only saves the position.
 
@@ -30,14 +31,18 @@ This spec overrides:
   'continue watching'", and amends the X row of its Controls by screen table: Snapshot moves to
   View (FR-17).
 - `specs/004-library-grouping.md`: it amends FR-6: a series with progress replaces its short meta
-  with its next-up label (FR-13, FR-14).
+  with its next-up label (FR-13), and a series with one episode shows no short meta on its tile
+  (FR-14).
 - `specs/005-browse-screen.md`: it amends FR-1 (startup focus, FR-11), FR-2 (the selected season
   when the series changes, FR-10), FR-5 (entering the grid, FR-10), FR-11 (the end of an episode,
   FR-15) and FR-12 (hints, FR-18), and the X, x row of its Controls by screen table, and adds w and Long press rows
   (FR-16, FR-17); it amends Layout items 2 and 5 (FR-12 to FR-14) and its fit rules (UI tests). It replaces the out-of-scope item "watch progress".
 - `specs/006-playback-overlays.md`: it amends FR-12 (the Snapshot hint, FR-18) and FR-16 (View
-  in place of X, FR-17), its `paused-info` state and steps (UI tests), and the
-  `cargo xtask ui-check` budget of NFR-4 (NFR-4).
+  in place of X, FR-17), its `paused-info` state and its Layer B steps, adding a `seek` step
+  between `pause-info` and `resume` (UI tests), and the `cargo xtask ui-check` budget of NFR-4
+  (NFR-4). It amends the first item of its section "Override of 003 FR-3: a playable clip" (every
+  video frame of the clip is a keyframe) and replaces its decision "Silent audio in Layer B"
+  (UI tests, Layer B playback).
 
 ## Scope
 
@@ -68,8 +73,12 @@ This spec overrides:
 - **Watched:** an episode marked complete, by play (FR-3) or by hand (FR-16).
 - **Unfinished:** an episode with a saved position. A watched episode can also be unfinished, when
   a rewatch stopped partway (FR-5).
-- **Last played:** the series' episode that most recently started playing or was marked watched
-  by hand. An episode starts playing when its first frame shows.
+- **Last played:** the series' episode that most recently started playing, or that was most
+  recently marked watched by hand at or after the last played (FR-16). An episode starts playing
+  when its first frame shows.
+- **Series order:** a series' episodes season by season, in the grid's order (FR-9).
+- **Runtime:** a film's duration as the store holds it (Terms, Duration), so known only once the
+  film has played.
 - **Next up:** the episode of a series that the browse screen puts you on (FR-9).
 - **Progress:** anything the store holds for an episode: a saved position, the watched state or a
   last-played time. A series has progress when any of its episodes that the scan found has some.
@@ -106,16 +115,16 @@ This spec overrides:
 
 | ID | Area | Requirement |
 | --- | --- | --- |
-| FR-12 | Card | An unfinished card shows a progress bar along its bottom edge, inside its rounded shape: a `card-progress-height` rail (new token, 4 px at the reference) the card's full width in `track`, filled from the left to the share of the duration watched in `text`. On the focused card the rail is `focus-ink-secondary` and the fill `focus-ink`. A watched card shows a check icon (new token `check-size`, 16 px at the reference, stroked `icon-stroke` in `text`, or `focus-ink` on the focused card; on a series tile (FR-13), in `text-on-tile`, like the label after it, `rules/design.md`, RULE-105), `icon-gap` before its overline. A card with no overline shows the check top left where the overline would be. The title and meta line of a watched card are in `text-secondary`, and in `focus-ink-secondary` when it is focused. A card that is both watched and unfinished shows both. A card with neither looks as in 005. |
+| FR-12 | Card | An unfinished card shows a progress bar along its bottom edge, inside its rounded shape: a `card-progress-height` rail (new token, 4 px at the reference) the card's full width in `track`, filled from the left to the share of the duration watched in `text`. On the focused card the rail is `focus-ink-secondary` and the fill `focus-ink`. A watched card that is not unfinished shows the same bar, filled to the card's full width. A watched card also shows a check icon (new token `check-size`, 16 px at the reference, stroked `icon-stroke` in `text`, or `focus-ink` on the focused card; on a series tile (FR-13), in `text-on-tile`, like the label after it, `rules/design.md`, RULE-105), `icon-gap` before its overline. A card with no overline shows the check top left where the overline would be. The title and meta line of a watched card are in `text-secondary`, and in `focus-ink-secondary` when it is focused. A card that is both watched and unfinished shows the check and a bar filled to its position, not a full bar. A card with neither looks as in 005. |
 | FR-13 | Tile label | Amends 004 FR-6: a series with a next up shows, in place of its short meta, `S<s>, E<e>`. Here `<s>` is `<n>` when next up's season is named `Season <n>` (ignoring case), and otherwise its place in the series' season order, from 1; next up in the `Episodes` season of a series with other seasons shows `E<e>` alone, and `<e>` is its episode number (004 FR-5), without leading zeros. This holds for a series with one season too. When next up has no episode number, the label is `Up next`. When every episode of the series is watched, the label is `Watched`, after a check icon as on a card, in place of the next-up label. |
-| FR-14 | Film label | A series with one episode shows `<m> min left` when the episode is unfinished, where `<m>` is the minutes left, rounded up. It shows `Watched` with the check when the episode is watched and not unfinished, and the short meta of 004 otherwise. It never shows `S1, E1` or `Up next`. |
+| FR-14 | Film label | A series with one episode (a film) shows no short meta on its tile. Under its title it shows, by its progress: `<runtime> · <m>m left` when it is unfinished, where `<m>` is the minutes left, rounded up; a check and `<runtime>` when it is watched and not unfinished; `<runtime>` alone when it has been played and is neither; and nothing, the title alone, when it has never played. `<runtime>` is `<h>:<mm>` from one hour up (`1:32`) and `<m> min` under one hour (`45 min`), rounded down to whole minutes. A film whose runtime is not known shows `Watched` after the check when it is watched, and the title alone otherwise. A film tile never shows `S1, E1` or `Up next`. |
 | FR-15 | End | Amends 005 FR-11: when an episode plays to its end, the browse screen returns with the series' next up (FR-9) focused, its season selected, even when that is in the next season or back at the first episode. Back from playback still focuses the played episode (005 FR-10). |
 
 ### Controls
 
 | ID | Area | Requirement |
 | --- | --- | --- |
-| FR-16 | Mark | X or `w` on a focused card toggles it. On a watched card, it clears both the watched state and any position, so the card is new again. On any other card, it marks the episode watched and clears any position. Marking watched makes it the series' last played; clearing does not change last played. A long press on a card toggles it the same way and focuses it. A long press is a touch held for 500 ms without moving farther than a drag starts, and acts when the 500 ms pass, not on release. The release that follows does not play the card. X and `w` have no effect on tiles and pills, and a long press on a tile or pill acts as a tap when it is released. |
+| FR-16 | Mark | X or `w` on a focused card toggles it. On a watched card, it clears both the watched state and any position, so the card is new again. On any other card, it marks the episode watched and clears any position. Marking watched makes the episode the series' last played only when the series has no last played, or when the episode comes at or after the last played in series order; marking an earlier episode watched changes only that episode, and leaves last played, next up and the focus as they were. Clearing does not change last played. Plays move last played as before, to any episode (Terms). A long press on a card toggles it the same way and focuses it. A long press is a touch held for 500 ms without moving farther than a drag starts, and acts when the 500 ms pass, not on release. The release that follows does not play the card. X and `w` have no effect on tiles and pills, and a long press on a tile or pill acts as a tap when it is released. |
 | FR-17 | Snapshot | Snapshot moves from X to the gamepad's View button (Steam Deck ⧉, gilrs `Select`), on every screen and during playback. The `x` key still takes a snapshot. During playback, X does nothing. Amends 006 FR-16: while the paused OSD is hidden, View, not X, takes no snapshot. |
 | FR-18 | Hints | Amends 005 FR-12: the grid's hints are A Play, LB RB Page, X Watched, B Back, with `Unwatched` in place of `Watched` when the focused card is watched. Amends 006 FR-12: the info hints are Y Hide, View Snapshot. View is a pill glyph that reads `View` (`rules/design.md`, RULE-104), ordered after X and before B. |
 
@@ -151,6 +160,9 @@ These rows replace the matching rows of 005's table. The others are unchanged.
 | The last-played episode is no longer found | Next up is worked out from the series' episodes that are found. If none of them has progress, the series has no next up. |
 | A touch that moves farther than a drag starts before 500 ms pass | It is a drag, not a long press: it scrolls as in 005 FR-9 and toggles nothing. Once a long press has acted, moving the finger scrolls nothing and the toggle stands. |
 | A series whose last episode is watched, with earlier ones not watched | Next up wraps to the first episode (FR-9), and the tile shows `S1, E1`, not `Watched`. |
+| An episode before next up is marked watched (for example E2 while next up is E5) | Only E2 changes: its check and full bar show, and next up stays E5 (FR-16). |
+| An episode is marked watched while the series' last played is no longer found | The series has no last played among the found episodes, so the marked episode becomes last played (FR-16). |
+| A film is marked watched by hand before it ever played | Its runtime is not known, so its tile shows the check and `Watched` (FR-14). |
 | The same relative path in two media folders | The two share progress (FR-1). |
 
 ## Non-functional requirements
@@ -160,7 +172,7 @@ These rows replace the matching rows of 005's table. The others are unchanged.
 | NFR-1 | Startup | With a 5000-entry progress file, `load_ms` is under 50, and 001 NFR-6 still holds: `list_ready_ms` under 1000 for a 500-file folder. |
 | NFR-2 | Responsiveness | A save never shows in the playback lines: `max_ui_render_ms` and `ui_ticks/s` stay within 001's targets during a 15 s window that holds a save. |
 | NFR-3 | UI check | The states added below keep Layer A under 5 s added to `cargo test` (006 NFR-4). |
-| NFR-4 | UI check | Amends the first sentence of 006 NFR-4: `cargo xtask ui-check` takes under 55 s on a warm build, the clip's encoding included, with the steps added below. |
+| NFR-4 | UI check | Amends the first sentence of 006 NFR-4: `cargo xtask ui-check` takes under 65 s on a warm build, the clip's encoding included, with the steps added below. |
 
 ## UI tests
 
@@ -173,21 +185,43 @@ Layer A draws these states with progress seeded through the core:
 
 | State | What it shows |
 | --- | --- |
-| `progress-series` | The last page, Steins;Gate to 葬送のフリーレン: Steins;Gate `S1, E2`, That Time I Got Reincarnated as a Slime `Watched` with its check, Tokyo Godfathers (2003) `23 min left`, Vinland Saga `S2, E1`, ぼっち・ざ・ろっく！ `Up next`, and 葬送のフリーレン its short meta. |
-| `progress-grid` | One Piece's grid focused on next up, E05, in its top row (Decisions, 'Next up's row on top'): E01 to E04 watched and scrolled above it, next up unfinished at 40 %, the cards after it new. The hint reads X Watched. |
-| `progress-focused-watched` | The same grid with a watched and unfinished card focused: its check and bar in the focused colours. The hint reads X Unwatched. |
-| `progress-no-overline` | A season of cards without episode numbers, some watched and one unfinished: each check sits where the overline would be. |
-| `progress-wide-labels` | The series row from Mushoku Tensei to Pokémon: Pokémon at `S12, E1` and Paprika at `999 min left`. |
+| `progress-series` | The last page, Steins;Gate to 葬送のフリーレン: Steins;Gate `S1, E2`, That Time I Got Reincarnated as a Slime `Watched` with its check, Tokyo Godfathers (2003) `1:32 · 23m left`, Vinland Saga `S2, E1`, ぼっち・ざ・ろっく！ `Up next`, and 葬送のフリーレン its short meta. |
+| `progress-grid` | One Piece's grid focused on next up, E05, in its top row (Decisions, 'Next up's row on top'): E01 to E04 watched, each with its check and a full bar, and scrolled above it, next up unfinished at 40 %, the cards after it new. The hint reads X Watched. |
+| `progress-focused-watched` | The same grid with a watched and unfinished card focused: its check and its bar at its position in the focused colours, next to a watched card with a full bar. The hint reads X Unwatched. |
+| `progress-no-overline` | A season of cards without episode numbers, some watched and one unfinished: each check sits where the overline would be, and each watched card has a full bar. |
+| `progress-wide-labels` | The series row from Mushoku Tensei to Pokémon: Pokémon at `S12, E1`, Paprika (2006) at `2:59 · 179m left`, and Perfect Blue (1997) watched, its check and `1:21`. |
+| 005's states | Remade where they show a film's tile: a film that never played shows its title alone (FR-14). |
 | `paused-info` (006) | Remade: the info hints read Y Hide, View Snapshot. |
 
-Layer B's harness seeds no progress, so 005's and 006's steps are unchanged. These steps are added
-after 006's in `xtask/ui-steps.txt`:
+Layer B's harness seeds no progress, so 005's steps are unchanged. This step is added to 006's
+in `xtask/ui-steps.txt`, between `pause-info` and `resume`:
 
 | Step | Keys | Shows |
 | --- | --- | --- |
-| `stop` | Escape | Back from playback: 葬送のフリーレン's first card focused and unfinished, its bar where the clip stopped (Decisions, 'The stop's bar in Layer B'), the hint X Watched. |
-| `mark` | w | The same card watched: check, dimmed text, no bar, the hint X Unwatched. |
-| `unmark` | w | The card new again, the hint X Watched. |
+| `seek` | Right | The paused OSD and the info panel, the scrubber at 0:10 of 1:30. |
+
+These steps are added after 006's:
+
+| Step | Keys | Shows |
+| --- | --- | --- |
+| `stop` | Escape | Back from playback: 葬送のフリーレン's first card focused and unfinished, its bar at 0:10 of 1:30 (Decisions, 'The stop's bar in Layer B'), the hint X Watched. |
+| `mark` | w | The same card watched: check, dimmed text, a full bar, the hint X Unwatched. |
+| `unmark` | w | The card new again, no bar, the hint X Watched. |
+
+### Layer B playback
+
+Layer B plays the clip in real time, so the position at each step depends only on the steps:
+
+- **Real-time audio.** Replaces 006's decision "Silent audio in Layer B": Layer B runs Shuriken
+  with mpv's own null audio output, which takes the audio at the speed it plays, in place of
+  ALSA's `null` device, which takes it all at once. The audio track stays selected, so the
+  `tracks` line still reads the clip's audio. Shuriken accepts this output only from the test
+  harness; a normal run picks its audio output as before.
+- **A keyframe on every frame.** Amends the first item of 006's "Override of 003 FR-3: a playable
+  clip": every video frame of the clip is a keyframe, so a seek lands on the frame it asks for
+  and never runs to the clip's end. The clip keeps one frame every 10 s.
+- **The stop line.** `cargo xtask ui-check` fails unless the stop's `progress` line reads
+  `unfinished=yes`.
 
 ### Fit rules
 
@@ -198,7 +232,7 @@ Added to 005's: **Must fit whole:** the check icon, the tile label (`S12, E1`, `
 | ID | Layer | Test |
 | --- | --- | --- |
 | UT-13 | A | Each state above, drawn at every profile of 003, passes every layout check with the fit rules and matches its reference image at that profile. |
-| UT-14 | B | `cargo xtask ui-check` passes with the steps above. |
+| UT-14 | B | `cargo xtask ui-check` passes with the steps above, and its stop line reads `unfinished=yes position=10`. Ten runs in a row pass. |
 
 ## Changes to other documents
 
@@ -241,7 +275,14 @@ wins where a picture disagrees.
 - The store round-trips through a write and a read; a missing, malformed or unwritable file
   behaves as Errors and edge cases says; entries for missing files survive a scan (FR-6).
 - The tile labels of FR-13 and FR-14 are tested, including an unnumbered next up, a fully watched
-  series, the wrap of Errors and edge cases, and a film unfinished, watched and new.
+  series, the wrap of Errors and edge cases, and a film unfinished, watched, played and neither,
+  never played, and watched with no runtime; a runtime under an hour, of exactly an hour and
+  over an hour.
+- Through `App::handle` (FR-16): marking an episode before the last played leaves next up and the
+  focus as they were; marking the last played or an episode after it moves next up; marking in a
+  series with no progress makes the episode last played.
+- A watched card that is not unfinished hands the UI a full bar, and a watched and unfinished one
+  a bar at its position (FR-12).
 - The `progress` lines of FR-19 to FR-21 are tested.
 
 **On a device** (verified by the owner)
@@ -315,12 +356,28 @@ wins where a picture disagrees.
   run's first failure is reported (Errors and edge cases).
 - **A longer UI check.** Twelve Layer B steps take about 41 s warm (006, Decisions), and a step
   that plays nothing about 2.9 s at `legion-go-2` (12 Dec 2026), so this spec's three steps bring
-  `cargo xtask ui-check` to about 50 s, past 006 NFR-4's 45 s. A shorter wait would break
-  `rules/ui-testing.md`, RULE-008, so the budget grows instead (NFR-4). Assumption: the new steps
-  take as long as 005's steps, which play nothing either.
-- **The stop's bar in Layer B.** Layer B plays the clip faster than real time: ALSA's `null`
-  device takes all of the clip's audio at once, and the video then moves on by a 10 s frame every
-  one to three seconds, so the `pause` step shows 0:30 at `legion-go-2`, `deck-lcd` and `tv-720`,
-  and 0:20 at `tv-4k` (12 Dec 2026). `stop` therefore leaves the bar about a third to two thirds
-  along, at a length that differs by profile and by run. Assumption: the clip stays under 90 %
-  until `stop`, as Layer B plays it for about 8 s, which reaches 0:30 to 1:00.
+  `cargo xtask ui-check` to about 50 s, past 006 NFR-4's 45 s. The `seek` step and real-time
+  playback brought it to 57 to 58 s in the trial (13 Dec 2026). A shorter wait would break
+  `rules/ui-testing.md`, RULE-008, so the budget grows instead (NFR-4).
+- **The stop's bar in Layer B.** Layer B first played the clip faster than real time: ALSA's
+  `null` device took all of its audio at once, and the video then moved on erratically. The
+  position at `stop` ran from 0:00, where FR-3 cleared it and `unmark` drew the same pixels as
+  `stop` (`rules/ui-testing.md`, RULE-008), to the clip's end. A `seek` step alone made it worse:
+  the clip had one keyframe, at 0:00, so a seek ran to its end and marked it watched. With
+  real-time audio and a keyframe on every frame (UI tests, Layer B playback), the clip plays
+  about 8 s before `stop`, but mpv's position only moves with a frame, so it stays at 0:00. The
+  `seek` step, made while paused, puts it on the 10 s frame, and the 10 s until the next frame is
+  longer than the steps up to `stop`, its retakes included. A trial gave `unfinished=yes
+  position=10` in 6 of 6 runs (13 Dec 2026).
+- **A watched card shows a full bar.** The check says watched; the full bar says it at the same
+  place where an unfinished card shows how far along it is, so a row of cards reads as one
+  timeline. A rewatch keeps its own position on the bar, so it can be resumed by eye (owner,
+  13 Dec 2026).
+- **Marks only move next up forward.** Ticking off an episode you skipped or watched elsewhere
+  must not pull next up back to it. Marking an episode at or after the last played still moves
+  next up on, so X on next up skips it. Plays still move next up anywhere, as rewatching an
+  earlier episode is a choice to go back (owner, 13 Dec 2026).
+- **Films show their runtime.** A film has no seasons to count, and `1 episode` says nothing. Its
+  runtime does, once a play has told Shuriken. `<m>m left` is shorter than `<m> min left` so the
+  runtime and the time left fit one line at the narrowest profile: `1:32 · 23 min left` needs
+  about 135 px where a tile at `deck-lcd` has about 132 (owner, 13 Dec 2026).
