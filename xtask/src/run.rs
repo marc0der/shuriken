@@ -49,8 +49,10 @@ const NULL_ALSA_CONFIG: &str = "pcm.!default { type null }\n";
 const PROBE_VARIABLE: &str = "SHURIKEN_PROBE";
 pub const SESSION_REPORT: &str = "session-report.txt";
 const MPV_LOG: &str = "mpv.log";
+/// The watch progress Shuriken saves (`specs/007-watch-progress.md`, FR-2).
+pub const PROGRESS_FILE: &str = "progress.json";
 /// The files of a run that Shuriken writes, kept as evidence (FR-13).
-const KEPT_FILES: [&str; 2] = [SESSION_REPORT, MPV_LOG];
+const KEPT_FILES: [&str; 3] = [SESSION_REPORT, MPV_LOG, PROGRESS_FILE];
 const GAMESCOPE_LOG: &str = "gamescope.log";
 const STARTUP_LABEL: &str = "startup";
 pub const WINDOW_LABEL: &str = "window";
@@ -331,7 +333,8 @@ impl RunFolders {
         self.root.path().join(LIBRARY_FOLDER)
     }
 
-    /// Where Shuriken writes its session report and `mpv.log`, below `XDG_DATA_HOME`.
+    /// Where Shuriken writes its session report, `mpv.log` and `progress.json`, below
+    /// `XDG_DATA_HOME`.
     fn shuriken_data(&self) -> PathBuf {
         self.data().join(SHURIKEN)
     }
@@ -359,8 +362,8 @@ fn write_null_alsa_config(file: &Path) -> Result<(), RunError> {
 
 /// A running headless Gamescope, killed and waited for when dropped, so no run outlives its
 /// command. Gamescope's reaper then stops Shuriken. Dropping it also keeps Shuriken's session
-/// report and `mpv.log` in the evidence folder, on every exit path (FR-13). Its waits end the
-/// run once `interrupted` is set (FR-16).
+/// report, `mpv.log` and `progress.json` in the evidence folder, on every exit path (FR-13). Its
+/// waits end the run once `interrupted` is set (FR-16).
 #[derive(Debug)]
 struct Gamescope {
     child: Child,
@@ -2443,12 +2446,14 @@ mod tests {
     }
 
     #[test]
-    fn dropping_gamescope_keeps_the_session_report_and_mpv_log() {
+    fn dropping_gamescope_keeps_the_session_report_mpv_log_and_progress_file() {
         let folders = StandInFolders::create();
         let report = folders.session_report();
         let mut gamescope = folders.spawn(&format!(
-            "echo 'mpv says hello' > '{}'; echo '00:00:01 UTC  startup: files=1' > '{}'; exec sleep 30",
+            "echo 'mpv says hello' > '{}'; echo '{{}}' > '{}'; \
+             echo '00:00:01 UTC  startup: files=1' > '{}'; exec sleep 30",
             folders.shuriken_data().join("mpv.log").display(),
+            folders.shuriken_data().join("progress.json").display(),
             report.display()
         ));
         gamescope
@@ -2465,6 +2470,10 @@ mod tests {
         assert_eq!(
             fs::read_to_string(evidence.join("mpv.log")).unwrap(),
             "mpv says hello\n"
+        );
+        assert_eq!(
+            fs::read_to_string(evidence.join("progress.json")).unwrap(),
+            "{}\n"
         );
     }
 
