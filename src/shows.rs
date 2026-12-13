@@ -12,6 +12,9 @@ mod number;
 /// The name of the season that holds a series' videos outside any season folder.
 pub const LOOSE_SEASON: &str = "Episodes";
 
+/// The name, ignoring case, of the series folder that holds unrelated films.
+pub const MOVIES_FOLDER: &str = "Movies";
+
 /// The number of colours in `Theme.series-tints`, which a series' `tint` indexes.
 pub const TINT_COUNT: usize = 8;
 
@@ -65,6 +68,8 @@ pub struct Series {
     pub short_meta: String,
     /// Below `TINT_COUNT`, and fixed by the name alone.
     pub tint: usize,
+    /// The series' folder is named `MOVIES_FOLDER`, ignoring case.
+    pub movies: bool,
     pub seasons: Vec<Season>,
 }
 
@@ -104,6 +109,7 @@ pub fn group(root: &Path, videos: &[Video]) -> Shows {
                 name: place.series_name,
                 meta: String::new(),
                 short_meta: String::new(),
+                movies: place.movies,
                 seasons: Vec::new(),
             });
             shows.series.len() - 1
@@ -199,6 +205,7 @@ fn compare_episode_keys(a: &[String], b: &[String]) -> Ordering {
 struct Place {
     series_key: PathBuf,
     series_name: String,
+    movies: bool,
     season_key: Option<PathBuf>,
     season_name: String,
     episode_key: Vec<String>,
@@ -221,27 +228,30 @@ fn place_of(root: &Path, path: &Path) -> Place {
         .map(|folder| remove_brackets(&folder.to_string_lossy()))
         .chain([remove_brackets(&stem(path))])
         .collect();
-    let loose = |series_key, series_name, episode_key| Place {
+    let loose = |series_key, series_name, movies, episode_key| Place {
         series_key,
         series_name,
+        movies,
         season_key: None,
         season_name: LOOSE_SEASON.to_owned(),
         episode_key,
     };
     match folders.as_slice() {
-        [] => loose(path.to_path_buf(), stem(path), episode_key),
+        [] => loose(path.to_path_buf(), stem(path), false, episode_key),
         [series, rest @ ..] => {
             let series_key = root.join(series);
             let series_name = series.to_string_lossy().into_owned();
+            let movies = series_name.eq_ignore_ascii_case(MOVIES_FOLDER);
             match rest.first() {
                 Some(season) if !is_loose_season(season) => Place {
                     season_key: Some(series_key.join(season)),
                     season_name: season.to_string_lossy().into_owned(),
                     series_key,
                     series_name,
+                    movies,
                     episode_key,
                 },
-                _ => loose(series_key, series_name, episode_key),
+                _ => loose(series_key, series_name, movies, episode_key),
             }
         }
     }
@@ -661,6 +671,53 @@ mod tests {
             located,
             [at(1, 1, 0), at(0, 0, 0), at(1, 0, 0), at(1, 0, 1), None]
         );
+    }
+
+    fn movies_flags(shows: &Shows) -> Vec<(&str, bool)> {
+        shows
+            .series
+            .iter()
+            .map(|series| (series.name.as_str(), series.movies))
+            .collect()
+    }
+
+    #[test]
+    fn a_folder_named_movies_is_the_movies_series() {
+        let shows = grouped(&[
+            "/media/Movies/Akira.mkv",
+            "/media/Movies/Classics/Metropolis.mkv",
+            "/media/Naruto/Season 1/Naruto - 01.mkv",
+        ]);
+
+        assert_eq!(movies_flags(&shows), [("Movies", true), ("Naruto", false)]);
+    }
+
+    #[test]
+    fn a_folder_named_movies_in_another_case_is_the_movies_series() {
+        let shows = grouped(&["/media/movies/Akira.mkv", "/media/MOVIES/Paprika.mkv"]);
+
+        assert_eq!(movies_flags(&shows), [("movies", true), ("MOVIES", true)]);
+    }
+
+    #[test]
+    fn a_video_named_movies_in_the_media_folder_is_not_the_movies_series() {
+        let shows = grouped(&["/media/Movies.mkv"]);
+
+        assert_eq!(movies_flags(&shows), [("Movies", false)]);
+    }
+
+    #[test]
+    fn a_one_video_series_is_not_the_movies_series() {
+        let shows = grouped(&["/media/Akira/Akira.mkv"]);
+
+        assert_eq!(movies_flags(&shows), [("Akira", false)]);
+    }
+
+    #[test]
+    fn a_folder_with_movies_in_its_name_is_not_the_movies_series() {
+        let shows = grouped(&["/media/Ghibli Movies/Totoro.mkv"]);
+
+        assert_eq!(movies_flags(&shows), [("Ghibli Movies", false)]);
     }
 
     #[test]

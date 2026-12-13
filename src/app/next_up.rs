@@ -260,6 +260,7 @@ mod tests {
             meta: String::new(),
             short_meta: String::new(),
             tint: 0,
+            movies: false,
             seasons,
         }
     }
