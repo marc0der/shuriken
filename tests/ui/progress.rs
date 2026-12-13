@@ -88,7 +88,6 @@ impl ProgressState {
                 .watched("Steins.Gate.S01E01")
                 .watched("Slime and Then Somehow")
                 .watched("Slime - S01E02")
-                // A runtime of 1:32 with 1340 s left, which the label rounds up to 23 min.
                 .stopped("Tokyo Godfathers", 4200, 5540)
                 .watched("Vinland Saga - S01E01")
                 .watched("Vinland Saga - S01E02")
@@ -103,8 +102,6 @@ impl ProgressState {
                 .watched("Dockside Dawn")
                 .watched("Empty Platform")
                 .stopped("Fog Over the Bay", UNFINISHED_SECONDS, EPISODE_SECONDS),
-            // A runtime of 2:59 with 10 690 s left, which the label rounds up to 179 min, and
-            // one of 1:21.
             Self::WideLabels => seed
                 .stopped("Paprika", 100, 10_790)
                 .watched_for("Perfect Blue", 4890)
@@ -333,7 +330,7 @@ fn progress_states_match_the_spec_table() {
                 tiles: Some(vec![
                     ("Steins;Gate", "S1, E2", false),
                     ("That Time I Got Reincarnated as a Slime", "Watched", true),
-                    ("Tokyo Godfathers (2003)", "1:32 \u{b7} 23m left", false),
+                    ("Tokyo Godfathers (2003)", "Up next", false),
                     ("Vinland Saga", "S2, E1", false),
                     ("ぼっち・ざ・ろっく！", "Up next", false),
                     (FRIEREN, "2 episodes", false),
@@ -409,8 +406,8 @@ fn progress_states_match_the_spec_table() {
                     ("Mushoku Tensei", "2 episodes", false),
                     ("Neon Genesis Evangelion", "3 episodes", false),
                     ("One Piece", "52 episodes", false),
-                    ("Paprika (2006)", "2:59 \u{b7} 179m left", false),
-                    ("Perfect Blue (1997)", "1:21", true),
+                    ("Paprika (2006)", "Up next", false),
+                    ("Perfect Blue (1997)", "Watched", true),
                     (POKEMON, "S12, E1", false),
                 ]),
                 cards: vec![card(false, None, false)],

@@ -72,8 +72,7 @@ const QUIT: Hint = Hint {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TileView {
     pub name: String,
-    /// The tile's label: its short meta, where its progress stands, or nothing for a film never
-    /// played.
+    /// The tile's label: its short meta, or where its progress stands.
     pub meta: String,
     /// Whether a check icon goes before `meta`.
     pub watched: bool,
@@ -3392,7 +3391,7 @@ mod tests {
     }
 
     #[test]
-    fn tiles_show_each_short_meta_a_new_film_nothing_and_each_tint() {
+    fn tiles_show_each_short_meta_and_each_tint() {
         let mut app = library();
         app.set_layout(Layout {
             tiles: 3,
@@ -3413,7 +3412,7 @@ mod tests {
                 .iter()
                 .map(|tile| tile.meta.as_str())
                 .collect::<Vec<_>>(),
-            ["2 episodes", "2 seasons", ""]
+            ["2 episodes", "2 seasons", "1 episode"]
         );
         assert_eq!(
             tiles.iter().map(|tile| tile.tint).collect::<Vec<_>>(),
@@ -3470,6 +3469,23 @@ mod tests {
     }
 
     #[test]
+    fn a_one_video_series_tile_shows_its_next_up_label() {
+        let unfinished = Entry {
+            position: Some(4200),
+            duration: Some(5540),
+            played: true,
+            last_played: Some(1),
+            ..Entry::default()
+        };
+        let app =
+            scanned_after_progress(&["/media/A/A - 01.mkv"], 1, &[("A/A - 01.mkv", unfinished)]);
+
+        let tile = app.tiles().remove(0);
+
+        assert_eq!((tile.meta.as_str(), tile.watched), ("S1, E1", false));
+    }
+
+    #[test]
     fn tiles_follow_the_store_as_a_card_is_marked() {
         let mut app = scanned_after_progress(&["/media/A/A - 01.mkv"], 1, &[]);
         let tile = |app: &App| {
@@ -3477,7 +3493,7 @@ mod tests {
             (tile.meta, tile.watched)
         };
 
-        assert_eq!(tile(&app), (String::new(), false));
+        assert_eq!(tile(&app), ("1 episode".to_owned(), false));
 
         handle_all(&mut app, &[Action::Down]);
         assert_eq!(
@@ -3496,7 +3512,7 @@ mod tests {
                 Command::ProgressMarked(Mark::Unwatched)
             ]
         );
-        assert_eq!(tile(&app), (String::new(), false));
+        assert_eq!(tile(&app), ("1 episode".to_owned(), false));
     }
 
     #[test]
