@@ -71,6 +71,8 @@ pub enum Action {
     TapSeason(usize),
     /// A tap on a card, by its row from the first visible row and its column.
     TapCard(usize, usize),
+    /// A touch held on a card, by its row from the first visible row and its column.
+    LongPressCard(usize, usize),
     TapSeriesName,
     /// A drag of the series row by whole tiles, positive towards later series.
     ScrollTiles(i32),
@@ -108,6 +110,7 @@ impl Action {
             Self::TapTile(_) => "TapTile",
             Self::TapSeason(_) => "TapSeason",
             Self::TapCard(..) => "TapCard",
+            Self::LongPressCard(..) => "LongPressCard",
             Self::TapSeriesName => "TapSeriesName",
             Self::ScrollTiles(_) => "ScrollTiles",
             Self::ScrollGrid(_) => "ScrollGrid",
@@ -2269,6 +2272,7 @@ mod tests {
             Action::TapTile(1),
             Action::TapSeason(2),
             Action::TapCard(3, 4),
+            Action::LongPressCard(5, 6),
             Action::TapSeriesName,
             Action::ScrollTiles(-1),
             Action::ScrollGrid(2),

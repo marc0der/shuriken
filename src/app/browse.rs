@@ -362,6 +362,9 @@ impl App {
             (Some(_), Action::TapTile(offset)) => self.tap_tile(offset),
             (Some(_), Action::TapSeason(index)) => self.tap_season(index),
             (Some(_), Action::TapCard(row, column)) => return self.tap_card(row, column),
+            (Some(_), Action::LongPressCard(row, column)) => {
+                return self.long_press_card(row, column);
+            }
             // A drag scrolls without moving the focus, so it skips the scroll back to the focus.
             (
                 Some(_),
@@ -468,6 +471,24 @@ impl App {
 
     /// Focuses and plays the card at `row` from the grid's top and `column`, if it exists.
     fn tap_card(&mut self, row: usize, column: usize) -> Vec<Command> {
+        if !self.focus_card_at(row, column) {
+            return Vec::new();
+        }
+        self.play_focused_card()
+    }
+
+    /// Focuses the card at `row` from the grid's top and `column`, if it exists, and toggles
+    /// whether it is watched without playing it.
+    fn long_press_card(&mut self, row: usize, column: usize) -> Vec<Command> {
+        if !self.focus_card_at(row, column) {
+            return Vec::new();
+        }
+        self.toggle_watched()
+    }
+
+    /// Focuses the card at `row` from the grid's top and `column` and scrolls it into view.
+    /// Returns whether the card exists.
+    fn focus_card_at(&mut self, row: usize, column: usize) -> bool {
         let columns = self.layout.columns;
         let Some(card) = self
             .browse
@@ -477,11 +498,11 @@ impl App {
             .and_then(|start| start.checked_add(column))
             .filter(|&card| column < columns && card < self.selected_episodes().len())
         else {
-            return Vec::new();
+            return false;
         };
         self.browse.focus_card(card);
         self.scroll_focus_into_view();
-        self.play_focused_card()
+        true
     }
 
     /// Moves the focused card one card, one row or one page of rows, stopping at the ends of
@@ -2481,6 +2502,127 @@ mod tests {
         );
         assert_eq!(app.card(), Some(7));
         assert_eq!(app.first_row(), 2);
+    }
+
+    fn marked(mark: Mark) -> Vec<Command> {
+        vec![Command::SaveProgress, Command::ProgressMarked(mark)]
+    }
+
+    #[test]
+    fn long_press_on_a_card_focuses_and_marks_it_without_playing() {
+        for mut app in each_zone() {
+            let zone = app.zone();
+
+            let commands = app.handle(Action::LongPressCard(1, 1));
+
+            assert_eq!(commands, marked(Mark::Watched), "{zone:?}");
+            assert_eq!(app.screen(), Screen::Browse, "{zone:?}");
+            assert_eq!(app.zone(), Some(Zone::Grid), "{zone:?}");
+            assert_eq!(app.selected_season(), Some(0), "{zone:?}");
+            assert_eq!(app.card(), Some(3), "{zone:?}");
+            let snapshot = app.progress_snapshot();
+            assert_eq!(snapshot.len(), 1, "{zone:?}");
+            assert!(
+                snapshot.get("S/Season 1/S - 04.mkv").unwrap().watched,
+                "{zone:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn long_press_on_a_watched_card_marks_it_new_again() {
+        let mut app = seasons(2, 6);
+        handle_all(&mut app, &[Action::Down, Action::Down, Action::Right]);
+        assert_eq!(
+            app.handle(Action::LongPressCard(1, 1)),
+            marked(Mark::Watched)
+        );
+
+        assert_eq!(
+            app.handle(Action::LongPressCard(1, 1)),
+            marked(Mark::Unwatched)
+        );
+
+        let snapshot = app.progress_snapshot();
+        assert!(!snapshot.get("S/Season 1/S - 04.mkv").unwrap().watched);
+    }
+
+    #[test]
+    fn long_press_marks_the_pressed_card_and_not_the_one_in_focus() {
+        let [_, _, mut grid] = each_zone();
+        assert_eq!(grid.card(), Some(1));
+
+        let _ = grid.handle(Action::LongPressCard(0, 0));
+
+        assert_eq!(grid.card(), Some(0));
+        let snapshot = grid.progress_snapshot();
+        assert_eq!(snapshot.len(), 1);
+        assert!(snapshot.get("S/Season 1/S - 01.mkv").unwrap().watched);
+    }
+
+    #[test]
+    fn long_press_on_a_card_counts_from_the_first_visible_row() {
+        let mut app = grid(12, 2, 2);
+        handle_all(&mut app, &[Action::Down; 3]);
+        assert_eq!((app.card(), app.first_row()), (Some(6), 2));
+
+        assert_eq!(
+            app.handle(Action::LongPressCard(1, 1)),
+            marked(Mark::Watched)
+        );
+
+        assert_eq!(app.card(), Some(7));
+        assert_eq!(app.first_row(), 2);
+        assert!(
+            app.progress_snapshot()
+                .get("S/S - 08.mkv")
+                .is_some_and(|entry| entry.watched)
+        );
+    }
+
+    #[test]
+    fn long_press_past_the_columns_or_the_last_card_has_no_effect() {
+        for mut app in each_zone() {
+            let before = focus(&app);
+
+            handle_all(
+                &mut app,
+                &[
+                    Action::LongPressCard(0, 2),
+                    Action::LongPressCard(3, 0),
+                    Action::LongPressCard(usize::MAX, 0),
+                    Action::LongPressCard(0, usize::MAX),
+                ],
+            );
+
+            assert_eq!(focus(&app), before);
+            assert!(app.progress_snapshot().is_empty());
+        }
+    }
+
+    #[test]
+    fn long_press_while_playing_has_no_effect() {
+        let mut app = seasons(2, 6);
+        handle_all(&mut app, &[Action::Down, Action::Down, Action::Right]);
+        let _ = app.handle(Action::Confirm);
+        let before = focus(&app);
+
+        assert_eq!(app.handle(Action::LongPressCard(0, 0)), Vec::new());
+
+        assert_eq!(focus(&app), before);
+        assert_eq!(app.screen(), Screen::Playing);
+        assert!(app.progress_snapshot().is_empty());
+    }
+
+    #[test]
+    fn long_press_without_a_zone_has_no_effect() {
+        for mut app in [App::new(Path::new("/media"), None), scanned(&[])] {
+            handle_all(&mut app, &[Action::LongPressCard(0, 0)]);
+
+            assert_eq!(app.zone(), None);
+            assert_eq!(app.card(), None);
+            assert!(app.progress_snapshot().is_empty());
+        }
     }
 
     #[test]
