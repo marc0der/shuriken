@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::next_up::{self, NextUp};
 use super::{App, Command, Playback, SAVE_INTERVAL};
-use crate::progress::{self, Entry, Stopped, Store};
+use crate::progress::{self, Entry, Mark, Stopped, Store};
 
 impl App {
     /// Takes the progress store that was read at startup.
@@ -66,9 +66,32 @@ impl App {
         let Some(key) = self.keys.get(playback.video) else {
             return Vec::new();
         };
-        let stamp = self.progress.next_stamp(self.wall_clock_ms());
+        let stamp = self.next_last_played();
         Arc::make_mut(&mut self.progress).entry_mut(key).last_played = Some(stamp);
         vec![Command::SaveProgress]
+    }
+
+    /// Marks the focused card's episode by hand (FR-16). A watched episode becomes new again,
+    /// and last played stays as it was. Any other becomes watched with no position, and the
+    /// series' last played. Asks for a save and the mark's `progress` line.
+    pub(super) fn toggle_watched(&mut self) -> Vec<Command> {
+        let Some(key) = self.focused_video().and_then(|video| self.keys.get(video)) else {
+            return Vec::new();
+        };
+        let was_watched = self.progress.get(key).is_some_and(|entry| entry.watched);
+        let stamp = self.next_last_played();
+        let entry = Arc::make_mut(&mut self.progress).entry_mut(key);
+        entry.watched = !was_watched;
+        entry.position = None;
+        if !was_watched {
+            entry.last_played = Some(stamp);
+        }
+        let mark = if was_watched {
+            Mark::Unwatched
+        } else {
+            Mark::Watched
+        };
+        vec![Command::SaveProgress, Command::ProgressMarked(mark)]
     }
 
     /// Applies the thresholds of FR-3 at the played position to the played entry, and asks for a
@@ -142,6 +165,11 @@ impl App {
             position,
             duration,
         })
+    }
+
+    /// The stamp that makes an episode its series' last played now.
+    fn next_last_played(&self) -> u64 {
+        self.progress.next_stamp(self.wall_clock_ms())
     }
 
     fn wall_clock_ms(&self) -> u64 {
@@ -1512,5 +1540,213 @@ mod tests {
         assert_eq!(app.screen(), Screen::Browse);
         assert_eq!(app.selected_season(), Some(0));
         assert_eq!(app.card(), Some(1));
+    }
+
+    const SECOND: &str = "Show/Show - 02.mkv";
+
+    /// `show_of(episodes)` with its grid focused on card `card`.
+    fn grid_on(episodes: usize, card: usize) -> App {
+        let mut app = show_of(episodes);
+        let _ = app.handle(Action::Down);
+        for _ in 0..card {
+            let _ = app.handle(Action::Down);
+        }
+        assert_eq!((app.zone(), app.card()), (Some(Zone::Grid), Some(card)));
+        app
+    }
+
+    fn marked(mark: Mark) -> Vec<Command> {
+        vec![Command::SaveProgress, Command::ProgressMarked(mark)]
+    }
+
+    fn entry_of(app: &App, key: &str) -> Entry {
+        app.progress_snapshot().get(key).cloned().unwrap()
+    }
+
+    #[test]
+    fn toggling_a_new_card_marks_it_watched_and_reports_the_mark() {
+        let mut app = grid_on(3, 1);
+
+        assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Watched));
+
+        let entry = entry_of(&app, SECOND);
+        assert!(entry.watched);
+        assert_eq!(entry.position, None);
+    }
+
+    #[test]
+    fn toggling_an_unfinished_card_marks_it_watched_and_clears_its_position() {
+        let mut app = grid_on(3, 1);
+        app.set_progress(store_with(SECOND, unfinished_entry()));
+
+        assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Watched));
+
+        let entry = entry_of(&app, SECOND);
+        assert!(entry.watched);
+        assert_eq!(entry.position, None);
+        assert_eq!(entry.duration, Some(1_423));
+    }
+
+    #[test]
+    fn toggling_a_watched_card_makes_it_new_again() {
+        let mut app = grid_on(3, 1);
+        app.set_progress(store_with(
+            SECOND,
+            Entry {
+                duration: Some(1_423),
+                watched: true,
+                last_played: Some(7),
+                ..Entry::default()
+            },
+        ));
+
+        assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Unwatched));
+
+        let entry = entry_of(&app, SECOND);
+        assert!(!entry.watched);
+        assert_eq!(entry.position, None);
+    }
+
+    #[test]
+    fn toggling_a_watched_and_unfinished_card_clears_both() {
+        let mut app = grid_on(3, 1);
+        app.set_progress(store_with(
+            SECOND,
+            Entry {
+                watched: true,
+                ..unfinished_entry()
+            },
+        ));
+
+        assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Unwatched));
+
+        let entry = entry_of(&app, SECOND);
+        assert!(!entry.watched);
+        assert_eq!(entry.position, None);
+    }
+
+    #[test]
+    fn toggling_twice_marks_watched_then_new_again() {
+        let mut app = grid_on(3, 1);
+
+        let first = app.handle(Action::ToggleWatched);
+        let second = app.handle(Action::ToggleWatched);
+
+        assert_eq!(first, marked(Mark::Watched));
+        assert_eq!(second, marked(Mark::Unwatched));
+        assert!(!entry_of(&app, SECOND).watched);
+    }
+
+    #[test]
+    fn marking_watched_stamps_last_played_from_the_wall_clock() {
+        let mut app = grid_on(3, 1);
+        app.set_wall_clock(1_000_000);
+        let _ = app.tick(Duration::from_millis(2_500));
+
+        let _ = app.handle(Action::ToggleWatched);
+
+        assert_eq!(last_played(&app, SECOND), Some(1_002_500));
+    }
+
+    #[test]
+    fn marking_watched_stamps_after_the_newest_stamp_when_the_clock_is_behind() {
+        let mut app = grid_on(3, 1);
+        app.set_progress(store_with(
+            FIRST,
+            Entry {
+                last_played: Some(9_000),
+                ..Entry::default()
+            },
+        ));
+        app.set_wall_clock(1_000);
+
+        let _ = app.handle(Action::ToggleWatched);
+
+        assert_eq!(last_played(&app, SECOND), Some(9_001));
+    }
+
+    #[test]
+    fn marking_watched_makes_the_card_next_ups_last_played() {
+        let mut app = grid_on(3, 1);
+
+        let _ = app.handle(Action::ToggleWatched);
+
+        assert_eq!(
+            app.series_next_up(0),
+            Some(NextUp {
+                season: 0,
+                episode: 2
+            })
+        );
+    }
+
+    #[test]
+    fn making_a_card_new_again_keeps_its_last_played() {
+        let mut app = grid_on(3, 1);
+        app.set_progress(store_with(
+            SECOND,
+            Entry {
+                watched: true,
+                last_played: Some(7),
+                ..Entry::default()
+            },
+        ));
+        app.set_wall_clock(5_000);
+
+        let _ = app.handle(Action::ToggleWatched);
+
+        assert_eq!(last_played(&app, SECOND), Some(7));
+    }
+
+    #[test]
+    fn a_mark_changes_only_the_focused_card() {
+        let mut app = grid_on(3, 1);
+        app.set_progress(store_with(FIRST, unfinished_entry()));
+
+        let _ = app.handle(Action::ToggleWatched);
+
+        assert_eq!(app.progress_snapshot().len(), 2);
+        assert_eq!(entry_of(&app, FIRST), unfinished_entry());
+    }
+
+    #[test]
+    fn a_mark_keeps_the_focus() {
+        let mut app = grid_on(3, 1);
+
+        let _ = app.handle(Action::ToggleWatched);
+
+        assert_eq!((app.zone(), app.card()), (Some(Zone::Grid), Some(1)));
+        assert_eq!(app.screen(), Screen::Browse);
+    }
+
+    #[test]
+    fn toggling_a_card_leaves_an_earlier_snapshot_as_it_was() {
+        let mut app = grid_on(3, 1);
+        let before = app.progress_snapshot();
+
+        let _ = app.handle(Action::ToggleWatched);
+
+        assert!(before.is_empty());
+        assert!(!app.progress_snapshot().is_empty());
+    }
+
+    #[test]
+    fn toggling_watched_during_playback_does_nothing() {
+        for paused in [false, true] {
+            let mut app = playing_first(3);
+            let _ = app.playback_started();
+            if paused {
+                let _ = app.handle(Action::Confirm);
+            }
+            let before = app.progress_snapshot();
+
+            assert_eq!(
+                app.handle(Action::ToggleWatched),
+                Vec::new(),
+                "paused {paused}"
+            );
+
+            assert_eq!(app.progress_snapshot(), before, "paused {paused}");
+        }
     }
 }

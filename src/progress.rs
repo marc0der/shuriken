@@ -43,6 +43,14 @@ pub struct Stopped {
     pub duration: Option<u32>,
 }
 
+/// What marking a card by hand made of its episode: the value of the mark's `progress` line
+/// (`specs/007-watch-progress.md`, FR-21).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Watched,
+    Unwatched,
+}
+
 /// Every episode's progress, by `key`. It keeps entries for files that a scan does not find.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]

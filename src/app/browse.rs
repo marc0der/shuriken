@@ -358,6 +358,7 @@ impl App {
                 | Action::PageDown,
             ) => self.move_in_grid(action),
             (Some(Zone::Grid), Action::Confirm) => return self.play_focused_card(),
+            (Some(Zone::Grid), Action::ToggleWatched) => return self.toggle_watched(),
             (Some(_), Action::TapTile(offset)) => self.tap_tile(offset),
             (Some(_), Action::TapSeason(index)) => self.tap_season(index),
             (Some(_), Action::TapCard(row, column)) => return self.tap_card(row, column),
@@ -627,15 +628,19 @@ impl App {
     }
 
     fn play_focused_card(&mut self) -> Vec<Command> {
-        let Some(video) = self
-            .browse
-            .card
-            .and_then(|card| self.selected_episodes().get(card))
-            .map(|episode| episode.video)
-        else {
+        let Some(video) = self.focused_video() else {
             return Vec::new();
         };
         self.start_playback(video)
+    }
+
+    /// The video of the card last focused in the selected season, an index into the scanned
+    /// videos.
+    pub(super) fn focused_video(&self) -> Option<usize> {
+        let card = self.browse.card?;
+        self.selected_episodes()
+            .get(card)
+            .map(|episode| episode.video)
     }
 
     fn series_count(&self) -> usize {
@@ -694,7 +699,7 @@ mod tests {
     use super::*;
     use crate::app::Screen;
     use crate::library::Video;
-    use crate::progress::{Entry, Store};
+    use crate::progress::{Entry, Mark, Store};
 
     fn scanned(paths: &[&str]) -> App {
         let mut app = App::new(Path::new("/media"), None);
@@ -2033,6 +2038,40 @@ mod tests {
             assert_eq!(focus(&app), before);
             assert_eq!(app.screen(), Screen::Browse);
         }
+    }
+
+    #[test]
+    fn toggle_watched_has_no_effect_on_tiles_and_pills() {
+        let [mut tiles, mut pills, _] = each_zone();
+
+        for (zone, app) in [(Zone::Series, &mut tiles), (Zone::Seasons, &mut pills)] {
+            let before = focus(app);
+            assert_eq!(app.zone(), Some(zone));
+
+            assert_eq!(app.handle(Action::ToggleWatched), Vec::new(), "{zone:?}");
+
+            assert_eq!(focus(app), before, "{zone:?}");
+            assert!(app.progress_snapshot().is_empty(), "{zone:?}");
+        }
+    }
+
+    #[test]
+    fn toggle_watched_in_the_grid_marks_the_focused_card_of_the_selected_season() {
+        let [_, _, mut grid] = each_zone();
+        assert_eq!((grid.selected_season(), grid.card()), (Some(0), Some(1)));
+
+        let commands = grid.handle(Action::ToggleWatched);
+
+        assert_eq!(
+            commands,
+            vec![
+                Command::SaveProgress,
+                Command::ProgressMarked(Mark::Watched)
+            ]
+        );
+        let marked = grid.progress_snapshot();
+        assert_eq!(marked.len(), 1);
+        assert!(marked.get("S/Season 1/S - 02.mkv").unwrap().watched);
     }
 
     #[test]

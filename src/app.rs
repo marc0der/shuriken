@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::library::Video;
-use crate::progress::{self, Stopped, Store};
+use crate::progress::{self, Mark, Stopped, Store};
 use crate::shows::{self, EpisodeAt, Shows};
 use crate::tracks::TracksPlaying;
 
@@ -61,6 +61,8 @@ pub enum Action {
     Confirm,
     ToggleInfo,
     Snapshot,
+    /// Marks the focused card's episode watched, or new again when it is watched.
+    ToggleWatched,
     Back,
     Quit,
     /// A tap on a series tile, counted from the first visible tile.
@@ -100,6 +102,7 @@ impl Action {
             Self::Confirm => "Confirm",
             Self::ToggleInfo => "ToggleInfo",
             Self::Snapshot => "Snapshot",
+            Self::ToggleWatched => "ToggleWatched",
             Self::Back => "Back",
             Self::Quit => "Quit",
             Self::TapTile(_) => "TapTile",
@@ -133,6 +136,8 @@ pub enum Command {
     SaveProgress,
     /// An episode stopped and its stop was recorded: the shell writes its `progress` line.
     ProgressStopped(Stopped),
+    /// An episode was marked by hand and saved: the shell writes its `progress` line.
+    ProgressMarked(Mark),
     Quit,
 }
 
@@ -1262,7 +1267,7 @@ mod tests {
 
     /// Every action that can reach playback, each a press, a stick move past the dead zone or a
     /// tap.
-    const PLAYBACK_INPUTS: [Action; 18] = [
+    const PLAYBACK_INPUTS: [Action; 19] = [
         Action::Up,
         Action::Down,
         Action::Left,
@@ -1276,6 +1281,7 @@ mod tests {
         Action::Confirm,
         Action::ToggleInfo,
         Action::Snapshot,
+        Action::ToggleWatched,
         Action::Back,
         Action::Quit,
         Action::TapVideo(Duration::from_secs(300)),
@@ -2257,6 +2263,7 @@ mod tests {
             Action::Confirm,
             Action::ToggleInfo,
             Action::Snapshot,
+            Action::ToggleWatched,
             Action::Back,
             Action::Quit,
             Action::TapTile(1),
