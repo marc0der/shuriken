@@ -18,7 +18,7 @@ use shuriken::input::{self, DragGesture, Source, TouchStrip};
 use shuriken::library::Scan;
 use shuriken::platform::Fit;
 use shuriken::player::{Player, PlayerEvent};
-use shuriken::progress::{self, LoadStatus, Loaded, Saver, Stopped, Store};
+use shuriken::progress::{self, LoadStatus, Loaded, Mark, Saver, Stopped, Store};
 use shuriken::ui::{self, AppWindow};
 use shuriken::video::{self, VideoState};
 use shuriken::{library, platform};
@@ -376,6 +376,9 @@ impl Shell {
                 Command::ProgressStopped(stopped) => {
                     self.report.line("progress", &stopped_fields(stopped));
                 }
+                Command::ProgressMarked(mark) => {
+                    self.report.line("progress", &marked_fields(*mark));
+                }
                 Command::Quit => {
                     self.write_stop_line();
                     if let Err(error) = slint::quit_event_loop() {
@@ -466,6 +469,10 @@ fn stopped_fields(stopped: &Stopped) -> Vec<(&'static str, String)> {
         stopped.position,
         stopped.duration,
     )
+}
+
+fn marked_fields(mark: Mark) -> Vec<(&'static str, String)> {
+    diag::progress_mark_fields(mark == Mark::Watched)
 }
 
 /// The Unix time in milliseconds at which the process started, `since_start` before `now`.
@@ -956,6 +963,18 @@ mod tests {
                 ("position", "754".to_owned()),
                 ("duration", "unknown".to_owned()),
             ]
+        );
+    }
+
+    #[test]
+    fn the_mark_line_field_follows_the_mark() {
+        assert_eq!(
+            marked_fields(Mark::Watched),
+            [("mark", "watched".to_owned())]
+        );
+        assert_eq!(
+            marked_fields(Mark::Unwatched),
+            [("mark", "unwatched".to_owned())]
         );
     }
 
