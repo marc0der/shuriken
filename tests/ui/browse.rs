@@ -8,7 +8,7 @@ use shuriken::app::{Action, App};
 use shuriken::library::Video;
 use shuriken::ui::{AppWindow, Theme};
 use slint::ComponentHandle;
-use xtask::profiles::{PROFILES, profile};
+use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
 use crate::layout::{Check, FocusGrowth, REFERENCE_HEIGHT, TOLERANCE, assert_layout, check_layout};
@@ -54,37 +54,53 @@ fn must_fit_as_drawn(tree: &ElementTree) -> Vec<String> {
         .collect()
 }
 
+/// Runs every layout check on `window`, which `app` drew at `profile`, with the fit rules of
+/// `specs/005-browse-screen.md` and `also_must_fit`, and compares the render with the reference
+/// image named `name`.
+pub fn check_drawn(
+    name: &str,
+    window: &AppWindow,
+    app: &App,
+    profile: &Profile,
+    also_must_fit: &[String],
+) {
+    let image = harness::snapshot(window);
+    let tree = ElementTree::read(window);
+
+    let drawn = must_fit_as_drawn(&tree);
+    let shown_pill = app.pills().into_iter().find(|pill| pill.selected);
+    if let Some(pill) = shown_pill {
+        assert!(
+            drawn.contains(&pill.name),
+            "the {name} state at {} shows no selected pill {:?}: {drawn:?}",
+            profile.name,
+            pill.name
+        );
+    }
+    let texts: Vec<_> = must_fit_of(app)
+        .into_iter()
+        .chain(drawn)
+        .chain(also_must_fit.iter().cloned())
+        .collect();
+    let must_fit: Vec<_> = texts.iter().map(String::as_str).collect();
+    assert_layout(
+        &tree,
+        profile,
+        name,
+        &must_fit,
+        &CUT_BY_SCROLLING,
+        focus_growth(window),
+    );
+    assert_matches_reference(&image, profile, name);
+}
+
 /// Draws `state` at every profile, runs every layout check with the fit rules of
 /// `specs/005-browse-screen.md`, and compares the render with its reference image (UT-1).
 fn check_state(state: State) {
     let library = screens::test_library();
     for profile in PROFILES {
         let (window, app) = screens::draw(state, &library, profile);
-        let image = harness::snapshot(&window);
-        let tree = ElementTree::read(&window);
-
-        let drawn = must_fit_as_drawn(&tree);
-        let shown_pill = app.pills().into_iter().find(|pill| pill.selected);
-        if let Some(pill) = shown_pill {
-            assert!(
-                drawn.contains(&pill.name),
-                "the {} state at {} shows no selected pill {:?}: {drawn:?}",
-                state.name(),
-                profile.name,
-                pill.name
-            );
-        }
-        let texts: Vec<_> = must_fit_of(&app).into_iter().chain(drawn).collect();
-        let must_fit: Vec<_> = texts.iter().map(String::as_str).collect();
-        assert_layout(
-            &tree,
-            profile,
-            state.name(),
-            &must_fit,
-            &CUT_BY_SCROLLING,
-            focus_growth(&window),
-        );
-        assert_matches_reference(&image, profile, state.name());
+        check_drawn(state.name(), &window, &app, profile, &[]);
     }
 }
 
@@ -424,7 +440,7 @@ struct Shown<'a> {
 }
 
 /// The name of the selected season, while a series is selected.
-fn season_name(app: &App) -> Option<&str> {
+pub fn season_name(app: &App) -> Option<&str> {
     let series = app.shows()?.series.get(app.selected_series()?)?;
     let season = series.seasons.get(app.selected_season()?)?;
     Some(&season.name)
