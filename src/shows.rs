@@ -13,7 +13,7 @@ mod number;
 pub const LOOSE_SEASON: &str = "Episodes";
 
 /// The name, ignoring case, of the series folder that holds unrelated films.
-pub const MOVIES_FOLDER: &str = "Movies";
+const MOVIES_FOLDER: &str = "Movies";
 
 /// The number of colours in `Theme.series-tints`, which a series' `tint` indexes.
 pub const TINT_COUNT: usize = 8;
