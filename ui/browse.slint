@@ -24,7 +24,7 @@ export struct CardData {
     title: string,
     meta: string,
     watched: bool,
-    // A bar along the bottom edge, filled to `progress` as a share of the card's width.
+    // A bar in the bottom padding, filled to `progress` as a share of its rail's width.
     has-bar: bool,
     progress: float,
     focused: bool,
@@ -513,7 +513,7 @@ export component BrowseScreen inherits Rectangle {
                 overflow: elide;
             }
 
-            Text {
+            card-meta := Text {
                 text: card.meta;
                 color: card.focused ? Theme.focus-ink-secondary : Theme.text-secondary;
                 font-size: Theme.caption-size;
@@ -522,24 +522,19 @@ export component BrowseScreen inherits Rectangle {
             }
         }
 
-        // Clips the rail to the card's rounded shape.
-        if card.has-bar: Rectangle {
-            width: parent.width;
-            height: parent.height;
-            border-radius: Theme.card-radius;
-            clip: true;
+        if card.has-bar: progress-rail := Rectangle {
+            x: Theme.card-padding-x;
+            y: parent.height - (Theme.card-padding-y + self.height) / 2;
+            width: parent.width - 2 * Theme.card-padding-x;
+            height: Theme.card-progress-height;
+            background: card.focused ? Theme.focus-ink-secondary : Theme.track;
+            border-radius: self.height / 2;
 
-            progress-rail := Rectangle {
-                y: parent.height - self.height;
-                width: parent.width;
-                height: Theme.card-progress-height;
-                background: card.focused ? Theme.focus-ink-secondary : Theme.track;
-
-                progress-fill := Rectangle {
-                    x: 0px;
-                    width: parent.width * card.progress;
-                    background: card.focused ? Theme.focus-ink : Theme.text;
-                }
+            progress-fill := Rectangle {
+                x: 0px;
+                width: parent.width * card.progress;
+                background: card.focused ? Theme.focus-ink : Theme.text;
+                border-radius: parent.border-radius;
             }
         }
     }

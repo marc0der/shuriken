@@ -484,6 +484,8 @@ fn progress_checks_and_rails_are_drawn_whole_inside_their_cards() {
         for profile in PROFILES {
             let (window, app) = draw(state, &library, profile);
             let tree = ElementTree::read(&window);
+            let theme = window.global::<Theme>();
+            let (padding_x, padding_y) = (theme.get_card_padding_x(), theme.get_card_padding_y());
             let cards = app.cards();
             let context = format!("the {} state at {}", state.name(), profile.name);
 
@@ -513,18 +515,36 @@ fn progress_checks_and_rails_are_drawn_whole_inside_their_cards() {
                     "the fill of {context} is {fill_width} px of a {rail_width} px rail, \
                      not {share} of it"
                 );
-                let card = &tree.nodes[enclosing(&tree, rail, "::episode-card")];
-                let rail = &tree.nodes[rail];
+                let card_index = enclosing(&tree, rail, "::episode-card");
+                let meta = visible_named(&tree, "::card-meta")
+                    .into_iter()
+                    .find(|&meta| enclosing(&tree, meta, "::episode-card") == card_index)
+                    .unwrap_or_else(|| panic!("a card of {context} draws no meta line"));
+                let (card, rail, meta) = (
+                    &tree.nodes[card_index].rect,
+                    &tree.nodes[rail].rect,
+                    &tree.nodes[meta].rect,
+                );
                 assert!(
-                    contains(card.rect, rail.rect),
+                    contains(*card, *rail),
                     "the rail leaves its card in {context}: {rail:?} in {card:?}"
                 );
                 assert!(
-                    (rail.rect.width - card.rect.width).abs() <= TOLERANCE
-                        && (rail.rect.y + rail.rect.height - card.rect.y - card.rect.height).abs()
+                    (rail.x - (card.x + padding_x)).abs() <= TOLERANCE
+                        && ((card.x + card.width) - (rail.x + rail.width) - padding_x).abs()
                             <= TOLERANCE,
-                    "the rail does not run along the bottom of its card in {context}: \
+                    "the rail of {context} is not a card padding in from both card edges: \
                      {rail:?} in {card:?}"
+                );
+                assert!(
+                    ((rail.y + rail.height / 2.0) - (card.y + card.height - padding_y / 2.0)).abs()
+                        <= TOLERANCE,
+                    "the rail of {context} is not centred in the card's bottom padding: \
+                     {rail:?} in {card:?}"
+                );
+                assert!(
+                    rail.y >= meta.y + meta.height - TOLERANCE,
+                    "the rail of {context} is not below the meta line: {rail:?} under {meta:?}"
                 );
             }
         }

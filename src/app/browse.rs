@@ -98,7 +98,7 @@ pub struct CardView {
     pub meta: String,
     /// Whether a check icon goes before the overline.
     pub watched: bool,
-    /// How far the bar along the card's bottom edge fills, as a share of the card's width from
+    /// How far the bar in the card's bottom padding fills, as a share of its rail's width from
     /// 0 to 1: the share of the duration watched at a saved position with a known duration,
     /// and 1 for a watched episode with no position; `None` draws no bar.
     pub progress: Option<f32>,
