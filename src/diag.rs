@@ -563,7 +563,7 @@ pub fn tracks_fields(playing: &TracksPlaying) -> Vec<(&'static str, String)> {
         ("sub_title", of_playing(sub, |track| track.title.as_deref())),
         (
             "sub_external",
-            of_playing(sub, |track| Some(if track.external { "yes" } else { "no" })),
+            of_playing(sub, |track| Some(yes_no(track.external))),
         ),
     ]
 }
@@ -577,6 +577,45 @@ fn of_playing<'a, T: std::fmt::Display>(
     value: impl Fn(&'a Track) -> Option<T>,
 ) -> String {
     track.map_or_else(|| NOT_PLAYING.to_owned(), |track| known(value(track)))
+}
+
+/// The FR-19 `progress` keys in order, for the line written once the store is read.
+#[must_use]
+pub fn progress_load_fields(
+    entries: usize,
+    load_ms: u64,
+    status: &str,
+) -> Vec<(&'static str, String)> {
+    vec![
+        ("entries", entries.to_string()),
+        ("load_ms", load_ms.to_string()),
+        ("status", status.to_owned()),
+    ]
+}
+
+/// The FR-20 `progress` keys in order, for the line written when an episode stops, with whole
+/// seconds and `unknown` for a position or duration that mpv never reported.
+#[must_use]
+pub fn progress_stop_fields(
+    watched: bool,
+    unfinished: bool,
+    position: Option<u32>,
+    duration: Option<u32>,
+) -> Vec<(&'static str, String)> {
+    vec![
+        ("watched", yes_no(watched).to_owned()),
+        ("unfinished", yes_no(unfinished).to_owned()),
+        ("position", known(position)),
+        ("duration", known(duration)),
+    ]
+}
+
+/// The FR-21 `progress` key for the line written when a card is marked: `mark=watched` when the
+/// card became watched, else `mark=unwatched`.
+#[must_use]
+pub fn progress_mark_fields(watched: bool) -> Vec<(&'static str, String)> {
+    let mark = if watched { "watched" } else { "unwatched" };
+    vec![("mark", mark.to_owned())]
 }
 
 /// The info panel's label and value rows (`specs/006-playback-overlays.md`, FR-11), in order,
@@ -676,6 +715,10 @@ fn channel_layout(channels: i64) -> String {
         8 => "7.1".to_owned(),
         other => format!("{other} ch"),
     }
+}
+
+fn yes_no(value: bool) -> &'static str {
+    if value { "yes" } else { "no" }
 }
 
 fn known<T: std::fmt::Display>(value: Option<T>) -> String {
@@ -1367,9 +1410,17 @@ mod tests {
         }
     }
 
-    fn tracks_line_after_the_time(playing: &TracksPlaying) -> String {
-        let line = format_line(0, "tracks", &tracks_fields(playing));
+    fn line_after_the_time(label: &str, fields: &[(&str, String)]) -> String {
+        let line = format_line(0, label, fields);
         line.split_once("  ").unwrap().1.to_owned()
+    }
+
+    fn tracks_line_after_the_time(playing: &TracksPlaying) -> String {
+        line_after_the_time("tracks", &tracks_fields(playing))
+    }
+
+    fn progress_line_after_the_time(fields: &[(&str, String)]) -> String {
+        line_after_the_time("progress", fields)
     }
 
     fn japanese_example() -> TracksPlaying {
@@ -1462,6 +1513,59 @@ mod tests {
             tracks_line_after_the_time(&playing),
             "tracks: rule=japanese audio=4 audio_lang=unknown audio_codec=unknown \
              audio_channels=unknown sub=5 sub_lang=unknown sub_title=unknown sub_external=no"
+        );
+    }
+
+    #[test]
+    fn progress_load_fields_give_entries_then_load_ms_then_status() {
+        assert_eq!(
+            progress_line_after_the_time(&progress_load_fields(3, 12, "ok")),
+            "progress: entries=3 load_ms=12 status=ok"
+        );
+        assert_eq!(
+            progress_line_after_the_time(&progress_load_fields(0, 0, "unreadable")),
+            "progress: entries=0 load_ms=0 status=unreadable"
+        );
+    }
+
+    #[test]
+    fn progress_stop_fields_give_watched_then_unfinished_as_yes_or_no_then_whole_seconds() {
+        assert_eq!(
+            progress_line_after_the_time(&progress_stop_fields(
+                true,
+                false,
+                Some(1278),
+                Some(1423)
+            )),
+            "progress: watched=yes unfinished=no position=1278 duration=1423"
+        );
+        assert_eq!(
+            progress_line_after_the_time(&progress_stop_fields(false, true, Some(300), Some(1423))),
+            "progress: watched=no unfinished=yes position=300 duration=1423"
+        );
+    }
+
+    #[test]
+    fn progress_stop_fields_write_unknown_for_a_missing_position_or_duration() {
+        assert_eq!(
+            progress_line_after_the_time(&progress_stop_fields(false, false, None, Some(1423))),
+            "progress: watched=no unfinished=no position=unknown duration=1423"
+        );
+        assert_eq!(
+            progress_line_after_the_time(&progress_stop_fields(true, false, Some(40), None)),
+            "progress: watched=yes unfinished=no position=40 duration=unknown"
+        );
+    }
+
+    #[test]
+    fn progress_mark_fields_give_watched_or_unwatched() {
+        assert_eq!(
+            progress_line_after_the_time(&progress_mark_fields(true)),
+            "progress: mark=watched"
+        );
+        assert_eq!(
+            progress_line_after_the_time(&progress_mark_fields(false)),
+            "progress: mark=unwatched"
         );
     }
 
