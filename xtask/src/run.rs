@@ -209,7 +209,7 @@ pub enum RunError {
         STOP_PARTWAY,
         STOP_AT_TEN_SECONDS
     )]
-    StopNotAtTenSeconds,
+    StopNotPartwayAtTenSeconds,
     #[error("gamescope exited ({0})")]
     GamescopeStopped(ExitStatus),
     #[error("gamescope still runs {} s after Shuriken was asked to quit", timeout.as_secs())]
@@ -1035,7 +1035,7 @@ fn profile_line(profile: &Profile, evidence: &Path, outcome: &Result<(), RunErro
 /// [`RunError::EvidenceFolder`] for an evidence folder it cannot empty. When the last run's
 /// first frame was black, returns [`RunError::BlackFirstFrame`]. When a run's first frame showed
 /// but its stop lacked [`STOP_PARTWAY`] or [`STOP_AT_TEN_SECONDS`], returns
-/// [`RunError::StopNotAtTenSeconds`] at once.
+/// [`RunError::StopNotPartwayAtTenSeconds`] at once.
 fn run_until_playback_passes(
     evidence: &Path,
     mut run: impl FnMut() -> Result<(), RunError>,
@@ -1047,7 +1047,7 @@ fn run_until_playback_passes(
         let report = read_report(&evidence.join(SESSION_REPORT))?;
         if !first_frame_black(&report) {
             return if stop_not_partway_at_ten_seconds(&report) {
-                Err(RunError::StopNotAtTenSeconds)
+                Err(RunError::StopNotPartwayAtTenSeconds)
             } else {
                 Ok(())
             };
@@ -3784,7 +3784,10 @@ mod tests {
         let (result, runs) = run_with_stops(&["20", "10"]);
 
         let error = result.unwrap_err();
-        assert!(matches!(error, RunError::StopNotAtTenSeconds), "{error:?}");
+        assert!(
+            matches!(error, RunError::StopNotPartwayAtTenSeconds),
+            "{error:?}"
+        );
         assert_eq!(
             error.to_string(),
             "the session report's stop `progress:` line did not hold both `unfinished=yes` and \
@@ -3800,7 +3803,10 @@ mod tests {
         let (result, runs) = run_with_reports(&[finished, stop_report("10")]);
 
         let error = result.unwrap_err();
-        assert!(matches!(error, RunError::StopNotAtTenSeconds), "{error:?}");
+        assert!(
+            matches!(error, RunError::StopNotPartwayAtTenSeconds),
+            "{error:?}"
+        );
         assert_eq!(runs, 1);
     }
 
@@ -3837,7 +3843,10 @@ mod tests {
         ]);
 
         let error = result.unwrap_err();
-        assert!(matches!(error, RunError::StopNotAtTenSeconds), "{error:?}");
+        assert!(
+            matches!(error, RunError::StopNotPartwayAtTenSeconds),
+            "{error:?}"
+        );
         assert_eq!(runs, 2);
     }
 
