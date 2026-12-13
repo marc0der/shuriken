@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use super::next_up::{self, NextUp};
 use super::{App, Command, Playback, SAVE_INTERVAL};
 use crate::progress::{self, Entry, Stopped, Store};
 
@@ -28,6 +29,13 @@ impl App {
     #[must_use]
     pub fn progress_of(&self, video: usize) -> Option<&Entry> {
         self.progress.get(self.keys.get(video)?)
+    }
+
+    /// The next-up episode of `series`, an index into `Shows::series` (FR-9).
+    #[must_use]
+    pub(super) fn series_next_up(&self, series: usize) -> Option<NextUp> {
+        let series = self.shows.as_ref()?.series.get(series)?;
+        next_up::next_up(series, |video| self.progress_of(video))
     }
 
     /// The played file showed its first frame. The first call of a playback makes its episode the
@@ -212,6 +220,35 @@ mod tests {
         assert_eq!(app.playback_started(), vec![Command::SaveProgress]);
 
         assert_eq!(last_played(&app, FIRST), Some(1_002_500));
+    }
+
+    #[test]
+    fn a_series_next_up_reads_each_episode_by_its_video() {
+        let mut app = show_of(3);
+        app.set_progress(store_with(
+            "Show/Show - 02.mkv",
+            Entry {
+                watched: true,
+                last_played: Some(9),
+                ..Entry::default()
+            },
+        ));
+
+        assert_eq!(
+            app.series_next_up(0),
+            Some(NextUp {
+                season: 0,
+                episode: 2
+            })
+        );
+    }
+
+    #[test]
+    fn a_series_without_progress_or_missing_from_the_library_has_no_next_up() {
+        let app = show_of(3);
+
+        assert_eq!(app.series_next_up(0), None);
+        assert_eq!(app.series_next_up(1), None);
     }
 
     #[test]

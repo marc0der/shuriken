@@ -1,6 +1,7 @@
 //! Focus and selection on the browse screen: the series row, the season pills and the episode
 //! grid.
 
+use super::next_up::NextUp;
 use super::{Action, App, Command};
 use crate::shows::{Episode, Season, Series, Shows};
 
@@ -95,6 +96,8 @@ pub(super) struct Browse {
     season: usize,
     /// The card last focused in the selected season, if any.
     card: Option<usize>,
+    /// The selected series' next up, until a card gets focus.
+    pending_next_up: Option<NextUp>,
     /// The series shown on the series row's first tile.
     first_tile: usize,
     /// The card row shown at the grid's top.
@@ -110,17 +113,12 @@ impl Browse {
         }
     }
 
-    /// Selects `series` with its first season, no card focused yet and its grid at the top.
-    fn select_series(&mut self, series: usize) {
+    /// Selects `series` with the season of its `next_up`, or its first season without one, no
+    /// card focused yet and its grid at the top.
+    fn select_series(&mut self, series: usize, next_up: Option<NextUp>) {
         self.series = series;
-        self.select_season(0);
-    }
-
-    /// Selects `series` unless it is already selected, which keeps its season and card.
-    fn change_series(&mut self, series: usize) {
-        if series != self.series {
-            self.select_series(series);
-        }
+        self.select_season(next_up.map_or(0, |next_up| next_up.season));
+        self.pending_next_up = next_up;
     }
 
     /// Selects `season` unless it is already selected, which keeps its card.
@@ -137,10 +135,21 @@ impl Browse {
         self.first_row = 0;
     }
 
-    /// Focuses the card last focused in the selected season, or its first card.
+    /// Focuses the card last focused in the selected season, or else next up's card when next up
+    /// is in that season, or else its first card.
     fn enter_grid(&mut self) {
+        let next_up_card = self
+            .pending_next_up
+            .filter(|next_up| next_up.season == self.season)
+            .map(|next_up| next_up.episode);
+        self.focus_card(self.card.or(next_up_card).unwrap_or(0));
+    }
+
+    /// Focuses `card` in the grid, which ends the wait for next up's card.
+    fn focus_card(&mut self, card: usize) {
         self.zone = Some(Zone::Grid);
-        self.card = Some(self.card.unwrap_or(0));
+        self.card = Some(card);
+        self.pending_next_up = None;
     }
 }
 
@@ -379,6 +388,20 @@ impl App {
             .is_some_and(|card| card < self.layout.columns)
     }
 
+    /// Selects `series` unless it is already selected, which keeps its season and card.
+    fn change_series(&mut self, series: usize) {
+        if series != self.browse.series {
+            self.select_series_for_next_up(series);
+        }
+    }
+
+    /// Selects `series` on the season of its next up, which the grid focuses until a card has
+    /// focus, or on its first season when it has none.
+    pub(super) fn select_series_for_next_up(&mut self, series: usize) {
+        let next_up = self.series_next_up(series);
+        self.browse.select_series(series, next_up);
+    }
+
     /// Moves the selected tile one tile or one page, stopping on the first and last tiles.
     fn move_in_series_row(&mut self, action: Action) {
         let Some(last) = self.series_count().checked_sub(1) else {
@@ -393,7 +416,7 @@ impl App {
             Action::PageDown => (series + page).min(last),
             _ => series,
         };
-        self.browse.change_series(target);
+        self.change_series(target);
     }
 
     /// Selects and focuses the series on tile `offset` of the series row, if it exists.
@@ -406,7 +429,7 @@ impl App {
         else {
             return;
         };
-        self.browse.change_series(series);
+        self.change_series(series);
         self.browse.zone = Some(Zone::Series);
     }
 
@@ -432,8 +455,7 @@ impl App {
         else {
             return Vec::new();
         };
-        self.browse.zone = Some(Zone::Grid);
-        self.browse.card = Some(card);
+        self.browse.focus_card(card);
         self.scroll_focus_into_view();
         self.play_focused_card()
     }
@@ -503,8 +525,7 @@ impl App {
         let Some(last) = self.series_count().checked_sub(1) else {
             return;
         };
-        self.browse
-            .change_series((first + (tiles - 1) / 2).min(last));
+        self.change_series((first + (tiles - 1) / 2).min(last));
     }
 
     /// Focuses the middle visible row, the upper of two, when the focused card is off screen.
@@ -634,6 +655,7 @@ mod tests {
     use super::*;
     use crate::app::Screen;
     use crate::library::Video;
+    use crate::progress::{Entry, Store};
 
     fn scanned(paths: &[&str]) -> App {
         let mut app = App::new(Path::new("/media"), None);
@@ -702,6 +724,44 @@ mod tests {
             rows: 2,
         });
         app
+    }
+
+    /// The key of the second episode of `S`'s second season in `a_then_two_seasons`.
+    const SEASON_2_EPISODE_2: &str = "S/Season 2/S - 02.mkv";
+
+    /// Series `A` of one episode, then `S` with two seasons of three episodes each, two cards
+    /// across, focused on `A`'s tile. `entries` is the progress store, by key.
+    fn a_then_two_seasons(entries: &[(&str, Entry)]) -> App {
+        let mut app = scanned(&[
+            "/media/A/A - 01.mkv",
+            "/media/S/Season 1/S - 01.mkv",
+            "/media/S/Season 1/S - 02.mkv",
+            "/media/S/Season 1/S - 03.mkv",
+            "/media/S/Season 2/S - 01.mkv",
+            "/media/S/Season 2/S - 02.mkv",
+            "/media/S/Season 2/S - 03.mkv",
+        ]);
+        app.set_layout(Layout {
+            tiles: 1,
+            columns: 2,
+            rows: 2,
+        });
+        let mut store = Store::default();
+        for (key, entry) in entries {
+            *store.entry_mut(key) = entry.clone();
+        }
+        app.set_progress(store);
+        app
+    }
+
+    /// `a_then_two_seasons` with `S`'s next up at the second episode of its second season.
+    fn next_up_in_season_2() -> App {
+        let unfinished = Entry {
+            position: Some(300),
+            last_played: Some(5),
+            ..Entry::default()
+        };
+        a_then_two_seasons(&[(SEASON_2_EPISODE_2, unfinished)])
     }
 
     /// The zone, selected series and season, focused card, first tile and first row.
@@ -1425,6 +1485,159 @@ mod tests {
             assert_eq!(app.zone(), Some(Zone::Grid), "{way_in:?}");
             assert_eq!(app.card(), Some(3), "{way_in:?}");
         }
+    }
+
+    #[test]
+    fn a_series_with_a_next_up_is_selected_on_its_season_without_a_card() {
+        let mut app = next_up_in_season_2();
+
+        handle_all(&mut app, &[Action::Right]);
+
+        assert_eq!(app.selected_series(), Some(1));
+        assert_eq!(app.selected_season(), Some(1));
+        assert_eq!(app.card(), None);
+        assert_eq!(app.zone(), Some(Zone::Series));
+    }
+
+    #[test]
+    fn a_series_without_a_next_up_is_selected_on_its_first_season() {
+        let watched_a = Entry {
+            watched: true,
+            last_played: Some(5),
+            ..Entry::default()
+        };
+        let mut app = a_then_two_seasons(&[("A/A - 01.mkv", watched_a)]);
+
+        handle_all(&mut app, &[Action::Right, Action::Down, Action::Down]);
+
+        assert_eq!(app.selected_season(), Some(0));
+        assert_eq!(app.card(), Some(0));
+    }
+
+    #[test]
+    fn confirm_and_down_through_the_pills_focus_next_up_in_a_later_season() {
+        let ways_in: [&[Action]; 3] = [
+            &[Action::Confirm],
+            &[Action::Down, Action::Confirm],
+            &[Action::Down, Action::Down],
+        ];
+        for way_in in ways_in {
+            let mut app = next_up_in_season_2();
+            handle_all(&mut app, &[Action::Right]);
+
+            handle_all(&mut app, way_in);
+
+            assert_eq!(app.zone(), Some(Zone::Grid), "{way_in:?}");
+            assert_eq!(app.selected_season(), Some(1), "{way_in:?}");
+            assert_eq!(app.card(), Some(1), "{way_in:?}");
+        }
+    }
+
+    #[test]
+    fn down_from_a_series_with_one_season_focuses_next_up() {
+        let watched = Entry {
+            watched: true,
+            last_played: Some(5),
+            ..Entry::default()
+        };
+        let mut app = scanned(&[
+            "/media/A/A - 01.mkv",
+            "/media/B/B - 01.mkv",
+            "/media/B/B - 02.mkv",
+            "/media/B/B - 03.mkv",
+        ]);
+        let mut store = Store::default();
+        *store.entry_mut("B/B - 01.mkv") = watched;
+        app.set_progress(store);
+
+        handle_all(&mut app, &[Action::Right, Action::Down]);
+
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.card(), Some(1));
+    }
+
+    #[test]
+    fn a_tap_on_a_tile_selects_the_season_of_next_up() {
+        let mut app = next_up_in_season_2();
+
+        handle_all(&mut app, &[Action::TapTile(1)]);
+
+        assert_eq!(app.selected_series(), Some(1));
+        assert_eq!(app.selected_season(), Some(1));
+        assert_eq!(app.zone(), Some(Zone::Series));
+        handle_all(&mut app, &[Action::Confirm]);
+        assert_eq!(app.card(), Some(1));
+    }
+
+    #[test]
+    fn a_tile_drag_that_selects_a_series_selects_the_season_of_next_up() {
+        let mut app = next_up_in_season_2();
+        handle_all(&mut app, &[Action::ScrollTiles(1), Action::TilesDragEnded]);
+
+        assert_eq!(app.selected_series(), Some(1));
+        assert_eq!(app.selected_season(), Some(1));
+    }
+
+    #[test]
+    fn a_page_to_a_series_selects_the_season_of_next_up() {
+        let mut app = next_up_in_season_2();
+
+        handle_all(&mut app, &[Action::PageDown]);
+
+        assert_eq!(app.selected_series(), Some(1));
+        assert_eq!(app.selected_season(), Some(1));
+    }
+
+    #[test]
+    fn entering_another_season_does_not_focus_next_up() {
+        let mut app = next_up_in_season_2();
+        handle_all(&mut app, &[Action::Right, Action::Down, Action::Left]);
+        assert_eq!(app.selected_season(), Some(0));
+
+        handle_all(&mut app, &[Action::Down]);
+
+        assert_eq!(app.card(), Some(0));
+    }
+
+    #[test]
+    fn next_up_waits_for_the_first_card_focus_only() {
+        let mut app = next_up_in_season_2();
+        handle_all(&mut app, &[Action::Right, Action::Down, Action::Left]);
+        handle_all(&mut app, &[Action::Down, Action::Up, Action::Right]);
+        assert_eq!(app.selected_season(), Some(1));
+        assert_eq!(app.card(), None);
+
+        handle_all(&mut app, &[Action::Down]);
+
+        assert_eq!(app.card(), Some(0));
+    }
+
+    #[test]
+    fn a_tapped_card_ends_the_wait_for_next_up() {
+        let mut app = next_up_in_season_2();
+        handle_all(&mut app, &[Action::Right, Action::Down, Action::Left]);
+        let _ = app.handle(Action::TapCard(0, 0));
+        let _ = app.handle(Action::Back);
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.card(), Some(0));
+
+        handle_all(&mut app, &[Action::Up, Action::Right, Action::Down]);
+
+        assert_eq!(app.selected_season(), Some(1));
+        assert_eq!(app.card(), Some(0));
+    }
+
+    #[test]
+    fn selecting_the_selected_series_again_keeps_its_season() {
+        let mut app = next_up_in_season_2();
+        handle_all(&mut app, &[Action::Right, Action::Down, Action::Left]);
+        handle_all(&mut app, &[Action::Back]);
+        assert_eq!(app.selected_season(), Some(0));
+
+        handle_all(&mut app, &[Action::TapTile(0), Action::Confirm]);
+
+        assert_eq!(app.selected_season(), Some(0));
+        assert_eq!(app.card(), Some(0));
     }
 
     #[test]
