@@ -159,13 +159,6 @@ struct Playback {
     /// `None` until mpv reports the tracks the file plays.
     tracks: Option<TracksPlaying>,
     /// The position the episode was saved at when this playback began; `None` when it had none.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "only tests read it until a playback ending checks it"
-        )
-    )]
     resumed_from: Option<u32>,
     /// Whether the file's first frame has shown.
     started: bool,
@@ -451,9 +444,13 @@ impl App {
         self.error.as_deref()
     }
 
-    /// The played file reached its end: focus the next card in its season.
+    /// The played file reached its end: focus the next card in its season. A file that a
+    /// playback resumed at or past its end plays again from 0:00 instead.
     #[must_use]
     pub fn playback_ended(&mut self) -> Vec<Command> {
+        if let Some(restart) = self.restart_after_resuming_past_the_end() {
+            return restart;
+        }
         let recorded = self.record_stop(true);
         if self.playback.take().is_none() {
             return Vec::new();

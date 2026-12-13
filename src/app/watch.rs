@@ -85,13 +85,34 @@ impl App {
         }
     }
 
+    /// The played file ended after the playback resumed at or past its end: the file was replaced
+    /// by a shorter one. Drops the saved position, asks for a save and plays the file again from
+    /// 0:00 in place of the playback. `None` for any other end.
+    pub(super) fn restart_after_resuming_past_the_end(&mut self) -> Option<Vec<Command>> {
+        let playback = self
+            .playback
+            .as_ref()
+            .filter(|playback| playback.resumed_past_end())?;
+        let video = playback.video;
+        let key = self.keys.get(video)?;
+        Arc::make_mut(&mut self.progress).entry_mut(key).position = None;
+        let mut commands = vec![Command::SaveProgress];
+        commands.extend(self.start_playback(video));
+        Some(commands)
+    }
+
     fn apply_thresholds_at_position(&mut self, ended: bool) -> Option<Stopped> {
         let playback = self.playback.as_ref().filter(|playback| playback.started)?;
         let key = self.keys.get(playback.video)?;
         let position = playback.position.and_then(whole_seconds);
         let duration = playback.duration.and_then(whole_seconds);
+        let resumed_past_end = playback.resumed_past_end();
         let entry = Arc::make_mut(&mut self.progress).entry_mut(key);
-        progress::apply_thresholds(entry, position, duration, ended);
+        if resumed_past_end {
+            entry.position = None;
+        } else {
+            progress::apply_thresholds(entry, position, duration, ended);
+        }
         Some(Stopped {
             watched: entry.watched,
             unfinished: entry.position.is_some(),
@@ -107,6 +128,14 @@ impl App {
 }
 
 impl Playback {
+    /// Whether the saved position this playback resumed from is at or past the end of the file.
+    /// It is not while the file's duration is unknown.
+    fn resumed_past_end(&self) -> bool {
+        self.resumed_from
+            .zip(self.duration.and_then(whole_seconds))
+            .is_some_and(|(resumed_from, duration)| resumed_from >= duration)
+    }
+
     /// Whether the latest position and duration are at the share that marks an episode watched.
     fn at_watched_share(&self) -> bool {
         let position = self.position.and_then(whole_seconds);
@@ -1130,5 +1159,179 @@ mod tests {
     #[test]
     fn a_playback_without_a_saved_position_resumed_from_nothing() {
         assert_eq!(resumed_from(Entry::default()), None);
+    }
+
+    /// The first episode saved at `saved` seconds, played again as a file of `duration` seconds
+    /// that has shown its first frame and sits at its end.
+    fn replaced_file(saved: u32, duration: f64) -> App {
+        let entry = Entry {
+            position: Some(saved),
+            duration: Some(1_423),
+            ..Entry::default()
+        };
+        let mut app = show_of(2);
+        app.set_progress(store_with(FIRST, entry));
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        let _ = app.playback_started();
+        app.set_duration(Some(duration));
+        app.set_position(Some(duration));
+        app
+    }
+
+    #[test]
+    fn a_position_past_the_end_plays_from_the_start() {
+        let mut app = replaced_file(1_000, 600.0);
+
+        assert_eq!(
+            app.playback_ended(),
+            vec![Command::SaveProgress, Command::Play(first_episode(), None)]
+        );
+
+        let entry = first_entry(&app);
+        assert_eq!(entry.position, None);
+        assert!(!entry.watched);
+        assert_eq!(app.screen(), Screen::Playing);
+    }
+
+    #[test]
+    fn a_position_at_the_end_plays_from_the_start() {
+        let mut app = replaced_file(600, 600.0);
+
+        assert_eq!(
+            app.playback_ended(),
+            vec![Command::SaveProgress, Command::Play(first_episode(), None)]
+        );
+    }
+
+    #[test]
+    fn a_position_just_under_the_end_ends_as_usual() {
+        let mut app = replaced_file(599, 600.0);
+
+        let commands = app.playback_ended();
+
+        assert_eq!(commands[0], Command::Stop);
+        assert!(first_entry(&app).watched);
+        assert_eq!(app.screen(), Screen::Browse);
+    }
+
+    #[test]
+    fn a_file_of_unknown_length_ends_as_usual_after_a_resume() {
+        let mut app = replaced_file(1_000, 600.0);
+        app.set_duration(None);
+
+        let commands = app.playback_ended();
+
+        assert_eq!(commands[0], Command::Stop);
+        assert!(first_entry(&app).watched);
+    }
+
+    #[test]
+    fn a_restart_keeps_the_watched_state_it_found() {
+        let mut app = replaced_file(1_000, 600.0);
+        Arc::make_mut(&mut app.progress).entry_mut(FIRST).watched = true;
+
+        let _ = app.playback_ended();
+
+        let entry = first_entry(&app);
+        assert!(entry.watched);
+        assert_eq!(entry.position, None);
+    }
+
+    #[test]
+    fn a_restart_before_the_first_frame_still_drops_the_position() {
+        let mut app = show_of(2);
+        app.set_progress(store_with(FIRST, at_position(1_000)));
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        app.set_duration(Some(600.0));
+
+        assert_eq!(
+            app.playback_ended(),
+            vec![Command::SaveProgress, Command::Play(first_episode(), None)]
+        );
+
+        assert_eq!(first_entry(&app).position, None);
+    }
+
+    #[test]
+    fn a_restart_starts_a_new_playback_that_ends_as_usual() {
+        let mut app = replaced_file(1_000, 600.0);
+        let _ = app.playback_ended();
+
+        assert_eq!(app.playback_started(), vec![Command::SaveProgress]);
+        app.set_duration(Some(600.0));
+        app.set_position(Some(590.0));
+        let commands = app.playback_ended();
+
+        assert_eq!(
+            commands,
+            vec![
+                Command::Stop,
+                Command::SaveProgress,
+                stopped_command(true, false, Some(590), Some(600)),
+            ]
+        );
+        assert!(first_entry(&app).watched);
+        assert_eq!(app.screen(), Screen::Browse);
+    }
+
+    #[test]
+    fn a_save_that_dropped_the_position_does_not_stop_the_restart() {
+        let mut app = replaced_file(1_000, 600.0);
+        let _ = tick_at(&mut app, 10_000);
+        assert_eq!(first_entry(&app).position, None);
+
+        assert_eq!(
+            app.playback_ended(),
+            vec![Command::SaveProgress, Command::Play(first_episode(), None)]
+        );
+    }
+
+    #[test]
+    fn a_timed_save_at_the_end_of_a_replaced_file_only_drops_the_position() {
+        let mut app = replaced_file(1_000, 600.0);
+
+        assert_eq!(tick_at(&mut app, 10_000), vec![Command::SaveProgress]);
+
+        let entry = first_entry(&app);
+        assert_eq!(entry.position, None);
+        assert!(!entry.watched);
+    }
+
+    #[test]
+    fn pausing_at_the_end_of_a_replaced_file_only_drops_the_position() {
+        let mut app = replaced_file(1_000, 600.0);
+
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![
+                Command::Pause(true),
+                Command::SaveProgress,
+                lowered_subtitles()
+            ]
+        );
+
+        let entry = first_entry(&app);
+        assert_eq!(entry.position, None);
+        assert!(!entry.watched);
+    }
+
+    #[test]
+    fn back_at_the_end_of_a_replaced_file_only_drops_the_position() {
+        let mut app = replaced_file(1_000, 600.0);
+
+        assert_eq!(
+            app.handle(Action::Back),
+            vec![
+                Command::Stop,
+                Command::SaveProgress,
+                stopped_command(false, false, Some(600), Some(600)),
+            ]
+        );
+
+        let entry = first_entry(&app);
+        assert_eq!(entry.position, None);
+        assert!(!entry.watched);
     }
 }
