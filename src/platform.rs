@@ -8,6 +8,8 @@ use std::ptr::NonNull;
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
+use crate::diag::yes_no;
+
 /// What `switch_to_gamescope_wayland` found and did, for the session report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WaylandSwitch {
@@ -26,10 +28,6 @@ impl WaylandSwitch {
             ("x11_forced", yes_no(self.x11_forced)),
         ]
     }
-}
-
-pub(crate) fn yes_no(value: bool) -> &'static str {
-    if value { "yes" } else { "no" }
 }
 
 /// Points `WAYLAND_DISPLAY` at Gamescope's Wayland display (`rules/platform.md`, RULE-004).

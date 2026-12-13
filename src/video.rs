@@ -247,7 +247,7 @@ fn is_black(rgba: &[u8]) -> bool {
 }
 
 fn first_frame_fields(black: bool) -> [(&'static str, &'static str); 1] {
-    [("black", platform::yes_no(black))]
+    [("black", diag::yes_no(black))]
 }
 
 fn target_fbo(framebuffer: i32, size: PhysicalSize) -> mpv_opengl_fbo {

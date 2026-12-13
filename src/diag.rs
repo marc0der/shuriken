@@ -717,7 +717,7 @@ fn channel_layout(channels: i64) -> String {
     }
 }
 
-fn yes_no(value: bool) -> &'static str {
+pub(crate) fn yes_no(value: bool) -> &'static str {
     if value { "yes" } else { "no" }
 }
 
