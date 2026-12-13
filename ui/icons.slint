@@ -44,3 +44,16 @@ export component SubtitlesIcon inherits Path {
     stroke-line-join: round;
     commands: "M 3.5 3 L 12.5 3 A 2.5 2.5 0 0 1 15 5.5 L 15 10.5 A 2.5 2.5 0 0 1 12.5 13 L 3.5 13 A 2.5 2.5 0 0 1 1 10.5 L 1 5.5 A 2.5 2.5 0 0 1 3.5 3 Z M 3.5 9 L 6.5 9 M 8.5 9 L 12.5 9";
 }
+
+// The watched check (specs/007-watch-progress.md, FR-12, FR-13): a stroked tick fitted into the
+// element's box, in `Theme.text` unless an instance sets `stroke`. One unit of its viewbox is one
+// pixel at the reference size, where the stroke is two.
+export component CheckIcon inherits Path {
+    viewbox-width: 16;
+    viewbox-height: 16;
+    stroke: Theme.text;
+    stroke-width: Theme.icon-stroke;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    commands: "M 2.5 8.5 L 6.5 12.5 L 13.5 3.5";
+}
