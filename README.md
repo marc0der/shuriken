@@ -39,7 +39,8 @@ Shuriken makes the decisions so you don't have to.
 | Pause or resume | A | Double tap the video, or tap the paused glyph to resume | Enter or Space |
 | Seek 10 s / 60 s | Left, right / up, down | | Left, right / up, down |
 | Show or hide the info panel | Y | Tap the video | y |
-| Write a snapshot to the report | X | | x |
+| Write a snapshot to the report | View | | x |
+| Mark an episode watched or unwatched | X | Long press an episode | w |
 | Back to the series, or out of playback | B | Back button, or tap the series name | Esc or Backspace |
 | Quit | Start | | q |
 

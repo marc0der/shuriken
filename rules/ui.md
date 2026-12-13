@@ -29,7 +29,8 @@ How Shuriken's interface behaves for gamepad, touch and keyboard users on handhe
   | Play / pause | A | Enter, Space | Tap an episode / double tap the video / tap the paused glyph |
   | Seek 10 s / 60 s (playing) | Left, Right / Up, Down | Same arrows | |
   | Info panel | Y | y | Tap the video |
-  | Snapshot to report | X | x | |
+  | Snapshot to report | View | x | |
+  | Mark watched or unwatched | X | w | Long press an episode |
   | Back | B | Esc, Backspace | Back button |
   | Quit | Start | q | |
 
