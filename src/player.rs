@@ -345,6 +345,8 @@ impl Player {
     /// Takes every event mpv has queued, without waiting for more (`rules/platform.md`, RULE-008),
     /// hands track work to the `tracks` thread and takes its replies.
     /// The playing tracks described before the last `Command::Play` or `Command::Stop` are dropped.
+    /// Each `PlayerEvent::Ended` comes after the other events, as mpv may report the end before
+    /// the position and duration it ends at.
     #[must_use]
     pub fn poll(&mut self) -> Vec<PlayerEvent> {
         let mpv = self.mpv;
@@ -360,6 +362,7 @@ impl Player {
                 )
                 .map(PlayerEvent::from),
         );
+        ended_last(&mut events);
         events
     }
 
@@ -509,6 +512,11 @@ impl Playback {
             Ok(_) | Err(_) => None,
         }
     }
+}
+
+/// Moves each `PlayerEvent::Ended` behind the other events, keeping the order of both.
+fn ended_last(events: &mut [PlayerEvent]) {
+    events.sort_by_key(|event| matches!(event, PlayerEvent::Ended));
 }
 
 /// mpv reports a rejected command as `MPV_ERROR_COMMAND`, and a file it cannot play with any other code.
@@ -1290,6 +1298,24 @@ mod tests {
     }
 
     #[test]
+    fn ended_last_moves_the_end_behind_the_position_and_duration_in_their_order() {
+        let mut events = vec![
+            PlayerEvent::Ended,
+            PlayerEvent::Position(Some(1419.5)),
+            PlayerEvent::Duration(Some(1420.0)),
+        ];
+        ended_last(&mut events);
+        assert_eq!(
+            events,
+            [
+                PlayerEvent::Position(Some(1419.5)),
+                PlayerEvent::Duration(Some(1420.0)),
+                PlayerEvent::Ended,
+            ]
+        );
+    }
+
+    #[test]
     fn first_restart_after_play_gives_started() {
         let mut playback = Playback {
             awaiting_start: true,
@@ -1795,6 +1821,71 @@ mod tests {
             })
             .collect();
         assert_eq!(starts, ["749", "none"]);
+    }
+
+    /// Waits on a second mpv client until the loaded file reaches its end, so `player`'s own
+    /// events stay queued for its next `poll`.
+    fn wait_for_the_end_of_the_file(player: &Player) {
+        // Bound to a name for the same reason as `mpv_wait_event` in `next_raw_event`.
+        let wait_up_to = libmpv2_sys::mpv_wait_event;
+        // SAFETY: the handle lives for the whole process, and the name is NUL-terminated.
+        let client =
+            unsafe { libmpv2_sys::mpv_create_client(player.mpv_handle(), c"end".as_ptr()) };
+        assert!(!client.is_null());
+        // SAFETY: `client` is valid until `mpv_destroy` below, and the name is NUL-terminated.
+        let observed = unsafe {
+            libmpv2_sys::mpv_observe_property(
+                client,
+                0,
+                c"eof-reached".as_ptr(),
+                libmpv2_sys::mpv_format_MPV_FORMAT_FLAG,
+            )
+        };
+        assert_eq!(observed, 0);
+        let reached = (0..100).any(|_| {
+            // SAFETY: only this thread waits on `client`, and the event is read before the next
+            // wait frees it; a property change's data is an `mpv_event_property`, and a
+            // `MPV_FORMAT_FLAG` value is one `int`.
+            unsafe {
+                let event = &*wait_up_to(client, 1.0);
+                if event.event_id != libmpv2_sys::mpv_event_id_MPV_EVENT_PROPERTY_CHANGE {
+                    return false;
+                }
+                let property = &*event.data.cast::<libmpv2_sys::mpv_event_property>();
+                property.format == libmpv2_sys::mpv_format_MPV_FORMAT_FLAG
+                    && *property.data.cast::<c_int>() != 0
+            }
+        });
+        // SAFETY: nothing uses `client` after this.
+        unsafe { libmpv2_sys::mpv_destroy(client) };
+        assert!(reached, "the file did not end");
+    }
+
+    #[test]
+    fn poll_gives_the_end_of_a_file_after_its_position_and_duration() {
+        let mut player = test_player();
+        player.mpv.set_property("ao", "null").unwrap();
+        player
+            .apply(&Command::Play("av://lavfi:anullsrc=d=0.1".into(), None))
+            .unwrap();
+        start_of_the_next_loaded_file(&player);
+        wait_for_the_end_of_the_file(&player);
+        let events = player.poll();
+        let position = events
+            .iter()
+            .rposition(|event| matches!(event, PlayerEvent::Position(Some(_))));
+        let duration = events
+            .iter()
+            .rposition(|event| matches!(event, PlayerEvent::Duration(Some(_))));
+        let ended = events.iter().position(|event| *event == PlayerEvent::Ended);
+        assert!(
+            position.is_some() && duration.is_some(),
+            "no position or no duration in {events:?}"
+        );
+        assert!(
+            ended > position.max(duration),
+            "the end before a time in {events:?}"
+        );
     }
 
     #[test]
