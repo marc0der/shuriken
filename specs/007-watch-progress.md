@@ -455,3 +455,8 @@ wins where a picture disagrees.
   last-played time, so when the one played episode goes missing, the found episodes can carry
   checks and no time. Continuing after the last of them keeps the tile and the startup focus
   useful, rather than showing a ticked series as never started (owner, 13 Dec 2026).
+- **A mark in Movies makes its film last played.** Movies has no next up, so FR-16's first case
+  holds there: a film marked watched takes a last-played time, as an episode marked in a series
+  with no progress does, and clearing the mark on a film never played removes that time. Entering
+  the grid then focuses the marked film (FR-14), and FR-11 counts it. Assumption: in FR-14, 'a
+  mark changes only its film' means that no other film's progress and no tile label changes.
