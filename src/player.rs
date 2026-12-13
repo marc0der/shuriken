@@ -536,21 +536,21 @@ fn mpv_commands(command: &Command) -> Vec<Vec<OsString>> {
             position.to_string().as_ref(),
         ])
     };
-    let set_start = |seconds: Option<u32>| {
-        args(&[
-            "set".as_ref(),
-            "start".as_ref(),
-            seconds
-                .map_or_else(|| "none".to_owned(), |seconds| seconds.to_string())
-                .as_ref(),
-        ])
+    let loadfile = |path: &Path, start: Option<u32>| {
+        let mut loadfile: Vec<OsString> =
+            args(&["loadfile".as_ref(), path.as_os_str(), "replace".as_ref()]);
+        if let Some(seconds) = start {
+            // The unused index -1 comes before the options, which mpv resets when the file ends.
+            loadfile.push("-1".into());
+            loadfile.push(format!("start={seconds}").into());
+        }
+        loadfile
     };
     match command {
         Command::Play(path, start) => vec![
             sub_pos(USUAL_SUBTITLE_POSITION),
             pause(false),
-            set_start(*start),
-            args(&["loadfile".as_ref(), path.as_os_str(), "replace".as_ref()]),
+            loadfile(path, *start),
         ],
         Command::Pause(paused) => vec![pause(*paused)],
         Command::Seek(seconds) => vec![args(&[
@@ -697,29 +697,27 @@ mod tests {
     }
 
     #[test]
-    fn play_sends_the_usual_sub_pos_unpause_no_start_then_loadfile() {
+    fn play_sends_the_usual_sub_pos_unpause_then_loadfile() {
         let commands = mpv_commands(&Command::Play("/media/a b.mkv".into(), None));
         assert_eq!(
             strings(commands),
             vec![
                 vec!["set", "sub-pos", "100"],
                 vec!["set", "pause", "no"],
-                vec!["set", "start", "none"],
                 vec!["loadfile", "/media/a b.mkv", "replace"],
             ]
         );
     }
 
     #[test]
-    fn play_with_a_start_sets_it_in_seconds_before_loadfile() {
+    fn play_with_a_start_gives_loadfile_the_start_in_seconds() {
         let commands = mpv_commands(&Command::Play("/media/a b.mkv".into(), Some(749)));
         assert_eq!(
             strings(commands),
             vec![
                 vec!["set", "sub-pos", "100"],
                 vec!["set", "pause", "no"],
-                vec!["set", "start", "749"],
-                vec!["loadfile", "/media/a b.mkv", "replace"],
+                vec!["loadfile", "/media/a b.mkv", "replace", "-1", "start=749"],
             ]
         );
     }
@@ -728,7 +726,7 @@ mod tests {
     fn play_keeps_a_non_utf8_path_unchanged() {
         let path = OsStr::from_bytes(b"/media/\xff.mkv");
         let commands = mpv_commands(&Command::Play(path.into(), None));
-        assert_eq!(commands[3][1], path);
+        assert_eq!(commands[2][1], path);
     }
 
     #[test]
@@ -841,35 +839,16 @@ mod tests {
         assert_eq!(next_command_reply(&player), Some(0));
     }
 
-    fn start_of_mpv_after(start: Option<u32>) -> String {
+    #[test]
+    fn mpv_replies_0_to_each_command_of_a_play_with_a_start() {
         let mut player = test_player();
-        player
-            .apply(&Command::Play("/no/such/file.mkv".into(), start))
-            .unwrap();
-        wait_for_replies(&player);
-        player.mpv.get_property::<String>("start").unwrap()
-    }
-
-    #[test]
-    fn mpv_takes_the_start_of_a_resumed_play() {
-        assert_eq!(start_of_mpv_after(Some(749)), "749");
-    }
-
-    #[test]
-    fn mpv_takes_none_as_the_start_of_a_play_from_the_beginning() {
-        assert_eq!(start_of_mpv_after(None), "none");
-    }
-
-    #[test]
-    fn a_play_without_a_start_clears_the_start_of_the_one_before() {
-        let mut player = test_player();
-        for start in [Some(749), None] {
-            player
-                .apply(&Command::Play("/no/such/file.mkv".into(), start))
-                .unwrap();
-        }
-        wait_for_replies(&player);
-        assert_eq!(player.mpv.get_property::<String>("start").unwrap(), "none");
+        let play = Command::Play("/no/such/file.mkv".into(), Some(749));
+        player.apply(&play).unwrap();
+        let replies: Vec<_> = mpv_commands(&play)
+            .iter()
+            .map(|_| next_command_reply(&player))
+            .collect();
+        assert_eq!(replies, vec![Some(0); 3]);
     }
 
     #[test]
@@ -1792,6 +1771,30 @@ mod tests {
             Some((tracks::TrackKind::Audio, 1))
         );
         assert_eq!(playing.sub, None);
+    }
+
+    /// Reads the `start` of the file the next `on_preloaded` hook holds, then continues the hook.
+    fn start_of_the_next_loaded_file(player: &Player) -> String {
+        let hook = next_event_of(player, libmpv2_sys::mpv_event_id_MPV_EVENT_HOOK);
+        let start = player.mpv.get_property::<String>("start").unwrap();
+        player.send_track_job(track_job(&Event::Deprecated(hook), player.load).unwrap());
+        start
+    }
+
+    #[test]
+    fn a_loadfile_start_holds_for_its_file_and_not_the_next() {
+        let mut player = test_player();
+        player.mpv.set_property("ao", "null").unwrap();
+        let starts: Vec<String> = [Some(749), None]
+            .into_iter()
+            .map(|start| {
+                player
+                    .apply(&Command::Play("av://lavfi:anullsrc".into(), start))
+                    .unwrap();
+                start_of_the_next_loaded_file(&player)
+            })
+            .collect();
+        assert_eq!(starts, ["749", "none"]);
     }
 
     #[test]
