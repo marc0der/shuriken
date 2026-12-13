@@ -1911,6 +1911,45 @@ mod tests {
     }
 
     #[test]
+    fn back_under_five_percent_keeps_the_played_card_focused() {
+        let mut app = show_of(3);
+        let _ = app.handle(Action::Down);
+        app.set_progress(store_with(
+            SECOND,
+            Entry {
+                last_played: Some(7),
+                ..unfinished_entry()
+            },
+        ));
+        let _ = app.handle(Action::Confirm);
+        app.set_position(Some(40.0));
+        app.set_duration(Some(DURATION));
+        let _ = app.playback_started();
+
+        let _ = app.handle(Action::Back);
+
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!((app.zone(), app.card()), (Some(Zone::Grid), Some(0)));
+        assert_eq!(app.series_next_up(0), next_up_at(1));
+    }
+
+    #[test]
+    fn back_without_a_duration_keeps_the_played_card_focused() {
+        let watched = Entry {
+            watched: true,
+            ..Entry::default()
+        };
+        let mut app = started_with(watched, Some(600.0), None);
+
+        let _ = app.handle(Action::Back);
+
+        assert_eq!(app.screen(), Screen::Browse);
+        assert!(first_entry(&app).watched);
+        assert_eq!((app.zone(), app.card()), (Some(Zone::Grid), Some(0)));
+        assert_eq!(app.series_next_up(0), next_up_at(1));
+    }
+
+    #[test]
     fn back_at_the_watched_point_of_a_file_resumed_past_its_end_keeps_its_card_focused() {
         let mut store = store_with(FIRST, unfinished_entry());
         *store.entry_mut("Show/Show - 02.mkv") = Entry {
@@ -2171,6 +2210,7 @@ mod tests {
         let mut store = store_with(
             SECOND,
             Entry {
+                played: false,
                 last_played: Some(3),
                 ..unfinished_entry()
             },
