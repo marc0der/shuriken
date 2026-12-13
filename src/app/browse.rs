@@ -147,6 +147,14 @@ impl Browse {
         self.card = Some(card);
         self.pending_next_up = None;
     }
+
+    /// Selects the season of `next_up` and focuses its card.
+    fn focus_next_up(&mut self, next_up: NextUp) {
+        if next_up.season != self.season {
+            self.select_season(next_up.season);
+        }
+        self.focus_card(next_up.episode);
+    }
 }
 
 impl App {
@@ -596,8 +604,19 @@ impl App {
         self.browse.first_row = scrolled_to(browse.first_row, focus_row, visible_rows, card_rows);
     }
 
+    /// Focuses the selected series' next up, in its season, after one of its episodes played to
+    /// its end. Moves on to the next card of the season when the series has no next up.
+    pub(super) fn focus_next_up_after_end(&mut self) {
+        let Some(next_up) = self.series_next_up(self.browse.series) else {
+            self.focus_next_card();
+            return;
+        };
+        self.browse.focus_next_up(next_up);
+        self.scroll_focus_into_view();
+    }
+
     /// Moves the focus from the played card to the next one, or keeps it on the season's last.
-    pub(super) fn focus_next_card(&mut self) {
+    fn focus_next_card(&mut self) {
         let Some(last) = self.selected_episodes().len().checked_sub(1) else {
             return;
         };

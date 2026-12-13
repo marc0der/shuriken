@@ -180,6 +180,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::app::browse::{Layout, Zone};
     use crate::app::{Action, Screen};
     use crate::library::Video;
 
@@ -1385,5 +1386,131 @@ mod tests {
         let entry = first_entry(&app);
         assert_eq!(entry.position, None);
         assert!(!entry.watched);
+    }
+
+    /// Series `Show` with two seasons of two episodes each, focused on its tile.
+    fn two_seasons() -> App {
+        scanned(&[
+            "Show/Season 1/Show - 01.mkv",
+            "Show/Season 1/Show - 02.mkv",
+            "Show/Season 2/Show - 01.mkv",
+            "Show/Season 2/Show - 02.mkv",
+        ])
+    }
+
+    /// Plays card `card` of season `season` of `app`, reached through the pills, and shows its
+    /// first frame.
+    fn playing_in_season(mut app: App, season: usize, card: usize) -> App {
+        let _ = app.handle(Action::Down);
+        for _ in 0..season {
+            let _ = app.handle(Action::Right);
+        }
+        let _ = app.handle(Action::Down);
+        for _ in 0..card {
+            let _ = app.handle(Action::Down);
+        }
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(app.screen(), Screen::Playing);
+        let _ = app.playback_started();
+        app
+    }
+
+    #[test]
+    fn the_end_of_a_seasons_last_episode_focuses_next_up_in_the_next_season() {
+        let mut app = playing_in_season(two_seasons(), 0, 1);
+
+        let _ = app.playback_ended();
+
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.selected_season(), Some(1));
+        assert_eq!(app.card(), Some(0));
+    }
+
+    #[test]
+    fn the_end_of_the_series_last_episode_focuses_its_first_episode() {
+        let mut app = playing_in_season(two_seasons(), 1, 1);
+
+        let _ = app.playback_ended();
+
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.selected_season(), Some(0));
+        assert_eq!(app.card(), Some(0));
+    }
+
+    #[test]
+    fn the_end_of_an_episode_focuses_the_card_after_it_in_its_season() {
+        let mut app = playing_in_season(two_seasons(), 0, 0);
+
+        let _ = app.playback_ended();
+
+        assert_eq!(app.selected_season(), Some(0));
+        assert_eq!(app.card(), Some(1));
+    }
+
+    #[test]
+    fn the_end_of_the_series_last_episode_scrolls_the_grid_back_to_the_first_episode() {
+        let mut app = scanned(&[
+            "Show/Show - 01.mkv",
+            "Show/Show - 02.mkv",
+            "Show/Show - 03.mkv",
+            "Show/Show - 04.mkv",
+            "Show/Show - 05.mkv",
+            "Show/Show - 06.mkv",
+        ]);
+        app.set_layout(Layout {
+            tiles: 1,
+            columns: 2,
+            rows: 1,
+        });
+        for action in [Action::Down, Action::Down, Action::Down, Action::Right] {
+            let _ = app.handle(action);
+        }
+        assert_eq!((app.card(), app.first_row()), (Some(5), 2));
+        let _ = app.handle(Action::Confirm);
+        let _ = app.playback_started();
+
+        let _ = app.playback_ended();
+
+        assert_eq!((app.card(), app.first_row()), (Some(0), 0));
+    }
+
+    #[test]
+    fn the_end_of_an_episode_that_showed_no_frame_focuses_next_up_from_earlier_progress() {
+        let mut app = two_seasons();
+        app.set_progress(store_with(
+            "Show/Season 2/Show - 02.mkv",
+            Entry {
+                position: Some(300),
+                last_played: Some(5),
+                ..Entry::default()
+            },
+        ));
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(
+            (app.screen(), app.selected_season()),
+            (Screen::Playing, Some(0))
+        );
+
+        let _ = app.playback_ended();
+
+        assert_eq!(app.selected_season(), Some(1));
+        assert_eq!(app.card(), Some(1));
+    }
+
+    #[test]
+    fn back_from_an_episode_watched_to_the_end_keeps_its_card_focused() {
+        let mut app = playing_in_season(two_seasons(), 0, 1);
+        app.set_position(Some(1_400.0));
+        app.set_duration(Some(1_423.0));
+
+        let _ = app.handle(Action::Back);
+
+        assert!(app.progress_of(1).unwrap().watched);
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.selected_season(), Some(0));
+        assert_eq!(app.card(), Some(1));
     }
 }
