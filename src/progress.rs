@@ -13,7 +13,7 @@ pub use file::{LoadStatus, Loaded, ProgressError, Saver, load_store, write_store
 /// A stop under this share of the duration clears the saved position.
 const START_SHARE: f64 = 0.05;
 /// A stop from this share of the duration marks the episode watched.
-pub const WATCHED_SHARE: f64 = 0.90;
+const WATCHED_SHARE: f64 = 0.90;
 /// How far before the saved position a resumed episode starts.
 const RESUME_REWIND_SECONDS: u32 = 5;
 

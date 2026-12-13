@@ -27,7 +27,7 @@ impl App {
 
     /// What the store holds for `video`, an index into the scanned videos.
     #[must_use]
-    pub fn progress_of(&self, video: usize) -> Option<&Entry> {
+    pub(super) fn progress_of(&self, video: usize) -> Option<&Entry> {
         self.progress.get(self.keys.get(video)?)
     }
 
