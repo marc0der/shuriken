@@ -1,7 +1,7 @@
 //! Which episode of a series the browse screen puts you on (`specs/007-watch-progress.md`, FR-9).
 
 use crate::progress::Entry;
-use crate::shows::{LOOSE_SEASON, Series};
+use crate::shows::Series;
 
 const UP_NEXT: &str = "Up next";
 const WATCHED: &str = "Watched";
@@ -67,9 +67,9 @@ pub fn newest_stamp<'a>(
     newest_played(&places(series), &entry_of).map(|(_, _, stamp)| stamp)
 }
 
-/// The tile label of a series' next up (`specs/007-watch-progress.md`, FR-13): `S<s>, E<e>`,
-/// `E<e>` alone in the `Episodes` season of a series with other seasons, or `Up next` when the
-/// episode has no number.
+/// The tile label of a series' next up (`specs/007-watch-progress.md`, FR-13): `S1, E<e>` in a
+/// series with one season; in a series with several, `S<n>, E<e>` in a season named `Season <n>`
+/// and `E<e>` alone in any other; `Up next` when the episode has no number.
 #[must_use]
 pub fn next_up_label(series: &Series, next_up: NextUp) -> String {
     let season = series.seasons.get(next_up.season);
@@ -79,11 +79,13 @@ pub fn next_up_label(series: &Series, next_up: NextUp) -> String {
     let (Some(season), Some(number)) = (season, number) else {
         return UP_NEXT.to_owned();
     };
-    if season.name == LOOSE_SEASON && series.seasons.len() > 1 {
-        return format!("E{number}");
+    if series.seasons.len() == 1 {
+        return format!("S1, E{number}");
     }
-    let season_number = named_season_number(&season.name).unwrap_or(next_up.season + 1);
-    format!("S{season_number}, E{number}")
+    match named_season_number(&season.name) {
+        Some(season_number) => format!("S{season_number}, E{number}"),
+        None => format!("E{number}"),
+    }
 }
 
 /// What a series tile shows in place of its short meta.
@@ -114,23 +116,32 @@ impl TileLabel {
     }
 }
 
-/// The label of a series tile (`specs/007-watch-progress.md`, FR-13, FR-14). A series of one
-/// episode, a film, shows its runtime and progress, or nothing. Any other shows `Watched` when
-/// every episode is watched, else its next up's label, else its short meta.
+/// The label of a series tile (`specs/007-watch-progress.md`, FR-13, FR-14). Movies shows its
+/// short meta. A series of one episode, a film, shows its runtime and progress, or nothing. Any
+/// other shows `Watched` when every episode is watched and next up is not unfinished, else its
+/// next up's label, else its short meta.
 #[must_use]
 pub fn tile_label<'a>(series: &Series, entry_of: impl Fn(usize) -> Option<&'a Entry>) -> TileLabel {
+    if series.movies {
+        return TileLabel::text(&series.short_meta);
+    }
     let places = places(series);
     if let [(_, video)] = places[..] {
         return film_label(entry_of(video));
     }
+    let next_up = next_up(series, &entry_of);
     let every_episode_watched = !places.is_empty()
         && places
             .iter()
             .all(|&(_, video)| entry_of(video).is_some_and(|entry| entry.watched));
-    if every_episode_watched {
+    let next_up_unfinished = next_up
+        .and_then(|next_up| places.iter().find(|&&(place, _)| place == next_up))
+        .and_then(|&(_, video)| entry_of(video))
+        .is_some_and(|entry| entry.position.is_some());
+    if every_episode_watched && !next_up_unfinished {
         return TileLabel::watched();
     }
-    match next_up(series, &entry_of) {
+    match next_up {
         Some(next_up) => TileLabel::text(next_up_label(series, next_up)),
         None => TileLabel::text(&series.short_meta),
     }
@@ -615,7 +626,7 @@ mod tests {
     }
 
     #[test]
-    fn a_season_with_another_name_gives_its_place_in_the_series_from_one() {
+    fn a_season_with_another_name_in_a_series_of_several_gives_the_episode_alone() {
         let series = named_series(&[
             ("Season 1", &[Some(1)]),
             ("Final Season", &[Some(4)]),
@@ -630,19 +641,27 @@ mod tests {
 
         let labels: Vec<String> = (1..9).map(|season| label_of(&series, season, 0)).collect();
 
-        assert_eq!(
-            labels,
-            [
-                "S2, E4", "S3, E8", "S4, E3", "S5, E2", "S6, E7", "S7, E6", "S8, E5", "S9, E9"
-            ]
-        );
+        assert_eq!(labels, ["E4", "E8", "E3", "E2", "E7", "E6", "E5", "E9"]);
     }
 
     #[test]
-    fn a_season_name_with_a_multibyte_letter_across_its_sixth_byte_gives_its_place() {
-        let series = named_series(&[("Seasoö 1", &[Some(3)])]);
+    fn a_season_name_with_a_multibyte_letter_across_its_sixth_byte_gives_the_episode_alone() {
+        let series = named_series(&[("Season 1", &[Some(1)]), ("Seasoö 2", &[Some(3)])]);
 
-        assert_eq!(label_of(&series, 0, 0), "S1, E3");
+        assert_eq!(label_of(&series, 1, 0), "E3");
+    }
+
+    #[test]
+    fn a_specials_season_after_three_seasons_gives_the_episode_alone() {
+        let series = named_series(&[
+            ("Season 1", &[Some(1)]),
+            ("Season 2", &[Some(1)]),
+            ("Season 3", &[Some(1)]),
+            ("Specials", &[Some(2)]),
+        ]);
+
+        assert_eq!(label_of(&series, 3, 0), "E2");
+        assert_eq!(label_of(&series, 2, 0), "S3, E1");
     }
 
     #[test]
@@ -661,10 +680,12 @@ mod tests {
     }
 
     #[test]
-    fn a_one_season_series_gives_its_season_and_episode() {
-        let series = named_series(&[("Season 3", &[Some(7)])]);
+    fn a_one_season_series_gives_season_one_whatever_its_name() {
+        let season_three = named_series(&[("Season 3", &[Some(7)])]);
+        let specials = named_series(&[("Specials", &[Some(2)])]);
 
-        assert_eq!(label_of(&series, 0, 0), "S3, E7");
+        assert_eq!(label_of(&season_three, 0, 0), "S1, E7");
+        assert_eq!(label_of(&specials, 0, 0), "S1, E2");
     }
 
     #[test]
@@ -767,16 +788,82 @@ mod tests {
     }
 
     #[test]
-    fn a_fully_watched_series_with_a_rewatch_stopped_partway_still_shows_watched() {
+    fn a_fully_watched_series_with_a_rewatch_stopped_partway_shows_its_next_up_label() {
+        let series = named_series(&[("Season 1", &[Some(1), Some(2), Some(3)])]);
         let entries = [
-            (10, unfinished(300, watched(1))),
-            (11, watched(2)),
-            (12, watched(3)),
-            (20, watched(4)),
-            (21, watched(5)),
+            (0, watched(1)),
+            (2, watched(2)),
+            (1, unfinished(300, watched(3))),
         ];
 
-        assert_eq!(tile_of(&two_seasons(), &entries), watched_label());
+        assert_eq!(tile_of(&series, &entries), label("S1, E2"));
+    }
+
+    #[test]
+    fn a_rewatch_stopped_partway_before_a_next_up_not_unfinished_leaves_watched() {
+        let series = named_series(&[("Season 1", &[Some(1), Some(2), Some(3)])]);
+        let entries = [
+            (1, unfinished(300, watched(1))),
+            (0, watched(2)),
+            (2, watched(3)),
+        ];
+
+        assert_eq!(tile_of(&series, &entries), watched_label());
+    }
+
+    #[test]
+    fn a_tile_in_a_season_not_named_season_n_of_several_shows_the_episode_alone() {
+        let season = |name: &str, videos: [usize; 2]| Season {
+            name: name.to_owned(),
+            episodes: vec![episode(videos[0], Some(1)), episode(videos[1], Some(2))],
+        };
+        let series = series_of(vec![
+            season("Season 1", [10, 11]),
+            season("Specials", [20, 21]),
+        ]);
+        let entries = [(10, watched(1)), (11, watched(2)), (20, watched(3))];
+
+        assert_eq!(tile_of(&series, &entries), label("E2"));
+    }
+
+    #[test]
+    fn a_tile_of_a_one_season_series_shows_season_one() {
+        let series = named_series(&[("Season 4", &[Some(1), Some(2)])]);
+
+        assert_eq!(tile_of(&series, &[(0, watched(1))]), label("S1, E2"));
+    }
+
+    #[test]
+    fn a_movies_tile_keeps_its_short_meta() {
+        let movies = |series: Series, short_meta| Series {
+            movies: true,
+            ..with_short_meta(series, short_meta)
+        };
+        let three_films = movies(
+            named_series(&[("Episodes", &[None, Some(2), None])]),
+            "3 films",
+        );
+        let one_film = movies(series(&[&[7]]), "1 film");
+        let progress_cases = [
+            vec![],
+            vec![(1, timed(None, Some(5400), played(1)))],
+            vec![(0, timed(None, Some(5400), watched(1)))],
+            vec![(2, timed(Some(1200), Some(5400), played(1)))],
+            vec![
+                (0, watched(1)),
+                (1, watched(2)),
+                (2, unfinished(1200, watched(3))),
+            ],
+            vec![(0, watched(1)), (1, watched(2)), (2, watched(3))],
+        ];
+
+        for entries in progress_cases {
+            assert_eq!(tile_of(&three_films, &entries), label("3 films"));
+        }
+        assert_eq!(
+            tile_of(&one_film, &[(7, timed(None, Some(4890), watched(1)))]),
+            label("1 film")
+        );
     }
 
     #[test]
