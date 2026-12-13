@@ -1968,6 +1968,29 @@ mod tests {
     }
 
     #[test]
+    fn a_movies_tile_keeps_its_short_meta_as_films_play() {
+        let tile = |app: &App| {
+            let tile = app.tiles().remove(0);
+            (tile.meta, tile.watched)
+        };
+        let short_meta = ("3 episodes".to_owned(), false);
+        let mut app = playing_film(0);
+        assert!(app.progress_of(0).unwrap().played);
+        assert_eq!(tile(&app), short_meta, "played");
+
+        let _ = app.playback_ended();
+        assert!(app.progress_of(0).unwrap().watched);
+        assert_eq!(tile(&app), short_meta, "watched");
+
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        let _ = app.playback_started();
+        back_at(&mut app, 3_000.0, TWO_HOURS);
+        assert_eq!(app.progress_of(1).unwrap().position, Some(3_000));
+        assert_eq!(tile(&app), short_meta, "unfinished");
+    }
+
+    #[test]
     fn back_past_the_watched_point_of_a_film_in_movies_keeps_its_card_focused() {
         let mut app = playing_film(1);
 

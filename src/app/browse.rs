@@ -1,7 +1,7 @@
 //! Focus and selection on the browse screen: the series row, the season pills and the episode
 //! grid.
 
-use super::next_up::{NextUp, tile_label};
+use super::next_up::{self, NextUp, tile_label};
 use super::{Action, App, Command};
 use crate::progress::Entry;
 use crate::shows::{Episode, Season, Series, Shows};
@@ -116,6 +116,9 @@ pub(super) struct Browse {
     card: Option<usize>,
     /// The selected series' next up, until a card gets focus.
     pending_next_up: Option<NextUp>,
+    /// Whether the selected series is Movies and no card has had focus since it was selected,
+    /// so entering a grid focuses that season's last-played film (FR-14).
+    film_pending: bool,
     /// The series shown on the series row's first tile.
     first_tile: usize,
     /// The card row shown at the grid's top.
@@ -132,11 +135,12 @@ impl Browse {
     }
 
     /// Selects `series` with the season of its `next_up`, or its first season without one, no
-    /// card focused yet and its grid at the top.
-    fn select_series(&mut self, series: usize, next_up: Option<NextUp>) {
+    /// card focused yet and its grid at the top. `movies` marks the series as Movies.
+    fn select_series(&mut self, series: usize, next_up: Option<NextUp>, movies: bool) {
         self.series = series;
         self.select_season(next_up.map_or(0, |next_up| next_up.season));
         self.pending_next_up = next_up;
+        self.film_pending = movies;
     }
 
     /// Selects `season` of the selected series, no card focused yet and its grid at the top.
@@ -147,9 +151,9 @@ impl Browse {
     }
 
     /// Focuses the card last focused in the selected season, or else next up's card when next up
-    /// is in that season, or else its first card.
-    fn enter_grid(&mut self) {
-        self.focus_card(self.card.or(self.next_up_card()).unwrap_or(0));
+    /// is in that season, or else `fallback`, or else its first card.
+    fn enter_grid(&mut self, fallback: Option<usize>) {
+        self.focus_card(self.card.or(self.next_up_card()).or(fallback).unwrap_or(0));
     }
 
     /// The card of the pending next up, when it is in the selected season.
@@ -159,11 +163,12 @@ impl Browse {
             .map(|next_up| next_up.episode)
     }
 
-    /// Focuses `card` in the grid, which ends the wait for next up's card.
+    /// Focuses `card` in the grid, which ends the wait for next up's card or the film's.
     fn focus_card(&mut self, card: usize) {
         self.zone = Some(Zone::Grid);
         self.card = Some(card);
         self.pending_next_up = None;
+        self.film_pending = false;
     }
 
     /// Selects the season of `next_up` and focuses its card.
@@ -351,7 +356,7 @@ impl App {
                 if self.has_pills() {
                     self.browse.zone = Some(Zone::Seasons);
                 } else {
-                    self.browse.enter_grid();
+                    self.browse.enter_grid(self.pending_film_card());
                 }
             }
             (Some(Zone::Seasons), Action::Left) => {
@@ -366,7 +371,9 @@ impl App {
                 }
             }
             (Some(Zone::Series | Zone::Seasons), Action::Confirm)
-            | (Some(Zone::Seasons), Action::Down) => self.browse.enter_grid(),
+            | (Some(Zone::Seasons), Action::Down) => {
+                self.browse.enter_grid(self.pending_film_card());
+            }
             (Some(Zone::Seasons | Zone::Grid), Action::Back)
             | (Some(Zone::Seasons), Action::Up) => self.browse.zone = Some(Zone::Series),
             (Some(Zone::Grid), Action::Up) if self.on_top_row() => {
@@ -432,11 +439,26 @@ impl App {
     }
 
     /// Selects `series` on the season of its next up, which the grid focuses until a card has
-    /// focus, or on its first season when it has none.
+    /// focus, or on its first season when it has none. In Movies, the grid focuses each season's
+    /// last-played film until a card has focus.
     pub(super) fn select_series_for_next_up(&mut self, series: usize) {
         let next_up = self.series_next_up(series);
-        self.browse.select_series(series, next_up);
+        let movies = self
+            .shows
+            .as_ref()
+            .and_then(|shows| shows.series.get(series))
+            .is_some_and(|series| series.movies);
+        self.browse.select_series(series, next_up, movies);
         self.scroll_grid_to_focus();
+    }
+
+    /// The selected season's last-played film, while Movies waits for its first card focus.
+    fn pending_film_card(&self) -> Option<usize> {
+        if !self.browse.film_pending {
+            return None;
+        }
+        let season = self.selected_seasons().get(self.browse.season)?;
+        next_up::last_played_in_season(season, |video| self.progress_of(video))
     }
 
     /// Selects the series with the most recently played episode, as `select_series_for_next_up`
@@ -1881,6 +1903,28 @@ mod tests {
     }
 
     #[test]
+    fn entering_another_season_outside_movies_does_not_focus_its_last_played_episode() {
+        let watched = Entry {
+            watched: true,
+            ..played_at(5)
+        };
+        let unfinished = Entry {
+            position: Some(300),
+            ..played_at(9)
+        };
+        let mut app = a_then_two_seasons(&[
+            ("S/Season 1/S - 03.mkv", watched),
+            (SEASON_2_EPISODE_2, unfinished),
+        ]);
+        handle_all(&mut app, &[Action::Right, Action::Down, Action::Left]);
+        assert_eq!(app.selected_season(), Some(0));
+
+        handle_all(&mut app, &[Action::Down]);
+
+        assert_eq!(app.card(), Some(0));
+    }
+
+    #[test]
     fn next_up_waits_for_the_first_card_focus_only() {
         let mut app = next_up_in_season_2();
         handle_all(&mut app, &[Action::Right, Action::Down, Action::Left]);
@@ -1906,6 +1950,226 @@ mod tests {
 
         assert_eq!(app.selected_season(), Some(1));
         assert_eq!(app.card(), Some(0));
+    }
+
+    /// Series `A` of one episode, then `Movies` of six films, cards 0 to 5 in title order.
+    const A_THEN_MOVIES: [&str; 7] = [
+        "/media/A/A - 01.mkv",
+        "/media/Movies/Akira (1988).mkv",
+        "/media/Movies/Amélie (2001).mkv",
+        "/media/Movies/Paprika (2006).mkv",
+        "/media/Movies/Perfect Blue (1997).mkv",
+        "/media/Movies/Spirited Away (2001).mkv",
+        "/media/Movies/Tokyo Godfathers (2003).mkv",
+    ];
+
+    /// `A_THEN_MOVIES` with two tiles across, two cards across and two rows, focused on `A`'s
+    /// tile, played after every film. Akira is watched, Paprika unfinished and Tokyo Godfathers
+    /// last played.
+    fn a_then_movies() -> App {
+        let store = [
+            ("A/A - 01.mkv", played_at(100)),
+            (
+                "Movies/Akira (1988).mkv",
+                Entry {
+                    watched: true,
+                    ..played_at(3)
+                },
+            ),
+            (
+                "Movies/Paprika (2006).mkv",
+                Entry {
+                    position: Some(600),
+                    duration: Some(5_400),
+                    ..played_at(5)
+                },
+            ),
+            ("Movies/Tokyo Godfathers (2003).mkv", played_at(9)),
+        ];
+        let app = scanned_after_progress(&A_THEN_MOVIES, 2, &store);
+        assert_eq!(app.selected_series(), Some(0));
+        app
+    }
+
+    #[test]
+    fn entering_the_movies_grid_focuses_the_last_played_film() {
+        let ways_in: [&[Action]; 3] = [
+            &[Action::Right, Action::Down],
+            &[Action::Right, Action::Confirm],
+            &[Action::TapTile(1), Action::Confirm],
+        ];
+        for way_in in ways_in {
+            let mut app = a_then_movies();
+
+            handle_all(&mut app, way_in);
+
+            assert_eq!(app.selected_series(), Some(1), "{way_in:?}");
+            assert_eq!(app.zone(), Some(Zone::Grid), "{way_in:?}");
+            assert_eq!(app.card(), Some(5), "{way_in:?}");
+            assert_eq!(app.first_row(), 1, "{way_in:?}");
+            let focused = app.progress_of(app.focused_video().unwrap());
+            assert_eq!(focused.unwrap().last_played, Some(9), "{way_in:?}");
+        }
+    }
+
+    #[test]
+    fn entering_the_movies_grid_without_a_last_played_film_focuses_its_first_card() {
+        let marked = Entry {
+            watched: true,
+            ..Entry::default()
+        };
+        let mut app =
+            scanned_after_progress(&A_THEN_MOVIES, 2, &[("Movies/Paprika (2006).mkv", marked)]);
+
+        handle_all(&mut app, &[Action::Right, Action::Down]);
+
+        assert_eq!((app.zone(), app.card()), (Some(Zone::Grid), Some(0)));
+    }
+
+    #[test]
+    fn the_movies_grid_waits_for_the_last_played_film_only_until_a_card_has_focus() {
+        let mut app = a_then_movies();
+        handle_all(&mut app, &[Action::Right, Action::Down, Action::Left]);
+        assert_eq!(app.card(), Some(4));
+
+        handle_all(&mut app, &[Action::Back, Action::Down]);
+        assert_eq!(app.card(), Some(4));
+
+        handle_all(
+            &mut app,
+            &[Action::Back, Action::Left, Action::Right, Action::Down],
+        );
+        assert_eq!(app.card(), Some(5));
+    }
+
+    #[test]
+    fn startup_on_movies_enters_its_grid_on_the_last_played_film() {
+        let mut app = scanned_after_progress(
+            &A_THEN_MOVIES,
+            2,
+            &[
+                ("A/A - 01.mkv", played_at(1)),
+                ("Movies/Amélie (2001).mkv", played_at(7)),
+            ],
+        );
+        assert_eq!(app.selected_series(), Some(1));
+
+        handle_all(&mut app, &[Action::Down]);
+
+        assert_eq!((app.zone(), app.card()), (Some(Zone::Grid), Some(1)));
+    }
+
+    /// Series `A` of one episode, then `Movies` with the seasons `Anime` and `Drama`, focused on
+    /// `A`'s tile. Each season's last-played film is its second card: Paprika, played at 9, and
+    /// Léon, played at 4.
+    fn a_then_movies_in_two_seasons() -> App {
+        scanned_after_progress(
+            &[
+                "/media/A/A - 01.mkv",
+                "/media/Movies/Anime/Akira (1988).mkv",
+                "/media/Movies/Anime/Paprika (2006).mkv",
+                "/media/Movies/Drama/Amélie (2001).mkv",
+                "/media/Movies/Drama/Léon (1994).mkv",
+                "/media/Movies/Drama/Stalker (1979).mkv",
+            ],
+            2,
+            &[
+                ("A/A - 01.mkv", played_at(100)),
+                ("Movies/Anime/Paprika (2006).mkv", played_at(9)),
+                ("Movies/Drama/Léon (1994).mkv", played_at(4)),
+            ],
+        )
+    }
+
+    #[test]
+    fn entering_a_season_of_movies_focuses_that_season_s_last_played_film() {
+        let ways_in: [(&[Action], usize, u64); 2] = [
+            (&[Action::Right, Action::Confirm], 0, 9),
+            (
+                &[Action::Right, Action::Down, Action::Right, Action::Down],
+                1,
+                4,
+            ),
+        ];
+        for (way_in, season, stamp) in ways_in {
+            let mut app = a_then_movies_in_two_seasons();
+
+            handle_all(&mut app, way_in);
+
+            assert_eq!(app.selected_season(), Some(season), "{way_in:?}");
+            assert_eq!(app.card(), Some(1), "{way_in:?}");
+            let focused = app.progress_of(app.focused_video().unwrap());
+            assert_eq!(focused.unwrap().last_played, Some(stamp), "{way_in:?}");
+        }
+    }
+
+    #[test]
+    fn a_focused_film_ends_the_wait_for_the_last_played_film_in_every_season() {
+        let mut app = a_then_movies_in_two_seasons();
+        handle_all(&mut app, &[Action::Right, Action::Confirm]);
+        assert_eq!((app.selected_season(), app.card()), (Some(0), Some(1)));
+
+        handle_all(&mut app, &[Action::Up, Action::Right, Action::Down]);
+
+        assert_eq!((app.selected_season(), app.card()), (Some(1), Some(0)));
+    }
+
+    #[test]
+    fn a_folder_named_movies_in_lower_case_enters_on_its_last_played_film() {
+        let mut app = scanned_after_progress(
+            &[
+                "/media/A/A - 01.mkv",
+                "/media/movies/Akira (1988).mkv",
+                "/media/movies/Paprika (2006).mkv",
+            ],
+            2,
+            &[
+                ("A/A - 01.mkv", played_at(100)),
+                ("movies/Akira (1988).mkv", played_at(5)),
+                ("movies/Paprika (2006).mkv", played_at(9)),
+            ],
+        );
+        assert_eq!(app.tiles()[1].meta, "2 episodes");
+
+        handle_all(&mut app, &[Action::Right, Action::Down]);
+
+        assert_eq!(app.card(), Some(1));
+    }
+
+    #[test]
+    fn a_mark_in_movies_changes_only_its_film_and_keeps_its_focus() {
+        let mut app = a_then_movies();
+        app.set_wall_clock(5_000);
+        handle_all(&mut app, &[Action::Right, Action::Down, Action::Left]);
+        let before = app.progress_snapshot();
+        let focus_before = focus(&app);
+
+        assert_eq!(
+            app.handle(Action::ToggleWatched),
+            [
+                Command::SaveProgress,
+                Command::ProgressMarked(Mark::Watched)
+            ]
+        );
+
+        let after = app.progress_snapshot();
+        let marked = after.get("Movies/Spirited Away (2001).mkv").unwrap();
+        assert!(marked.watched);
+        assert_eq!(marked.last_played, Some(5_000));
+        for key in [
+            "A/A - 01.mkv",
+            "Movies/Akira (1988).mkv",
+            "Movies/Paprika (2006).mkv",
+            "Movies/Tokyo Godfathers (2003).mkv",
+        ] {
+            assert_eq!(after.get(key), before.get(key), "{key}");
+        }
+        assert_eq!(after.len(), before.len() + 1);
+        assert_eq!(focus(&app), focus_before);
+        assert_eq!(app.series_next_up(1), None);
+        handle_all(&mut app, &[Action::Back]);
+        let tile = app.tiles().remove(1);
+        assert_eq!((tile.meta.as_str(), tile.watched), ("6 episodes", false));
     }
 
     #[test]
