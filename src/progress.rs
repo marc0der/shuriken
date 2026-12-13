@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::library::Video;
 
+mod file;
+
+pub use file::{LoadStatus, Loaded, ProgressError, load_store, write_store};
+
 /// A stop under this share of the duration clears the saved position.
 const START_SHARE: f64 = 0.05;
 /// A stop from this share of the duration marks the episode watched.
