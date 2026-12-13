@@ -1,7 +1,7 @@
 ---
 id: "007"
 title: "Watch Progress"
-status: draft
+status: implemented
 created: 2026-12-12
 amends: ["001", "004", "005", "006"]
 ---
