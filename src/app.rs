@@ -119,7 +119,8 @@ impl Action {
 /// A side effect for the shell to carry out after `App::handle`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    Play(PathBuf),
+    /// Plays the file from the given second, or from its start when `None`.
+    Play(PathBuf, Option<u32>),
     Pause(bool),
     /// A relative seek in seconds, negative to go back.
     Seek(i32),
@@ -157,6 +158,15 @@ struct Playback {
     duration: Option<f64>,
     /// `None` until mpv reports the tracks the file plays.
     tracks: Option<TracksPlaying>,
+    /// The position the episode was saved at when this playback began; `None` when it had none.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "only tests read it until a playback ending checks it"
+        )
+    )]
+    resumed_from: Option<u32>,
     /// Whether the file's first frame has shown.
     started: bool,
     /// When the progress was last saved, or the first frame showed.
@@ -523,6 +533,9 @@ impl App {
             return Vec::new();
         };
         self.error = None;
+        let saved = self.progress_of(video);
+        let start = saved.and_then(progress::resume_start);
+        let resumed_from = saved.and_then(|entry| entry.position);
         self.playback = Some(Playback {
             video,
             paused: false,
@@ -532,13 +545,14 @@ impl App {
             position: None,
             duration: None,
             tracks: None,
+            resumed_from,
             started: false,
             last_saved: self.now,
             watched_share_reached: false,
             last_input: self.now,
             idle_hidden: false,
         });
-        vec![Command::Play(path)]
+        vec![Command::Play(path, start)]
     }
 
     fn toggle_pause(&mut self) -> Vec<Command> {
@@ -1452,7 +1466,10 @@ mod tests {
         let _ = app.handle(Action::Down);
         assert_eq!(
             app.handle(Action::Confirm),
-            vec![Command::Play(PathBuf::from("/media/Show/Show - 01.mkv"))]
+            vec![Command::Play(
+                PathBuf::from("/media/Show/Show - 01.mkv"),
+                None
+            )]
         );
 
         assert_eq!(app.handle(Action::Confirm), pause_lifting_to(83));
@@ -2029,7 +2046,7 @@ mod tests {
 
         assert_eq!(
             app.handle(Action::Confirm),
-            vec![Command::Play(PathBuf::from(paths[2]))]
+            vec![Command::Play(PathBuf::from(paths[2]), None)]
         );
         assert_eq!(
             app.playing_episode(),
@@ -2044,7 +2061,7 @@ mod tests {
         assert_eq!(app.playing_episode(), None);
         assert_eq!(
             app.handle(Action::Confirm),
-            vec![Command::Play(PathBuf::from(paths[0]))]
+            vec![Command::Play(PathBuf::from(paths[0]), None)]
         );
         assert_eq!(
             app.playing_episode(),

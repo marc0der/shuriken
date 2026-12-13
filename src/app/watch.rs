@@ -124,7 +124,7 @@ fn whole_seconds(seconds: f64) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::time::Duration;
 
     use super::*;
@@ -1023,5 +1023,112 @@ mod tests {
 
         assert_eq!(app.progress_of(0), Some(&entry));
         assert_eq!(app.progress_of(1), None);
+    }
+
+    fn first_episode() -> PathBuf {
+        PathBuf::from("/media/Show/Show - 01.mkv")
+    }
+
+    /// What A on the first episode, with `entry` stored for it, sends to the player.
+    fn play_with(entry: Entry) -> Vec<Command> {
+        let mut app = show_of(2);
+        app.set_progress(store_with(FIRST, entry));
+        let _ = app.handle(Action::Down);
+        app.handle(Action::Confirm)
+    }
+
+    fn at_position(position: u32) -> Entry {
+        Entry {
+            position: Some(position),
+            ..Entry::default()
+        }
+    }
+
+    #[test]
+    fn a_position_under_the_rewind_plays_from_the_start() {
+        assert_eq!(
+            play_with(at_position(3)),
+            vec![Command::Play(first_episode(), None)]
+        );
+    }
+
+    #[test]
+    fn a_normal_position_plays_five_seconds_before_it() {
+        assert_eq!(
+            play_with(at_position(754)),
+            vec![Command::Play(first_episode(), Some(749))]
+        );
+    }
+
+    #[test]
+    fn a_watched_episode_with_no_position_plays_from_the_start() {
+        let watched = Entry {
+            watched: true,
+            ..Entry::default()
+        };
+
+        assert_eq!(
+            play_with(watched),
+            vec![Command::Play(first_episode(), None)]
+        );
+    }
+
+    #[test]
+    fn a_watched_and_unfinished_episode_resumes() {
+        let rewatch = Entry {
+            watched: true,
+            position: Some(600),
+            ..Entry::default()
+        };
+
+        assert_eq!(
+            play_with(rewatch),
+            vec![Command::Play(first_episode(), Some(595))]
+        );
+    }
+
+    #[test]
+    fn an_episode_with_no_entry_plays_from_the_start() {
+        let mut app = show_of(2);
+        let _ = app.handle(Action::Down);
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![Command::Play(first_episode(), None)]
+        );
+    }
+
+    #[test]
+    fn a_resume_starts_from_the_entry_of_the_played_episode_only() {
+        let mut app = show_of(2);
+        app.set_progress(store_with("Show/Show - 02.mkv", at_position(754)));
+        let _ = app.handle(Action::Down);
+
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![Command::Play(first_episode(), None)]
+        );
+    }
+
+    fn resumed_from(entry: Entry) -> Option<u32> {
+        let mut app = show_of(2);
+        app.set_progress(store_with(FIRST, entry));
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        app.playback.as_ref().unwrap().resumed_from
+    }
+
+    #[test]
+    fn a_playback_keeps_the_saved_position_it_resumed_from() {
+        assert_eq!(resumed_from(at_position(754)), Some(754));
+    }
+
+    #[test]
+    fn a_playback_keeps_a_saved_position_under_the_rewind_too() {
+        assert_eq!(resumed_from(at_position(3)), Some(3));
+    }
+
+    #[test]
+    fn a_playback_without_a_saved_position_resumed_from_nothing() {
+        assert_eq!(resumed_from(Entry::default()), None);
     }
 }

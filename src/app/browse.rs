@@ -876,7 +876,7 @@ mod tests {
 
         assert_eq!(
             commands,
-            vec![Command::Play(PathBuf::from("/media/A/A - 01.mkv"))]
+            vec![Command::Play(PathBuf::from("/media/A/A - 01.mkv"), None)]
         );
         assert_eq!(app.screen(), Screen::Playing);
         assert_eq!(app.zone(), Some(Zone::Grid));
@@ -1880,7 +1880,10 @@ mod tests {
 
             assert_eq!(
                 commands,
-                vec![Command::Play(PathBuf::from("/media/S/Season 1/S - 04.mkv"))],
+                vec![Command::Play(
+                    PathBuf::from("/media/S/Season 1/S - 04.mkv"),
+                    None
+                )],
                 "{zone:?}"
             );
             assert_eq!(app.screen(), Screen::Playing, "{zone:?}");
@@ -1900,7 +1903,7 @@ mod tests {
 
         assert_eq!(
             commands,
-            vec![Command::Play(PathBuf::from("/media/S/S - 08.mkv"))]
+            vec![Command::Play(PathBuf::from("/media/S/S - 08.mkv"), None)]
         );
         assert_eq!(app.card(), Some(7));
         assert_eq!(app.first_row(), 2);
@@ -1914,7 +1917,7 @@ mod tests {
 
         assert_eq!(
             commands,
-            vec![Command::Play(PathBuf::from("/media/S/S - 08.mkv"))]
+            vec![Command::Play(PathBuf::from("/media/S/S - 08.mkv"), None)]
         );
         assert_eq!(app.card(), Some(7));
         assert_eq!(app.first_row(), 2);
@@ -2040,7 +2043,7 @@ mod tests {
 
             assert_eq!(
                 app.handle(Action::TapCard(1, 1)),
-                vec![Command::Play(played.clone())],
+                vec![Command::Play(played.clone(), None)],
                 "{zone:?}"
             );
             let while_playing = focus(&app);
