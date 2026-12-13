@@ -25,6 +25,7 @@ Shuriken makes the decisions so you don't have to.
 - **Groups your library.** Folders become series and seasons, and episode numbers are read from file names, so a messy download folder looks like a tidy shelf.
 - **Plays smoothly.** Video plays fullscreen at the screen's native resolution, with hardware decoding that keeps the CPU and battery cool.
 - **Picks the right tracks.** It plays Japanese audio with full English subtitles whenever a file has both, and the file's default tracks otherwise.
+- **Remembers where you were.** It saves your place in every episode and resumes it where you stopped. It marks an episode watched near its end and puts you on the next episode of each series.
 - **Feels at home in Gaming Mode.** It detects Gamescope and fits the window to the screen, so the picture stays sharp.
 - **Handles controllers.** It picks up gamepads when you plug them in or remove them, even mid-episode.
 - **Reports on itself.** Every session writes a plain-text report on decoding, dropped frames, CPU use and responsiveness.
