@@ -550,7 +550,9 @@ fn mpv_commands(command: &Command) -> Vec<Vec<OsString>> {
         ])],
         Command::Stop => vec![args(&["stop".as_ref()])],
         Command::SubtitlePosition(position) => vec![sub_pos(*position)],
-        Command::Snapshot | Command::SaveProgress | Command::Quit => Vec::new(),
+        Command::Snapshot | Command::SaveProgress | Command::ProgressStopped(_) | Command::Quit => {
+            Vec::new()
+        }
     }
 }
 
@@ -626,6 +628,7 @@ pub fn mpv_error_text(code: c_int) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::progress::Stopped;
     use std::cell::RefCell;
     use std::collections::HashMap;
 
@@ -754,6 +757,18 @@ mod tests {
     #[test]
     fn save_progress_sends_nothing_to_mpv() {
         assert!(mpv_commands(&Command::SaveProgress).is_empty());
+    }
+
+    #[test]
+    fn progress_stopped_sends_nothing_to_mpv() {
+        let stopped = Stopped {
+            watched: false,
+            unfinished: true,
+            position: Some(300),
+            duration: Some(1_400),
+        };
+
+        assert!(mpv_commands(&Command::ProgressStopped(stopped)).is_empty());
     }
 
     #[test]

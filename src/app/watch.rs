@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use super::{App, Command};
-use crate::progress::{Entry, Store};
+use crate::progress::{self, Entry, Stopped, Store};
 
 impl App {
     /// Takes the progress store that was read at startup.
@@ -47,10 +47,38 @@ impl App {
         vec![Command::SaveProgress]
     }
 
+    /// Applies the thresholds of FR-3 at the played position to the played entry, and asks for a
+    /// save and the stop's `progress` line. Does nothing before the first frame showed, and
+    /// leaves the playback in place for the caller to end.
+    pub(super) fn record_stop(&mut self, ended: bool) -> Vec<Command> {
+        let Some(playback) = self.playback.as_ref().filter(|playback| playback.started) else {
+            return Vec::new();
+        };
+        let Some(key) = self.keys.get(playback.video) else {
+            return Vec::new();
+        };
+        let position = playback.position.and_then(whole_seconds);
+        let duration = playback.duration.and_then(whole_seconds);
+        let entry = Arc::make_mut(&mut self.progress).entry_mut(key);
+        progress::apply_thresholds(entry, position, duration, ended);
+        let stopped = Stopped {
+            watched: entry.watched,
+            unfinished: entry.position.is_some(),
+            position,
+            duration,
+        };
+        vec![Command::SaveProgress, Command::ProgressStopped(stopped)]
+    }
+
     fn wall_clock_ms(&self) -> u64 {
         let since_start = u64::try_from(self.now.as_millis()).unwrap_or(u64::MAX);
         self.epoch_ms.saturating_add(since_start)
     }
+}
+
+/// mpv's seconds rounded down; `None` for a time that is not a point in the file.
+fn whole_seconds(seconds: f64) -> Option<u32> {
+    (seconds.is_finite() && seconds >= 0.0).then_some(seconds as u32)
 }
 
 #[cfg(test)]
@@ -59,7 +87,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::app::Action;
+    use crate::app::{Action, Screen};
     use crate::library::Video;
 
     const FIRST: &str = "Show/Show - 01.mkv";
@@ -203,6 +231,350 @@ mod tests {
         assert_eq!(app.playback_started(), Vec::new());
 
         assert!(app.progress_snapshot().is_empty());
+    }
+
+    const DURATION: f64 = 1_423.0;
+
+    fn stopped_command(
+        watched: bool,
+        unfinished: bool,
+        position: Option<u32>,
+        duration: Option<u32>,
+    ) -> Command {
+        Command::ProgressStopped(Stopped {
+            watched,
+            unfinished,
+            position,
+            duration,
+        })
+    }
+
+    /// `playing_first(2)` with `entry` stored for it, after its first frame, with the position
+    /// and duration mpv last reported.
+    fn started_with(entry: Entry, position: Option<f64>, duration: Option<f64>) -> App {
+        let mut app = show_of(2);
+        app.set_progress(store_with(FIRST, entry));
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        let _ = app.playback_started();
+        app.set_position(position);
+        app.set_duration(duration);
+        app
+    }
+
+    fn started_at(position: f64) -> App {
+        started_with(Entry::default(), Some(position), Some(DURATION))
+    }
+
+    fn unfinished_entry() -> Entry {
+        Entry {
+            position: Some(900),
+            duration: Some(1_423),
+            watched: false,
+            last_played: Some(7),
+        }
+    }
+
+    fn first_entry(app: &App) -> Entry {
+        app.progress_of(0).unwrap().clone()
+    }
+
+    #[test]
+    fn back_mid_episode_saves_the_position_and_reports_the_stop() {
+        let mut app = started_at(600.0);
+
+        assert_eq!(
+            app.handle(Action::Back),
+            vec![
+                Command::Stop,
+                Command::SaveProgress,
+                stopped_command(false, true, Some(600), Some(1_423)),
+            ]
+        );
+
+        let entry = first_entry(&app);
+        assert_eq!(entry.position, Some(600));
+        assert_eq!(entry.duration, Some(1_423));
+        assert!(!entry.watched);
+        assert_eq!(app.screen(), Screen::Browse);
+    }
+
+    #[test]
+    fn back_near_the_start_clears_the_saved_position_and_reports_where_it_stopped() {
+        let mut app = started_with(unfinished_entry(), Some(40.0), Some(DURATION));
+
+        let commands = app.handle(Action::Back);
+
+        assert_eq!(
+            commands[2],
+            stopped_command(false, false, Some(40), Some(1_423))
+        );
+        assert_eq!(first_entry(&app).position, None);
+    }
+
+    #[test]
+    fn back_from_ninety_percent_marks_watched_and_clears_the_position() {
+        let mut app = started_with(unfinished_entry(), Some(1_281.0), Some(DURATION));
+
+        let commands = app.handle(Action::Back);
+
+        assert_eq!(
+            commands[2],
+            stopped_command(true, false, Some(1_281), Some(1_423))
+        );
+        let entry = first_entry(&app);
+        assert!(entry.watched);
+        assert_eq!(entry.position, None);
+    }
+
+    #[test]
+    fn back_with_no_duration_leaves_the_progress_as_it_was() {
+        let mut app = started_with(unfinished_entry(), Some(50.0), None);
+
+        let commands = app.handle(Action::Back);
+
+        assert_eq!(commands[2], stopped_command(false, true, Some(50), None));
+        let entry = first_entry(&app);
+        assert_eq!(entry.position, Some(900));
+        assert_eq!(entry.duration, Some(1_423));
+        assert!(!entry.watched);
+    }
+
+    #[test]
+    fn a_rewatch_stopped_midway_is_watched_and_unfinished() {
+        let watched = Entry {
+            watched: true,
+            ..Entry::default()
+        };
+        let mut app = started_with(watched, Some(600.0), Some(DURATION));
+
+        let commands = app.handle(Action::Back);
+
+        assert_eq!(
+            commands[2],
+            stopped_command(true, true, Some(600), Some(1_423))
+        );
+        let entry = first_entry(&app);
+        assert!(entry.watched);
+        assert_eq!(entry.position, Some(600));
+    }
+
+    #[test]
+    fn a_rewatch_stopped_near_the_start_stays_watched() {
+        let watched = Entry {
+            watched: true,
+            position: Some(900),
+            ..Entry::default()
+        };
+        let mut app = started_with(watched, Some(10.0), Some(DURATION));
+
+        let commands = app.handle(Action::Back);
+
+        assert_eq!(
+            commands[2],
+            stopped_command(true, false, Some(10), Some(1_423))
+        );
+        let entry = first_entry(&app);
+        assert!(entry.watched);
+        assert_eq!(entry.position, None);
+    }
+
+    #[test]
+    fn the_end_marks_watched_wherever_the_last_position_was_and_reports_the_stop() {
+        let mut app = started_with(unfinished_entry(), Some(1_000.0), Some(DURATION));
+
+        assert_eq!(
+            app.playback_ended(),
+            vec![
+                Command::Stop,
+                Command::SaveProgress,
+                stopped_command(true, false, Some(1_000), Some(1_423)),
+            ]
+        );
+
+        let entry = first_entry(&app);
+        assert!(entry.watched);
+        assert_eq!(entry.position, None);
+        assert_eq!(app.screen(), Screen::Browse);
+    }
+
+    #[test]
+    fn the_end_of_a_file_with_no_duration_still_marks_watched() {
+        let mut app = started_with(Entry::default(), None, None);
+
+        let commands = app.playback_ended();
+
+        assert_eq!(commands[2], stopped_command(true, false, None, None));
+        assert!(first_entry(&app).watched);
+    }
+
+    #[test]
+    fn quit_during_a_started_playback_records_the_stop_before_quit_and_keeps_playing() {
+        let mut app = started_at(600.0);
+
+        assert_eq!(
+            app.handle(Action::Quit),
+            vec![
+                Command::SaveProgress,
+                stopped_command(false, true, Some(600), Some(1_423)),
+                Command::Quit,
+            ]
+        );
+
+        assert_eq!(first_entry(&app).position, Some(600));
+        assert_eq!(app.screen(), Screen::Playing);
+    }
+
+    #[test]
+    fn quit_before_the_first_frame_only_quits() {
+        let mut app = playing_first(2);
+        app.set_position(Some(600.0));
+        app.set_duration(Some(DURATION));
+
+        assert_eq!(app.handle(Action::Quit), vec![Command::Quit]);
+
+        assert!(app.progress_snapshot().is_empty());
+    }
+
+    #[test]
+    fn back_before_the_first_frame_records_nothing() {
+        let mut app = show_of(2);
+        app.set_progress(store_with(FIRST, unfinished_entry()));
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        app.set_position(Some(40.0));
+        app.set_duration(Some(DURATION));
+
+        assert_eq!(app.handle(Action::Back), vec![Command::Stop]);
+
+        assert_eq!(first_entry(&app), unfinished_entry());
+    }
+
+    #[test]
+    fn a_failure_after_the_first_frame_records_the_stop_and_shows_the_error() {
+        let mut app = started_at(600.0);
+
+        assert_eq!(
+            app.playback_failed("decoder lost"),
+            vec![
+                Command::Stop,
+                Command::SaveProgress,
+                stopped_command(false, true, Some(600), Some(1_423)),
+            ]
+        );
+
+        assert_eq!(first_entry(&app).position, Some(600));
+        assert_eq!(
+            app.error(),
+            Some("Could not play Show - 01.mkv: decoder lost")
+        );
+    }
+
+    #[test]
+    fn a_failure_before_the_first_frame_records_nothing() {
+        let mut app = show_of(2);
+        app.set_progress(store_with(FIRST, unfinished_entry()));
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        app.set_position(Some(40.0));
+
+        assert_eq!(
+            app.playback_failed("unsupported codec"),
+            vec![Command::Stop]
+        );
+
+        assert_eq!(first_entry(&app), unfinished_entry());
+    }
+
+    #[test]
+    fn a_stop_changes_only_the_played_entry() {
+        let other = Entry {
+            position: Some(100),
+            last_played: Some(3),
+            ..Entry::default()
+        };
+        let gone = Entry {
+            watched: true,
+            ..Entry::default()
+        };
+        let mut store = store_with("Show/Show - 02.mkv", other.clone());
+        *store.entry_mut("Gone/Gone - 01.mkv") = gone.clone();
+        let mut app = show_of(2);
+        app.set_progress(store);
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        let _ = app.playback_started();
+        app.set_position(Some(600.0));
+        app.set_duration(Some(DURATION));
+
+        let _ = app.handle(Action::Back);
+
+        let store = app.progress_snapshot();
+        assert_eq!(store.get("Show/Show - 02.mkv"), Some(&other));
+        assert_eq!(store.get("Gone/Gone - 01.mkv"), Some(&gone));
+        assert_eq!(store.len(), 3);
+    }
+
+    #[test]
+    fn a_stop_keeps_the_stamp_of_the_first_frame() {
+        let mut app = started_at(600.0);
+        let stamp = last_played(&app, FIRST);
+        let _ = app.tick(Duration::from_secs(30));
+
+        let _ = app.handle(Action::Back);
+
+        assert!(stamp.is_some());
+        assert_eq!(last_played(&app, FIRST), stamp);
+    }
+
+    #[test]
+    fn a_stop_rounds_the_times_down_to_whole_seconds() {
+        let mut app = started_with(Entry::default(), Some(599.9), Some(1_422.9));
+
+        let commands = app.handle(Action::Back);
+
+        assert_eq!(
+            commands[2],
+            stopped_command(false, true, Some(599), Some(1_422))
+        );
+    }
+
+    #[test]
+    fn a_stop_reports_a_time_that_is_not_a_point_in_the_file_as_unknown() {
+        let mut app = started_with(Entry::default(), Some(f64::NAN), Some(-1.0));
+
+        let commands = app.handle(Action::Back);
+
+        assert_eq!(commands[2], stopped_command(false, false, None, None));
+        assert_eq!(first_entry(&app).position, None);
+    }
+
+    #[test]
+    fn back_while_paused_records_the_stop_before_the_subtitles_return() {
+        let mut app = started_at(600.0);
+        let _ = app.handle(Action::Confirm);
+
+        assert_eq!(
+            app.handle(Action::Back),
+            vec![
+                Command::Stop,
+                Command::SaveProgress,
+                stopped_command(false, true, Some(600), Some(1_423)),
+                Command::SubtitlePosition(crate::app::USUAL_SUBTITLE_POSITION),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_end_after_back_records_nothing_more() {
+        let mut app = started_at(600.0);
+        let _ = app.handle(Action::Back);
+
+        assert_eq!(app.playback_ended(), Vec::new());
+
+        let entry = first_entry(&app);
+        assert!(!entry.watched);
+        assert_eq!(entry.position, Some(600));
     }
 
     #[test]

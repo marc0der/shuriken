@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::library::Video;
-use crate::progress::{self, Store};
+use crate::progress::{self, Stopped, Store};
 use crate::shows::{self, EpisodeAt, Shows};
 use crate::tracks::TracksPlaying;
 
@@ -31,6 +31,13 @@ pub const USUAL_SUBTITLE_POSITION: u32 = 100;
 
 fn within_double_tap(earlier: Duration, at: Duration) -> bool {
     at.saturating_sub(earlier) <= DOUBLE_TAP_WINDOW
+}
+
+/// `Stop`, then the commands that recording the stop asked for.
+fn stop_and(recorded: Vec<Command>) -> Vec<Command> {
+    let mut commands = vec![Command::Stop];
+    commands.extend(recorded);
+    commands
 }
 
 /// What the user asked for, independent of the gamepad, keyboard or touch that asked.
@@ -118,6 +125,8 @@ pub enum Command {
     Snapshot,
     /// The progress store changed: write `App::progress_snapshot` to disk.
     SaveProgress,
+    /// An episode stopped and its stop was recorded: the shell writes its `progress` line.
+    ProgressStopped(Stopped),
     Quit,
 }
 
@@ -424,16 +433,18 @@ impl App {
     /// The played file reached its end: focus the next card in its season.
     #[must_use]
     pub fn playback_ended(&mut self) -> Vec<Command> {
+        let recorded = self.record_stop(true);
         if self.playback.take().is_none() {
             return Vec::new();
         }
         self.focus_next_card();
-        vec![Command::Stop]
+        stop_and(recorded)
     }
 
     /// The played file could not be loaded or played: keep its card focused and show why.
     #[must_use]
     pub fn playback_failed(&mut self, reason: &str) -> Vec<Command> {
+        let recorded = self.record_stop(false);
         let Some(playback) = self.playback.take() else {
             return Vec::new();
         };
@@ -443,7 +454,7 @@ impl App {
             .and_then(|videos| videos.get(playback.video))
             .map_or("", |video| video.name.as_str());
         self.error = Some(format!("Could not play {name}: {reason}"));
-        vec![Command::Stop]
+        stop_and(recorded)
     }
 
     /// Acts on `action`. While paused, every action is input that starts the idle hide's five
@@ -466,6 +477,11 @@ impl App {
         }
         match (self.screen(), action) {
             (_, Action::Snapshot) => vec![Command::Snapshot],
+            (Screen::Playing, Action::Quit) => {
+                let mut commands = self.record_stop(false);
+                commands.push(Command::Quit);
+                commands
+            }
             (_, Action::Quit) => vec![Command::Quit],
             (Screen::Browse, _) => self.handle_browse(action),
             (Screen::Playing, Action::Up) => vec![Command::Seek(60)],
@@ -554,10 +570,11 @@ impl App {
     }
 
     fn stop_playback(&mut self) -> Vec<Command> {
+        let recorded = self.record_stop(false);
         if self.playback.take().is_none() {
             return Vec::new();
         }
-        vec![Command::Stop]
+        stop_and(recorded)
     }
 
     /// The text shown in place of the browse screen, if any.

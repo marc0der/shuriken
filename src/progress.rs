@@ -30,6 +30,19 @@ pub struct Entry {
     pub last_played: Option<u64>,
 }
 
+/// What recording a stop left of the episode, and where mpv last reported the playback: the
+/// values of the stop's `progress` line (`specs/007-watch-progress.md`, FR-20).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stopped {
+    pub watched: bool,
+    /// Whether the episode has a saved position after the stop.
+    pub unfinished: bool,
+    /// Whole seconds; `None` when mpv never reported one.
+    pub position: Option<u32>,
+    /// Whole seconds; `None` when mpv never reported one.
+    pub duration: Option<u32>,
+}
+
 /// Every episode's progress, by `key`. It keeps entries for files that a scan does not find.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
