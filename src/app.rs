@@ -11,6 +11,7 @@ use crate::tracks::TracksPlaying;
 
 pub mod browse;
 pub mod frame;
+pub mod next_up;
 pub mod osd;
 mod watch;
 
