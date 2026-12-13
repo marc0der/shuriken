@@ -13,6 +13,9 @@ gilrs = "0.11.2"
 glow = "0.18.0"
 libmpv2 = "7.0.1"
 libmpv2-sys = "4.0.1"
+# rules/rust.md, RULE-106: reads and writes progress.json (specs/007-watch-progress.md, FR-2); the standard library has no JSON.
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
 slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "unstable-fontique-012", "unstable-winit-030"] }
 thiserror = "2.0.21"
 

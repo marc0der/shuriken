@@ -3820,6 +3820,8 @@ dependencies = [
  "libmpv2-sys",
  "png",
  "proptest",
+ "serde",
+ "serde_json",
  "slint",
  "slint-build",
  "tempfile",
