@@ -1,17 +1,22 @@
-//! Reading and writing `progress.json`: the file survives a crash mid-write, and a bad file never stops startup.
+//! Reading and writing `progress.json`: the file survives a crash mid-write, a bad file never stops
+//! startup, and saves run on their own thread.
 
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::sync::{Arc, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use thiserror::Error;
 
 use super::Store;
+use crate::diag::Report;
 
 const STORE_FILE: &str = "progress.json";
 const BAD_FILE: &str = "progress.json.bad";
 const TEMP_FILE: &str = "progress.json.tmp";
+const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Error)]
 pub enum ProgressError {
@@ -135,6 +140,61 @@ fn write_through_temp(folder: &Path, temp: &Path, store: &Store) -> Result<(), P
     File::open(folder)
         .and_then(|directory| directory.sync_all())
         .map_err(write_error(folder))
+}
+
+/// Writes progress snapshots on the `progress` thread, so a save never waits on the disk.
+#[derive(Debug)]
+pub struct Saver {
+    sender: mpsc::Sender<SaverMessage>,
+}
+
+#[derive(Debug)]
+enum SaverMessage {
+    Save(Arc<Store>),
+    Flush(mpsc::Sender<()>),
+}
+
+impl Saver {
+    /// Starts the `progress` thread, which writes each snapshot to `folder` in order.
+    ///
+    /// Only the run's first failed write goes to `report`. Later snapshots are still tried.
+    pub fn spawn(folder: PathBuf, report: Report) -> io::Result<Self> {
+        let (sender, receiver) = mpsc::channel();
+        thread::Builder::new()
+            .name("progress".to_owned())
+            .spawn(move || {
+                let mut failure_reported = false;
+                for message in receiver {
+                    match message {
+                        SaverMessage::Save(snapshot) => {
+                            if let Err(error) = write_store(&folder, &snapshot)
+                                && !failure_reported
+                            {
+                                failure_reported = true;
+                                report.error(&error.to_string());
+                            }
+                        }
+                        SaverMessage::Flush(done) => {
+                            let _ = done.send(());
+                        }
+                    }
+                }
+            })?;
+        Ok(Self { sender })
+    }
+
+    /// Queues `snapshot` for writing and returns at once.
+    pub fn save(&self, snapshot: Arc<Store>) {
+        let _ = self.sender.send(SaverMessage::Save(snapshot));
+    }
+
+    /// Waits up to 2 s for the writer to handle every snapshot queued before this call.
+    pub fn flush(&self) {
+        let (done, finished) = mpsc::channel();
+        if self.sender.send(SaverMessage::Flush(done)).is_ok() {
+            let _ = finished.recv_timeout(FLUSH_TIMEOUT);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -372,5 +432,148 @@ mod tests {
         let message = loaded.errors[0].to_string();
         assert!(message.contains("progress.json"), "{message}");
         assert!(message.starts_with("cannot parse"), "{message}");
+    }
+
+    fn store_with_position(position: u32) -> Arc<Store> {
+        let mut store = Store::default();
+        store.entry_mut("Akira (1988).mkv").position = Some(position);
+        Arc::new(store)
+    }
+
+    fn error_lines_after_flush(report: &Report, report_folder: &Path) -> Vec<String> {
+        report.flush();
+        fs::read_to_string(report_folder.join("session-report.txt"))
+            .expect("the report reads")
+            .lines()
+            .filter(|line| line.contains("  error: "))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn a_flushed_snapshot_is_on_disk() {
+        let folder = tempfile::tempdir().expect("a temp folder");
+        let report_folder = tempfile::tempdir().expect("a temp folder");
+        let saver = Saver::spawn(
+            folder.path().to_path_buf(),
+            Report::create(Some(report_folder.path())),
+        )
+        .expect("the saver starts");
+        let snapshot = store_with_position(754);
+
+        saver.save(Arc::clone(&snapshot));
+        saver.flush();
+
+        assert_eq!(load_store(folder.path()).store, *snapshot);
+    }
+
+    #[test]
+    fn snapshots_are_written_in_the_order_they_were_saved() {
+        let folder = tempfile::tempdir().expect("a temp folder");
+        let report_folder = tempfile::tempdir().expect("a temp folder");
+        let saver = Saver::spawn(
+            folder.path().to_path_buf(),
+            Report::create(Some(report_folder.path())),
+        )
+        .expect("the saver starts");
+
+        for position in [10, 20, 30] {
+            saver.save(store_with_position(position));
+        }
+        saver.flush();
+
+        assert_eq!(load_store(folder.path()).store, *store_with_position(30));
+    }
+
+    #[test]
+    fn a_save_creates_the_missing_folder() {
+        let parent = tempfile::tempdir().expect("a temp folder");
+        let folder = parent.path().join("share").join("shuriken");
+        let report_folder = tempfile::tempdir().expect("a temp folder");
+        let saver = Saver::spawn(folder.clone(), Report::create(Some(report_folder.path())))
+            .expect("the saver starts");
+
+        saver.save(store_with_position(5));
+        saver.flush();
+
+        assert_eq!(names_in(&folder), ["progress.json"]);
+    }
+
+    #[test]
+    fn two_failed_writes_give_one_error_line() {
+        let folder = tempfile::tempdir().expect("a temp folder");
+        let report_folder = tempfile::tempdir().expect("a temp folder");
+        let report = Report::create(Some(report_folder.path()));
+        fs::create_dir(folder.path().join("progress.json")).expect("a folder in the way");
+        let saver =
+            Saver::spawn(folder.path().to_path_buf(), report.clone()).expect("the saver starts");
+
+        saver.save(store_with_position(10));
+        saver.save(store_with_position(20));
+        saver.flush();
+
+        let lines = error_lines_after_flush(&report, report_folder.path());
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("progress.json"), "{}", lines[0]);
+    }
+
+    #[test]
+    fn a_save_after_a_failed_one_is_still_written_and_not_reported_again() {
+        let folder = tempfile::tempdir().expect("a temp folder");
+        let report_folder = tempfile::tempdir().expect("a temp folder");
+        let report = Report::create(Some(report_folder.path()));
+        let blocked = folder.path().join("progress.json");
+        fs::create_dir(&blocked).expect("a folder in the way");
+        let saver =
+            Saver::spawn(folder.path().to_path_buf(), report.clone()).expect("the saver starts");
+        saver.save(store_with_position(10));
+        saver.flush();
+        fs::remove_dir(&blocked).expect("the way clears");
+
+        saver.save(store_with_position(20));
+        saver.flush();
+
+        assert_eq!(load_store(folder.path()).store, *store_with_position(20));
+        let lines = error_lines_after_flush(&report, report_folder.path());
+        assert_eq!(lines.len(), 1, "{lines:?}");
+    }
+
+    #[test]
+    fn a_second_failure_after_a_good_write_is_not_reported() {
+        let folder = tempfile::tempdir().expect("a temp folder");
+        let report_folder = tempfile::tempdir().expect("a temp folder");
+        let report = Report::create(Some(report_folder.path()));
+        let blocked = folder.path().join("progress.json");
+        fs::create_dir(&blocked).expect("a folder in the way");
+        let saver =
+            Saver::spawn(folder.path().to_path_buf(), report.clone()).expect("the saver starts");
+        saver.save(store_with_position(10));
+        saver.flush();
+        fs::remove_dir(&blocked).expect("the way clears");
+        saver.save(store_with_position(20));
+        saver.flush();
+        fs::remove_file(&blocked).expect("the file clears");
+        fs::create_dir(&blocked).expect("the way blocks again");
+
+        saver.save(store_with_position(30));
+        saver.flush();
+
+        let lines = error_lines_after_flush(&report, report_folder.path());
+        assert_eq!(lines.len(), 1, "{lines:?}");
+    }
+
+    #[test]
+    fn flush_with_nothing_queued_returns() {
+        let folder = tempfile::tempdir().expect("a temp folder");
+        let report_folder = tempfile::tempdir().expect("a temp folder");
+        let saver = Saver::spawn(
+            folder.path().to_path_buf(),
+            Report::create(Some(report_folder.path())),
+        )
+        .expect("the saver starts");
+
+        saver.flush();
+
+        assert!(names_in(folder.path()).is_empty());
     }
 }

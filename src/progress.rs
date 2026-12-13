@@ -8,7 +8,7 @@ use crate::library::Video;
 
 mod file;
 
-pub use file::{LoadStatus, Loaded, ProgressError, load_store, write_store};
+pub use file::{LoadStatus, Loaded, ProgressError, Saver, load_store, write_store};
 
 /// A stop under this share of the duration clears the saved position.
 const START_SHARE: f64 = 0.05;
