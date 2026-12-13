@@ -2073,7 +2073,7 @@ fn the_info_panel_and_its_hints_show_only_while_app_shows_them() {
 }
 
 /// The info hints of FR-12, each glyph before its label.
-const INFO_HINT_TEXTS: [&str; 4] = ["Y", "Hide", "X", "Snapshot"];
+const INFO_HINT_TEXTS: [&str; 4] = ["Y", "Hide", "View", "Snapshot"];
 
 /// The visible pills of the info hints of `tree`; `at` names the render, which shows both.
 fn info_hint_pills<'a>(tree: &'a ElementTree, at: &str) -> Vec<&'a Node> {

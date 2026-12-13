@@ -454,7 +454,7 @@ mod tests {
                 label: "Hide",
             },
             Hint {
-                glyph: "X",
+                glyph: "View",
                 label: "Snapshot",
             },
         ]);
@@ -467,7 +467,7 @@ mod tests {
             hints,
             [
                 ("Y".to_owned(), "Hide".to_owned()),
-                ("X".to_owned(), "Snapshot".to_owned())
+                ("View".to_owned(), "Snapshot".to_owned())
             ]
         );
     }

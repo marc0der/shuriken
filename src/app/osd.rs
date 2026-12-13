@@ -30,7 +30,7 @@ const HIDE_INFO: Hint = Hint {
     label: "Hide",
 };
 const SNAPSHOT: Hint = Hint {
-    glyph: "X",
+    glyph: "View",
     label: "Snapshot",
 };
 

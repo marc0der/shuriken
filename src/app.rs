@@ -916,14 +916,14 @@ mod tests {
         let _ = app.handle(Action::ToggleInfo);
         assert_eq!(
             glyphs_and_labels(app.info_hints()),
-            [("Y", "Hide"), ("X", "Snapshot")]
+            [("Y", "Hide"), ("View", "Snapshot")]
         );
 
         let _ = app.handle(Action::Confirm);
         assert!(app.osd_visible());
         assert_eq!(
             glyphs_and_labels(app.info_hints()),
-            [("Y", "Hide"), ("X", "Snapshot")]
+            [("Y", "Hide"), ("View", "Snapshot")]
         );
 
         let _ = app.handle(Action::ToggleInfo);
@@ -1453,7 +1453,7 @@ mod tests {
         assert!(app.info_visible());
         assert_eq!(
             glyphs_and_labels(app.info_hints()),
-            [("Y", "Hide"), ("X", "Snapshot")]
+            [("Y", "Hide"), ("View", "Snapshot")]
         );
         assert_eq!(app.osd_hints(), &[]);
     }
