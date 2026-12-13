@@ -235,6 +235,7 @@ fn pad_button(button: Button) -> Option<PadButton> {
         Button::East => Some(PadButton::East),
         Button::North => Some(PadButton::North),
         Button::West => Some(PadButton::West),
+        Button::Select => Some(PadButton::View),
         Button::LeftTrigger => Some(PadButton::LeftBumper),
         Button::RightTrigger => Some(PadButton::RightBumper),
         Button::Start => Some(PadButton::Start),
@@ -242,7 +243,6 @@ fn pad_button(button: Button) -> Option<PadButton> {
         | Button::Z
         | Button::LeftTrigger2
         | Button::RightTrigger2
-        | Button::Select
         | Button::Mode
         | Button::LeftThumb
         | Button::RightThumb
@@ -430,6 +430,11 @@ mod tests {
     }
 
     #[test]
+    fn select_is_the_view_button() {
+        assert_eq!(pad_button(Button::Select), Some(PadButton::View));
+    }
+
+    #[test]
     fn left_trigger_is_the_left_bumper() {
         assert_eq!(pad_button(Button::LeftTrigger), Some(PadButton::LeftBumper));
     }
@@ -454,7 +459,6 @@ mod tests {
             Button::Z,
             Button::LeftTrigger2,
             Button::RightTrigger2,
-            Button::Select,
             Button::Mode,
             Button::LeftThumb,
             Button::RightThumb,

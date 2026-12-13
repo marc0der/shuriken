@@ -43,6 +43,7 @@ pub fn map_key(text: &str) -> Option<Action> {
         "\u{1b}" | "\u{8}" => Some(Action::Back),
         "y" => Some(Action::ToggleInfo),
         "x" => Some(Action::Snapshot),
+        "w" => Some(Action::ToggleWatched),
         "q" => Some(Action::Quit),
         _ => None,
     }
@@ -59,6 +60,7 @@ pub enum PadButton {
     East,
     North,
     West,
+    View,
     LeftBumper,
     RightBumper,
     Start,
@@ -75,7 +77,8 @@ pub fn map_pad(button: PadButton) -> Action {
         PadButton::South => Action::Confirm,
         PadButton::East => Action::Back,
         PadButton::North => Action::ToggleInfo,
-        PadButton::West => Action::Snapshot,
+        PadButton::West => Action::ToggleWatched,
+        PadButton::View => Action::Snapshot,
         PadButton::LeftBumper => Action::PageUp,
         PadButton::RightBumper => Action::PageDown,
         PadButton::Start => Action::Quit,
@@ -862,6 +865,11 @@ mod tests {
     }
 
     #[test]
+    fn w_maps_to_toggle_watched() {
+        assert_eq!(map_key("w"), Some(Action::ToggleWatched));
+    }
+
+    #[test]
     fn q_maps_to_quit() {
         assert_eq!(map_key("q"), Some(Action::Quit));
     }
@@ -914,8 +922,13 @@ mod tests {
     }
 
     #[test]
-    fn west_maps_to_snapshot() {
-        assert_eq!(map_pad(PadButton::West), Action::Snapshot);
+    fn west_maps_to_toggle_watched() {
+        assert_eq!(map_pad(PadButton::West), Action::ToggleWatched);
+    }
+
+    #[test]
+    fn view_maps_to_snapshot() {
+        assert_eq!(map_pad(PadButton::View), Action::Snapshot);
     }
 
     #[test]
