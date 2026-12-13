@@ -1874,41 +1874,68 @@ mod tests {
         assert_eq!(starts, ["749", "none"]);
     }
 
+    /// A second mpv client, on which a test waits for mpv while `player`'s own events stay
+    /// queued for its next `poll`.
+    struct OtherClient(*mut libmpv2_sys::mpv_handle);
+
+    impl OtherClient {
+        fn of(player: &Player) -> Self {
+            // SAFETY: the handle lives for the whole process, and the name is NUL-terminated.
+            let client =
+                unsafe { libmpv2_sys::mpv_create_client(player.mpv_handle(), c"other".as_ptr()) };
+            assert!(!client.is_null());
+            Self(client)
+        }
+
+        fn observe(&self, name: &CStr, format: libmpv2_sys::mpv_format) {
+            // SAFETY: the client is valid while `self` lives, and the name is NUL-terminated.
+            let observed =
+                unsafe { libmpv2_sys::mpv_observe_property(self.0, 0, name.as_ptr(), format) };
+            assert_eq!(observed, 0);
+        }
+
+        /// Whether `wanted` accepts an event within 100 waits of up to 1 s each.
+        fn waits_for(&self, mut wanted: impl FnMut(&libmpv2_sys::mpv_event) -> bool) -> bool {
+            // Bound to a name for the same reason as `mpv_wait_event` in `next_raw_event`.
+            let wait_up_to = libmpv2_sys::mpv_wait_event;
+            (0..100).any(|_| {
+                // SAFETY: only this thread waits on the client, and `wanted` reads the event
+                // before the next wait frees it.
+                wanted(unsafe { &*wait_up_to(self.0, 1.0) })
+            })
+        }
+    }
+
+    impl Drop for OtherClient {
+        fn drop(&mut self) {
+            // SAFETY: the client was created in `OtherClient::of`, and nothing uses it after this.
+            unsafe { libmpv2_sys::mpv_destroy(self.0) };
+        }
+    }
+
+    /// The property change `event` carries, `None` for any other event.
+    fn raw_property_change(
+        event: &libmpv2_sys::mpv_event,
+    ) -> Option<&libmpv2_sys::mpv_event_property> {
+        (event.event_id == libmpv2_sys::mpv_event_id_MPV_EVENT_PROPERTY_CHANGE).then(|| {
+            // SAFETY: a property change's data is an `mpv_event_property`, valid as long as the
+            // event.
+            unsafe { &*event.data.cast::<libmpv2_sys::mpv_event_property>() }
+        })
+    }
+
     /// Waits on a second mpv client until the loaded file reaches its end, so `player`'s own
     /// events stay queued for its next `poll`.
     fn wait_for_the_end_of_the_file(player: &Player) {
-        // Bound to a name for the same reason as `mpv_wait_event` in `next_raw_event`.
-        let wait_up_to = libmpv2_sys::mpv_wait_event;
-        // SAFETY: the handle lives for the whole process, and the name is NUL-terminated.
-        let client =
-            unsafe { libmpv2_sys::mpv_create_client(player.mpv_handle(), c"end".as_ptr()) };
-        assert!(!client.is_null());
-        // SAFETY: `client` is valid until `mpv_destroy` below, and the name is NUL-terminated.
-        let observed = unsafe {
-            libmpv2_sys::mpv_observe_property(
-                client,
-                0,
-                c"eof-reached".as_ptr(),
-                libmpv2_sys::mpv_format_MPV_FORMAT_FLAG,
-            )
-        };
-        assert_eq!(observed, 0);
-        let reached = (0..100).any(|_| {
-            // SAFETY: only this thread waits on `client`, and the event is read before the next
-            // wait frees it; a property change's data is an `mpv_event_property`, and a
-            // `MPV_FORMAT_FLAG` value is one `int`.
-            unsafe {
-                let event = &*wait_up_to(client, 1.0);
-                if event.event_id != libmpv2_sys::mpv_event_id_MPV_EVENT_PROPERTY_CHANGE {
-                    return false;
-                }
-                let property = &*event.data.cast::<libmpv2_sys::mpv_event_property>();
+        let client = OtherClient::of(player);
+        client.observe(c"eof-reached", libmpv2_sys::mpv_format_MPV_FORMAT_FLAG);
+        let reached = client.waits_for(|event| {
+            raw_property_change(event).is_some_and(|property| {
                 property.format == libmpv2_sys::mpv_format_MPV_FORMAT_FLAG
-                    && *property.data.cast::<c_int>() != 0
-            }
+                    // SAFETY: a `MPV_FORMAT_FLAG` value is one `int`.
+                    && unsafe { *property.data.cast::<c_int>() } != 0
+            })
         });
-        // SAFETY: nothing uses `client` after this.
-        unsafe { libmpv2_sys::mpv_destroy(client) };
         assert!(reached, "the file did not end");
     }
 
