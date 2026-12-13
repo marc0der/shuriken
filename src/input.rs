@@ -173,6 +173,10 @@ fn stick_direction(x: f32, y: f32) -> Option<Action> {
 
 const DRAG_THRESHOLD_PITCHES: f32 = 0.25;
 
+/// How long a touch on a card is held, without a drag, before it toggles the card
+/// (`specs/007-watch-progress.md`, FR-16).
+const LONG_PRESS: Duration = Duration::from_millis(500);
+
 /// The part of the browse screen a drag scrolls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TouchStrip {
@@ -182,8 +186,9 @@ pub enum TouchStrip {
     Grid,
 }
 
-/// Turns pointer positions on a strip into taps and drags. Positions are in item pitches from
-/// the strip's first visible item: `along` the strip's scroll direction, and `across` it.
+/// Turns pointer positions on a strip into taps, drags and, on the grid, long presses. Positions
+/// are in item pitches from the strip's first visible item: `along` the strip's scroll
+/// direction, and `across` it.
 #[derive(Debug)]
 pub struct DragGesture {
     strip: TouchStrip,
@@ -196,6 +201,8 @@ struct Press {
     across: f32,
     dragging: bool,
     scrolled_from: f32,
+    at: Duration,
+    long_pressed: bool,
 }
 
 impl DragGesture {
@@ -204,21 +211,46 @@ impl DragGesture {
         Self { strip, press: None }
     }
 
-    pub fn press(&mut self, along: f32, across: f32) {
+    /// Starts a press at `at`, a time since a fixed start.
+    pub fn press(&mut self, along: f32, across: f32, at: Duration) {
         self.press = Some(Press {
             along,
             across,
             dragging: false,
             scrolled_from: along,
+            at,
+            long_pressed: false,
         });
+    }
+
+    /// Returns the long press of the card under a grid press once it has been held `LONG_PRESS`
+    /// at `now` without a drag, and nothing after that or on the series row. The press then
+    /// scrolls and taps nothing.
+    #[must_use]
+    pub fn long_press(&mut self, now: Duration) -> Option<Action> {
+        if self.strip != TouchStrip::Grid {
+            return None;
+        }
+        let press = self.press.as_mut()?;
+        if press.dragging || press.long_pressed || now.saturating_sub(press.at) < LONG_PRESS {
+            return None;
+        }
+        press.long_pressed = true;
+        Some(Action::LongPressCard(
+            item_at(press.along),
+            item_at(press.across),
+        ))
     }
 
     /// Returns a scroll by the whole items the pointer moved back along the strip since the last
     /// scroll, positive towards later items. A press that moves across the strip before it drags
-    /// is cancelled, so its release taps nothing.
+    /// is cancelled, so its release taps nothing. A press that has long pressed scrolls nothing.
     #[must_use]
     pub fn moved(&mut self, along: f32, across: f32) -> Option<Action> {
         let press = self.press.as_mut()?;
+        if press.long_pressed {
+            return None;
+        }
         if !press.dragging && (along - press.along).abs() > DRAG_THRESHOLD_PITCHES {
             press.dragging = true;
         }
@@ -243,6 +275,9 @@ impl DragGesture {
     #[must_use]
     pub fn release(&mut self) -> Option<Action> {
         let press = self.press.take()?;
+        if press.long_pressed {
+            return None;
+        }
         Some(match (self.strip, press.dragging) {
             (TouchStrip::Tiles, true) => Action::TilesDragEnded,
             (TouchStrip::Grid, true) => Action::GridDragEnded,
@@ -277,7 +312,7 @@ mod tests {
 
     fn tap_at(strip: TouchStrip, along: f32, across: f32) -> Option<Action> {
         let mut gesture = DragGesture::new(strip);
-        gesture.press(along, across);
+        gesture.press(along, across, at(0));
         gesture.release()
     }
 
@@ -322,7 +357,7 @@ mod tests {
         let taps = [Action::TapTile(1), Action::TapCard(1, 2)];
         for ((strip, ..), tap) in STRIPS.into_iter().zip(taps) {
             let mut gesture = DragGesture::new(strip);
-            gesture.press(1.5, 2.5);
+            gesture.press(1.5, 2.5, at(0));
             assert_eq!(gesture.moved(1.75, 2.75), None, "{strip:?}");
             assert_eq!(gesture.moved(1.25, 2.25), None, "{strip:?}");
             assert_eq!(gesture.release(), Some(tap), "{strip:?}");
@@ -333,7 +368,7 @@ mod tests {
     fn move_across_the_strip_cancels_the_tap() {
         for (strip, ..) in STRIPS {
             let mut gesture = DragGesture::new(strip);
-            gesture.press(1.5, 2.5);
+            gesture.press(1.5, 2.5, at(0));
             assert_eq!(gesture.moved(1.5, 2.8), None, "{strip:?}");
             assert_eq!(gesture.moved(4.0, 2.8), None, "{strip:?}");
             assert_eq!(gesture.release(), None, "{strip:?}");
@@ -344,7 +379,7 @@ mod tests {
     fn move_across_the_strip_after_a_drag_keeps_the_drag() {
         for (strip, scroll, drag_ended) in STRIPS {
             let mut gesture = DragGesture::new(strip);
-            gesture.press(5.0, 0.5);
+            gesture.press(5.0, 0.5, at(0));
             assert_eq!(gesture.moved(3.9, 0.5), Some(scroll(1)), "{strip:?}");
             assert_eq!(gesture.moved(2.9, 3.0), Some(scroll(1)), "{strip:?}");
             assert_eq!(gesture.release(), Some(drag_ended), "{strip:?}");
@@ -355,7 +390,7 @@ mod tests {
     fn move_past_a_quarter_item_starts_a_drag() {
         for (strip, _, drag_ended) in STRIPS {
             let mut gesture = DragGesture::new(strip);
-            gesture.press(1.5, 0.5);
+            gesture.press(1.5, 0.5, at(0));
             assert_eq!(gesture.moved(1.8, 0.5), None, "{strip:?}");
             assert_eq!(gesture.release(), Some(drag_ended), "{strip:?}");
         }
@@ -365,7 +400,7 @@ mod tests {
     fn drag_back_scrolls_forward_by_whole_items() {
         for (strip, scroll, _) in STRIPS {
             let mut gesture = DragGesture::new(strip);
-            gesture.press(5.0, 0.5);
+            gesture.press(5.0, 0.5, at(0));
             assert_eq!(gesture.moved(4.5, 0.5), None, "{strip:?}");
             assert_eq!(gesture.moved(3.9, 0.5), Some(scroll(1)), "{strip:?}");
             assert_eq!(gesture.moved(3.5, 0.5), None, "{strip:?}");
@@ -377,7 +412,7 @@ mod tests {
     fn drag_forward_scrolls_back_by_whole_items() {
         for (strip, scroll, _) in STRIPS {
             let mut gesture = DragGesture::new(strip);
-            gesture.press(1.0, 0.5);
+            gesture.press(1.0, 0.5, at(0));
             assert_eq!(gesture.moved(2.5, 0.5), Some(scroll(-1)), "{strip:?}");
             assert_eq!(gesture.moved(4.0, 0.5), Some(scroll(-2)), "{strip:?}");
         }
@@ -387,7 +422,7 @@ mod tests {
     fn drag_back_past_its_last_scroll_scrolls_the_other_way() {
         for (strip, scroll, _) in STRIPS {
             let mut gesture = DragGesture::new(strip);
-            gesture.press(5.0, 0.5);
+            gesture.press(5.0, 0.5, at(0));
             assert_eq!(gesture.moved(3.0, 0.5), Some(scroll(2)), "{strip:?}");
             assert_eq!(gesture.moved(4.0, 0.5), Some(scroll(-1)), "{strip:?}");
         }
@@ -397,7 +432,7 @@ mod tests {
     fn release_after_a_drag_ends_the_drag() {
         for (strip, _, drag_ended) in STRIPS {
             let mut gesture = DragGesture::new(strip);
-            gesture.press(5.0, 0.5);
+            gesture.press(5.0, 0.5, at(0));
             let _ = gesture.moved(2.0, 0.5);
             assert_eq!(gesture.release(), Some(drag_ended), "{strip:?}");
         }
@@ -408,9 +443,9 @@ mod tests {
         let taps = [Action::TapTile(3), Action::TapCard(3, 1)];
         for ((strip, ..), tap) in STRIPS.into_iter().zip(taps) {
             let mut gesture = DragGesture::new(strip);
-            gesture.press(5.0, 0.5);
+            gesture.press(5.0, 0.5, at(0));
             let _ = gesture.moved(2.0, 0.5);
-            gesture.press(3.2, 1.7);
+            gesture.press(3.2, 1.7, at(0));
             assert_eq!(gesture.release(), Some(tap), "{strip:?}");
         }
     }
@@ -428,7 +463,7 @@ mod tests {
     fn release_forgets_the_press() {
         for (strip, ..) in STRIPS {
             let mut gesture = DragGesture::new(strip);
-            gesture.press(1.0, 0.5);
+            gesture.press(1.0, 0.5, at(0));
             let _ = gesture.release();
             assert_eq!(gesture.moved(4.0, 0.5), None, "{strip:?}");
             assert_eq!(gesture.release(), None, "{strip:?}");
@@ -437,6 +472,144 @@ mod tests {
 
     fn at(millis: u64) -> Duration {
         Duration::from_millis(millis)
+    }
+
+    fn grid_pressed(along: f32, across: f32, pressed_at: u64) -> DragGesture {
+        let mut gesture = DragGesture::new(TouchStrip::Grid);
+        gesture.press(along, across, at(pressed_at));
+        gesture
+    }
+
+    #[test]
+    fn grid_press_held_500_ms_gives_a_long_press_but_not_at_499() {
+        let mut gesture = grid_pressed(1.5, 0.5, 0);
+
+        assert_eq!(gesture.long_press(at(499)), None);
+        assert_eq!(
+            gesture.long_press(at(500)),
+            Some(Action::LongPressCard(1, 0))
+        );
+    }
+
+    #[test]
+    fn long_press_counts_from_the_press() {
+        let mut gesture = grid_pressed(1.5, 0.5, 2_000);
+
+        assert_eq!(gesture.long_press(at(2_499)), None);
+        assert_eq!(
+            gesture.long_press(at(2_500)),
+            Some(Action::LongPressCard(1, 0))
+        );
+    }
+
+    #[test]
+    fn long_press_gives_the_card_the_press_started_on() {
+        let mut gesture = grid_pressed(2.7, 1.3, 0);
+        let _ = gesture.moved(2.8, 1.4);
+
+        assert_eq!(
+            gesture.long_press(at(600)),
+            Some(Action::LongPressCard(2, 1))
+        );
+    }
+
+    #[test]
+    fn long_press_acts_once_per_press() {
+        let mut gesture = grid_pressed(0.5, 0.5, 0);
+        assert!(gesture.long_press(at(500)).is_some());
+
+        assert_eq!(gesture.long_press(at(501)), None);
+        assert_eq!(gesture.long_press(at(5_000)), None);
+    }
+
+    #[test]
+    fn a_press_after_a_long_press_can_long_press_and_tap() {
+        let mut gesture = grid_pressed(0.5, 0.5, 0);
+        let _ = gesture.long_press(at(500));
+        let _ = gesture.release();
+
+        gesture.press(3.2, 1.7, at(1_000));
+        assert_eq!(gesture.long_press(at(1_499)), None);
+        assert_eq!(gesture.release(), Some(Action::TapCard(3, 1)));
+
+        gesture.press(3.2, 1.7, at(2_000));
+        assert_eq!(
+            gesture.long_press(at(2_500)),
+            Some(Action::LongPressCard(3, 1))
+        );
+    }
+
+    #[test]
+    fn a_small_move_before_500_ms_keeps_the_long_press() {
+        let mut gesture = grid_pressed(1.5, 0.5, 0);
+        assert_eq!(gesture.moved(1.75, 0.75), None);
+
+        assert_eq!(
+            gesture.long_press(at(500)),
+            Some(Action::LongPressCard(1, 0))
+        );
+    }
+
+    #[test]
+    fn a_drag_before_500_ms_is_no_long_press() {
+        let mut gesture = grid_pressed(5.0, 0.5, 0);
+        assert_eq!(gesture.moved(3.9, 0.5), Some(Action::ScrollGrid(1)));
+
+        assert_eq!(gesture.long_press(at(499)), None);
+        assert_eq!(gesture.long_press(at(500)), None);
+        assert_eq!(gesture.long_press(at(5_000)), None);
+        assert_eq!(gesture.release(), Some(Action::GridDragEnded));
+    }
+
+    #[test]
+    fn a_move_across_the_grid_before_500_ms_is_no_long_press() {
+        let mut gesture = grid_pressed(1.5, 0.5, 0);
+        assert_eq!(gesture.moved(1.5, 0.8), None);
+
+        assert_eq!(gesture.long_press(at(500)), None);
+    }
+
+    #[test]
+    fn a_long_press_scrolls_and_taps_nothing_after_it() {
+        let mut gesture = grid_pressed(5.0, 0.5, 0);
+        assert!(gesture.long_press(at(500)).is_some());
+
+        assert_eq!(gesture.moved(3.0, 0.5), None);
+        assert_eq!(gesture.moved(1.0, 3.0), None);
+        assert_eq!(gesture.release(), None);
+    }
+
+    #[test]
+    fn a_press_after_a_long_press_still_drags() {
+        let mut gesture = grid_pressed(5.0, 0.5, 0);
+        let _ = gesture.long_press(at(500));
+        let _ = gesture.moved(1.0, 0.5);
+        let _ = gesture.release();
+
+        gesture.press(5.0, 0.5, at(1_000));
+
+        assert_eq!(gesture.moved(3.9, 0.5), Some(Action::ScrollGrid(1)));
+        assert_eq!(gesture.release(), Some(Action::GridDragEnded));
+    }
+
+    #[test]
+    fn a_tiles_press_never_long_presses_and_taps_on_release() {
+        let mut gesture = DragGesture::new(TouchStrip::Tiles);
+        gesture.press(2.7, 0.5, at(0));
+
+        assert_eq!(gesture.long_press(at(500)), None);
+        assert_eq!(gesture.long_press(at(5_000)), None);
+        assert_eq!(gesture.release(), Some(Action::TapTile(2)));
+    }
+
+    #[test]
+    fn long_press_without_a_press_or_after_a_release_gives_nothing() {
+        let mut gesture = DragGesture::new(TouchStrip::Grid);
+        assert_eq!(gesture.long_press(at(5_000)), None);
+
+        gesture.press(1.0, 0.5, at(0));
+        let _ = gesture.release();
+        assert_eq!(gesture.long_press(at(5_000)), None);
     }
 
     fn moves_between(stick: &mut StickRepeat, x: f32, y: f32, from: u64, to: u64) -> Vec<u64> {

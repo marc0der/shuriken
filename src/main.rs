@@ -116,6 +116,9 @@ impl Shell {
         for action in self.pads.poll(self.process_start.elapsed()) {
             self.dispatch(action, Source::Gamepad);
         }
+        if let Some(action) = self.grid_gesture.long_press(self.process_start.elapsed()) {
+            self.dispatch(action, Source::Touch);
+        }
         self.write_due_auto_line();
         self.refresh_info_panel();
     }
@@ -327,7 +330,8 @@ impl Shell {
     }
 
     fn touch_press(&mut self, strip: TouchStrip, along: f32, across: f32) {
-        self.gesture(strip).press(along, across);
+        let at = self.process_start.elapsed();
+        self.gesture(strip).press(along, across, at);
     }
 
     fn touch_move(&mut self, strip: TouchStrip, along: f32, across: f32) {
