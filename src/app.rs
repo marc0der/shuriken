@@ -175,6 +175,9 @@ struct Playback {
     last_saved: Duration,
     /// Whether a save has seen the position at `progress::WATCHED_SHARE` of the duration.
     watched_share_reached: bool,
+    /// Whether this playback's stop is recorded. Quit records it and keeps the playback until the
+    /// session ends, which must not record it again.
+    stop_recorded: bool,
     /// When the last input while paused, or the pause itself, came.
     last_input: Duration,
     /// Whether the paused OSD hid after `IDLE_HIDE` without input.
@@ -557,6 +560,7 @@ impl App {
             started: false,
             last_saved: self.now,
             watched_share_reached: false,
+            stop_recorded: false,
             last_input: self.now,
             idle_hidden: false,
         });

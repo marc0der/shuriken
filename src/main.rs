@@ -178,9 +178,11 @@ impl Shell {
         }
     }
 
-    /// Writes the `stop` line for playback the closed window cut short, then flushes the progress
-    /// saver and the report.
+    /// Records the progress stop and writes the `stop` line of playback the closed window cut
+    /// short, then flushes the progress saver and the report.
     fn finish_session(&mut self) {
+        let commands = self.app.end_session();
+        self.apply(&commands);
         self.write_stop_line();
         if let Some(saver) = &self.saver {
             saver.flush();

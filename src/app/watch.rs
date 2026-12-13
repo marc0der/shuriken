@@ -94,14 +94,31 @@ impl App {
         vec![Command::SaveProgress, Command::ProgressMarked(mark)]
     }
 
+    /// The session ends, as when the window closes: records the stop of a started playback that
+    /// Quit has not recorded (FR-3, FR-20).
+    #[must_use]
+    pub fn end_session(&mut self) -> Vec<Command> {
+        self.record_stop(false)
+    }
+
     /// Applies the thresholds of FR-3 at the played position to the played entry, and asks for a
-    /// save and the stop's `progress` line. Does nothing before the first frame showed, and
-    /// leaves the playback in place for the caller to end.
+    /// save and the stop's `progress` line. Does nothing before the first frame showed or once
+    /// the playback's stop is recorded, and leaves the playback in place for the caller to end.
     pub(super) fn record_stop(&mut self, ended: bool) -> Vec<Command> {
-        match self.apply_thresholds_at_position(ended) {
-            Some(stopped) => vec![Command::SaveProgress, Command::ProgressStopped(stopped)],
-            None => Vec::new(),
+        if self
+            .playback
+            .as_ref()
+            .is_some_and(|playback| playback.stop_recorded)
+        {
+            return Vec::new();
         }
+        let Some(stopped) = self.apply_thresholds_at_position(ended) else {
+            return Vec::new();
+        };
+        if let Some(playback) = &mut self.playback {
+            playback.stop_recorded = true;
+        }
+        vec![Command::SaveProgress, Command::ProgressStopped(stopped)]
     }
 
     /// Saves the progress of a playback that goes on, as if it had stopped at its position
@@ -574,6 +591,92 @@ mod tests {
 
         assert_eq!(first_entry(&app).position, Some(600));
         assert_eq!(app.screen(), Screen::Playing);
+    }
+
+    #[test]
+    fn a_second_quit_only_quits() {
+        let mut app = started_at(600.0);
+        let _ = app.handle(Action::Quit);
+        app.set_position(Some(700.0));
+
+        assert_eq!(app.handle(Action::Quit), vec![Command::Quit]);
+
+        assert_eq!(first_entry(&app).position, Some(600));
+    }
+
+    #[test]
+    fn the_end_of_the_session_records_the_stop_of_a_started_playback() {
+        let mut app = started_at(600.0);
+
+        assert_eq!(
+            app.end_session(),
+            vec![
+                Command::SaveProgress,
+                stopped_command(false, true, Some(600), Some(1_423)),
+            ]
+        );
+
+        assert_eq!(first_entry(&app).position, Some(600));
+    }
+
+    #[test]
+    fn the_end_of_the_session_records_the_stop_once() {
+        let mut app = started_at(600.0);
+        let _ = app.end_session();
+        app.set_position(Some(1_281.0));
+
+        assert_eq!(app.end_session(), Vec::new());
+
+        let entry = first_entry(&app);
+        assert_eq!(entry.position, Some(600));
+        assert!(!entry.watched);
+    }
+
+    #[test]
+    fn the_end_of_the_session_after_quit_records_nothing_more() {
+        let mut app = started_at(600.0);
+        let _ = app.handle(Action::Quit);
+        app.set_position(Some(1_281.0));
+
+        assert_eq!(app.end_session(), Vec::new());
+
+        let entry = first_entry(&app);
+        assert_eq!(entry.position, Some(600));
+        assert!(!entry.watched);
+    }
+
+    #[test]
+    fn the_end_of_the_session_before_the_first_frame_records_nothing() {
+        let mut app = show_of(2);
+        app.set_progress(store_with(FIRST, unfinished_entry()));
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        app.set_position(Some(40.0));
+        app.set_duration(Some(DURATION));
+
+        assert_eq!(app.end_session(), Vec::new());
+
+        assert_eq!(first_entry(&app), unfinished_entry());
+    }
+
+    #[test]
+    fn the_end_of_the_session_while_browsing_records_nothing() {
+        let mut app = started_at(600.0);
+        let _ = app.handle(Action::Back);
+
+        assert_eq!(app.end_session(), Vec::new());
+    }
+
+    #[test]
+    fn an_end_after_quit_records_nothing_more() {
+        let mut app = started_at(600.0);
+        let _ = app.handle(Action::Quit);
+
+        assert_eq!(app.playback_ended(), vec![Command::Stop]);
+
+        let entry = first_entry(&app);
+        assert!(!entry.watched);
+        assert_eq!(entry.position, Some(600));
     }
 
     #[test]
