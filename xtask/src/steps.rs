@@ -114,7 +114,8 @@ mod tests {
     }
 
     #[test]
-    fn repository_holds_the_eight_browse_screen_steps_then_the_four_playback_steps_in_order() {
+    fn repository_holds_the_eight_browse_steps_then_four_playback_steps_then_three_progress_steps()
+    {
         assert_eq!(
             repository().unwrap(),
             [
@@ -133,6 +134,9 @@ mod tests {
                 step("pause", &["space"]),
                 step("pause-info", &["y"]),
                 step("resume", &["space"]),
+                step("stop", &["Escape"]),
+                step("mark", &["w"]),
+                step("unmark", &["w"]),
             ]
         );
     }

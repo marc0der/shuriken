@@ -11,3 +11,6 @@ play Down Return
 pause space
 pause-info y
 resume space
+stop Escape
+mark w
+unmark w
