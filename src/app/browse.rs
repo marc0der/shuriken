@@ -3,6 +3,7 @@
 
 use super::next_up::{NextUp, tile_label};
 use super::{Action, App, Command};
+use crate::progress::Entry;
 use crate::shows::{Episode, Season, Series, Shows};
 
 /// A part of the browse screen that can hold the focus.
@@ -89,12 +90,17 @@ pub struct PillView {
 }
 
 /// An episode card as the grid draws it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CardView {
     /// Empty for an episode without an overline.
     pub overline: String,
     pub title: String,
     pub meta: String,
+    /// Whether a check icon goes before the overline.
+    pub watched: bool,
+    /// The share of the duration watched, from 0 to 1, when the episode has a saved position
+    /// and a known duration.
+    pub progress: Option<f32>,
     pub focused: bool,
 }
 
@@ -290,11 +296,16 @@ impl App {
             .enumerate()
             .skip(self.browse.first_row.saturating_mul(columns))
             .take(rows.saturating_mul(columns))
-            .map(|(index, episode)| CardView {
-                overline: episode.overline.clone().unwrap_or_default(),
-                title: episode.title.clone(),
-                meta: episode.meta.clone(),
-                focused: zone == Zone::Grid && self.browse.card == Some(index),
+            .map(|(index, episode)| {
+                let entry = self.progress_of(episode.video);
+                CardView {
+                    overline: episode.overline.clone().unwrap_or_default(),
+                    title: episode.title.clone(),
+                    meta: episode.meta.clone(),
+                    watched: entry.is_some_and(|entry| entry.watched),
+                    progress: entry.and_then(watched_share),
+                    focused: zone == Zone::Grid && self.browse.card == Some(index),
+                }
             })
             .collect()
     }
@@ -732,6 +743,14 @@ fn scrolled_to(first: usize, focus: usize, visible: usize, count: usize) -> usiz
     first
         .clamp((focus + 1).saturating_sub(visible), focus)
         .min(count.saturating_sub(visible))
+}
+
+/// How much of the episode its saved position has watched, from 0 to 1; `None` without a
+/// position or a duration above 0.
+fn watched_share(entry: &Entry) -> Option<f32> {
+    let position = entry.position?;
+    let duration = entry.duration.filter(|&seconds| seconds > 0)?;
+    Some((f64::from(position) / f64::from(duration)).clamp(0.0, 1.0) as f32)
 }
 
 #[cfg(test)]
@@ -3516,9 +3535,132 @@ mod tests {
                 overline: "EP 07".to_owned(),
                 title: "Episode 7".to_owned(),
                 meta: "512 B".to_owned(),
+                watched: false,
+                progress: None,
                 focused: true,
             }]
         );
+    }
+
+    /// The `(watched, progress)` of every card `app` shows.
+    fn card_progress(app: &App) -> Vec<(bool, Option<f32>)> {
+        app.cards()
+            .iter()
+            .map(|card| (card.watched, card.progress))
+            .collect()
+    }
+
+    fn unfinished(position: u32, duration: u32) -> Entry {
+        Entry {
+            position: Some(position),
+            duration: Some(duration),
+            ..Entry::default()
+        }
+    }
+
+    #[test]
+    fn a_card_with_no_entry_is_new() {
+        let app = grid(2, 2, 1);
+
+        assert_eq!(card_progress(&app), [(false, None), (false, None)]);
+    }
+
+    #[test]
+    fn an_unfinished_card_shows_the_share_of_the_duration_watched() {
+        let mut app = grid(3, 3, 1);
+        app.set_progress(store_of(&[("S/S - 02.mkv", unfinished(300, 1200))]));
+
+        assert_eq!(
+            card_progress(&app),
+            [(false, None), (false, Some(0.25)), (false, None)]
+        );
+    }
+
+    #[test]
+    fn a_watched_card_is_watched_with_no_progress() {
+        let mut app = grid(2, 2, 1);
+        let watched = Entry {
+            watched: true,
+            duration: Some(1200),
+            ..Entry::default()
+        };
+        app.set_progress(store_of(&[("S/S - 01.mkv", watched)]));
+
+        assert_eq!(card_progress(&app), [(true, None), (false, None)]);
+    }
+
+    #[test]
+    fn a_watched_and_unfinished_card_shows_both() {
+        let mut app = grid(2, 2, 1);
+        let rewatch = Entry {
+            watched: true,
+            ..unfinished(600, 1200)
+        };
+        app.set_progress(store_of(&[("S/S - 01.mkv", rewatch)]));
+
+        assert_eq!(card_progress(&app), [(true, Some(0.5)), (false, None)]);
+    }
+
+    #[test]
+    fn a_position_with_no_known_duration_shows_no_progress() {
+        let mut app = grid(3, 3, 1);
+        let no_duration = Entry {
+            position: Some(300),
+            ..Entry::default()
+        };
+        app.set_progress(store_of(&[
+            ("S/S - 01.mkv", no_duration),
+            ("S/S - 02.mkv", unfinished(300, 0)),
+        ]));
+
+        assert_eq!(
+            card_progress(&app),
+            [(false, None), (false, None), (false, None)]
+        );
+    }
+
+    #[test]
+    fn a_position_past_the_duration_shows_a_full_bar() {
+        let mut app = grid(1, 1, 1);
+        app.set_progress(store_of(&[("S/S - 01.mkv", unfinished(1300, 1200))]));
+
+        assert_eq!(card_progress(&app), [(false, Some(1.0))]);
+    }
+
+    #[test]
+    fn cards_read_the_entry_of_their_own_episode_after_the_grid_scrolls() {
+        let mut app = grid(4, 2, 1);
+        app.set_progress(store_of(&[("S/S - 03.mkv", unfinished(600, 1200))]));
+        assert_eq!(card_progress(&app), [(false, None), (false, None)]);
+
+        handle_all(&mut app, &[Action::Down]);
+
+        assert_eq!(app.first_row(), 1);
+        assert_eq!(card_progress(&app), [(false, Some(0.5)), (false, None)]);
+    }
+
+    #[test]
+    fn cards_read_the_entry_of_their_episode_in_a_later_season_of_a_later_series() {
+        let mut app = a_then_two_seasons(&[(SEASON_2_EPISODE_2, unfinished(300, 1200))]);
+
+        handle_all(&mut app, &[Action::Right, Action::Down, Action::Right]);
+
+        assert!(app.pills()[1].selected);
+        assert_eq!(
+            card_progress(&app),
+            [(false, None), (false, Some(0.25)), (false, None)]
+        );
+    }
+
+    #[test]
+    fn cards_follow_the_store_as_a_card_is_marked() {
+        let mut app = grid(2, 2, 1);
+        app.set_progress(store_of(&[("S/S - 01.mkv", unfinished(300, 1200))]));
+        assert_eq!(card_progress(&app), [(false, Some(0.25)), (false, None)]);
+
+        let _ = app.handle(Action::ToggleWatched);
+
+        assert_eq!(card_progress(&app), [(true, None), (false, None)]);
     }
 
     #[test]

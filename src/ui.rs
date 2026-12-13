@@ -402,6 +402,8 @@ mod tests {
             overline: "EP 05".to_owned(),
             title: "Episode 5".to_owned(),
             meta: "1.5 GB".to_owned(),
+            watched: false,
+            progress: None,
             focused: true,
         });
 
