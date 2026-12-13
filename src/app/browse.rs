@@ -462,12 +462,14 @@ impl App {
     }
 
     /// Selects the series with the most recently played episode, as `select_series_for_next_up`
-    /// does, and scrolls the series row to its tile. Keeps the first series when no series has a
-    /// last-played time.
+    /// does, and scrolls the series row to its tile. Selects the first series the same way when
+    /// no series has a last-played time, so its next up still applies (FR-10).
     pub(super) fn select_most_recently_played_series(&mut self) {
         if let Some(series) = self.most_recently_played_series() {
             self.select_series_for_next_up(series);
             self.scroll_series_row_to_selection();
+        } else if self.series_count() > 0 {
+            self.select_series_for_next_up(0);
         }
     }
 
@@ -1099,6 +1101,39 @@ mod tests {
         assert_eq!(app.zone(), Some(Zone::Series));
         assert_eq!(app.selected_series(), Some(0));
         assert_eq!(app.first_tile(), 0);
+    }
+
+    #[test]
+    fn startup_selects_next_up_of_a_first_series_without_a_last_played_time() {
+        let watched = Entry {
+            watched: true,
+            ..Entry::default()
+        };
+        let mut app = scanned_after_progress(
+            &[
+                "/media/A/Season 1/A - 01.mkv",
+                "/media/A/Season 1/A - 02.mkv",
+                "/media/A/Season 2/A - 01.mkv",
+                "/media/A/Season 2/A - 02.mkv",
+                "/media/B.mkv",
+            ],
+            2,
+            &[
+                ("A/Season 1/A - 01.mkv", watched.clone()),
+                ("A/Season 1/A - 02.mkv", watched),
+            ],
+        );
+        let next_up = app.series_next_up(0).expect("a next up after the marks");
+
+        assert_eq!(next_up.season, 1);
+        assert_eq!(app.zone(), Some(Zone::Series));
+        assert_eq!(app.selected_series(), Some(0));
+        assert_eq!(app.first_tile(), 0);
+        assert_eq!(app.selected_season(), Some(next_up.season));
+        handle_all(&mut app, &[Action::Confirm]);
+        assert_eq!(app.zone(), Some(Zone::Grid));
+        assert_eq!(app.selected_season(), Some(next_up.season));
+        assert_eq!(app.card(), Some(next_up.episode));
     }
 
     #[test]
