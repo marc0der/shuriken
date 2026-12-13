@@ -15,7 +15,7 @@ use shuriken::app::{Action, App, Command, Screen};
 use shuriken::diag::{self, Report};
 use shuriken::input::gamepad::Pads;
 use shuriken::input::{self, DragGesture, Source, TouchStrip};
-use shuriken::library::Scan;
+use shuriken::library::{Scan, Video};
 use shuriken::platform::Fit;
 use shuriken::player::{Player, PlayerEvent};
 use shuriken::progress::{self, LoadStatus, Loaded, Mark, Saver, Stopped, Store};
@@ -271,7 +271,6 @@ impl Shell {
 
     fn finish_scan(&mut self, scanned: Scanned) {
         let Scanned { progress, scan } = scanned;
-        self.app.set_progress(progress);
         for error in &scan.errors {
             self.report.error(&error.to_string());
         }
@@ -283,7 +282,7 @@ impl Shell {
             ],
         );
         self.list_ready_pending = Some(scan.videos.len());
-        self.app.finish_scan(scan.videos);
+        hand_over_scan(&mut self.app, progress, scan.videos);
         self.sync();
     }
 
@@ -482,6 +481,13 @@ fn unix_millis_at_start(now: SystemTime, since_start: Duration) -> u64 {
 struct Scanned {
     progress: Store,
     scan: Scan,
+}
+
+/// Gives `app` the progress store before the scanned videos, as the scan's startup focus reads
+/// the store (`specs/007-watch-progress.md`, FR-11).
+fn hand_over_scan(app: &mut App, progress: Store, videos: Vec<Video>) {
+    app.set_progress(progress);
+    app.finish_scan(videos);
 }
 
 /// Reads the progress store from `data_dir`. Without a data folder, it is empty and `Missing`.
@@ -988,6 +994,21 @@ mod tests {
         );
         assert!(lines[1].contains("  progress: entries=0 "), "{lines:?}");
         assert!(lines[1].ends_with(" status=unreadable"), "{lines:?}");
+    }
+
+    #[test]
+    fn hand_over_scan_selects_the_series_the_progress_store_played_last() {
+        let media = Path::new("/media");
+        let videos = ["A.mkv", "B.mkv"]
+            .map(|name| Video::new(media, media.join(name), 0))
+            .to_vec();
+        let mut store = Store::default();
+        store.entry_mut("B.mkv").last_played = Some(9);
+        let mut app = App::new(media, None);
+
+        hand_over_scan(&mut app, store, videos);
+
+        assert_eq!(app.selected_series(), Some(1));
     }
 
     #[test]
