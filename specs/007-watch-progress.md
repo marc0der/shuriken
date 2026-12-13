@@ -36,7 +36,8 @@ This spec overrides:
   FR-15) and FR-12 (hints, FR-18), and the X, x row of its Controls by screen table, and adds w and Long press rows
   (FR-16, FR-17); it amends Layout items 2 and 5 (FR-12 to FR-14) and its fit rules (UI tests). It replaces the out-of-scope item "watch progress".
 - `specs/006-playback-overlays.md`: it amends FR-12 (the Snapshot hint, FR-18) and FR-16 (View
-  in place of X, FR-17), and its `paused-info` state and steps (UI tests).
+  in place of X, FR-17), its `paused-info` state and steps (UI tests), and the
+  `cargo xtask ui-check` budget of NFR-4 (NFR-4).
 
 ## Scope
 
@@ -159,6 +160,7 @@ These rows replace the matching rows of 005's table. The others are unchanged.
 | NFR-1 | Startup | With a 5000-entry progress file, `load_ms` is under 50, and 001 NFR-6 still holds: `list_ready_ms` under 1000 for a 500-file folder. |
 | NFR-2 | Responsiveness | A save never shows in the playback lines: `max_ui_render_ms` and `ui_ticks/s` stay within 001's targets during a 15 s window that holds a save. |
 | NFR-3 | UI check | The states added below keep Layer A under 5 s added to `cargo test` (006 NFR-4). |
+| NFR-4 | UI check | Amends the first sentence of 006 NFR-4: `cargo xtask ui-check` takes under 55 s on a warm build, the clip's encoding included, with the steps added below. |
 
 ## UI tests
 
@@ -172,7 +174,7 @@ Layer A draws these states with progress seeded through the core:
 | State | What it shows |
 | --- | --- |
 | `progress-series` | The last page, Steins;Gate to 葬送のフリーレン: Steins;Gate `S1, E2`, That Time I Got Reincarnated as a Slime `Watched` with its check, Tokyo Godfathers (2003) `23 min left`, Vinland Saga `S2, E1`, ぼっち・ざ・ろっく！ `Up next`, and 葬送のフリーレン its short meta. |
-| `progress-grid` | One Piece's grid focused on next up, E05: E01 to E04 watched, next up unfinished at 40 %, the cards after it new. The hint reads X Watched. |
+| `progress-grid` | One Piece's grid focused on next up, E05, in its top row (Decisions, 'Next up's row on top'): E01 to E04 watched and scrolled above it, next up unfinished at 40 %, the cards after it new. The hint reads X Watched. |
 | `progress-focused-watched` | The same grid with a watched and unfinished card focused: its check and bar in the focused colours. The hint reads X Unwatched. |
 | `progress-no-overline` | A season of cards without episode numbers, some watched and one unfinished: each check sits where the overline would be. |
 | `progress-wide-labels` | The series row from Mushoku Tensei to Pokémon: Pokémon at `S12, E1` and Paprika at `999 min left`. |
@@ -183,7 +185,7 @@ after 006's in `xtask/ui-steps.txt`:
 
 | Step | Keys | Shows |
 | --- | --- | --- |
-| `stop` | Escape | Back from playback: 葬送のフリーレン's first card focused and unfinished, its bar a few per cent along, the hint X Watched. |
+| `stop` | Escape | Back from playback: 葬送のフリーレン's first card focused and unfinished, its bar where the clip stopped (Decisions, 'The stop's bar in Layer B'), the hint X Watched. |
 | `mark` | w | The same card watched: check, dimmed text, no bar, the hint X Unwatched. |
 | `unmark` | w | The card new again, the hint X Watched. |
 
@@ -284,3 +286,41 @@ wins where a picture disagrees.
   file grows by one small entry per episode ever played, which stays small for any real library.
 - **Plain JSON on disk.** The report is plain text by `rules/diagnostics.md`, RULE-201. The store
   is data, not a report, and JSON is readable and easy to repair by hand.
+- **Next up's row on top.** While the series row has focus, the grid shows one row of cards, so
+  selecting a series with a next up scrolls its grid to put next up's row on top, and entering the
+  grid keeps it there. The episodes before it are a move up away. Near a season's end, where too
+  few rows follow next up's row to fill the grid, entering the grid shows the season's last rows
+  instead, as any move in the grid does. Assumption: empty grid rows below a season's last card,
+  while earlier cards sit hidden above, read as a fault.
+- **Saves at the first frame and on a mark.** Besides the saves of FR-4, Shuriken saves when an
+  episode shows its first frame and after each mark (FR-16), so last played and a mark survive a
+  crash.
+- **No frame, no record.** Back or Quit before an episode's first frame shows leaves its progress
+  as it was and writes no FR-20 line, as a failure before the first frame does. Assumption: a
+  playback that showed no frame has no position to record.
+- **The stop line gives the stop.** FR-20's `position` is where playback stopped, also when FR-3
+  cleared the saved position. A value mpv never reported is `unknown`, as `rules/diagnostics.md`
+  writes any value that cannot be measured.
+- **A replaced file shows its end first.** Shuriken learns a file's duration only once it plays,
+  so resuming past the end of a replaced file shows its last frame, and the file ends at once.
+  Shuriken then drops the saved position, marks nothing and plays the episode from 0:00.
+  Assumption: mpv with `keep-open=yes` seeks a start past the end to the last frame, then reports
+  the end (mpv 0.42, 12 Dec 2026).
+- **Season numbers without zeros.** `<s>` drops leading zeros as `<e>` does: a season named
+  `Season 02` shows `S2`.
+- **Last played follows the order of plays.** Each last-played time is the clock's, or one
+  millisecond after the newest time in the store when the clock reads earlier, so next up and the
+  startup focus follow the order of plays even when the device's clock moves back.
+- **A failed save is tried again.** After a save fails, each later save tries again, and only the
+  run's first failure is reported (Errors and edge cases).
+- **A longer UI check.** Twelve Layer B steps take about 41 s warm (006, Decisions), and a step
+  that plays nothing about 2.9 s at `legion-go-2` (12 Dec 2026), so this spec's three steps bring
+  `cargo xtask ui-check` to about 50 s, past 006 NFR-4's 45 s. A shorter wait would break
+  `rules/ui-testing.md`, RULE-008, so the budget grows instead (NFR-4). Assumption: the new steps
+  take as long as 005's steps, which play nothing either.
+- **The stop's bar in Layer B.** Layer B plays the clip faster than real time: ALSA's `null`
+  device takes all of the clip's audio at once, and the video then moves on by a 10 s frame every
+  one to three seconds, so the `pause` step shows 0:30 at `legion-go-2`, `deck-lcd` and `tv-720`,
+  and 0:20 at `tv-4k` (12 Dec 2026). `stop` therefore leaves the bar about a third to two thirds
+  along, at a length that differs by profile and by run. Assumption: the clip stays under 90 %
+  until `stop`, as Layer B plays it for about 8 s, which reaches 0:30 to 1:00.
