@@ -33,6 +33,25 @@ pub fn next_up<'a>(
     Some(places[next].0)
 }
 
+/// Whether marking `marked` watched by hand makes it the series' last played
+/// (`specs/007-watch-progress.md`, FR-16): when no episode the scan found has been played, or
+/// when `marked` comes at or after the last played in series order.
+#[must_use]
+pub fn mark_moves_last_played<'a>(
+    series: &Series,
+    marked: NextUp,
+    entry_of: impl Fn(usize) -> Option<&'a Entry>,
+) -> bool {
+    let places = places(series);
+    let Some((last_played, _, _)) = newest_played(&places, &entry_of) else {
+        return true;
+    };
+    places
+        .iter()
+        .position(|&(place, _)| place == marked)
+        .is_some_and(|marked| marked >= last_played)
+}
+
 /// The newest `last_played` among the series' episodes that the scan found.
 #[must_use]
 pub fn newest_stamp<'a>(
@@ -357,6 +376,58 @@ mod tests {
         let entries = [(98, watched(4)), (99, unfinished(300, played(5)))];
 
         assert_eq!(next_of(&two_seasons(), &entries), None);
+    }
+
+    fn mark_moves(series: &Series, marked: Option<NextUp>, entries: &[(usize, Entry)]) -> bool {
+        let entries: HashMap<usize, Entry> = entries.iter().cloned().collect();
+        mark_moves_last_played(series, marked.unwrap(), |video| entries.get(&video))
+    }
+
+    #[test]
+    fn a_mark_in_a_series_with_no_progress_moves_last_played() {
+        assert!(mark_moves(&two_seasons(), at(0, 1), &[]));
+        assert!(mark_moves(
+            &two_seasons(),
+            at(1, 0),
+            &[(10, unfinished(300, Entry::default()))]
+        ));
+    }
+
+    #[test]
+    fn a_mark_before_the_last_played_does_not_move_it() {
+        let entries = [(10, watched(1)), (20, unfinished(300, played(2)))];
+
+        assert!(!mark_moves(&two_seasons(), at(0, 0), &entries));
+        assert!(!mark_moves(&two_seasons(), at(0, 2), &entries));
+    }
+
+    #[test]
+    fn a_mark_on_the_last_played_moves_it() {
+        let entries = [(10, watched(3)), (20, unfinished(300, played(2)))];
+
+        assert!(mark_moves(&two_seasons(), at(0, 0), &entries));
+    }
+
+    #[test]
+    fn a_mark_after_the_last_played_moves_it() {
+        let entries = [(11, unfinished(300, played(2))), (21, watched(1))];
+
+        assert!(mark_moves(&two_seasons(), at(0, 2), &entries));
+        assert!(mark_moves(&two_seasons(), at(1, 1), &entries));
+    }
+
+    #[test]
+    fn a_mark_while_the_last_played_is_missing_compares_with_the_newest_found() {
+        let entries = [(11, watched(1)), (99, watched(5))];
+
+        assert!(!mark_moves(&two_seasons(), at(0, 0), &entries));
+        assert!(mark_moves(&two_seasons(), at(0, 2), &entries));
+        assert!(mark_moves(&two_seasons(), at(0, 0), &[(99, watched(5))]));
+    }
+
+    #[test]
+    fn a_mark_of_an_episode_outside_the_series_does_not_move_last_played() {
+        assert!(!mark_moves(&two_seasons(), at(2, 0), &[(10, watched(1))]));
     }
 
     #[test]

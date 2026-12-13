@@ -73,17 +73,19 @@ impl App {
 
     /// Marks the focused card's episode by hand (FR-16). A watched episode becomes new again,
     /// and last played stays as it was. Any other becomes watched with no position, and the
-    /// series' last played. Asks for a save and the mark's `progress` line.
+    /// series' last played only when it comes at or after the last played in series order.
+    /// Asks for a save and the mark's `progress` line.
     pub(super) fn toggle_watched(&mut self) -> Vec<Command> {
         let Some(key) = self.focused_video().and_then(|video| self.keys.get(video)) else {
             return Vec::new();
         };
         let was_watched = self.progress.get(key).is_some_and(|entry| entry.watched);
+        let stamps_last_played = !was_watched && self.marking_focused_card_moves_last_played();
         let stamp = self.next_last_played();
         let entry = Arc::make_mut(&mut self.progress).entry_mut(key);
         entry.watched = !was_watched;
         entry.position = None;
-        if !was_watched {
+        if stamps_last_played {
             entry.last_played = Some(stamp);
         }
         let mark = if was_watched {
@@ -92,6 +94,21 @@ impl App {
             Mark::Watched
         };
         vec![Command::SaveProgress, Command::ProgressMarked(mark)]
+    }
+
+    /// Whether marking the focused card watched makes it its series' last played (FR-16).
+    fn marking_focused_card_moves_last_played(&self) -> bool {
+        let series = self
+            .selected_series()
+            .and_then(|series| self.shows.as_ref()?.series.get(series));
+        let marked = self
+            .selected_season()
+            .zip(self.card())
+            .map(|(season, episode)| NextUp { season, episode });
+        let (Some(series), Some(marked)) = (series, marked) else {
+            return false;
+        };
+        next_up::mark_moves_last_played(series, marked, |video| self.progress_of(video))
     }
 
     /// The session ends, as when the window closes: records the stop of a started playback that
@@ -1765,6 +1782,88 @@ mod tests {
                 episode: 2
             })
         );
+    }
+
+    const THIRD: &str = "Show/Show - 03.mkv";
+
+    fn next_up_at(episode: usize) -> Option<NextUp> {
+        Some(NextUp { season: 0, episode })
+    }
+
+    #[test]
+    fn marking_an_episode_before_the_last_played_keeps_next_up_and_the_focus() {
+        let mut app = grid_on(4, 1);
+        let third = Entry {
+            last_played: Some(7),
+            ..unfinished_entry()
+        };
+        app.set_progress(store_with(THIRD, third.clone()));
+        app.set_wall_clock(5_000);
+
+        assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Watched));
+
+        let second = entry_of(&app, SECOND);
+        assert!(second.watched);
+        assert_eq!(second.last_played, None);
+        assert_eq!(entry_of(&app, THIRD), third);
+        assert_eq!(app.series_next_up(0), next_up_at(2));
+        assert_eq!((app.zone(), app.card()), (Some(Zone::Grid), Some(1)));
+    }
+
+    #[test]
+    fn marking_an_episode_before_the_last_played_keeps_its_own_older_stamp() {
+        let mut app = grid_on(4, 1);
+        let mut store = store_with(
+            SECOND,
+            Entry {
+                last_played: Some(3),
+                ..unfinished_entry()
+            },
+        );
+        store.entry_mut(THIRD).last_played = Some(7);
+        app.set_progress(store);
+        app.set_wall_clock(5_000);
+
+        let _ = app.handle(Action::ToggleWatched);
+
+        assert_eq!(last_played(&app, SECOND), Some(3));
+        assert_eq!(app.series_next_up(0), next_up_at(2));
+    }
+
+    #[test]
+    fn marking_the_last_played_moves_next_up_past_it() {
+        let mut app = grid_on(4, 1);
+        app.set_progress(store_with(
+            SECOND,
+            Entry {
+                last_played: Some(7),
+                ..unfinished_entry()
+            },
+        ));
+        app.set_wall_clock(5_000);
+
+        let _ = app.handle(Action::ToggleWatched);
+
+        assert_eq!(last_played(&app, SECOND), Some(5_000));
+        assert_eq!(app.series_next_up(0), next_up_at(2));
+    }
+
+    #[test]
+    fn marking_an_episode_after_the_last_played_moves_next_up_past_it() {
+        let mut app = grid_on(4, 2);
+        app.set_progress(store_with(
+            FIRST,
+            Entry {
+                last_played: Some(7),
+                ..unfinished_entry()
+            },
+        ));
+        app.set_wall_clock(5_000);
+
+        let _ = app.handle(Action::ToggleWatched);
+
+        assert_eq!(last_played(&app, THIRD), Some(5_000));
+        assert_eq!(app.series_next_up(0), next_up_at(3));
     }
 
     #[test]
