@@ -302,6 +302,7 @@ impl App {
         self.browse = Browse::after_scan(&shows);
         self.shows = Some(shows);
         self.videos = Some(videos);
+        self.select_most_recently_played_series();
     }
 
     #[must_use]

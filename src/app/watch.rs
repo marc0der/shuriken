@@ -38,6 +38,21 @@ impl App {
         next_up::next_up(series, |video| self.progress_of(video))
     }
 
+    /// The series with the newest played episode (FR-11), an index into `Shows::series`.
+    #[must_use]
+    pub(super) fn most_recently_played_series(&self) -> Option<usize> {
+        let series = &self.shows.as_ref()?.series;
+        series
+            .iter()
+            .enumerate()
+            .filter_map(|(index, series)| {
+                let stamp = next_up::newest_stamp(series, |video| self.progress_of(video))?;
+                Some((index, stamp))
+            })
+            .max_by_key(|&(_, stamp)| stamp)
+            .map(|(index, _)| index)
+    }
+
     /// The played file showed its first frame. The first call of a playback makes its episode the
     /// series' last played and asks for a save; later calls, and calls outside playback, do
     /// nothing.

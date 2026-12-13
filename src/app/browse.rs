@@ -399,6 +399,15 @@ impl App {
         self.scroll_grid_to_focus();
     }
 
+    /// Selects the series with the most recently played episode, as `select_series_for_next_up`
+    /// does, and scrolls the series row to its tile. Keeps the first series without progress.
+    pub(super) fn select_most_recently_played_series(&mut self) {
+        if let Some(series) = self.most_recently_played_series() {
+            self.select_series_for_next_up(series);
+            self.scroll_series_row_to_selection();
+        }
+    }
+
     /// Selects `season` unless it is already selected, which keeps its card and scroll, and
     /// shows next up's row when next up is in `season`.
     fn change_season(&mut self, season: usize) {
@@ -737,6 +746,40 @@ mod tests {
         app
     }
 
+    fn store_of(entries: &[(&str, Entry)]) -> Store {
+        let mut store = Store::default();
+        for (key, entry) in entries {
+            *store.entry_mut(key) = entry.clone();
+        }
+        store
+    }
+
+    /// `paths` scanned with `tiles` tiles across and two cards across, with the progress store
+    /// `entries`, by key, read before the scan finishes as at startup.
+    fn scanned_after_progress(paths: &[&str], tiles: usize, entries: &[(&str, Entry)]) -> App {
+        let mut app = App::new(Path::new("/media"), None);
+        app.set_layout(Layout {
+            tiles,
+            columns: 2,
+            rows: 2,
+        });
+        app.set_progress(store_of(entries));
+        app.finish_scan(
+            paths
+                .iter()
+                .map(|path| Video::new(Path::new("/media"), PathBuf::from(path), 0))
+                .collect(),
+        );
+        app
+    }
+
+    fn played_at(stamp: u64) -> Entry {
+        Entry {
+            last_played: Some(stamp),
+            ..Entry::default()
+        }
+    }
+
     /// The key of the second episode of `S`'s second season in `a_then_two_seasons`.
     const SEASON_2_EPISODE_2: &str = "S/Season 2/S - 02.mkv";
 
@@ -757,11 +800,7 @@ mod tests {
             columns: 2,
             rows: 2,
         });
-        let mut store = Store::default();
-        for (key, entry) in entries {
-            *store.entry_mut(key) = entry.clone();
-        }
-        app.set_progress(store);
+        app.set_progress(store_of(entries));
         app
     }
 
@@ -842,6 +881,108 @@ mod tests {
         assert_eq!(app.selected_season(), Some(0));
         assert_eq!(app.card(), None);
         assert_eq!(app.shows().unwrap().series[0].name, "Akira");
+    }
+
+    #[test]
+    fn finished_scan_focuses_the_tile_of_the_most_recently_played_series() {
+        let app = scanned_after_progress(
+            &["/media/A.mkv", "/media/B.mkv", "/media/C.mkv"],
+            3,
+            &[("C.mkv", played_at(5)), ("B.mkv", played_at(9))],
+        );
+
+        assert_eq!(app.zone(), Some(Zone::Series));
+        assert_eq!(app.selected_series(), Some(1));
+        assert_eq!(app.card(), None);
+    }
+
+    #[test]
+    fn finished_scan_focuses_the_first_series_when_it_was_played_last() {
+        let app = scanned_after_progress(
+            &[
+                "/media/A/Season 1/A - 01.mkv",
+                "/media/A/Season 2/A - 01.mkv",
+                "/media/B.mkv",
+            ],
+            3,
+            &[
+                ("A/Season 2/A - 01.mkv", played_at(9)),
+                ("B.mkv", played_at(5)),
+            ],
+        );
+
+        assert_eq!(app.selected_series(), Some(0));
+        assert_eq!(app.selected_season(), Some(1));
+    }
+
+    #[test]
+    fn finished_scan_selects_the_season_of_next_up_of_the_most_recent_series() {
+        let mut app = scanned_after_progress(
+            &[
+                "/media/A.mkv",
+                "/media/S/Season 1/S - 01.mkv",
+                "/media/S/Season 1/S - 02.mkv",
+                "/media/S/Season 2/S - 01.mkv",
+                "/media/S/Season 2/S - 02.mkv",
+            ],
+            1,
+            &[(
+                "S/Season 2/S - 02.mkv",
+                Entry {
+                    position: Some(300),
+                    last_played: Some(5),
+                    ..Entry::default()
+                },
+            )],
+        );
+
+        assert_eq!(app.selected_series(), Some(1));
+        assert_eq!(app.selected_season(), Some(1));
+        assert_eq!(app.card(), None);
+        handle_all(&mut app, &[Action::Confirm]);
+        assert_eq!(app.card(), Some(1));
+    }
+
+    #[test]
+    fn finished_scan_scrolls_the_series_row_to_the_most_recently_played_series() {
+        let paths: Vec<String> = (0..10).map(|n| format!("/media/S{n:02}.mkv")).collect();
+        let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+
+        let app = scanned_after_progress(&paths, 3, &[("S07.mkv", played_at(5))]);
+
+        assert_eq!(app.selected_series(), Some(7));
+        assert_eq!(app.first_tile(), 5);
+        assert_eq!(app.tiles().iter().filter(|tile| tile.focused).count(), 1);
+    }
+
+    #[test]
+    fn finished_scan_keeps_the_first_tile_when_no_series_has_progress_in_the_scan() {
+        let app = scanned_after_progress(
+            &["/media/A.mkv", "/media/B.mkv"],
+            2,
+            &[
+                ("Gone.mkv", played_at(9)),
+                (
+                    "B.mkv",
+                    Entry {
+                        watched: true,
+                        ..Entry::default()
+                    },
+                ),
+            ],
+        );
+
+        assert_eq!(app.zone(), Some(Zone::Series));
+        assert_eq!(app.selected_series(), Some(0));
+        assert_eq!(app.first_tile(), 0);
+    }
+
+    #[test]
+    fn finished_scan_of_an_empty_folder_with_progress_focuses_nothing() {
+        let app = scanned_after_progress(&[], 3, &[("Gone.mkv", played_at(9))]);
+
+        assert_eq!(app.zone(), None);
+        assert_eq!(app.selected_series(), None);
     }
 
     #[test]
