@@ -22,15 +22,50 @@ const RESUME_REWIND_SECONDS: u32 = 5;
 
 /// What the store holds for one episode.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "StoredEntry")]
 pub struct Entry {
     /// Whole seconds into the episode, when unfinished.
     pub position: Option<u32>,
     /// Whole seconds, as mpv reported it when the episode played.
     pub duration: Option<u32>,
     pub watched: bool,
+    /// Whether a playback of the episode has ever counted as played.
+    pub played: bool,
     /// Unix milliseconds of the stamp that made this the series' last played.
     pub last_played: Option<u64>,
+}
+
+impl Entry {
+    /// Whether the episode has progress: a saved position, being watched, or a last-played time.
+    /// A duration alone is none.
+    #[must_use]
+    pub fn has_progress(&self) -> bool {
+        self.position.is_some() || self.watched || self.last_played.is_some()
+    }
+}
+
+/// An entry as `progress.json` holds it, where a file written before `played` was stored lacks it.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct StoredEntry {
+    position: Option<u32>,
+    duration: Option<u32>,
+    watched: bool,
+    played: Option<bool>,
+    last_played: Option<u64>,
+}
+
+impl From<StoredEntry> for Entry {
+    fn from(stored: StoredEntry) -> Self {
+        let played_before_it_was_stored = stored.last_played.is_some() && stored.duration.is_some();
+        Self {
+            position: stored.position,
+            duration: stored.duration,
+            watched: stored.watched,
+            played: stored.played.unwrap_or(played_before_it_was_stored),
+            last_played: stored.last_played,
+        }
+    }
 }
 
 /// What recording a stop left of the episode, and where mpv last reported the playback: the
@@ -289,6 +324,7 @@ mod tests {
             position: Some(754),
             duration: Some(1_420),
             watched: true,
+            played: true,
             last_played: Some(1_765_540_000_123),
         };
         store.entry_mut("Paprika (2006).mkv").watched = true;
@@ -318,6 +354,78 @@ mod tests {
                 ..Entry::default()
             })
         );
+    }
+
+    fn read_entry(json: &str) -> Entry {
+        let store: Store = serde_json::from_str(&format!(r#"{{"episodes": {{"a.mkv": {json}}}}}"#))
+            .expect("the entry reads");
+        store
+            .get("a.mkv")
+            .cloned()
+            .expect("the store holds the entry")
+    }
+
+    #[test]
+    fn an_old_entry_with_a_last_played_time_and_a_duration_reads_as_played() {
+        let entry = read_entry(r#"{"duration": 1420, "last_played": 7}"#);
+
+        assert!(entry.played);
+        assert_eq!(entry.duration, Some(1_420));
+        assert_eq!(entry.last_played, Some(7));
+    }
+
+    #[test]
+    fn an_old_entry_with_only_a_last_played_time_reads_as_not_played() {
+        let entry = read_entry(r#"{"watched": true, "last_played": 7}"#);
+
+        assert!(!entry.played);
+        assert!(entry.watched);
+        assert_eq!(entry.last_played, Some(7));
+    }
+
+    #[test]
+    fn an_old_entry_with_only_a_duration_reads_as_not_played() {
+        let entry = read_entry(r#"{"position": 300, "duration": 1420}"#);
+
+        assert!(!entry.played);
+        assert_eq!(entry.position, Some(300));
+    }
+
+    #[test]
+    fn an_entry_with_played_written_false_reads_as_not_played_despite_both_fields() {
+        let entry = read_entry(r#"{"duration": 1420, "played": false, "last_played": 7}"#);
+
+        assert!(!entry.played);
+        assert_eq!(entry.last_played, Some(7));
+    }
+
+    #[test]
+    fn an_entry_with_played_written_true_reads_as_played_without_either_field() {
+        assert!(read_entry(r#"{"played": true}"#).played);
+    }
+
+    #[test]
+    fn a_duration_alone_is_no_progress() {
+        let entry = Entry {
+            duration: Some(1_420),
+            ..Entry::default()
+        };
+
+        assert!(!entry.has_progress());
+        assert!(!Entry::default().has_progress());
+    }
+
+    #[test]
+    fn a_position_being_watched_or_a_last_played_time_is_progress() {
+        let with = |change: fn(&mut Entry)| {
+            let mut entry = Entry::default();
+            change(&mut entry);
+            entry.has_progress()
+        };
+
+        assert!(with(|entry| entry.position = Some(300)));
+        assert!(with(|entry| entry.watched = true));
+        assert!(with(|entry| entry.last_played = Some(7)));
     }
 
     fn stopped(position: Option<u32>, duration: Option<u32>) -> Entry {
@@ -490,6 +598,7 @@ mod tests {
             position: Some(300),
             duration: Some(1_420),
             watched: true,
+            played: true,
             last_played: Some(7),
         };
         let mut entry = before.clone();

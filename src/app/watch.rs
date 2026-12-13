@@ -343,6 +343,7 @@ mod tests {
                 position: Some(300),
                 duration: Some(1_400),
                 watched: true,
+                played: true,
                 last_played: Some(7),
             },
         ));
@@ -452,6 +453,7 @@ mod tests {
             position: Some(900),
             duration: Some(1_423),
             watched: false,
+            played: true,
             last_played: Some(7),
         }
     }

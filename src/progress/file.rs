@@ -208,6 +208,7 @@ mod tests {
             position: Some(754),
             duration: Some(1_420),
             watched: true,
+            played: true,
             last_played: Some(1_765_540_000_123),
         };
         store.entry_mut("Paprika (2006).mkv").watched = true;
