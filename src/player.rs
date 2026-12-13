@@ -371,7 +371,10 @@ impl Player {
     /// Takes every event mpv has queued, without waiting for more (`rules/platform.md`, RULE-008),
     /// hands track work to the `tracks` thread and takes its replies.
     /// The playing tracks described before the last `Command::Play` or `Command::Stop` are dropped.
-    /// Each `PlayerEvent::Ended` comes after the other events, as mpv may report the end before
+    /// Each `PlayerEvent::Started` comes after the `PlayerEvent::Position` and
+    /// `PlayerEvent::Duration` that follow it up to the next `PlayerEvent::Failed` or
+    /// `PlayerEvent::Tracks`, and each `PlayerEvent::Ended` after all other events: mpv reports a
+    /// file's first frame before the position and duration it shows, and may report its end before
     /// the position and duration it ends at.
     #[must_use]
     pub fn poll(&mut self) -> Vec<PlayerEvent> {
@@ -388,7 +391,7 @@ impl Player {
                 )
                 .map(PlayerEvent::from),
         );
-        ended_last(&mut events);
+        started_after_its_times_and_ended_last(&mut events);
         events
     }
 
@@ -540,9 +543,20 @@ impl Playback {
     }
 }
 
-/// Moves each `PlayerEvent::Ended` behind the other events, keeping the order of both.
-fn ended_last(events: &mut [PlayerEvent]) {
-    events.sort_by_key(|event| matches!(event, PlayerEvent::Ended));
+/// Moves each `PlayerEvent::Started` behind the last `PlayerEvent::Position` or
+/// `PlayerEvent::Duration` after it that no `PlayerEvent::Failed` or `PlayerEvent::Tracks` comes
+/// between, then each `PlayerEvent::Ended` behind the other events; the rest keep their order.
+fn started_after_its_times_and_ended_last(events: &mut [PlayerEvent]) {
+    let is_time =
+        |event: &PlayerEvent| matches!(event, PlayerEvent::Position(_) | PlayerEvent::Duration(_));
+    for run in
+        events.split_mut(|event| matches!(event, PlayerEvent::Failed(_) | PlayerEvent::Tracks(_)))
+    {
+        if let Some(last_time) = run.iter().rposition(is_time) {
+            run[..=last_time].sort_by_key(|event| *event == PlayerEvent::Started);
+        }
+    }
+    events.sort_by_key(|event| *event == PlayerEvent::Ended);
 }
 
 /// mpv reports a rejected command as `MPV_ERROR_COMMAND`, and a file it cannot play with any other code.
@@ -1349,19 +1363,84 @@ mod tests {
     }
 
     #[test]
-    fn ended_last_moves_the_end_behind_the_position_and_duration_in_their_order() {
+    fn the_end_moves_behind_the_position_and_duration_in_their_order() {
         let mut events = vec![
             PlayerEvent::Ended,
             PlayerEvent::Position(Some(1419.5)),
             PlayerEvent::Duration(Some(1420.0)),
         ];
-        ended_last(&mut events);
+        started_after_its_times_and_ended_last(&mut events);
         assert_eq!(
             events,
             [
                 PlayerEvent::Position(Some(1419.5)),
                 PlayerEvent::Duration(Some(1420.0)),
                 PlayerEvent::Ended,
+            ]
+        );
+    }
+
+    #[test]
+    fn the_first_frame_moves_behind_the_position_and_duration_after_it() {
+        let mut events = vec![
+            PlayerEvent::Started,
+            PlayerEvent::Position(Some(0.0)),
+            PlayerEvent::Picture(None),
+            PlayerEvent::Duration(Some(1420.0)),
+            PlayerEvent::Tracks(playing_japanese()),
+        ];
+        started_after_its_times_and_ended_last(&mut events);
+        assert_eq!(
+            events,
+            [
+                PlayerEvent::Position(Some(0.0)),
+                PlayerEvent::Picture(None),
+                PlayerEvent::Duration(Some(1420.0)),
+                PlayerEvent::Started,
+                PlayerEvent::Tracks(playing_japanese()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failure_keeps_the_first_frame_before_it_and_the_times_after_it() {
+        let failure = PlayerEvent::Failed("demuxer error".to_owned());
+        let mut events = vec![
+            PlayerEvent::Ended,
+            PlayerEvent::Started,
+            PlayerEvent::Position(Some(0.0)),
+            failure.clone(),
+            PlayerEvent::Position(None),
+            PlayerEvent::Duration(None),
+        ];
+        started_after_its_times_and_ended_last(&mut events);
+        assert_eq!(
+            events,
+            [
+                PlayerEvent::Position(Some(0.0)),
+                PlayerEvent::Started,
+                failure,
+                PlayerEvent::Position(None),
+                PlayerEvent::Duration(None),
+                PlayerEvent::Ended,
+            ]
+        );
+    }
+
+    #[test]
+    fn the_first_frame_never_moves_behind_tracks() {
+        let mut events = vec![
+            PlayerEvent::Started,
+            PlayerEvent::Tracks(playing_japanese()),
+            PlayerEvent::Duration(Some(1420.0)),
+        ];
+        started_after_its_times_and_ended_last(&mut events);
+        assert_eq!(
+            events,
+            [
+                PlayerEvent::Started,
+                PlayerEvent::Tracks(playing_japanese()),
+                PlayerEvent::Duration(Some(1420.0)),
             ]
         );
     }
@@ -1924,6 +2003,19 @@ mod tests {
         })
     }
 
+    /// The value `event` gives property `name`, observed as `MPV_FORMAT_DOUBLE`, `None` for any
+    /// other event and while the property has no value.
+    fn double_change(event: &libmpv2_sys::mpv_event, name: &CStr) -> Option<f64> {
+        let property = raw_property_change(event)?;
+        // SAFETY: mpv gives each property change a NUL-terminated name, and a
+        // `MPV_FORMAT_DOUBLE` value is one `f64`.
+        unsafe {
+            (CStr::from_ptr(property.name) == name
+                && property.format == libmpv2_sys::mpv_format_MPV_FORMAT_DOUBLE)
+                .then(|| *property.data.cast::<f64>())
+        }
+    }
+
     /// Waits on a second mpv client until the loaded file reaches its end, so `player`'s own
     /// events stay queued for its next `poll`.
     fn wait_for_the_end_of_the_file(player: &Player) {
@@ -1963,6 +2055,53 @@ mod tests {
         assert!(
             ended > position.max(duration),
             "the end before a time in {events:?}"
+        );
+    }
+
+    #[test]
+    fn a_poll_gives_the_duration_before_the_first_frame() {
+        let mut player = test_player();
+        player.mpv.set_property("ao", "null").unwrap();
+        // A lavfi duration grows with each packet read, and a poll withholds a value marked
+        // changed since mpv last read it, so mpv reads all 10 s ahead to settle the duration.
+        player
+            .mpv
+            .set_property("demuxer-readahead-secs", 20)
+            .unwrap();
+        let client = OtherClient::of(&player);
+        client.observe(c"duration", libmpv2_sys::mpv_format_MPV_FORMAT_DOUBLE);
+        client.observe(c"time-pos", libmpv2_sys::mpv_format_MPV_FORMAT_DOUBLE);
+        player
+            .apply(&Command::Play("av://lavfi:anullsrc=d=10".into(), None))
+            .unwrap();
+        start_of_the_next_loaded_file(&player);
+        let (mut restarted, mut settled) = (false, false);
+        let played_on_after_both = client.waits_for(|event| {
+            let played_on = restarted
+                && settled
+                && double_change(event, c"time-pos").is_some_and(|position| position > 0.0);
+            restarted |= event.event_id == libmpv2_sys::mpv_event_id_MPV_EVENT_PLAYBACK_RESTART;
+            settled |= double_change(event, c"duration").is_some_and(|duration| duration > 9.0);
+            played_on
+        });
+        assert!(
+            played_on_after_both,
+            "no first frame, whole duration and later position"
+        );
+        let events = player.poll();
+        let duration = events
+            .iter()
+            .position(|event| matches!(event, PlayerEvent::Duration(Some(_))));
+        let started = events
+            .iter()
+            .position(|event| *event == PlayerEvent::Started);
+        assert!(
+            duration.is_some() && started.is_some(),
+            "no duration or no first frame in {events:?}"
+        );
+        assert!(
+            duration < started,
+            "the first frame before the duration in {events:?}"
         );
     }
 
