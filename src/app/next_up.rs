@@ -4,6 +4,7 @@ use crate::progress::Entry;
 use crate::shows::{LOOSE_SEASON, Series};
 
 const UP_NEXT: &str = "Up next";
+const WATCHED: &str = "Watched";
 const SEASON_WORD: &str = "Season";
 
 /// An episode of a series: indexes into `Series::seasons` and `Season::episodes`.
@@ -58,6 +59,72 @@ pub fn next_up_label(series: &Series, next_up: NextUp) -> String {
     }
     let season_number = named_season_number(&season.name).unwrap_or(next_up.season + 1);
     format!("S{season_number}, E{number}")
+}
+
+/// What a series tile shows in place of its short meta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TileLabel {
+    pub text: String,
+    /// Whether a check icon goes before `text`: only for `Watched`.
+    pub check: bool,
+}
+
+impl TileLabel {
+    fn text(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            check: false,
+        }
+    }
+
+    fn watched() -> Self {
+        Self {
+            text: WATCHED.to_owned(),
+            check: true,
+        }
+    }
+}
+
+/// The label of a series tile (`specs/007-watch-progress.md`, FR-13, FR-14). A series of one
+/// episode shows the minutes left, `Watched` or its short meta. Any other shows `Watched` when
+/// every episode is watched, else its next up's label, else its short meta.
+#[must_use]
+pub fn tile_label<'a>(series: &Series, entry_of: impl Fn(usize) -> Option<&'a Entry>) -> TileLabel {
+    let places = places(series);
+    if let [(_, video)] = places[..] {
+        return film_label(series, entry_of(video));
+    }
+    let every_episode_watched = !places.is_empty()
+        && places
+            .iter()
+            .all(|&(_, video)| entry_of(video).is_some_and(|entry| entry.watched));
+    if every_episode_watched {
+        return TileLabel::watched();
+    }
+    match next_up(series, &entry_of) {
+        Some(next_up) => TileLabel::text(next_up_label(series, next_up)),
+        None => TileLabel::text(&series.short_meta),
+    }
+}
+
+fn film_label(series: &Series, entry: Option<&Entry>) -> TileLabel {
+    let Some(entry) = entry else {
+        return TileLabel::text(&series.short_meta);
+    };
+    if let Some(minutes) = minutes_left(entry) {
+        TileLabel::text(format!("{minutes} min left"))
+    } else if entry.watched {
+        TileLabel::watched()
+    } else {
+        TileLabel::text(&series.short_meta)
+    }
+}
+
+/// The minutes from the saved position to the end, rounded up. `None` without a position, without
+/// a duration, or when the position is not before the duration.
+fn minutes_left(entry: &Entry) -> Option<u32> {
+    let seconds_left = entry.duration?.checked_sub(entry.position?)?;
+    (seconds_left > 0).then(|| seconds_left.div_ceil(60))
 }
 
 /// `<n>` of a season named `Season <n>`, ignoring case.
@@ -411,5 +478,180 @@ mod tests {
 
         assert_eq!(label_of(&series, 0, 1), "Up next");
         assert_eq!(label_of(&series, 1, 0), "Up next");
+    }
+
+    fn with_short_meta(series: Series, short_meta: &str) -> Series {
+        Series {
+            short_meta: short_meta.to_owned(),
+            ..series
+        }
+    }
+
+    fn tile_of(series: &Series, entries: &[(usize, Entry)]) -> (String, bool) {
+        let entries: HashMap<usize, Entry> = entries.iter().cloned().collect();
+        let label = tile_label(series, |video| entries.get(&video));
+        (label.text, label.check)
+    }
+
+    fn label(text: &str) -> (String, bool) {
+        (text.to_owned(), false)
+    }
+
+    fn watched_label() -> (String, bool) {
+        ("Watched".to_owned(), true)
+    }
+
+    /// A series of one episode, video 7, with the short meta `1 episode`.
+    fn film() -> Series {
+        with_short_meta(series(&[&[7]]), "1 episode")
+    }
+
+    fn timed(position: Option<u32>, duration: Option<u32>, entry: Entry) -> Entry {
+        Entry {
+            position,
+            duration,
+            ..entry
+        }
+    }
+
+    #[test]
+    fn a_series_with_no_progress_shows_its_short_meta() {
+        let series = with_short_meta(two_seasons(), "2 seasons");
+
+        assert_eq!(tile_of(&series, &[]), label("2 seasons"));
+    }
+
+    #[test]
+    fn a_series_with_a_next_up_shows_the_next_up_label() {
+        let named = named_series(&[("Season 1", &[Some(1), Some(2), Some(3)])]);
+        let series = with_short_meta(named, "3 episodes");
+        let entries = [(0, watched(1)), (1, watched(2))];
+
+        assert_eq!(tile_of(&series, &entries), label("S1, E3"));
+    }
+
+    #[test]
+    fn an_unfinished_last_played_shows_its_own_label() {
+        let series = named_series(&[("Season 1", &[Some(1), Some(2)])]);
+        let entries = [(0, watched(1)), (1, unfinished(300, played(2)))];
+
+        assert_eq!(tile_of(&series, &entries), label("S1, E2"));
+    }
+
+    #[test]
+    fn a_next_up_without_an_episode_number_shows_up_next() {
+        let series = named_series(&[("Season 1", &[None, None])]);
+
+        assert_eq!(tile_of(&series, &[(0, watched(1))]), label("Up next"));
+    }
+
+    #[test]
+    fn a_fully_watched_series_shows_watched_with_a_check() {
+        let entries = [
+            (10, watched(1)),
+            (11, watched(2)),
+            (12, watched(3)),
+            (20, watched(4)),
+            (21, watched(5)),
+        ];
+
+        assert_eq!(tile_of(&two_seasons(), &entries), watched_label());
+    }
+
+    #[test]
+    fn a_fully_watched_series_with_a_rewatch_stopped_partway_still_shows_watched() {
+        let entries = [
+            (10, unfinished(300, watched(1))),
+            (11, watched(2)),
+            (12, watched(3)),
+            (20, watched(4)),
+            (21, watched(5)),
+        ];
+
+        assert_eq!(tile_of(&two_seasons(), &entries), watched_label());
+    }
+
+    #[test]
+    fn a_series_whose_last_episode_is_watched_wraps_to_the_first_episode_not_watched() {
+        let series = named_series(&[("Season 1", &[Some(1), Some(2), Some(3)])]);
+
+        assert_eq!(tile_of(&series, &[(2, watched(1))]), label("S1, E1"));
+    }
+
+    #[test]
+    fn a_series_with_an_unwatched_episode_does_not_show_watched() {
+        let series = named_series(&[("Season 1", &[Some(1), Some(2)])]);
+        let entries = [(0, watched(1)), (1, played(2))];
+
+        assert_eq!(tile_of(&series, &entries), label("S1, E2"));
+    }
+
+    #[test]
+    fn a_series_with_an_episode_missing_from_the_store_does_not_show_watched() {
+        let series = named_series(&[("Season 1", &[Some(1), Some(2)])]);
+
+        assert_eq!(tile_of(&series, &[(0, watched(1))]), label("S1, E2"));
+    }
+
+    #[test]
+    fn a_series_with_no_episodes_shows_its_short_meta_and_no_check() {
+        let series = with_short_meta(series_of(Vec::new()), "0 episodes");
+
+        assert_eq!(tile_of(&series, &[]), label("0 episodes"));
+    }
+
+    #[test]
+    fn a_film_never_played_shows_its_short_meta() {
+        assert_eq!(tile_of(&film(), &[]), label("1 episode"));
+        assert_eq!(
+            tile_of(&film(), &[(7, Entry::default())]),
+            label("1 episode")
+        );
+    }
+
+    #[test]
+    fn an_unfinished_film_shows_the_minutes_left_rounded_up() {
+        let entry = |position| timed(Some(position), Some(5400), played(1));
+
+        assert_eq!(tile_of(&film(), &[(7, entry(600))]), label("80 min left"));
+        assert_eq!(tile_of(&film(), &[(7, entry(601))]), label("80 min left"));
+        assert_eq!(tile_of(&film(), &[(7, entry(659))]), label("80 min left"));
+        assert_eq!(tile_of(&film(), &[(7, entry(660))]), label("79 min left"));
+        assert_eq!(tile_of(&film(), &[(7, entry(5399))]), label("1 min left"));
+    }
+
+    #[test]
+    fn a_watched_film_shows_watched_with_a_check() {
+        assert_eq!(tile_of(&film(), &[(7, watched(1))]), watched_label());
+    }
+
+    #[test]
+    fn a_watched_and_unfinished_film_shows_the_minutes_left_without_a_check() {
+        let entry = timed(Some(1200), Some(5400), watched(1));
+
+        assert_eq!(tile_of(&film(), &[(7, entry)]), label("70 min left"));
+    }
+
+    #[test]
+    fn a_film_played_and_stopped_at_the_start_shows_its_short_meta_not_next_up() {
+        assert_eq!(tile_of(&film(), &[(7, played(1))]), label("1 episode"));
+    }
+
+    #[test]
+    fn an_unfinished_film_with_no_usable_duration_falls_back_to_its_other_state() {
+        let unknown = timed(Some(600), None, played(1));
+        let at_the_end = timed(Some(5400), Some(5400), played(1));
+        let past_the_end = timed(Some(6000), Some(5400), watched(1));
+
+        assert_eq!(tile_of(&film(), &[(7, unknown)]), label("1 episode"));
+        assert_eq!(tile_of(&film(), &[(7, at_the_end)]), label("1 episode"));
+        assert_eq!(tile_of(&film(), &[(7, past_the_end)]), watched_label());
+    }
+
+    #[test]
+    fn a_film_in_a_loose_season_never_shows_a_season_and_episode() {
+        let series = with_short_meta(named_series(&[("Episodes", &[Some(1)])]), "1 episode");
+
+        assert_eq!(tile_of(&series, &[(0, played(1))]), label("1 episode"));
     }
 }
