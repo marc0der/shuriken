@@ -37,6 +37,7 @@ pkgs.mkShell {
     mesa # lavapipe: Layer B's software Vulkan driver
     flatpak-builder # cargo xtask flatpak builds the bundle with it
     flatpak # cargo xtask flatpak packs the bundle with flatpak build-bundle
+    appstream # appstreamcli: flatpak-builder composes the metainfo with it, and crashes without it
     flatpak-builder-tools # flatpak-cargo-generator: cargo xtask flatpak-sources writes the crate list
   ];
 
