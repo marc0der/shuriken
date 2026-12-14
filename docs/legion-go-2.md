@@ -32,7 +32,7 @@ The first `enter` sets up the box and takes a few minutes. Every later command r
 | `git` | Clones the repository |
 | `pkgconf-pkg-config` | Finds fontconfig and libudev at build time |
 | `mpv-devel` | libmpv and its headers, for playback |
-| `systemd-devel` | libudev, which gilrs uses to find gamepads |
+| `systemd-devel` | libudev, which gilrs links against |
 | `fontconfig-devel` | Font lookup for Slint's text |
 | `libxkbcommon-devel` | Keyboard handling for winit |
 | `libxkbcommon-x11` | Keyboard handling on X11; without it Shuriken panics on start in Gaming Mode |
@@ -86,7 +86,7 @@ echo "== launched $(date)"
 echo "== open-file limits (soft, hard)"
 ulimit -Sn; ulimit -Hn
 echo "== starting distrobox"
-distrobox enter shuriken -- env SHURIKEN_X11=1 "$HOME/src/shuriken/target/release/shuriken" "$HOME/Videos/Anime"
+distrobox enter shuriken -- env SHURIKEN_X11=1 GILRS_DISABLE_UDEV=1 "$HOME/src/shuriken/target/release/shuriken" "$HOME/Videos/Anime"
 status=$?
 echo "== exit code $status"
 # Stop the box so Steam sees the game end, and so the next launch starts it with Gaming Mode's limits
@@ -107,6 +107,9 @@ Why the script does what it does:
 - **`SHURIKEN_X11=1`.** Gaming Mode shows Shuriken's window only when it connects over X11; as a
   Wayland client it runs but stays invisible. Zero-copy decoding on X11 needs an EGL context, which
   Shuriken gets from its Slint fork (see [Slint fork](#slint-fork)).
+- **`GILRS_DISABLE_UDEV=1`.** udev's notifications do not reach the box, so without it a pad that
+  powers down and comes back is never seen again. The setting makes gilrs watch `/dev/input`, as it
+  does in a Flatpak, so the box also behaves like the Flatpak build.
 - **`podman stop shuriken`.** Without it the box keeps running after Shuriken quits, so Steam's
   spinner never ends. It also fixes a launch failure: Gaming Mode's hard open-file limit
   (`RLIMIT_NOFILE`) is 524288, Desktop Mode's and SSH's is 1048576, and distrobox starts the box
@@ -133,13 +136,24 @@ Check these lines against `rules/platform.md`, Quality Gates, and the NFR target
 - `window:` has `after` equal to `screen`.
 - `auto:` and `stop:` lines say `hwdec=vaapi`, with the dropped-frame, CPU and render values
   within their targets.
+- `gamepads:` says `discovery=dev-input`, the `Steam Virtual Gamepad` lines say `kind=gamepad`,
+  and the touchscreen, `GXTP6933:00 27C6:0133`, says `kind=other`. Shuriken takes no input from a
+  device of kind `other`.
+
+The report lists Steam's virtual pads and, while Steam's overlay is on, not the physical pad. The
+overlay hides the pads on Steam's ignore list (`SDL_GAMECONTROLLER_IGNORE_DEVICES`) from the game.
+With the overlay off, the physical pad is listed with `ignored=yes`.
+
+To test a reconnect without waiting for the pad to time out, run
+`bluetoothctl disconnect <address>` from SSH while a video plays, then press the pad's Home button.
+The report gains a `removed` line and then a `connected` line, and the pad works again.
 
 ## 7. Run the first-frame probe
 
 For NFR-7, add `SHURIKEN_PROBE=1` to the `env` in the launch script:
 
 ```bash
-distrobox enter shuriken -- env SHURIKEN_X11=1 SHURIKEN_PROBE=1 "$HOME/src/shuriken/target/release/shuriken" "$HOME/Videos/Anime"
+distrobox enter shuriken -- env SHURIKEN_X11=1 GILRS_DISABLE_UDEV=1 SHURIKEN_PROBE=1 "$HOME/src/shuriken/target/release/shuriken" "$HOME/Videos/Anime"
 ```
 
 Each playback then writes a `first_frame: black=yes` or `black=no` line. The probe reads back a
