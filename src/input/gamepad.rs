@@ -98,8 +98,16 @@ impl Pads {
     /// `SDL_GAMECONTROLLER_IGNORE_DEVICES` are reported but give no input.
     #[must_use]
     pub fn new(report: Report) -> Self {
+        Self::from_opened(Gilrs::new(), Discovery::detect(), report)
+    }
+
+    fn from_opened(
+        opened: Result<Gilrs, gilrs::Error>,
+        discovery: Discovery,
+        report: Report,
+    ) -> Self {
         let ignore_list = env::var(IGNORE_DEVICES_VAR).unwrap_or_default();
-        let gilrs = match Gilrs::new() {
+        let gilrs = match opened {
             Ok(gilrs) => Some(gilrs),
             Err(error) => {
                 report.error(&format!("gamepad: {error}"));
@@ -119,10 +127,7 @@ impl Pads {
                 (id, gamepad.name().to_owned(), ignored, kind)
             })
             .collect();
-        report.line(
-            "gamepads",
-            &gamepads_fields(present.len(), Discovery::detect()),
-        );
+        report.line("gamepads", &gamepads_fields(present.len(), discovery));
         for (id, name, ignored, kind) in present {
             report.line("gamepad", &roster.present(id, name, ignored, kind));
         }
@@ -369,6 +374,15 @@ mod tests {
 
     fn lookup_of(var: &'static str, value: OsString) -> impl Fn(&str) -> Option<OsString> {
         move |name| (name == var).then(|| value.clone())
+    }
+
+    fn report_lines_after_flush(report: &Report, report_folder: &Path) -> Vec<String> {
+        report.flush();
+        std::fs::read_to_string(report_folder.join("session-report.txt"))
+            .expect("the report reads")
+            .lines()
+            .map(str::to_owned)
+            .collect()
     }
 
     fn nothing_set(_: &str) -> Option<OsString> {
@@ -841,5 +855,30 @@ mod tests {
             ),
             added_fields("connected", "Steam Virtual Gamepad", "no", "gamepad")
         );
+    }
+
+    #[test]
+    fn a_setup_error_runs_without_gamepads() {
+        let report_folder = tempfile::tempdir().expect("a temp folder");
+        let report = Report::create(Some(report_folder.path()));
+        let setup_error = gilrs::Error::Other(Box::new(std::io::Error::other("no input folder")));
+
+        let mut pads = Pads::from_opened(Err(setup_error), Discovery::DevInput, report.clone());
+
+        let lines = report_lines_after_flush(&report, report_folder.path());
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.ends_with("error: message=\"gamepad: no input folder\"")),
+            "{lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.ends_with("gamepads: count=0 discovery=dev-input")),
+            "{lines:?}"
+        );
+        assert!(pads.poll(Duration::ZERO).is_empty());
+        assert_eq!(pads.active_name(), "none");
     }
 }
