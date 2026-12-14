@@ -153,7 +153,7 @@ impl Pads {
 /// or used last. An ignored gamepad never becomes the active one.
 #[derive(Debug)]
 struct Roster<Id> {
-    names: Vec<(Id, String)>,
+    names: Vec<(Id, String, DeviceKind)>,
     ignored: Vec<Id>,
     active: Option<Id>,
 }
@@ -200,7 +200,7 @@ impl<Id: Copy + PartialEq> Roster<Id> {
         event: &str,
     ) -> [(&'static str, String); 4] {
         self.forget(id);
-        self.names.push((id, name.clone()));
+        self.names.push((id, name.clone(), kind));
         if ignored {
             self.ignored.push(id);
         } else {
@@ -216,18 +216,25 @@ impl<Id: Copy + PartialEq> Roster<Id> {
     }
 
     /// Forgets a removed gamepad and returns its `gamepad:` line fields.
-    fn removed(&mut self, id: Id) -> [(&'static str, String); 2] {
-        let name = self
+    fn removed(&mut self, id: Id) -> [(&'static str, String); 3] {
+        let (name, kind) = self
             .names
             .iter()
-            .find(|(known, _)| *known == id)
-            .map_or_else(|| UNKNOWN_NAME.to_owned(), |(_, name)| name.clone());
+            .find(|(known, ..)| *known == id)
+            .map_or_else(
+                || (UNKNOWN_NAME.to_owned(), UNKNOWN_NAME),
+                |(_, name, kind)| (name.clone(), kind.as_str()),
+            );
         self.forget(id);
-        [("event", "removed".to_owned()), ("name", name)]
+        [
+            ("event", "removed".to_owned()),
+            ("name", name),
+            ("kind", kind.to_owned()),
+        ]
     }
 
     fn forget(&mut self, id: Id) {
-        self.names.retain(|(known, _)| *known != id);
+        self.names.retain(|(known, ..)| *known != id);
         self.ignored.retain(|known| *known != id);
         if self.active == Some(id) {
             self.active = None;
@@ -252,8 +259,8 @@ impl<Id: Copy + PartialEq> Roster<Id> {
         };
         self.names
             .iter()
-            .find(|(known, _)| *known == active)
-            .map_or(UNKNOWN_NAME, |(_, name)| name)
+            .find(|(known, ..)| *known == active)
+            .map_or(UNKNOWN_NAME, |(_, name, _)| name)
     }
 }
 
@@ -304,8 +311,12 @@ mod tests {
         }
     }
 
-    fn fields(event: &str, name: &str) -> [(&'static str, String); 2] {
-        [("event", event.to_owned()), ("name", name.to_owned())]
+    fn fields(event: &str, name: &str, kind: &str) -> [(&'static str, String); 3] {
+        [
+            ("event", event.to_owned()),
+            ("name", name.to_owned()),
+            ("kind", kind.to_owned()),
+        ]
     }
 
     fn added_fields(
@@ -470,7 +481,7 @@ mod tests {
     fn a_removed_ignored_gamepad_is_no_longer_ignored() {
         let mut roster = Roster::default();
         let _ = roster.present(0, "Legion Go".to_owned(), true, DeviceKind::Gamepad);
-        assert_eq!(roster.removed(0), fields("removed", "Legion Go"));
+        assert_eq!(roster.removed(0), fields("removed", "Legion Go", "gamepad"));
         assert!(!roster.is_ignored(0));
     }
 
@@ -479,14 +490,36 @@ mod tests {
         let mut roster = Roster::default();
         let _ = roster.present(0, "Pad A".to_owned(), false, DeviceKind::Gamepad);
         let _ = roster.connected(1, "Pad B".to_owned(), false, DeviceKind::Gamepad);
-        assert_eq!(roster.removed(0), fields("removed", "Pad A"));
-        assert_eq!(roster.removed(1), fields("removed", "Pad B"));
+        assert_eq!(roster.removed(0), fields("removed", "Pad A", "gamepad"));
+        assert_eq!(roster.removed(1), fields("removed", "Pad B", "gamepad"));
     }
 
     #[test]
-    fn removing_a_gamepad_never_recorded_names_it_unknown() {
+    fn removing_a_gamepad_never_recorded_names_it_and_its_kind_unknown() {
         let mut roster = Roster::<usize>::default();
-        assert_eq!(roster.removed(3), fields("removed", "unknown"));
+        assert_eq!(roster.removed(3), fields("removed", "unknown", "unknown"));
+    }
+
+    #[test]
+    fn a_removed_line_names_the_kind_of_a_gamepad() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad".to_owned(), false, DeviceKind::Gamepad);
+        assert_eq!(roster.removed(0), fields("removed", "Pad", "gamepad"));
+    }
+
+    #[test]
+    fn a_removed_line_names_the_kind_of_an_other_device() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Touchscreen".to_owned(), false, DeviceKind::Other);
+        assert_eq!(roster.removed(0), fields("removed", "Touchscreen", "other"));
+    }
+
+    #[test]
+    fn a_removed_line_names_the_kind_of_a_reconnected_device_by_its_new_kind() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Device".to_owned(), false, DeviceKind::Gamepad);
+        let _ = roster.connected(0, "Device".to_owned(), false, DeviceKind::Other);
+        assert_eq!(roster.removed(0), fields("removed", "Device", "other"));
     }
 
     #[test]
@@ -494,8 +527,8 @@ mod tests {
         let mut roster = Roster::default();
         let _ = roster.present(0, "Old Name".to_owned(), false, DeviceKind::Gamepad);
         let _ = roster.connected(0, "New Name".to_owned(), false, DeviceKind::Gamepad);
-        assert_eq!(roster.removed(0), fields("removed", "New Name"));
-        assert_eq!(roster.removed(0), fields("removed", "unknown"));
+        assert_eq!(roster.removed(0), fields("removed", "New Name", "gamepad"));
+        assert_eq!(roster.removed(0), fields("removed", "unknown", "unknown"));
     }
 
     #[test]
