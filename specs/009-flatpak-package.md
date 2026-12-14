@@ -1,0 +1,237 @@
+---
+id: "009"
+title: "Flatpak Package"
+status: draft
+created: 2026-12-14
+amends: ["001"]
+---
+
+# 009: Flatpak Package
+
+Dec 14, 2026 · @Marco Vermeulen
+
+## Summary
+
+Shuriken is packaged as a Flatpak, `io.github.marc0der.Shuriken`, built from this repository. One
+command builds it locally and CI builds it on every pull request, so the package is ready to be
+submitted to Flathub. It plays with zero-copy hardware decoding inside the sandbox, as the
+development build does. Two changes to Shuriken make the package usable without a launch script:
+inside Gamescope it stays on X11 unless asked for Wayland, and without a folder argument it opens
+the user's Videos folder. A player that cannot start is reported as an error, never as a crash.
+
+A spike on the Legion Go 2 on 14 Dec 2026 proved the approach before this spec was written (see
+Decisions, 'The spike').
+
+This amends three clauses of `specs/001-steel-thread.md`:
+
+- It replaces FR-18: inside Gamescope, Shuriken connects as an X11 app unless `SHURIKEN_WAYLAND`
+  is set, and still sizes the window to the screen (FR-10 and FR-11 here).
+- It amends FR-1: the media folder is still the first command-line argument, and without one it
+  is the user's Videos folder (FR-6 here).
+- It replaces the 'No folder argument' row of its Errors and edge cases with the rows below.
+
+It needs `specs/008-gamepad-discovery.md` implemented first: inside a Flatpak, gilrs watches
+`/dev/input`, and only 008's gamepad test keeps the touchscreen from steering the focus.
+
+## Scope
+
+**In scope**
+
+- The Flatpak manifest, the desktop entry, the AppStream metainfo and the icon (FR-1 to FR-5).
+- The sandbox permissions (FR-3).
+- An offline build, as Flathub requires (FR-7).
+- A local build command and a CI job that builds and checks the bundle (FR-8 and FR-9).
+- X11 by default inside Gamescope (FR-10 and FR-11).
+- The Videos folder when no folder is given (FR-6).
+- A clear error when the player cannot start (FR-12).
+- The development guide for running the Flatpak on the Legion Go 2 (Changes to other documents).
+
+**Out of scope**
+
+- Submitting to Flathub, and the `flathub/io.github.marc0der.Shuriken` repository with its update
+  pull requests. The submission is the owner's; the update automation is a later spec, once the
+  app is accepted.
+- Versioned releases, tags and GitHub releases. A later spec covers them.
+- The final icon artwork, which the owner supplies (FR-5).
+- Building FFmpeg inside the package (see Decisions, 'FFmpeg from the runtime').
+- An AppImage, a Snap, and any architecture other than x86_64.
+- Showing the player start error on screen. It goes to stderr and the report (FR-12).
+- Adding the Flatpak to Steam automatically.
+- Any change to how Steam handles controllers, including the input loss after a host-side
+  Bluetooth disconnect recorded in `specs/008-gamepad-discovery.md`, Decisions.
+
+## Terms
+
+- **Bundle:** a single `.flatpak` file that installs the app with `flatpak install --user <file>`.
+- **Runtime:** the shared libraries the app runs on, `org.freedesktop.Platform` version 26.08,
+  installed once per device and updated apart from the app.
+- **codecs-extra:** the runtime extension `org.freedesktop.Platform.codecs-extra`, which adds the
+  H.264 and HEVC decoders the base runtime leaves out. Flatpak installs it with the runtime.
+- **Videos folder:** the folder `xdg-user-dir VIDEOS` names, usually `~/Videos`.
+
+## Functional requirements
+
+| ID | Area | Requirement |
+| --- | --- | --- |
+| FR-1 | Package | The app ID is `io.github.marc0der.Shuriken`. The package runs on the freedesktop runtime 26.08 and its command is `shuriken`, which takes the same arguments as the development build. The package is x86_64 only. |
+| FR-2 | Playback | Inside the Flatpak, H.264 and HEVC play with zero-copy hardware decoding wherever the development build has it, on the runtime's FFmpeg with codecs-extra. The package ships libmpv and the libraries it needs that the runtime lacks, and no FFmpeg of its own. |
+| FR-3 | Permissions | The sandbox gets exactly these permissions: the GPU and input devices (`--device=dri` and `--device=input`), the Videos folder read-only (`--filesystem=xdg-videos:ro`), X11 and Wayland (`--socket=x11`, `--socket=wayland`), audio (`--socket=pulseaudio`) and IPC (`--share=ipc`). It has no network access. A permission is added only with its reason in Decisions. |
+| FR-4 | Desktop entry | A desktop entry named `Shuriken` starts the app without arguments, so it opens the Videos folder (FR-6). Its categories are `AudioVideo`, `Video` and `Player`, and it passes `desktop-file-validate`. |
+| FR-5 | Metainfo and icon | The AppStream metainfo gives the name, a one-line summary, a description taken from the README's opening, the developer, the licence (MIT), the project and issue URLs, an OARS content rating with no content, at least one screenshot, and one `release` entry per version, starting with the version in `Cargo.toml`. It passes `appstreamcli validate`. The package installs a scalable icon. Until the owner supplies the final artwork, the icon is a placeholder: a four-pointed shuriken in the theme's accent colour from `ui/theme.slint`. |
+| FR-6 | Default folder | Without a folder argument, Shuriken opens the Videos folder, in or out of the Flatpak. With one, it opens that folder, as before. |
+| FR-7 | Offline build | The package builds without network access: every source, the Rust crates included, is listed in the manifest with a checksum or commit. The crate list is generated from `Cargo.lock`, and a check fails when the two disagree. |
+| FR-8 | Local build | `cargo xtask flatpak` builds the bundle into `target/flatpak/io.github.marc0der.Shuriken.flatpak`, using `shell.nix` for its tools, and prints the bundle's path. It works on the development machine (NixOS). |
+| FR-9 | CI | On every pull request and push to `main`, CI builds the bundle, runs `flatpak-builder-lint` on the manifest and the built repository, `desktop-file-validate` and `appstreamcli validate`, and keeps the bundle as a workflow artifact. Any failure fails the check. |
+| FR-10 | Gamescope | When `GAMESCOPE_WAYLAND_DISPLAY` is set and `WAYLAND_DISPLAY` is not, Shuriken stays on X11 unless `SHURIKEN_WAYLAND` is set, with any value. With `SHURIKEN_WAYLAND` set, it sets `WAYLAND_DISPLAY` to Gamescope's display, as it did before this spec. `SHURIKEN_X11` keeps X11 even when `SHURIKEN_WAYLAND` is set. Outside Gamescope nothing changes. |
+| FR-11 | Report: platform | The `platform` line keeps its keys (`rules/diagnostics.md`, RULE-002) and gains `wayland_requested=yes` or `no`, which says whether `SHURIKEN_WAYLAND` is set. `wayland_switch=yes` still means `WAYLAND_DISPLAY` was set to Gamescope's display, and `x11_forced=yes` still means `SHURIKEN_X11` is set. |
+| FR-12 | Player start | When the player cannot start, Shuriken writes `Error: player: <reason>` to stderr and the report, finishes writing the report, and exits with status 1 before opening a window. It never ends by a signal. When mpv logged a fatal message while starting, `<reason>` includes it, such as `libavcodec: build version 62.28.104 incompatible with runtime version 62.28.102`. |
+
+## Errors and edge cases
+
+| Case | Behaviour |
+| --- | --- |
+| No folder argument, and a Videos folder exists | Shuriken opens the Videos folder (FR-6). |
+| No folder argument, and no Videos folder is configured or it does not exist | `Error: <path>: <reason>` for the folder it tried, or `usage: shuriken <media-folder>` when none is configured, to stderr and a new report, then exit with status 1 before any window, as 001 does for a missing folder. |
+| Inside the Flatpak, the folder argument is outside the Videos folder (an SD card, another drive) | The folder cannot be read, and Shuriken reports it as an unreadable folder, as 001 does. `flatpak override --user --filesystem=<path>:ro io.github.marc0der.Shuriken` gives access. |
+| The runtime on the device is older than the one the package was built on | mpv refuses to start, and Shuriken reports it by FR-12. `flatpak update` fixes it. |
+| codecs-extra is not installed | H.264 and HEVC files do not play, and the report says so as for any file that does not play. Other codecs play. |
+| Launched by Steam inside the Flatpak | `flatpak run` drops Steam's `LD_PRELOAD`, so Steam's overlay is not in the process. The physical pad Steam reads is listed with `ignored=yes` and gives no input; Steam's virtual pads give it (`specs/008-gamepad-discovery.md`, Decisions). |
+| `SHURIKEN_WAYLAND` and `SHURIKEN_X11` both set | X11 (FR-10). The report says `wayland_requested=yes x11_forced=yes wayland_switch=no`. |
+| A Wayland desktop outside Gamescope | Wayland, as before (FR-10). |
+
+## Non-functional requirements
+
+| ID | Quality | Target |
+| --- | --- | --- |
+| NFR-1 | Playback in the sandbox | `specs/001-steel-thread.md` NFR-1 to NFR-4 hold for the Flatpak on the Legion Go 2 in Gaming Mode, for 1080p H.264 and 1080p HEVC, with `hwdec=vaapi`. |
+| NFR-2 | Bundle size | The bundle is under 30 MB. The spike's was 13 MB. |
+| NFR-3 | CI time | The Flatpak job takes under 30 minutes when only Shuriken's own code changed since its last run. |
+
+## Changes to other documents
+
+Made in the same change as the implementation, so the documents never disagree with the code on
+`main`:
+
+- **`rules/platform.md`:**
+  - RULE-004 becomes: "When `GAMESCOPE_WAYLAND_DISPLAY` is set and `WAYLAND_DISPLAY` is not, stay on
+    X11 unless `SHURIKEN_WAYLAND` is set; with it set, and `SHURIKEN_X11` not set, set
+    `WAYLAND_DISPLAY` to its value. Do this as the first statement of `main`…" with the rest of its
+    text kept. Its *Why* gains: Steam Gaming Mode on the Legion Go 2 shows the window only over X11,
+    and a Flatpak started from Steam has no launch script to set `SHURIKEN_X11`.
+  - Add a Should Have rule: build libmpv in the Flatpak against the runtime's FFmpeg, with
+    codecs-extra for H.264 and HEVC; never ship an FFmpeg in the package. *Why:* it keeps the
+    package to a few small modules and lets the runtime's security updates reach the codecs; the
+    cost is that the package needs a runtime at least as new as the one it was built on.
+  - Add a Should Have rule: the Flatpak's permissions are those of
+    `specs/009-flatpak-package.md`, FR-3; a new one needs its reason recorded in a spec.
+- **`rules/diagnostics.md`:** RULE-003's "Gamescope detection and Wayland switch" becomes "Gamescope
+  detection, whether Wayland was requested, and the Wayland switch".
+- **`docs/legion-go-2.md`:**
+  - The launch scripts drop `SHURIKEN_X11=1`, and its 'Why' bullet is replaced by one saying
+    Shuriken stays on X11 inside Gamescope by itself.
+  - Section 6's `display:` check no longer says the launch script sets `SHURIKEN_X11=1`.
+  - A new section, 'Run the Flatpak build', covers: building the bundle with `cargo xtask flatpak`
+    or taking it from a CI run; copying it to the Go and installing it with `flatpak install --user`;
+    adding a Steam shortcut whose target is `flatpak` with the launch options
+    `run io.github.marc0der.Shuriken`; where the report is (`~/.var/app/io.github.marc0der.Shuriken/data/shuriken/`);
+    and keeping the runtimes current with `flatpak update`, which over SSH needs `sudo`, because
+    polkit refuses system changes from a session that is not logged in on the device.
+- **`AGENTS.md`:** the Verify section says `shell.nix` also provides `flatpak-builder` for
+  `cargo xtask flatpak`, and that the bundle is built in CI, not by the verification command.
+- **`README.md`:** the Repository guide gains a row for the folder that holds the Flatpak files.
+
+## Acceptance criteria
+
+**Automated** (`cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo xtask ui-check`)
+
+- FR-10 and FR-11 have tests for every combination of `GAMESCOPE_WAYLAND_DISPLAY`,
+  `WAYLAND_DISPLAY`, `SHURIKEN_WAYLAND` and `SHURIKEN_X11` being set: the decision, and the
+  `platform` line's three keys.
+- FR-6 has tests with a fixture Videos folder: no argument opens it; an argument wins over it; no
+  configured Videos folder gives the usage error; a configured folder that does not exist gives
+  the `<path>: <reason>` error.
+- FR-12 has a test where the player fails to start with a fatal message: the report holds the
+  `Error: player:` line with that message, and the exit status is 1.
+- `cargo xtask flatpak` has tests for its command parsing, as the other xtask commands do.
+- The FR-7 check runs in CI and fails on a `Cargo.lock` change without a regenerated crate list.
+
+**In CI** (FR-9)
+
+- The Flatpak job is green on the pull request that adds it: the bundle builds offline, all three
+  validators pass, and the bundle is under NFR-2's size.
+
+**On a device** (verified by the owner from the session report, `rules/platform.md`, Quality
+Gates)
+
+- Legion Go 2, Steam Gaming Mode, the bundle from CI installed with `flatpak install --user`,
+  started from a Steam shortcut with `run io.github.marc0der.Shuriken` and nothing else: no
+  environment variables and no folder argument.
+  - The report's `env` line has `FLATPAK_ID=io.github.marc0der.Shuriken`, the `platform` line says
+    `gamescope=yes wayland_requested=no wayland_switch=no`, and `display:` says `type=x11`.
+  - The library is the Videos folder.
+  - A 1080p H.264 file and a 1080p HEVC file each play with `hwdec=vaapi`, within NFR-1.
+  - `discovery=dev-input`, the touchscreen says `kind=other`, and tapping and swiping move no focus.
+  - With a video playing, switching the pad off on its own side and back on gives `removed` and
+    `connected`, and the pad works again.
+- On a desktop or laptop with a Wayland session, the Flatpak started from the app menu opens the
+  Videos folder, plays a file and its report says `type=wayland`.
+- A player start failure, forced on the device by installing the bundle against an older runtime
+  or by any other means that makes mpv refuse to start, ends with exit status 1 and an
+  `Error: player:` line naming the cause, with no core dump in `coredumpctl list`.
+
+## Decisions
+
+- **The spike.** Built on the development machine and run on the Legion Go 2 (Bazzite, AMD Radeon
+  890M) on 14 Dec 2026, before this spec, to find out whether hardware decoding survives the
+  sandbox.
+
+  | Check | Result |
+  | --- | --- |
+  | Decoding | `hwdec=vaapi` with `pixfmt=vaapi` for 1080p H.264 and HEVC; mpv's log said "Using EGL dmabuf interop" |
+  | Cost | `cpu` 3 to 9, `dropped(vo)` and `dropped(decoder)` 0, `avg_render_ms` 0.4 to 0.9: the same as the distrobox build |
+  | Gamepads | `discovery=dev-input` chosen by gilrs, the touchscreen `kind=other`, a pad switched off and on came back |
+  | Gaming Mode | `gamescope=yes`, `type=x11` with `SHURIKEN_X11=1` from a launch script, the window fitted to 1920x1200 |
+  | Folder | 410 files scanned with read-only access to the Videos folder |
+  | Size | A 13 MB bundle, 40 MB installed |
+
+  The spike fetched crates over the network during the build and was given `--device=all`; this
+  spec asks for an offline build and narrower device permissions.
+- **FFmpeg from the runtime.** The package builds libplacebo, libass, libXpresent, libdisplay-info
+  with hwdata, and libmpv itself, and takes FFmpeg from the runtime. Flathub's `io.mpv.Mpv`
+  instead builds its own FFmpeg with x264, x265 and more, at the cost of many more modules and
+  much longer builds. The runtime's FFmpeg has H.264 and HEVC only with codecs-extra, which
+  Flatpak installs with the runtime, and in the spike libavcodec loaded from it.
+- **A runtime older than the build fails, by design of mpv.** mpv refuses an FFmpeg older than the
+  one it was built against. The first spike launch failed this way: the Go's system runtime was
+  26.08.2 (FFmpeg 8.1.2) and the build's 26.08.6 (FFmpeg 8.1.4). Flatpak updates apps and runtimes
+  together, so users rarely meet it, but when they do the report must say so (FR-12). In the
+  spike, Shuriken instead ended with a segfault in a libcurl thread mpv had started, and the
+  report had no `Error:` line, although the code reports a player error and exits with status 1.
+  The crash happens on that path; finding where is the planner's.
+- **X11 by default inside Gamescope.** Steam Gaming Mode shows Shuriken's window only over X11, and
+  `cargo xtask ui-check`'s Layer B already runs that way. A launch script set `SHURIKEN_X11=1`
+  for the development build, but a Flatpak added to Steam has no script, and most users would not
+  know to set it. With X11 as the default, `SHURIKEN_WAYLAND` keeps the Wayland switch available
+  for comparison (`rules/platform.md`, RULE-103). Chosen over setting `SHURIKEN_X11` in the
+  manifest, which would force X11 on every desktop too, and over documenting a launch option
+  (owner, 14 Dec 2026).
+- **The Videos folder when no folder is given.** A desktop entry and a Steam shortcut both start
+  the app without arguments, and the sandbox can read the Videos folder by default. Without this,
+  the app started from the menu would exit at once with a usage error.
+- **`--device=dri` and `--device=input` instead of `--device=all`.** Flathub's reviewers question
+  `--device=all`. `--device=input` needs Flatpak 1.15.6 or newer; Bazzite has 1.18.6. The spike
+  used `--device=all`, so the device acceptance repeats the gamepad checks with the narrower
+  permissions. If they fail, the fallback is `--device=all`, with its reason recorded here.
+- **No network access.** Shuriken plays local files only. mpv is built with libcurl, as the
+  runtime provides it, but Shuriken never opens a URL.
+- **Rust from the SDK.** The build uses the freedesktop SDK's `rust-stable` extension, Rust 1.98 in
+  the spike, not the toolchain `rust-toolchain.toml` pins. It meets `rust-version = "1.96"` and
+  built Shuriken unchanged. A dependency that needs a newer Rust than the extension has fails the
+  CI job (FR-9) before it can reach a release.
+- **What the spike learned about building.** libmpv2-sys links `-lmpv` without a search path, so
+  the build must point the linker at the package's own `lib` folder. On NixOS, `flatpak-builder`
+  from `nix-shell` cannot mount its FUSE overlay and needs `--disable-rofiles-fuse`. mpv 0.42
+  needs libdisplay-info for its DRM support and libXpresent for X11, neither in the runtime.
+- **Flathub later.** The manifest builds from the checked-out repository, so CI tests the change
+  under review. The Flathub copy points at a release tag instead; that copy, its update pull
+  requests and the release workflow belong to later specs.
