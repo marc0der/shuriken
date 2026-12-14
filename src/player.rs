@@ -984,6 +984,7 @@ mod tests {
     const TEST_EXIT_GUARD_VARIABLE: &str = "SHURIKEN_TEST_EXIT_GUARD";
 
     #[test]
+    #[ignore = "child process of a_process_exit_while_mpv_starts_is_reported_with_status_1"]
     fn exit_guard_child() {
         let Some(folder) = std::env::var_os(TEST_EXIT_GUARD_VARIABLE) else {
             return;
@@ -1003,7 +1004,7 @@ mod tests {
     fn a_process_exit_while_mpv_starts_is_reported_with_status_1() {
         let folder = tempfile::tempdir().unwrap();
         let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "player::tests::exit_guard_child"])
+            .args(["--exact", "player::tests::exit_guard_child", "--ignored"])
             .env(TEST_EXIT_GUARD_VARIABLE, folder.path())
             .output()
             .unwrap();
