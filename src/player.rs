@@ -121,8 +121,8 @@ pub struct Player {
 enum TrackJob {
     /// Choose the tracks of the opened file, then continue the `on_preloaded` hook with this id.
     Choose(u64),
-    /// Describe the tracks the loaded file plays, under the rule of the last `Choose`, for the
-    /// `Player::load` number the job was sent under.
+    /// Describe the tracks the loaded file plays, under the rule of the last `Choose`, or the
+    /// video track mpv does not play, for the `Player::load` number the job was sent under.
     Describe(u64),
 }
 
@@ -133,6 +133,19 @@ enum TrackReply {
     Rejected(String),
     /// The tracks the loaded file plays, with the load number of its `Describe`.
     Playing(u64, TracksPlaying),
+    /// The loaded file has a video track that mpv does not play, with the load number of its
+    /// `Describe` and the track's codec.
+    NoVideo(u64, String),
+}
+
+impl TrackReply {
+    /// The load number of the `Describe` the reply answers, `None` for a reply to a `Choose`.
+    fn load(&self) -> Option<u64> {
+        match self {
+            TrackReply::Rejected(_) => None,
+            TrackReply::Playing(load, _) | TrackReply::NoVideo(load, _) => Some(*load),
+        }
+    }
 }
 
 impl From<TrackReply> for PlayerEvent {
@@ -140,6 +153,9 @@ impl From<TrackReply> for PlayerEvent {
         match reply {
             TrackReply::Rejected(reason) => PlayerEvent::CommandFailed(reason),
             TrackReply::Playing(_, playing) => PlayerEvent::Tracks(playing),
+            TrackReply::NoVideo(_, codec) => {
+                PlayerEvent::Failed(format!("the {codec} video cannot play"))
+            }
         }
     }
 }
@@ -395,7 +411,8 @@ impl Player {
 
     /// Takes every event mpv has queued, without waiting for more (`rules/platform.md`, RULE-008),
     /// hands track work to the `tracks` thread and takes its replies.
-    /// The playing tracks described before the last `Command::Play` or `Command::Stop` are dropped.
+    /// The replies to a `Describe` sent before the last `Command::Play` or `Command::Stop` are
+    /// dropped.
     /// Each `PlayerEvent::Started` comes after the `PlayerEvent::Position` and
     /// `PlayerEvent::Duration` that follow it up to the next `PlayerEvent::Failed` or
     /// `PlayerEvent::Tracks`, and each `PlayerEvent::Ended` after all other events: mpv reports a
@@ -411,9 +428,7 @@ impl Player {
         events.extend(
             self.track_replies
                 .try_iter()
-                .filter(
-                    |reply| !matches!(reply, TrackReply::Playing(load, _) if *load != self.load),
-                )
+                .filter(|reply| reply.load().is_none_or(|load| load == self.load))
                 .map(PlayerEvent::from),
         );
         started_after_its_times_and_ended_last(&mut events);
@@ -673,9 +688,10 @@ fn run_track_job(mpv: &impl TrackMpv, rule: &mut Rule, job: TrackJob) -> Vec<Tra
             }
             replies
         }
-        TrackJob::Describe(load) => {
-            vec![TrackReply::Playing(load, tracks::read_playing(mpv, *rule))]
-        }
+        TrackJob::Describe(load) => match tracks::lost_video(mpv) {
+            Some(codec) => vec![TrackReply::NoVideo(load, codec)],
+            None => vec![TrackReply::Playing(load, tracks::read_playing(mpv, *rule))],
+        },
     }
 }
 
@@ -2055,14 +2071,47 @@ mod tests {
         }
     }
 
-    fn player_with_playing_reply() -> Player {
+    fn player_with_reply(reply: impl FnOnce(u64) -> TrackReply) -> Player {
         let mut player = test_player();
         let (replies, track_replies) = mpsc::channel();
         player.track_replies = track_replies;
-        replies
-            .send(TrackReply::Playing(player.load, playing_japanese()))
-            .unwrap();
+        replies.send(reply(player.load)).unwrap();
         player
+    }
+
+    fn player_with_playing_reply() -> Player {
+        player_with_reply(|load| TrackReply::Playing(load, playing_japanese()))
+    }
+
+    fn h264_cannot_play() -> PlayerEvent {
+        PlayerEvent::Failed("the h264 video cannot play".to_owned())
+    }
+
+    #[test]
+    fn a_no_video_reply_gives_failed_with_its_codec() {
+        assert_eq!(
+            PlayerEvent::from(TrackReply::NoVideo(4, "h264".to_owned())),
+            h264_cannot_play()
+        );
+    }
+
+    fn polled_no_video_after(command: &Command) -> bool {
+        let mut player = player_with_reply(|load| TrackReply::NoVideo(load, "h264".to_owned()));
+        player.apply(command).unwrap();
+        player.poll().contains(&h264_cannot_play())
+    }
+
+    #[test]
+    fn no_video_reply_from_before_play_is_dropped() {
+        assert!(!polled_no_video_after(&Command::Play(
+            "/no/such/file.mkv".into(),
+            None
+        )));
+    }
+
+    #[test]
+    fn no_video_reply_from_before_pause_is_kept() {
+        assert!(polled_no_video_after(&Command::Pause(true)));
     }
 
     #[test]
@@ -2240,6 +2289,35 @@ mod tests {
             Some((tracks::TrackKind::Audio, 1))
         );
         assert_eq!(playing.sub, None);
+    }
+
+    #[test]
+    fn a_loaded_file_whose_video_cannot_play_gives_no_video() {
+        let mut player = test_player();
+        player.mpv.set_property("ao", "null").unwrap();
+        player
+            .apply(&Command::Play(
+                "av://lavfi:testsrc=d=1[out0];anullsrc=d=1[out1]".into(),
+                None,
+            ))
+            .unwrap();
+        let hook = next_event_of(&player, libmpv2_sys::mpv_event_id_MPV_EVENT_HOOK);
+        player.send_track_job(track_job(&Event::Deprecated(hook), player.load).unwrap());
+        next_event_of(&player, libmpv2_sys::mpv_event_id_MPV_EVENT_FILE_LOADED);
+        player.send_track_job(TrackJob::Describe(player.load));
+        let described = (0..100)
+            .find_map(|_| {
+                player
+                    .track_replies
+                    .recv_timeout(std::time::Duration::from_secs(1))
+                    .ok()
+                    .filter(|reply| reply.load().is_some())
+            })
+            .unwrap();
+        assert_eq!(
+            described,
+            TrackReply::NoVideo(player.load, "wrapped_avframe".to_owned())
+        );
     }
 
     /// Reads the `start` of the file the next `on_preloaded` hook holds, then continues the hook.
