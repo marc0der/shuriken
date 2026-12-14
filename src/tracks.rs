@@ -89,6 +89,27 @@ pub fn read_playing(props: &impl TrackProps, rule: Rule) -> TracksPlaying {
     }
 }
 
+/// The codec of a video track that mpv does not play, `unknown` when mpv names none, or `None`
+/// when a video track plays or the file has no video track that is not cover art.
+#[must_use]
+pub fn lost_video(props: &impl TrackProps) -> Option<String> {
+    if props.int("current-tracks/video/id").is_some() {
+        return None;
+    }
+    let count = props.int("track-list/count").unwrap_or(0);
+    let lost = (0..count)
+        .map(|index| format!("track-list/{index}"))
+        .find(|prefix| {
+            props.text(&format!("{prefix}/type")).as_deref() == Some("video")
+                && props.flag(&format!("{prefix}/albumart")) != Some(true)
+        })?;
+    Some(
+        props
+            .text(&format!("{lost}/codec"))
+            .unwrap_or_else(|| "unknown".to_owned()),
+    )
+}
+
 /// The `aid` and `sid` values that play `choice`; `auto` lets mpv pick the file's defaults.
 #[must_use]
 pub fn selection(choice: &Choice) -> [(&'static str, String); 2] {
@@ -491,6 +512,63 @@ mod tests {
         let props = props(vec![]);
         assert_eq!(read_playing(&props, Rule::Japanese).rule, Rule::Japanese);
         assert_eq!(read_playing(&props, Rule::Defaults).rule, Rule::Defaults);
+    }
+
+    #[test]
+    fn lost_video_gives_the_codec_of_a_video_track_mpv_does_not_play() {
+        let props = props(vec![
+            ("track-list/count", Prop::Int(2)),
+            ("track-list/0/type", Prop::Text("video")),
+            ("track-list/0/codec", Prop::Text("hevc")),
+            ("track-list/1/type", Prop::Text("audio")),
+            ("track-list/1/codec", Prop::Text("aac")),
+            ("current-tracks/audio/id", Prop::Int(1)),
+        ]);
+        assert_eq!(lost_video(&props), Some("hevc".to_owned()));
+    }
+
+    #[test]
+    fn a_dropped_video_track_without_a_codec_gives_unknown() {
+        let props = props(vec![
+            ("track-list/count", Prop::Int(1)),
+            ("track-list/0/type", Prop::Text("video")),
+        ]);
+        assert_eq!(lost_video(&props), Some("unknown".to_owned()));
+    }
+
+    #[test]
+    fn lost_video_gives_none_while_a_video_track_plays() {
+        let props = props(vec![
+            ("track-list/count", Prop::Int(1)),
+            ("track-list/0/type", Prop::Text("video")),
+            ("track-list/0/codec", Prop::Text("h264")),
+            ("current-tracks/video/id", Prop::Int(1)),
+        ]);
+        assert_eq!(lost_video(&props), None);
+    }
+
+    #[test]
+    fn lost_video_gives_none_for_cover_art_only() {
+        let props = props(vec![
+            ("track-list/count", Prop::Int(2)),
+            ("track-list/0/type", Prop::Text("audio")),
+            ("track-list/0/codec", Prop::Text("flac")),
+            ("track-list/1/type", Prop::Text("video")),
+            ("track-list/1/codec", Prop::Text("mjpeg")),
+            ("track-list/1/albumart", Prop::Flag(true)),
+        ]);
+        assert_eq!(lost_video(&props), None);
+    }
+
+    #[test]
+    fn lost_video_gives_none_for_audio_only() {
+        let props = props(vec![
+            ("track-list/count", Prop::Int(1)),
+            ("track-list/0/type", Prop::Text("audio")),
+            ("track-list/0/codec", Prop::Text("aac")),
+            ("current-tracks/audio/id", Prop::Int(1)),
+        ]);
+        assert_eq!(lost_video(&props), None);
     }
 
     #[test]
