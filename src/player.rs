@@ -251,12 +251,10 @@ impl Player {
                     .ok_or_else(|| PlayerError::LogPath(path.display().to_string()))
             })
             .transpose()?;
+        let options = start_options(&hwdec, null_audio);
         let mpv = Mpv::with_initializer(|init| {
-            init.set_option("vo", VIDEO_OUTPUT)?;
-            init.set_option("keep-open", KEEP_OPEN)?;
-            init.set_option("hwdec", hwdec.as_str())?;
-            if null_audio {
-                init.set_option("ao", NULL_AUDIO_OUTPUT)?;
+            for (name, value) in &options {
+                init.set_option(name, *value)?;
             }
             if let Some(log_file) = log_file {
                 init.set_option("log-file", log_file)?;
@@ -440,6 +438,117 @@ impl Player {
             return Err(rejected(mpv_error_text(result)));
         }
         Ok(())
+    }
+}
+
+/// The mpv options of the player and of its start check: `vo`, `keep-open`, `hwdec`, and `ao`
+/// only for mpv's null audio output.
+fn start_options(hwdec: &str, null_audio: bool) -> Vec<(&'static str, &str)> {
+    let mut options = vec![
+        ("vo", VIDEO_OUTPUT),
+        ("keep-open", KEEP_OPEN),
+        ("hwdec", hwdec),
+    ];
+    if null_audio {
+        options.push(("ao", NULL_AUDIO_OUTPUT));
+    }
+    options
+}
+
+/// Starts and stops a throwaway mpv with `options`, so that a start mpv refuses gives mpv's fatal
+/// messages (`specs/009-flatpak-package.md`, FR-12).
+///
+/// # Errors
+///
+/// Returns `PlayerError::Create` when mpv cannot be created, rejects an option or refuses to
+/// start, with the fatal messages it logged joined by `; `, or else its error text.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "Player::new does not run the start check yet")
+)]
+fn check_start(options: &[(&str, &str)]) -> Result<(), PlayerError> {
+    let probe = create_probe(options)?;
+    // SAFETY: `create_probe` gave a valid handle that is not initialised yet.
+    let result = unsafe { libmpv2_sys::mpv_initialize(probe) };
+    let messages = fatal_messages(probe);
+    // SAFETY: the handle is valid, and nothing uses it after this call frees it.
+    unsafe { libmpv2_sys::mpv_terminate_destroy(probe) };
+    if result >= 0 {
+        return Ok(());
+    }
+    let reason = if messages.is_empty() {
+        mpv_error_text(result)
+    } else {
+        messages.join("; ")
+    };
+    Err(PlayerError::Create(reason))
+}
+
+/// A new mpv, not initialised, with `options` set and asking for its fatal log messages.
+/// The caller frees it with `mpv_terminate_destroy`.
+fn create_probe(options: &[(&str, &str)]) -> Result<*mut libmpv2_sys::mpv_handle, PlayerError> {
+    // SAFETY: `mpv_create` takes no arguments and gives a new handle or null.
+    let probe = unsafe { libmpv2_sys::mpv_create() };
+    if probe.is_null() {
+        return Err(PlayerError::Create("mpv_create gave no handle".to_owned()));
+    }
+    let configured = configure_probe(probe, options);
+    if configured.is_err() {
+        // SAFETY: the handle is valid, and nothing uses it after this call frees it.
+        unsafe { libmpv2_sys::mpv_terminate_destroy(probe) };
+    }
+    configured.map(|()| probe)
+}
+
+fn configure_probe(
+    probe: *mut libmpv2_sys::mpv_handle,
+    options: &[(&str, &str)],
+) -> Result<(), PlayerError> {
+    for (name, value) in options {
+        let rejected =
+            |reason: &str| PlayerError::Create(format!("option {name}={value}: {reason}"));
+        let (Ok(c_name), Ok(c_value)) = (CString::new(*name), CString::new(*value)) else {
+            return Err(rejected("it contains a NUL byte"));
+        };
+        // SAFETY: the handle is valid and not initialised, and mpv copies both NUL-terminated
+        // strings before it returns.
+        let result =
+            unsafe { libmpv2_sys::mpv_set_option_string(probe, c_name.as_ptr(), c_value.as_ptr()) };
+        if result < 0 {
+            return Err(rejected(&mpv_error_text(result)));
+        }
+    }
+    // SAFETY: the handle is valid, and mpv copies the NUL-terminated level before it returns.
+    let result = unsafe { libmpv2_sys::mpv_request_log_messages(probe, c"fatal".as_ptr()) };
+    if result < 0 {
+        return Err(PlayerError::Create(mpv_error_text(result)));
+    }
+    Ok(())
+}
+
+/// The trimmed text of each fatal message `probe` has queued, taken without waiting for more.
+fn fatal_messages(probe: *mut libmpv2_sys::mpv_handle) -> Vec<String> {
+    // Bound to a name so `rg "wait_event\([^0]"` finds only waits with a timeout.
+    let wait_up_to = libmpv2_sys::mpv_wait_event;
+    let mut messages = Vec::new();
+    loop {
+        // SAFETY: the handle is valid and only this thread waits on it; mpv keeps the event and
+        // its data valid until the next wait, and both are read before it.
+        let event = unsafe { &*wait_up_to(probe, 0.0) };
+        match event.event_id {
+            libmpv2_sys::mpv_event_id_MPV_EVENT_NONE
+            | libmpv2_sys::mpv_event_id_MPV_EVENT_SHUTDOWN => return messages,
+            libmpv2_sys::mpv_event_id_MPV_EVENT_LOG_MESSAGE if !event.data.is_null() => {
+                // SAFETY: the data of an `MPV_EVENT_LOG_MESSAGE` event is an
+                // `mpv_event_log_message` whose `text` is a NUL-terminated string.
+                let text = unsafe {
+                    let message = &*event.data.cast::<libmpv2_sys::mpv_event_log_message>();
+                    CStr::from_ptr(message.text)
+                };
+                messages.push(text.to_string_lossy().trim().to_owned());
+            }
+            _ => {}
+        }
     }
 }
 
@@ -731,6 +840,44 @@ mod tests {
             Player::new(Some(log)),
             Err(PlayerError::LogPath(_))
         ));
+    }
+
+    #[test]
+    fn a_refused_start_gives_mpvs_fatal_message() {
+        let mut options = start_options(DEFAULT_HWDEC, false);
+        options.push(("o", "out.nosuchformat"));
+        let Err(PlayerError::Create(reason)) = check_start(&options) else {
+            panic!("the start check passed with an unknown output format");
+        };
+        assert!(
+            reason.contains("format not found"),
+            "reason without mpv's fatal message: {reason}"
+        );
+    }
+
+    #[test]
+    fn the_usual_options_pass_the_start_check() {
+        check_start(&start_options(DEFAULT_HWDEC, false)).unwrap();
+    }
+
+    #[test]
+    fn start_options_add_null_audio_only_when_asked() {
+        assert_eq!(
+            start_options("vaapi", false),
+            vec![("vo", "libmpv"), ("keep-open", "yes"), ("hwdec", "vaapi")]
+        );
+        assert_eq!(start_options("vaapi", true).last(), Some(&("ao", "null")));
+    }
+
+    #[test]
+    fn an_option_mpv_does_not_know_fails_the_start_check_with_its_name() {
+        let Err(PlayerError::Create(reason)) = check_start(&[("no-such-option", "1")]) else {
+            panic!("the start check passed with an unknown option");
+        };
+        assert!(
+            reason.starts_with("option no-such-option=1: "),
+            "reason without the option: {reason}"
+        );
     }
 
     fn strings(lists: Vec<Vec<OsString>>) -> Vec<Vec<String>> {
