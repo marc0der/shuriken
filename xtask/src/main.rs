@@ -18,6 +18,7 @@ use xtask::steps;
 const UI_CHECK: &str = "ui-check";
 const UI_EVIDENCE: &str = "ui-evidence";
 const FLATPAK_SOURCES: &str = "flatpak-sources";
+const FLATPAK: &str = "flatpak";
 
 const USAGE: &str = "\
 usage: cargo xtask <command>
@@ -25,7 +26,8 @@ usage: cargo xtask <command>
 commands:
   ui-check                   run the steel-thread steps in headless Gamescope at the default profile
   ui-evidence [<profile>...] take screenshots of every step at the named profiles, or at all of them
-  flatpak-sources            write the Flatpak crate list flatpak/cargo-sources.json from Cargo.lock";
+  flatpak-sources            write the Flatpak crate list flatpak/cargo-sources.json from Cargo.lock
+  flatpak                    build the Flatpak bundle of the checked-out commit and print its path";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
@@ -50,6 +52,13 @@ fn main() -> ExitCode {
     }
     let outcome = if command == UI_CHECK {
         ui_check(|names| run::evidence(names, &interrupted))
+    } else if command == FLATPAK {
+        flatpak::build()
+            .map(|bundle| {
+                println!("{}", bundle.display());
+                Vec::new()
+            })
+            .map_err(RunError::from)
     } else {
         run::evidence(profiles, &interrupted).map(|_| Vec::new())
     };
@@ -65,12 +74,13 @@ fn main() -> ExitCode {
 }
 
 /// The command `arguments` name and the profiles they pass it, or `None` when they name no
-/// command or pass `ui-check` or `flatpak-sources` anything.
+/// command or pass `ui-check`, `flatpak-sources` or `flatpak` anything.
 fn parse_command(arguments: &[String]) -> Option<(&'static str, &[String])> {
     match arguments.split_first()? {
         (command, []) if command == UI_CHECK => Some((UI_CHECK, &[])),
         (command, profiles) if command == UI_EVIDENCE => Some((UI_EVIDENCE, profiles)),
         (command, []) if command == FLATPAK_SOURCES => Some((FLATPAK_SOURCES, &[])),
+        (command, []) if command == FLATPAK => Some((FLATPAK, &[])),
         _ => None,
     }
 }
@@ -271,6 +281,15 @@ mod tests {
     }
 
     #[test]
+    fn flatpak_takes_no_arguments() {
+        assert_eq!(
+            parse_command(&arguments(&["flatpak"])),
+            Some((FLATPAK, &[][..]))
+        );
+        assert_eq!(parse_command(&arguments(&["flatpak", "--sandbox"])), None);
+    }
+
+    #[test]
     fn usage_names_ui_check_and_ui_evidence() {
         assert!(USAGE.contains("ui-check"));
         assert!(USAGE.contains("ui-evidence"));
@@ -279,5 +298,10 @@ mod tests {
     #[test]
     fn usage_names_flatpak_sources() {
         assert!(USAGE.contains("\n  flatpak-sources "));
+    }
+
+    #[test]
+    fn usage_names_flatpak() {
+        assert!(USAGE.contains("\n  flatpak "));
     }
 }

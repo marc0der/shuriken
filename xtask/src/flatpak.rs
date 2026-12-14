@@ -1,23 +1,172 @@
 //! The Flatpak package's build commands (`specs/009-flatpak-package.md`).
 
-use std::path::Path;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use crate::tool::{self, ToolError};
 
 /// The repository root, which every path of the Flatpak commands is relative to.
 const REPOSITORY_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 
-/// The command that writes the crate list `flatpak/cargo-sources.json` from `Cargo.lock` (FR-7).
-pub fn sources_command() -> Command {
-    let mut command = Command::new("flatpak-cargo-generator");
+const APP_ID: &str = "io.github.marc0der.Shuriken";
+const MANIFEST: &str = "flatpak/io.github.marc0der.Shuriken.yaml";
+/// The committed manifest with the checked-out commit filled in, which Git ignores (FR-7).
+const FILLED_MANIFEST: &str = "flatpak/io.github.marc0der.Shuriken.filled.yaml";
+const OUTPUT_FOLDER: &str = "target/flatpak";
+const BUNDLE: &str = "target/flatpak/io.github.marc0der.Shuriken.flatpak";
+/// The line that makes Shuriken's own source the checked-out repository.
+const SOURCE_PATH_LINE: &str = "path: ..";
+
+#[derive(Debug, thiserror::Error)]
+pub enum FlatpakError {
+    #[error(transparent)]
+    Tool(#[from] ToolError),
+    #[error("cannot read the manifest {}: {source}", manifest.display())]
+    UnreadableManifest {
+        manifest: PathBuf,
+        source: io::Error,
+    },
+    #[error("the manifest {} has no single `{SOURCE_PATH_LINE}` line to fill the commit in under", manifest.display())]
+    NoSingleSourcePath { manifest: PathBuf },
+    #[error("cannot write the filled-in manifest {}: {source}", manifest.display())]
+    UnwritableManifest {
+        manifest: PathBuf,
+        source: io::Error,
+    },
+    #[error("cannot create the output folder {}: {source}", folder.display())]
+    OutputFolder { folder: PathBuf, source: io::Error },
+}
+
+/// A command that runs `program` with `arguments` in the repository root.
+fn in_repository_root(program: &str, arguments: &[&str]) -> Command {
+    let mut command = Command::new(program);
     command
-        .args(["Cargo.lock", "-o", "flatpak/cargo-sources.json"])
+        .args(arguments)
         .current_dir(Path::new(REPOSITORY_ROOT));
     command
+}
+
+/// The command that writes the crate list `flatpak/cargo-sources.json` from `Cargo.lock` (FR-7).
+pub fn sources_command() -> Command {
+    in_repository_root(
+        "flatpak-cargo-generator",
+        &["Cargo.lock", "-o", "flatpak/cargo-sources.json"],
+    )
+}
+
+/// The command that prints the checked-out commit.
+fn commit_command() -> Command {
+    in_repository_root("git", &["rev-parse", "HEAD"])
+}
+
+/// The command that builds the filled-in manifest into the build folder and the repository of
+/// `target/flatpak` (FR-8).
+fn builder_command() -> Command {
+    in_repository_root(
+        "flatpak-builder",
+        &[
+            "--user",
+            "--arch=x86_64",
+            "--sandbox",
+            "--force-clean",
+            "--disable-rofiles-fuse",
+            "--install-deps-from=flathub",
+            "--mirror-screenshots-url=https://dl.flathub.org/media",
+            "--compose-url-policy=full",
+            "--state-dir=target/flatpak/state",
+            "--repo=target/flatpak/repo",
+            "target/flatpak/build",
+            FILLED_MANIFEST,
+        ],
+    )
+}
+
+/// The command that writes the bundle from the repository `builder_command` fills (FR-8).
+fn bundle_command() -> Command {
+    in_repository_root(
+        "flatpak",
+        &[
+            "build-bundle",
+            "--arch=x86_64",
+            "--runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo",
+            "target/flatpak/repo",
+            BUNDLE,
+            APP_ID,
+        ],
+    )
+}
+
+/// `manifest` with `commit: <commit>` under its single `path: ..` line, at that line's indent,
+/// or `None` when it has no such line or several.
+pub fn fill_commit(manifest: &str, commit: &str) -> Option<String> {
+    let is_source_path = |line: &str| line.trim() == SOURCE_PATH_LINE;
+    let mut source_paths = manifest
+        .split_inclusive('\n')
+        .filter(|line| is_source_path(line));
+    let path_line = source_paths.next()?;
+    if source_paths.next().is_some() {
+        return None;
+    }
+    let indent = &path_line[..path_line.len() - path_line.trim_start().len()];
+    let mut filled = String::new();
+    for line in manifest.split_inclusive('\n') {
+        filled.push_str(line);
+        if is_source_path(line) {
+            if !line.ends_with('\n') {
+                filled.push('\n');
+            }
+            filled.push_str(&format!("{indent}commit: {commit}\n"));
+        }
+    }
+    Some(filled)
+}
+
+/// Builds the bundle of the checked-out commit and returns its path (FR-8).
+pub fn build() -> Result<PathBuf, FlatpakError> {
+    let root = Path::new(REPOSITORY_ROOT);
+    let commit = tool::run(commit_command())?;
+    let manifest = root.join(MANIFEST);
+    let text =
+        fs::read_to_string(&manifest).map_err(|source| FlatpakError::UnreadableManifest {
+            manifest: manifest.clone(),
+            source,
+        })?;
+    let filled =
+        fill_commit(&text, commit.trim()).ok_or(FlatpakError::NoSingleSourcePath { manifest })?;
+    let filled_manifest = root.join(FILLED_MANIFEST);
+    fs::write(&filled_manifest, filled).map_err(|source| FlatpakError::UnwritableManifest {
+        manifest: filled_manifest,
+        source,
+    })?;
+    let output = root.join(OUTPUT_FOLDER);
+    fs::create_dir_all(&output).map_err(|source| FlatpakError::OutputFolder {
+        folder: output,
+        source,
+    })?;
+    tool::run_visibly(builder_command())?;
+    tool::run_visibly(bundle_command())?;
+    Ok(root.join(BUNDLE))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn arguments(command: &Command) -> Vec<&str> {
+        command
+            .get_args()
+            .map(|argument| argument.to_str().unwrap())
+            .collect()
+    }
+
+    fn assert_runs_in_the_repository_root(command: &Command) {
+        let folder = command.get_current_dir().unwrap();
+
+        assert!(folder.join("Cargo.lock").is_file(), "{}", folder.display());
+        assert!(folder.join(MANIFEST).is_file(), "{}", folder.display());
+    }
 
     #[test]
     fn flatpak_sources_runs_the_cargo_generator() {
@@ -26,20 +175,123 @@ mod tests {
 
     #[test]
     fn flatpak_sources_writes_the_crate_list_from_the_lock_file() {
-        let command = sources_command();
-
         assert_eq!(
-            command.get_args().collect::<Vec<_>>(),
+            arguments(&sources_command()),
             ["Cargo.lock", "-o", "flatpak/cargo-sources.json"]
         );
     }
 
     #[test]
     fn flatpak_sources_runs_in_the_repository_root() {
-        let command = sources_command();
-        let folder = command.get_current_dir().unwrap();
+        assert_runs_in_the_repository_root(&sources_command());
+    }
 
-        assert!(folder.join("Cargo.lock").is_file(), "{}", folder.display());
-        assert!(folder.join("flatpak").is_dir(), "{}", folder.display());
+    const MANIFEST_TAIL: &str = "\
+    sources:
+      - type: git
+        path: ..
+      - cargo-sources.json
+";
+
+    #[test]
+    fn the_commit_is_filled_in_under_the_source_path_at_its_indent() {
+        assert_eq!(
+            fill_commit(MANIFEST_TAIL, "b2a74208e27216428162d87e06aea13743a994ee").unwrap(),
+            "\
+    sources:
+      - type: git
+        path: ..
+        commit: b2a74208e27216428162d87e06aea13743a994ee
+      - cargo-sources.json
+"
+        );
+    }
+
+    #[test]
+    fn the_commit_is_filled_in_under_a_source_path_on_the_last_line() {
+        assert_eq!(
+            fill_commit("  - type: git\n    path: ..", "abc").unwrap(),
+            "  - type: git\n    path: ..\n    commit: abc\n"
+        );
+    }
+
+    #[test]
+    fn a_manifest_without_a_source_path_gets_no_commit() {
+        assert_eq!(
+            fill_commit("      - type: git\n        url: https://x\n", "abc"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_manifest_with_two_source_paths_gets_no_commit() {
+        let manifest = format!("{MANIFEST_TAIL}{MANIFEST_TAIL}");
+
+        assert_eq!(fill_commit(&manifest, "abc"), None);
+    }
+
+    #[test]
+    fn the_committed_manifest_takes_the_commit() {
+        let manifest = fs::read_to_string(Path::new(REPOSITORY_ROOT).join(MANIFEST)).unwrap();
+
+        let filled = fill_commit(&manifest, "abc").unwrap();
+
+        assert!(
+            filled.contains("\n        path: ..\n        commit: abc\n"),
+            "{filled}"
+        );
+    }
+
+    #[test]
+    fn the_commit_is_read_from_git_in_the_repository_root() {
+        let command = commit_command();
+
+        assert_eq!(command.get_program(), "git");
+        assert_eq!(arguments(&command), ["rev-parse", "HEAD"]);
+        assert_runs_in_the_repository_root(&command);
+    }
+
+    #[test]
+    fn the_builder_builds_the_filled_manifest_offline_into_target_flatpak() {
+        let command = builder_command();
+
+        assert_eq!(command.get_program(), "flatpak-builder");
+        assert_eq!(
+            arguments(&command),
+            [
+                "--user",
+                "--arch=x86_64",
+                "--sandbox",
+                "--force-clean",
+                "--disable-rofiles-fuse",
+                "--install-deps-from=flathub",
+                "--mirror-screenshots-url=https://dl.flathub.org/media",
+                "--compose-url-policy=full",
+                "--state-dir=target/flatpak/state",
+                "--repo=target/flatpak/repo",
+                "target/flatpak/build",
+                "flatpak/io.github.marc0der.Shuriken.filled.yaml",
+            ]
+        );
+        assert_runs_in_the_repository_root(&command);
+    }
+
+    #[test]
+    fn the_bundle_is_written_from_the_built_repository() {
+        let command = bundle_command();
+
+        assert_eq!(command.get_program(), "flatpak");
+        assert_eq!(
+            arguments(&command),
+            [
+                "build-bundle",
+                "--arch=x86_64",
+                "--runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo",
+                "target/flatpak/repo",
+                "target/flatpak/io.github.marc0der.Shuriken.flatpak",
+                "io.github.marc0der.Shuriken",
+            ]
+        );
+        assert_runs_in_the_repository_root(&command);
     }
 }
