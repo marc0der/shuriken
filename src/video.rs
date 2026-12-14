@@ -744,7 +744,9 @@ mod tests {
 
     #[test]
     fn create_resolves_gl_names_through_the_loader_and_fails_without_opengl() {
-        let player = Player::new(None).unwrap();
+        let report_folder = tempfile::tempdir().unwrap();
+        let report = Report::create(Some(report_folder.path()));
+        let player = Player::new(None, &report).unwrap();
         let requested = Cell::new(0_usize);
         let no_opengl = |_name: &CStr| {
             requested.set(requested.get() + 1);

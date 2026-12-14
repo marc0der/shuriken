@@ -581,7 +581,7 @@ fn main() -> ExitCode {
     let mpv_log = data_dir
         .as_deref()
         .map(|folder| folder.join(diag::MPV_LOG_FILE));
-    let player = match Player::new(mpv_log.as_deref()) {
+    let player = match Player::new(mpv_log.as_deref(), &report) {
         Ok(player) => player,
         Err(error) => {
             report.error(&format!("player: {error}"));

@@ -3,14 +3,16 @@
 use std::ffi::{CStr, CString, OsStr, OsString, c_char, c_int};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Mutex, Once, PoisonError};
 
 use libmpv2::events::{Event, PropertyData};
 use libmpv2::{Format, Mpv};
 
 use crate::app::frame::Margins;
 use crate::app::{Command, USUAL_SUBTITLE_POSITION};
-use crate::diag::PlaybackStats;
+use crate::diag::{PlaybackStats, Report};
 use crate::platform;
 use crate::tracks::{self, Rule, TrackProps, TracksPlaying};
 
@@ -30,6 +32,22 @@ const AUTO_AUDIO_OUTPUT: &str = "auto";
 /// The `reply_userdata` of the `on_preloaded` hook's events.
 const PRELOADED_HOOK: u64 = 1;
 const PRELOADED_HOOK_NAME: &CStr = c"on_preloaded";
+
+/// The reason of a process exit while mpv starts, when mpv logged no fatal message.
+const EXIT_WITHOUT_MESSAGE: &str = "mpv ended the process";
+
+// rules/rust.md, RULE-006 waived: `atexit` passes its handler nothing, so the starting mpv and
+// the report are process-wide (`specs/009-flatpak-package.md`, Decisions).
+/// The mpv whose `mpv_initialize` is running under the exit guard; null without one.
+static STARTING: AtomicPtr<libmpv2_sys::mpv_handle> = AtomicPtr::new(std::ptr::null_mut());
+/// The report of the exit guard; its lock also keeps `STARTING` from changing under the handler.
+static START_REPORT: Mutex<Option<Report>> = Mutex::new(None);
+static REGISTER_EXIT_GUARD: Once = Once::new();
+
+unsafe extern "C" {
+    fn atexit(function: extern "C" fn()) -> c_int;
+    fn _exit(status: c_int) -> !;
+}
 
 /// The observed mpv properties; each one's index is its observation id.
 const PROPERTIES: [(&str, Format); 19] = [
@@ -231,20 +249,21 @@ impl Player {
     /// Creates mpv with `vo=libmpv`, `keep-open=yes`, the `hwdec` from `SHURIKEN_HWDEC` and
     /// `ao=null` when `SHURIKEN_TEST_NULL_AUDIO` is set, observing the playback properties and
     /// choosing each file's tracks at `on_preloaded`. First runs the start check with those
-    /// options and the option of `TEST_MPV_OPTION_VARIABLE`.
+    /// options and the option of `TEST_MPV_OPTION_VARIABLE`, under the exit guard, which writes
+    /// a process exit while that mpv starts to `report`.
     ///
     /// # Errors
     ///
     /// Returns `PlayerError::LogPath` for a log path that is not UTF-8, and
     /// `PlayerError::Create` when the start check fails, mpv rejects an option, fails to
     /// initialise, cannot observe a property or add the hook, or the `tracks` thread cannot start.
-    pub fn new(log_file: Option<&Path>) -> Result<Self, PlayerError> {
+    pub fn new(log_file: Option<&Path>, report: &Report) -> Result<Self, PlayerError> {
         let hwdec = hwdec_option(std::env::var("SHURIKEN_HWDEC").ok().as_deref());
         let null_audio = platform::is_set(std::env::var_os(TEST_NULL_AUDIO_VARIABLE).as_deref());
         let test_value = std::env::var(TEST_MPV_OPTION_VARIABLE).ok();
         let mut options = start_options(&hwdec, null_audio);
         options.extend(test_option(test_value.as_deref()));
-        check_start(&options)?;
+        check_start(&options, report)?;
         Self::create(log_file, hwdec, null_audio)
     }
 
@@ -472,28 +491,83 @@ fn test_option(value: Option<&str>) -> Option<(&str, &str)> {
 }
 
 /// Starts and stops a throwaway mpv with `options`, so that a start mpv refuses gives mpv's fatal
-/// messages (`specs/009-flatpak-package.md`, FR-12).
+/// messages (`specs/009-flatpak-package.md`, FR-12). A process exit while that mpv starts is
+/// written to `report` as a player error and ends the process with status 1.
 ///
 /// # Errors
 ///
 /// Returns `PlayerError::Create` when mpv cannot be created, rejects an option or refuses to
 /// start, with the fatal messages it logged joined by `; `, or else its error text.
-fn check_start(options: &[(&str, &str)]) -> Result<(), PlayerError> {
+fn check_start(options: &[(&str, &str)], report: &Report) -> Result<(), PlayerError> {
     let probe = create_probe(options)?;
+    // SAFETY: `create_probe` gave a valid handle, and `end_guard` runs before it is freed.
+    unsafe { guard_start(probe, report) };
     // SAFETY: `create_probe` gave a valid handle that is not initialised yet.
     let result = unsafe { libmpv2_sys::mpv_initialize(probe) };
+    end_guard();
     let messages = fatal_messages(probe);
     // SAFETY: the handle is valid, and nothing uses it after this call frees it.
     unsafe { libmpv2_sys::mpv_terminate_destroy(probe) };
     if result >= 0 {
         return Ok(());
     }
-    let reason = if messages.is_empty() {
-        mpv_error_text(result)
+    Err(refused_start(messages, || mpv_error_text(result)))
+}
+
+/// The error of a start mpv refused: its fatal messages joined by `; `, or `without_message`.
+fn refused_start(messages: Vec<String>, without_message: impl FnOnce() -> String) -> PlayerError {
+    if messages.is_empty() {
+        PlayerError::Create(without_message())
     } else {
-        messages.join("; ")
-    };
-    Err(PlayerError::Create(reason))
+        PlayerError::Create(messages.join("; "))
+    }
+}
+
+/// Turns on the exit guard for `probe`, registering `report_exit_while_starting` with `atexit`
+/// on the first call.
+///
+/// # Safety
+///
+/// `probe` is a valid handle asking for its fatal log messages, and `end_guard` runs before it
+/// is freed.
+unsafe fn guard_start(probe: *mut libmpv2_sys::mpv_handle, report: &Report) {
+    REGISTER_EXIT_GUARD.call_once(|| {
+        // SAFETY: the handler is an `extern "C"` function that lives for the whole process.
+        if unsafe { atexit(report_exit_while_starting) } != 0 {
+            report.error("player: the exit guard could not be registered");
+        }
+    });
+    let mut guarded_report = START_REPORT.lock().unwrap_or_else(PoisonError::into_inner);
+    *guarded_report = Some(report.clone());
+    STARTING.store(probe, Ordering::SeqCst);
+}
+
+/// Turns off the exit guard, waiting for a handler that is reporting an exit.
+fn end_guard() {
+    let mut guarded_report = START_REPORT.lock().unwrap_or_else(PoisonError::into_inner);
+    STARTING.store(std::ptr::null_mut(), Ordering::SeqCst);
+    *guarded_report = None;
+}
+
+/// The `atexit` handler: during a guarded start, reports `player:` with mpv's fatal messages,
+/// or `EXIT_WITHOUT_MESSAGE`, waits for the report and ends the process with status 1 before
+/// any other exit handler runs. It must never panic, as it runs inside `exit`.
+extern "C" fn report_exit_while_starting() {
+    if STARTING.load(Ordering::SeqCst).is_null() {
+        return;
+    }
+    let guarded_report = START_REPORT.lock().unwrap_or_else(PoisonError::into_inner);
+    let probe = STARTING.load(Ordering::SeqCst);
+    if probe.is_null() {
+        return;
+    }
+    let error = refused_start(fatal_messages(probe), || EXIT_WITHOUT_MESSAGE.to_owned());
+    if let Some(report) = guarded_report.as_ref() {
+        report.error(&format!("player: {error}"));
+        report.flush();
+    }
+    // SAFETY: `_exit` ends the process at once; the held lock and the probe are never used again.
+    unsafe { _exit(1) }
 }
 
 /// A new mpv, not initialised, with `options` set and asking for its fatal log messages.
@@ -836,11 +910,18 @@ mod tests {
         );
     }
 
+    fn test_report() -> (tempfile::TempDir, Report) {
+        let folder = tempfile::tempdir().unwrap();
+        let report = Report::create(Some(folder.path()));
+        (folder, report)
+    }
+
     #[test]
     fn new_writes_the_mpv_log() {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("mpv.log");
-        Player::new(Some(&log)).unwrap();
+        let (_report_folder, report) = test_report();
+        Player::new(Some(&log), &report).unwrap();
         assert!(log.exists());
     }
 
@@ -848,8 +929,9 @@ mod tests {
     fn non_utf8_log_path_is_rejected() {
         use std::os::unix::ffi::OsStrExt;
         let log = Path::new(std::ffi::OsStr::from_bytes(b"/tmp/\xff.log"));
+        let (_report_folder, report) = test_report();
         assert!(matches!(
-            Player::new(Some(log)),
+            Player::new(Some(log), &report),
             Err(PlayerError::LogPath(_))
         ));
     }
@@ -858,7 +940,8 @@ mod tests {
     fn a_refused_start_gives_mpvs_fatal_message() {
         let mut options = start_options(DEFAULT_HWDEC, false);
         options.push(("o", "out.nosuchformat"));
-        let Err(PlayerError::Create(reason)) = check_start(&options) else {
+        let (_report_folder, report) = test_report();
+        let Err(PlayerError::Create(reason)) = check_start(&options, &report) else {
             panic!("the start check passed with an unknown output format");
         };
         assert!(
@@ -868,8 +951,19 @@ mod tests {
     }
 
     #[test]
+    fn refused_start_joins_the_fatal_messages_else_gives_the_reason_without_one() {
+        let joined = refused_start(vec!["a".to_owned(), "b".to_owned()], String::new);
+        assert!(matches!(joined, PlayerError::Create(reason) if reason == "a; b"));
+        let without = refused_start(Vec::new(), || EXIT_WITHOUT_MESSAGE.to_owned());
+        assert!(
+            matches!(without, PlayerError::Create(reason) if reason == "mpv ended the process")
+        );
+    }
+
+    #[test]
     fn the_usual_options_pass_the_start_check() {
-        check_start(&start_options(DEFAULT_HWDEC, false)).unwrap();
+        let (_report_folder, report) = test_report();
+        check_start(&start_options(DEFAULT_HWDEC, false), &report).unwrap();
     }
 
     #[test]
@@ -899,7 +993,9 @@ mod tests {
 
     #[test]
     fn an_option_mpv_does_not_know_fails_the_start_check_with_its_name() {
-        let Err(PlayerError::Create(reason)) = check_start(&[("no-such-option", "1")]) else {
+        let (_report_folder, report) = test_report();
+        let Err(PlayerError::Create(reason)) = check_start(&[("no-such-option", "1")], &report)
+        else {
             panic!("the start check passed with an unknown option");
         };
         assert!(
