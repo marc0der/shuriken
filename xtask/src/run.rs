@@ -30,6 +30,7 @@ use xtask::profiles::{self, PROFILES, Profile, UnknownProfile};
 use xtask::steps::{self, Step, StepsError};
 
 use crate::clip::{self, ClipError};
+use crate::flatpak::FlatpakError;
 use crate::steel_thread;
 use crate::tool::{self, ToolError};
 
@@ -218,6 +219,8 @@ pub enum RunError {
     Interrupted,
     #[error(transparent)]
     Tool(#[from] ToolError),
+    #[error(transparent)]
+    Flatpak(#[from] FlatpakError),
     #[error("the window {focused} holds the keyboard focus, not Shuriken's window {shuriken}")]
     NotFocused { focused: String, shuriken: String },
     #[error("cannot read gamescope's log {}: {source}", log.display())]

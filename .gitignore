@@ -19,6 +19,9 @@ mpv.log
 *.m2ts
 *.wmv
 
+# The manifest with the checked-out commit filled in by cargo xtask flatpak
+/flatpak/*.filled.yaml
+
 # Nix and direnv
 result
 result-*
