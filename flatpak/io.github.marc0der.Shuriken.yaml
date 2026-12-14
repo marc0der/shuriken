@@ -101,3 +101,23 @@ modules:
         url: https://github.com/mpv-player/mpv.git
         tag: v0.42.0
         commit: b0841e8c4d156b8403dc1876c4cbd9011eb583f3
+
+  - name: shuriken
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/shuriken/cargo
+        CARGO_NET_OFFLINE: 'true'
+        RUSTFLAGS: -L /app/lib
+    build-commands:
+      - cargo --offline fetch --manifest-path Cargo.toml
+      - cargo --offline build --release --locked
+      - install -Dm755 target/release/shuriken -t /app/bin
+      - install -Dm644 flatpak/io.github.marc0der.Shuriken.desktop -t /app/share/applications
+      - install -Dm644 flatpak/io.github.marc0der.Shuriken.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 flatpak/io.github.marc0der.Shuriken.svg -t /app/share/icons/hicolor/scalable/apps
+    sources:
+      - type: git
+        path: ..
+      - cargo-sources.json
