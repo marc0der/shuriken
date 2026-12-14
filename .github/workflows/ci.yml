@@ -57,3 +57,43 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  flatpak:
+    name: Flatpak
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
+      options: --privileged
+    steps:
+      # flatpak-builder mirrors this checkout as Shuriken's git source, and a shallow clone gives
+      # a shallow mirror.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # The container's root does not own the checkout, and git refuses it without this.
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      # The committed manifest leaves out the commit of its own source (specs/009, FR-7).
+      - name: Fill in the checked-out commit
+        run: |
+          commit="$(git rev-parse HEAD)"
+          filled=flatpak/io.github.marc0der.Shuriken.filled.yaml
+          sed -E "s/^( *)path: \.\.$/&\n\1commit: ${commit}/" flatpak/io.github.marc0der.Shuriken.yaml > "$filled"
+          if [ "$(grep -Ec "^ *commit: ${commit}$" "$filled")" != 1 ]; then
+            echo "::error::$filled needs one commit: ${commit} line, under the single 'path: ..' line"
+            exit 1
+          fi
+
+      - name: Build the bundle
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: flatpak/io.github.marc0der.Shuriken.filled.yaml
+          bundle: io.github.marc0der.Shuriken.flatpak
+          upload-artifact: true
+          mirror-screenshots-url: https://dl.flathub.org/media
+          # The action appends the arch, and on a miss restores the newest key that starts with
+          # flatpak-builder-x86_64, so a changed manifest still starts from the last cache.
+          cache-key: flatpak-builder-x86_64-${{ hashFiles('flatpak/io.github.marc0der.Shuriken.yaml') }}
