@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.marc0der.Shuriken</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Shuriken</name>
+  <summary>Gamepad-first local video player</summary>
+  <developer id="io.github.marc0der">
+    <name>Marco Vermeulen</name>
+  </developer>
+  <description>
+    <p>
+      Shuriken is a lightning-fast, gamepad-first media player for Linux handhelds and TV PCs,
+      forged in Rust.
+    </p>
+    <p>
+      Built for anime first, but just as good for any other video content, it plays your local
+      library straight from a folder: no server, no account, no add-ons. It runs fullscreen in
+      Steam Gaming Mode, decodes on the GPU to spare your battery, and stays razor-sharp at native
+      resolution.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.marc0der.Shuriken.desktop</launchable>
+  <url type="homepage">https://github.com/marc0der/shuriken</url>
+  <url type="bugtracker">https://github.com/marc0der/shuriken/issues</url>
+  <content_rating type="oars-1.1"/>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The library, grouped into series and seasons</caption>
+      <image>https://raw.githubusercontent.com/marc0der/shuriken/b2a74208e27216428162d87e06aea13743a994ee/tests/snapshots/tv-1080/seasons.png</image>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="0.1.0" date="2026-12-14"/>
+  </releases>
+</component>
