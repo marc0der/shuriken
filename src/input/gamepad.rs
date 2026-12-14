@@ -153,16 +153,16 @@ impl Pads {
         while let Some(Event { id, event, .. }) = gilrs.next_event() {
             match event {
                 EventType::Connected => {
-                    let (name, ignored, kind) = gilrs.connected_gamepad(id).map_or_else(
-                        || (UNKNOWN_NAME.to_owned(), false, DeviceKind::Other),
-                        |gamepad| {
+                    let fields = match gilrs.connected_gamepad(id) {
+                        Some(gamepad) => {
                             let ignored = is_listed(gamepad, &self.ignore_list);
                             let kind = device_kind(|button| gamepad.button_code(button));
-                            (gamepad.name().to_owned(), ignored, kind)
-                        },
-                    );
-                    self.report
-                        .line("gamepad", &self.roster.connected(id, name, ignored, kind));
+                            let name = gamepad.name().to_owned();
+                            self.roster.connected(id, name, ignored, kind)
+                        }
+                        None => self.roster.connected_undescribed(id),
+                    };
+                    self.report.line("gamepad", &fields);
                 }
                 EventType::Disconnected => {
                     self.report.line("gamepad", &self.roster.removed(id));
@@ -241,6 +241,18 @@ impl<Id: Copy + PartialEq> Roster<Id> {
         kind: DeviceKind,
     ) -> [(&'static str, String); 4] {
         self.add(id, name, ignored, kind, "connected")
+    }
+
+    /// Records a device gilrs can no longer describe when its connection is read, as `unknown`
+    /// and of kind `other`, and returns its `gamepad:` line fields.
+    fn connected_undescribed(&mut self, id: Id) -> [(&'static str, String); 4] {
+        self.add(
+            id,
+            UNKNOWN_NAME.to_owned(),
+            false,
+            DeviceKind::Other,
+            "connected",
+        )
     }
 
     fn add(
@@ -586,6 +598,27 @@ mod tests {
             roster.connected(1, "Touchpad".to_owned(), true, DeviceKind::Other),
             added_fields("connected", "Touchpad", "yes", "other")
         );
+    }
+
+    #[test]
+    fn an_undescribed_connected_device_is_unknown_and_other() {
+        let mut roster = Roster::default();
+        assert_eq!(
+            roster.connected_undescribed(0),
+            added_fields("connected", "unknown", "no", "other")
+        );
+        assert_eq!(roster.removed(0), fields("removed", "unknown", "other"));
+    }
+
+    #[test]
+    fn an_undescribed_connected_device_never_becomes_active() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad".to_owned(), false, DeviceKind::Gamepad);
+        let _ = roster.connected_undescribed(1);
+        assert_eq!(roster.active(), Some(0));
+        assert_eq!(input_action(&mut roster, 1, Some(Button::DPadUp)), None);
+        assert_eq!(roster.active(), Some(0));
+        assert_eq!(roster.active_pad_name(), "Pad");
     }
 
     #[test]
