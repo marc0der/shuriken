@@ -35,6 +35,9 @@ pkgs.mkShell {
     xrdb # Layer B sets Xft.dpi to each profile's scale
     ffmpeg # Layer B encodes its playable clip with ffmpeg and checks its length with ffprobe
     mesa # lavapipe: Layer B's software Vulkan driver
+    flatpak-builder # cargo xtask flatpak builds the bundle with it
+    flatpak # cargo xtask flatpak packs the bundle with flatpak build-bundle
+    flatpak-builder-tools # flatpak-cargo-generator: cargo xtask flatpak-sources writes the crate list
   ];
 
   LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtimeLibs;
