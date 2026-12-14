@@ -83,6 +83,7 @@ input; the report still lists and counts every device gilrs opens (FR-5, FR-6).
 | A touchscreen or touchpad is touched while a gamepad is active | The focus does not move. The active gamepad stays active. |
 | The only devices found are of kind `other` | Shuriken runs as with no gamepad connected (`specs/001-steel-thread.md`, Errors and edge cases); `gamepad=none` on playback lines. |
 | A device is on Steam's ignore list | No input from it, as before. While Steam's overlay is on, it hides the device from Shuriken entirely, so it has no line at all (see Decisions). |
+| `GILRS_DISABLE_UDEV` holds a value that is not valid Unicode | Gilrs reads it as not set, so the discovery is `udev` unless `/.flatpak-info` exists, and the report says so (see Decisions). |
 | `udev` discovery inside a rootless container (the distrobox without its launch script setting) | `discovery=udev`; gamepads present at launch work, and one connected later is not seen. The report's `discovery` key shows why. |
 | With `dev-input` discovery, the input folder cannot be watched (no such folder, or the system's watch limit is reached) | The error goes to stderr and the report, as for any gamepad setup error, and Shuriken runs without gamepads. |
 
@@ -231,6 +232,15 @@ Gates)
 
   The Flatpak and AppImage rows are reasoned from gilrs-core 0.6.8's code and the tests above, not
   run.
+- **A `GILRS_DISABLE_UDEV` value that is not valid Unicode counts as not set.** Gilrs-core 0.6.8
+  reads the variable with `std::env::var`, which fails on such a value, so gilrs stays on `udev`.
+  The `discovery` key says what gilrs does (FR-5), so here it does not follow FR-1's 'any value'.
+  Assumed while planning: no launcher is known to set such a value, and a report that names the
+  wrong discovery would hide the cause of a missed reconnect (plan, 14 Dec 2026).
+- **A `connected` device gilrs can no longer describe is of kind `other`.** If the device is gone
+  again before Shuriken reads its `connected` event, gilrs gives no mapping for it, so it cannot
+  pass the gamepad test of FR-3. Its line says `name=unknown kind=other`, and it gives no input
+  (plan, 14 Dec 2026).
 - **Upstream.** Gilrs could detect Podman and toolbox containers as it detects Flatpak. If it does,
   the development launch script's setting becomes redundant, and the `discovery` key must then
   follow gilrs's new test (FR-1).
