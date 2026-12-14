@@ -13,6 +13,31 @@ const NO_GAMEPAD: &str = "none";
 const UNKNOWN_NAME: &str = "unknown";
 const IGNORE_DEVICES_VAR: &str = "SDL_GAMECONTROLLER_IGNORE_DEVICES";
 
+/// Whether a device is a gamepad: gilrs maps one of its buttons to `South`. Touchscreens and
+/// touchpads that gilrs offers as a button and two axes have none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeviceKind {
+    Gamepad,
+    Other,
+}
+
+impl DeviceKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Gamepad => "gamepad",
+            Self::Other => "other",
+        }
+    }
+}
+
+fn device_kind<C>(button_code: impl Fn(Button) -> Option<C>) -> DeviceKind {
+    if button_code(Button::South).is_some() {
+        DeviceKind::Gamepad
+    } else {
+        DeviceKind::Other
+    }
+}
+
 /// The connected gamepads, read with gilrs on the UI thread.
 #[derive(Debug)]
 pub struct Pads {
@@ -47,12 +72,13 @@ impl Pads {
             .flat_map(Gilrs::gamepads)
             .map(|(id, gamepad)| {
                 let ignored = is_listed(gamepad, &ignore_list);
-                (id, gamepad.name().to_owned(), ignored)
+                let kind = device_kind(|button| gamepad.button_code(button));
+                (id, gamepad.name().to_owned(), ignored, kind)
             })
             .collect();
         report.line("gamepads", &[("count", present.len().to_string())]);
-        for (id, name, ignored) in present {
-            report.line("gamepad", &roster.present(id, name, ignored));
+        for (id, name, ignored, kind) in present {
+            report.line("gamepad", &roster.present(id, name, ignored, kind));
         }
         Self {
             gilrs,
@@ -75,15 +101,16 @@ impl Pads {
         while let Some(Event { id, event, .. }) = gilrs.next_event() {
             match event {
                 EventType::Connected => {
-                    let (name, ignored) = gilrs.connected_gamepad(id).map_or_else(
-                        || (UNKNOWN_NAME.to_owned(), false),
+                    let (name, ignored, kind) = gilrs.connected_gamepad(id).map_or_else(
+                        || (UNKNOWN_NAME.to_owned(), false, DeviceKind::Other),
                         |gamepad| {
                             let ignored = is_listed(gamepad, &self.ignore_list);
-                            (gamepad.name().to_owned(), ignored)
+                            let kind = device_kind(|button| gamepad.button_code(button));
+                            (gamepad.name().to_owned(), ignored, kind)
                         },
                     );
                     self.report
-                        .line("gamepad", &self.roster.connected(id, name, ignored));
+                        .line("gamepad", &self.roster.connected(id, name, ignored, kind));
                 }
                 EventType::Disconnected => {
                     self.report.line("gamepad", &self.roster.removed(id));
@@ -143,13 +170,25 @@ impl<Id> Default for Roster<Id> {
 
 impl<Id: Copy + PartialEq> Roster<Id> {
     /// Records a gamepad found at startup and returns its `gamepad:` line fields.
-    fn present(&mut self, id: Id, name: String, ignored: bool) -> [(&'static str, String); 3] {
-        self.add(id, name, ignored, "present")
+    fn present(
+        &mut self,
+        id: Id,
+        name: String,
+        ignored: bool,
+        kind: DeviceKind,
+    ) -> [(&'static str, String); 4] {
+        self.add(id, name, ignored, kind, "present")
     }
 
     /// Records a gamepad connected while running and returns its `gamepad:` line fields.
-    fn connected(&mut self, id: Id, name: String, ignored: bool) -> [(&'static str, String); 3] {
-        self.add(id, name, ignored, "connected")
+    fn connected(
+        &mut self,
+        id: Id,
+        name: String,
+        ignored: bool,
+        kind: DeviceKind,
+    ) -> [(&'static str, String); 4] {
+        self.add(id, name, ignored, kind, "connected")
     }
 
     fn add(
@@ -157,8 +196,9 @@ impl<Id: Copy + PartialEq> Roster<Id> {
         id: Id,
         name: String,
         ignored: bool,
+        kind: DeviceKind,
         event: &str,
-    ) -> [(&'static str, String); 3] {
+    ) -> [(&'static str, String); 4] {
         self.forget(id);
         self.names.push((id, name.clone()));
         if ignored {
@@ -171,6 +211,7 @@ impl<Id: Copy + PartialEq> Roster<Id> {
             ("event", event.to_owned()),
             ("name", name),
             ("ignored", ignored.to_owned()),
+            ("kind", kind.as_str().to_owned()),
         ]
     }
 
@@ -253,16 +294,31 @@ fn pad_button(button: Button) -> Option<PadButton> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gilrs::ev::AxisOrBtn;
+
+    fn code_in(mapped: &[AxisOrBtn]) -> impl Fn(Button) -> Option<usize> + '_ {
+        |button| {
+            mapped
+                .iter()
+                .position(|entry| *entry == AxisOrBtn::Btn(button))
+        }
+    }
 
     fn fields(event: &str, name: &str) -> [(&'static str, String); 2] {
         [("event", event.to_owned()), ("name", name.to_owned())]
     }
 
-    fn added_fields(event: &str, name: &str, ignored: &str) -> [(&'static str, String); 3] {
+    fn added_fields(
+        event: &str,
+        name: &str,
+        ignored: &str,
+        kind: &str,
+    ) -> [(&'static str, String); 4] {
         [
             ("event", event.to_owned()),
             ("name", name.to_owned()),
             ("ignored", ignored.to_owned()),
+            ("kind", kind.to_owned()),
         ]
     }
 
@@ -270,8 +326,8 @@ mod tests {
     fn a_gamepad_found_at_startup_gives_a_present_line_with_its_name() {
         let mut roster = Roster::default();
         assert_eq!(
-            roster.present(0, "Xbox Controller".to_owned(), false),
-            added_fields("present", "Xbox Controller", "no")
+            roster.present(0, "Xbox Controller".to_owned(), false, DeviceKind::Gamepad),
+            added_fields("present", "Xbox Controller", "no", "gamepad")
         );
     }
 
@@ -279,8 +335,8 @@ mod tests {
     fn a_gamepad_connected_while_running_gives_a_connected_line_with_its_name() {
         let mut roster = Roster::default();
         assert_eq!(
-            roster.connected(0, "Legion Go".to_owned(), false),
-            added_fields("connected", "Legion Go", "no")
+            roster.connected(0, "Legion Go".to_owned(), false, DeviceKind::Gamepad),
+            added_fields("connected", "Legion Go", "no", "gamepad")
         );
     }
 
@@ -288,8 +344,8 @@ mod tests {
     fn an_ignored_gamepad_found_at_startup_gives_a_present_line_marked_ignored() {
         let mut roster = Roster::default();
         assert_eq!(
-            roster.present(0, "Legion Go".to_owned(), true),
-            added_fields("present", "Legion Go", "yes")
+            roster.present(0, "Legion Go".to_owned(), true, DeviceKind::Gamepad),
+            added_fields("present", "Legion Go", "yes", "gamepad")
         );
     }
 
@@ -297,16 +353,92 @@ mod tests {
     fn an_ignored_gamepad_connected_while_running_gives_a_connected_line_marked_ignored() {
         let mut roster = Roster::default();
         assert_eq!(
-            roster.connected(0, "Legion Go".to_owned(), true),
-            added_fields("connected", "Legion Go", "yes")
+            roster.connected(0, "Legion Go".to_owned(), true, DeviceKind::Gamepad),
+            added_fields("connected", "Legion Go", "yes", "gamepad")
+        );
+    }
+
+    #[test]
+    fn a_device_with_a_south_button_is_of_kind_gamepad() {
+        let mapped = [
+            AxisOrBtn::Btn(Button::South),
+            AxisOrBtn::Axis(Axis::LeftStickX),
+            AxisOrBtn::Axis(Axis::LeftStickY),
+        ];
+        assert_eq!(device_kind(code_in(&mapped)), DeviceKind::Gamepad);
+    }
+
+    #[test]
+    fn a_device_with_a_left_stick_and_no_south_button_is_of_kind_other() {
+        let mapped = [
+            AxisOrBtn::Axis(Axis::LeftStickX),
+            AxisOrBtn::Axis(Axis::LeftStickY),
+        ];
+        assert_eq!(device_kind(code_in(&mapped)), DeviceKind::Other);
+    }
+
+    #[test]
+    fn a_present_line_names_the_kind_of_each_device() {
+        let mut roster = Roster::default();
+        assert_eq!(
+            roster.present(0, "Pad".to_owned(), false, DeviceKind::Gamepad),
+            added_fields("present", "Pad", "no", "gamepad")
+        );
+        assert_eq!(
+            roster.present(1, "Touchscreen".to_owned(), false, DeviceKind::Other),
+            added_fields("present", "Touchscreen", "no", "other")
+        );
+    }
+
+    #[test]
+    fn a_connected_line_names_the_kind_of_each_device() {
+        let mut roster = Roster::default();
+        assert_eq!(
+            roster.connected(0, "Pad".to_owned(), false, DeviceKind::Gamepad),
+            added_fields("connected", "Pad", "no", "gamepad")
+        );
+        assert_eq!(
+            roster.connected(1, "Touchscreen".to_owned(), false, DeviceKind::Other),
+            added_fields("connected", "Touchscreen", "no", "other")
+        );
+    }
+
+    #[test]
+    fn an_ignored_present_line_keeps_the_kind_of_its_device() {
+        let mut roster = Roster::default();
+        assert_eq!(
+            roster.present(0, "Pad".to_owned(), true, DeviceKind::Gamepad),
+            added_fields("present", "Pad", "yes", "gamepad")
+        );
+        assert_eq!(
+            roster.present(1, "Touchpad".to_owned(), true, DeviceKind::Other),
+            added_fields("present", "Touchpad", "yes", "other")
+        );
+    }
+
+    #[test]
+    fn an_ignored_connected_line_keeps_the_kind_of_its_device() {
+        let mut roster = Roster::default();
+        assert_eq!(
+            roster.connected(0, "Pad".to_owned(), true, DeviceKind::Gamepad),
+            added_fields("connected", "Pad", "yes", "gamepad")
+        );
+        assert_eq!(
+            roster.connected(1, "Touchpad".to_owned(), true, DeviceKind::Other),
+            added_fields("connected", "Touchpad", "yes", "other")
         );
     }
 
     #[test]
     fn an_ignored_gamepad_is_recorded_as_ignored() {
         let mut roster = Roster::default();
-        let _ = roster.present(0, "Legion Go".to_owned(), true);
-        let _ = roster.connected(1, "Steam Virtual Gamepad".to_owned(), false);
+        let _ = roster.present(0, "Legion Go".to_owned(), true, DeviceKind::Gamepad);
+        let _ = roster.connected(
+            1,
+            "Steam Virtual Gamepad".to_owned(),
+            false,
+            DeviceKind::Gamepad,
+        );
         assert!(roster.is_ignored(0));
         assert!(!roster.is_ignored(1));
     }
@@ -314,8 +446,13 @@ mod tests {
     #[test]
     fn an_ignored_gamepad_never_becomes_the_active_one() {
         let mut roster = Roster::default();
-        let _ = roster.present(0, "Steam Virtual Gamepad".to_owned(), false);
-        let _ = roster.connected(1, "Legion Go".to_owned(), true);
+        let _ = roster.present(
+            0,
+            "Steam Virtual Gamepad".to_owned(),
+            false,
+            DeviceKind::Gamepad,
+        );
+        let _ = roster.connected(1, "Legion Go".to_owned(), true, DeviceKind::Gamepad);
         assert_eq!(roster.active(), Some(0));
         assert_eq!(roster.active_pad_name(), "Steam Virtual Gamepad");
     }
@@ -323,8 +460,8 @@ mod tests {
     #[test]
     fn reconnecting_the_active_gamepad_as_ignored_leaves_no_active_gamepad() {
         let mut roster = Roster::default();
-        let _ = roster.present(0, "Legion Go".to_owned(), false);
-        let _ = roster.connected(0, "Legion Go".to_owned(), true);
+        let _ = roster.present(0, "Legion Go".to_owned(), false, DeviceKind::Gamepad);
+        let _ = roster.connected(0, "Legion Go".to_owned(), true, DeviceKind::Gamepad);
         assert_eq!(roster.active(), None);
         assert!(roster.is_ignored(0));
     }
@@ -332,7 +469,7 @@ mod tests {
     #[test]
     fn a_removed_ignored_gamepad_is_no_longer_ignored() {
         let mut roster = Roster::default();
-        let _ = roster.present(0, "Legion Go".to_owned(), true);
+        let _ = roster.present(0, "Legion Go".to_owned(), true, DeviceKind::Gamepad);
         assert_eq!(roster.removed(0), fields("removed", "Legion Go"));
         assert!(!roster.is_ignored(0));
     }
@@ -340,8 +477,8 @@ mod tests {
     #[test]
     fn a_removed_gamepad_gives_a_removed_line_with_its_recorded_name() {
         let mut roster = Roster::default();
-        let _ = roster.present(0, "Pad A".to_owned(), false);
-        let _ = roster.connected(1, "Pad B".to_owned(), false);
+        let _ = roster.present(0, "Pad A".to_owned(), false, DeviceKind::Gamepad);
+        let _ = roster.connected(1, "Pad B".to_owned(), false, DeviceKind::Gamepad);
         assert_eq!(roster.removed(0), fields("removed", "Pad A"));
         assert_eq!(roster.removed(1), fields("removed", "Pad B"));
     }
@@ -355,8 +492,8 @@ mod tests {
     #[test]
     fn a_reconnected_gamepad_is_removed_under_its_new_name() {
         let mut roster = Roster::default();
-        let _ = roster.present(0, "Old Name".to_owned(), false);
-        let _ = roster.connected(0, "New Name".to_owned(), false);
+        let _ = roster.present(0, "Old Name".to_owned(), false, DeviceKind::Gamepad);
+        let _ = roster.connected(0, "New Name".to_owned(), false, DeviceKind::Gamepad);
         assert_eq!(roster.removed(0), fields("removed", "New Name"));
         assert_eq!(roster.removed(0), fields("removed", "unknown"));
     }
@@ -371,8 +508,8 @@ mod tests {
     #[test]
     fn the_active_name_is_the_last_connected_gamepad() {
         let mut roster = Roster::default();
-        let _ = roster.present(0, "Pad A".to_owned(), false);
-        let _ = roster.connected(1, "Pad B".to_owned(), false);
+        let _ = roster.present(0, "Pad A".to_owned(), false, DeviceKind::Gamepad);
+        let _ = roster.connected(1, "Pad B".to_owned(), false, DeviceKind::Gamepad);
         assert_eq!(roster.active_pad_name(), "Pad B");
         assert_eq!(roster.active(), Some(1));
     }
@@ -380,8 +517,8 @@ mod tests {
     #[test]
     fn the_active_name_is_the_last_used_gamepad() {
         let mut roster = Roster::default();
-        let _ = roster.present(0, "Pad A".to_owned(), false);
-        let _ = roster.connected(1, "Pad B".to_owned(), false);
+        let _ = roster.present(0, "Pad A".to_owned(), false, DeviceKind::Gamepad);
+        let _ = roster.connected(1, "Pad B".to_owned(), false, DeviceKind::Gamepad);
         roster.used(0);
         assert_eq!(roster.active_pad_name(), "Pad A");
         assert_eq!(roster.active(), Some(0));
@@ -390,8 +527,8 @@ mod tests {
     #[test]
     fn removing_the_active_gamepad_leaves_no_active_gamepad() {
         let mut roster = Roster::default();
-        let _ = roster.present(0, "Pad A".to_owned(), false);
-        let _ = roster.connected(1, "Pad B".to_owned(), false);
+        let _ = roster.present(0, "Pad A".to_owned(), false, DeviceKind::Gamepad);
+        let _ = roster.connected(1, "Pad B".to_owned(), false, DeviceKind::Gamepad);
         let _ = roster.removed(1);
         assert_eq!(roster.active_pad_name(), "none");
         assert_eq!(roster.active(), None);
@@ -400,8 +537,8 @@ mod tests {
     #[test]
     fn removing_another_gamepad_keeps_the_active_one() {
         let mut roster = Roster::default();
-        let _ = roster.present(0, "Pad A".to_owned(), false);
-        let _ = roster.connected(1, "Pad B".to_owned(), false);
+        let _ = roster.present(0, "Pad A".to_owned(), false, DeviceKind::Gamepad);
+        let _ = roster.connected(1, "Pad B".to_owned(), false, DeviceKind::Gamepad);
         let _ = roster.removed(0);
         assert_eq!(roster.active_pad_name(), "Pad B");
     }
