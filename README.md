@@ -70,6 +70,7 @@ Shuriken makes the decisions so you don't have to.
 | [`rules/`](rules/) | How to build it: architecture, Rust, platform, testing, diagnostics, UI and design |
 | [`AGENTS.md`](AGENTS.md) | The runbook for coding agents working in this repository |
 | [`docs/legion-go-2.md`](docs/legion-go-2.md) | Building and running a development build on the Legion Go 2 under Bazzite |
+| [`flatpak/`](flatpak/) | The files that package Shuriken as a Flatpak, `io.github.marc0der.Shuriken` |
 
 ## Licence
 
