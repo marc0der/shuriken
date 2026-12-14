@@ -9,6 +9,10 @@ use std::iter::Peekable;
 use std::path::{Path, PathBuf};
 use std::str::Chars;
 
+mod user_dirs;
+
+pub use user_dirs::videos_folder;
+
 const VIDEO_EXTENSIONS: [&str; 9] = [
     "mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "wmv",
 ];
