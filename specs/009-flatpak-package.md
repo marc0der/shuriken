@@ -79,13 +79,13 @@ It needs `specs/008-gamepad-discovery.md` implemented first: inside a Flatpak, g
 | --- | --- | --- |
 | FR-1 | Package | The app ID is `io.github.marc0der.Shuriken`. The package runs on the freedesktop runtime 26.08 and its command is `shuriken`, which takes the same arguments as the development build. The package is x86_64 only. |
 | FR-2 | Playback | Inside the Flatpak, H.264 and HEVC play with zero-copy hardware decoding wherever the development build has it, on the runtime's FFmpeg with codecs-extra. The package ships libmpv and the libraries it needs that the runtime lacks, and no FFmpeg of its own. |
-| FR-3 | Permissions | The sandbox gets exactly these permissions: the GPU and input devices (`--device=dri` and `--device=input`), the Videos folder read-only (`--filesystem=xdg-videos:ro`), X11 and Wayland (`--socket=x11`, `--socket=wayland`), audio (`--socket=pulseaudio`) and IPC (`--share=ipc`). It has no network access. The manifest also requires Flatpak 1.15.6 (`--require-version=1.15.6`), the first version with `--device=input`. A permission is added only with its reason in Decisions. |
+| FR-3 | Permissions | The sandbox gets exactly these permissions: the GPU and input devices (`--device=dri` and `--device=input`), the Videos folder read-only (`--filesystem=xdg-videos:ro`), X11 and Wayland (`--socket=x11`, `--socket=wayland`), audio (`--socket=pulseaudio`) and IPC (`--share=ipc`). It has no network access. The manifest also requires Flatpak 1.16.0 (`--require-version=1.16.0`), the first stable release with `--device=input` (see Decisions, '`--device=dri` and `--device=input`'). A permission is added only with its reason in Decisions. |
 | FR-4 | Desktop entry | A desktop entry named `Shuriken` starts the app without arguments, so it opens the Videos folder (FR-6). Its categories are `AudioVideo`, `Video` and `Player`, and it passes `desktop-file-validate`. |
 | FR-5 | Metainfo and icon | The AppStream metainfo gives the name, a one-line summary, a description taken from the README's opening, the developer, the licence (MIT), the project and issue URLs, an OARS content rating with no content, at least one screenshot: an image already on `main`, linked by a URL that names its commit, and one `release` entry per version, starting with the version in `Cargo.toml`. It passes `appstreamcli validate`. The package installs a scalable icon. Until the owner supplies the final artwork, the icon is a placeholder: a four-pointed shuriken in `Theme.focus-fill` (#f5f5f7) on a rounded square of `Theme.background` (#0a0a0c), from `ui/theme.slint`. |
 | FR-6 | Default folder | Without a folder argument, Shuriken opens the Videos folder, in or out of the Flatpak. With one, it opens that folder, as before. |
 | FR-7 | Offline build | The package builds without network access: every source, the Rust crates included, is listed in the manifest with a checksum or commit. Shuriken's own source is a `git` source of the checked-out repository. The committed manifest leaves out its `commit`, and `cargo xtask flatpak` and CI build and lint a copy with the checked-out commit filled in. The crate list is generated from `Cargo.lock` by `cargo xtask flatpak-sources`, and a check fails when the two disagree. |
 | FR-8 | Local build | `cargo xtask flatpak` builds the bundle into `target/flatpak/io.github.marc0der.Shuriken.flatpak`, using `shell.nix` for its tools, and prints the bundle's path. It works on the development machine (NixOS). |
-| FR-9 | CI | On every pull request and push to `main`, CI builds the bundle, mirroring the screenshots into the repository as Flathub does (`--mirror-screenshots-url=https://dl.flathub.org/media`), runs `flatpak-builder-lint` on that filled-in manifest and the built repository, `desktop-file-validate` and `appstreamcli validate`, and keeps the bundle as a workflow artifact. Any failure fails the check. |
+| FR-9 | CI | On every pull request and push to `main`, CI builds the bundle, mirroring the screenshots into the repository as Flathub does (`--mirror-screenshots-url=https://dl.flathub.org/media`), runs `flatpak-builder-lint` on that filled-in manifest and the built repository, with the single exception of Decisions, 'One lint exception', `desktop-file-validate` and `appstreamcli validate`, and keeps the bundle as a workflow artifact. Any failure fails the check. |
 | FR-10 | Gamescope | When `GAMESCOPE_WAYLAND_DISPLAY` is set and `WAYLAND_DISPLAY` is not, Shuriken stays on X11 unless `SHURIKEN_WAYLAND` is set to a non-empty value; an empty value counts as unset, as for `SHURIKEN_X11`. With `SHURIKEN_WAYLAND` set, it sets `WAYLAND_DISPLAY` to Gamescope's display, as it did before this spec. `SHURIKEN_X11` keeps X11 even when `SHURIKEN_WAYLAND` is set. Outside Gamescope nothing changes. |
 | FR-11 | Report: platform | The `platform` line keeps its keys (`rules/diagnostics.md`, RULE-002) and gains `wayland_requested=yes` or `no` as its last key, which says whether `SHURIKEN_WAYLAND` is set. `wayland_switch=yes` still means `WAYLAND_DISPLAY` was set to Gamescope's display, and `x11_forced=yes` still means `SHURIKEN_X11` is set. |
 | FR-12 | Player start | When the player cannot start, Shuriken writes `Error: player: <reason>` to stderr and the report, finishes writing the report, and exits with status 1 before opening a window. It never ends by a signal. When mpv logged a fatal message while starting, `<reason>` includes it, such as `libavcodec: build version 62.28.104 incompatible with runtime version 62.28.102`. |
@@ -164,6 +164,13 @@ Made in the same change as the implementation, so the documents never disagree w
   the `<path>: <reason>` error.
 - FR-12 has a test where the player fails to start with a fatal message: the report holds the
   `Error: player:` line with that message, and the exit status is 1.
+- The exit guard of FR-12 has a test in a child process: a process exit while mpv starts ends with
+  status 1 and the `Error: player:` line (see Decisions, 'A start check and an exit guard').
+- FR-3 has a test: the manifest's `finish-args` are exactly its list.
+- The link row of Errors and edge cases has a scan test with a link to a missing folder: the scan
+  records the link with its target and goes on.
+- The codecs-extra row has a test with a file whose video cannot play and whose audio can: the
+  file fails with the reason of Decisions, 'A file whose video cannot play fails'.
 - `cargo xtask flatpak` has tests for its command parsing, as the other xtask commands do.
 - The FR-7 check is a test in `cargo test --workspace` and runs without network. It fails when a
   package in `Cargo.lock` is missing from the crate list or has a different checksum or commit
@@ -221,7 +228,38 @@ Gates)
   together, so users rarely meet it, but when they do the report must say so (FR-12). In the
   spike, Shuriken instead ended with a segfault in a libcurl thread mpv had started, and the
   report had no `Error:` line, although the code reports a player error and exits with status 1.
-  The crash happens on that path; finding where is the planner's.
+  The cause, found while planning (14 Dec 2026): mpv 0.42's version check logs the fatal message
+  and then calls `exit(1)` itself, inside `mpv_initialize`, so Shuriken never gets the error back.
+  The exit handlers then run while mpv's own threads are still running, and one of them crashes.
+  On the development machine, with a stand-in `avcodec_version` that reports an older libavcodec,
+  33 of 40 launches ended with a segfault, 2 with an abort and 5 with status 1. It is the only
+  `exit` in mpv's library code.
+- **A start check and an exit guard.** Before it creates the player, Shuriken starts and stops a
+  throwaway mpv with the player's options, after asking it for its fatal log messages.
+  - If that mpv refuses to start, `<reason>` of FR-12 is `mpv could not start: <message>`, with
+    several messages joined by `; `. Without a fatal message it is `mpv could not start:` and
+    mpv's error text.
+  - While that mpv starts, a handler registered with `atexit` catches a process exit. It writes
+    the same `Error: player:` line, with the fatal messages mpv logged, or `mpv ended the process`
+    when there are none, waits for the report, and ends the process with status 1 at once, before
+    any other exit handler runs. With such a handler, 40 of 40 launches of the experiment above
+    ended with status 1 and the message
+    `libavcodec: build version 63.1.102 incompatible with runtime version 63.0.100`.
+  - The check takes about 5 ms. It is apart from the player because the mpv binding destroys an
+    mpv that fails to start before its messages can be read, and gives no access to it before it
+    starts.
+  - The handler needs the throwaway mpv and the report as process-wide state, because `atexit`
+    passes its handler nothing; this is an exception to `rules/rust.md`, RULE-006, noted where
+    the state is declared.
+  - Rejected: reading the message from `mpv.log`, which mpv writes on a thread of its own that
+    the exit can outrun.
+- **Forcing a player start failure in tests.** `SHURIKEN_TEST_MPV_OPTION`, set to
+  `<name>=<value>`, gives the start check one more mpv option. Only tests set it. With `o`, mpv's
+  encoding output, set to a file name whose format mpv does not know (`out.nosuchformat`), mpv
+  logs `format not found` as fatal and refuses to start, without writing a file. That is the
+  failure the FR-12 test uses. The version mismatch itself needs a second libavcodec, so the
+  suite does not make one; the exit guard is tested by a child process that ends itself while
+  the guard is on (plan, 14 Dec 2026).
 - **X11 by default inside Gamescope.** Steam Gaming Mode shows Shuriken's window only over X11, and
   `cargo xtask ui-check`'s Layer B already runs that way. A launch script set `SHURIKEN_X11=1`
   for the development build, but a Flatpak added to Steam has no script, and most users would not
@@ -235,9 +273,16 @@ Gates)
   Documenting a launch option is rejected too (owner, 14 Dec 2026).
 - **The Videos folder when no folder is given.** A desktop entry and a Steam shortcut both start
   the app without arguments, and the sandbox can read the Videos folder by default. Without this,
-  the app started from the menu would exit at once with a usage error.
+  the app started from the menu would exit at once with a usage error. With
+  `--filesystem=xdg-videos`, Flatpak writes a `user-dirs.dirs` into the sandbox's config folder
+  that names the Videos folder by its absolute path, so the lookup of Terms works there unchanged.
+  The lookup takes a value that starts with `$HOME/` or with `/`, as xdg-user-dirs writes them,
+  and the last `XDG_VIDEOS_DIR` line when there are several.
 - **`--device=dri` and `--device=input` instead of `--device=all`.** Flathub's reviewers question
-  `--device=all`. `--device=input` needs Flatpak 1.15.6 or newer; Bazzite has 1.18.6. The spike
+  `--device=all`. `--device=input` came with Flatpak 1.15.6, a development release, and
+  `flatpak-builder-lint` rejects a `--require-version` below 1.16.0 for it
+  (`finish-args-insufficient-required-flatpak`). FR-9 needs the lint to pass, so the manifest
+  requires 1.16.0 (plan, 14 Dec 2026); Bazzite has 1.18.6. The spike
   used `--device=all`, so the device acceptance repeats the gamepad checks with the narrower
   permissions. If they fail, the fallback is `--device=all`, with its reason recorded here.
 - **No network access.** Shuriken plays local files only. mpv is built with libcurl, as the
@@ -253,3 +298,65 @@ Gates)
 - **Flathub later.** The manifest builds the checked-out commit (FR-7), so CI tests the change
   under review. The Flathub copy points at a release tag instead; that copy, its update pull
   requests and the release workflow belong to later specs.
+- **One lint exception.** `flatpak-builder-lint` wants every `git` source to have an `http` or
+  `https` URL, and reports Shuriken's own source, a local checkout (FR-7), as
+  `module-shuriken-source-git-no-url`. CI passes the linter a local exceptions file
+  (`--exceptions --user-exceptions`) that names this one error for this app, and no other error
+  is ever added to it. The Flathub copy points at the public repository and a release tag, so it
+  needs no exception. Rejected: pointing the source at GitHub, which cannot build a commit that
+  is not pushed yet (plan, 14 Dec 2026).
+- **The filled-in manifest.** The copy of FR-7 is written beside the
+  committed manifest, as `io.github.marc0der.Shuriken.filled.yaml`, which Git ignores: its
+  relative paths still hold there, and the linter also measures the manifest's folder, which
+  rules out the build folder. The only difference is a `commit` line under the `path` of
+  Shuriken's own source. `cargo xtask flatpak` then runs, from the repository root,
+  `flatpak-builder --user --arch=x86_64 --sandbox --force-clean --disable-rofiles-fuse --install-deps-from=flathub --mirror-screenshots-url=https://dl.flathub.org/media --compose-url-policy=full --state-dir=target/flatpak/state --repo=target/flatpak/repo target/flatpak/build flatpak/io.github.marc0der.Shuriken.filled.yaml`
+  and
+  `flatpak build-bundle --arch=x86_64 --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo target/flatpak/repo target/flatpak/io.github.marc0der.Shuriken.flatpak io.github.marc0der.Shuriken`.
+  `shell.nix` provides `flatpak-builder`, `flatpak` and the crate-list generator; the runtime,
+  the SDK and its `rust-stable` extension come from Flathub into the user's Flatpak installation.
+  `--sandbox` makes a build step that needs the network fail (FR-7), and the screenshots are
+  mirrored as in CI, so the local build folder can be linted as CI's is. The command itself runs
+  no linter: `flatpak-builder-lint` is not in nixpkgs. CI runs it from the Flathub build image,
+  `ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08`, and builds with
+  `flatpak/flatpak-github-actions/flatpak-builder`. Everything else Shuriken's module needs,
+  the desktop entry, metainfo and icon included, comes from the commit, so a change to those
+  files is built only once it is committed (plan, 14 Dec 2026).
+- **The crate list.** `cargo xtask flatpak-sources` runs `flatpak-cargo-generator`, from
+  nixpkgs' `flatpak-builder-tools`, on `Cargo.lock`. It needs the network, to read the Slint
+  fork. The check of FR-7 reads only `Cargo.lock` and the list: a crates.io package needs an
+  `archive` entry for `https://static.crates.io/crates/<name>/<name>-<version>.crate` with the
+  lock's checksum, and a Git package a `git` entry with its URL and commit.
+- **The screenshot.** `tests/snapshots/tv-1080/seasons.png`, the reference render of the browse
+  screen at 1920x1080, linked as
+  `https://raw.githubusercontent.com/marc0der/shuriken/b2a74208e27216428162d87e06aea13743a994ee/tests/snapshots/tv-1080/seasons.png`.
+  It is a render of the app itself, where the `docs/design/` images are mockups (plan, 14 Dec
+  2026).
+- **A file whose video cannot play fails.** When a decoder is missing, mpv drops the video track
+  and plays the audio alone, so Shuriken would show a black screen with sound. Once mpv reports
+  a file loaded, Shuriken checks it: a file that has a video track that is not cover art, while
+  mpv plays no video track, fails with the `<reason>` `the <codec> video cannot play`, where
+  `<codec>` is the track's codec as mpv names it, such as `h264`, or `unknown`. A file without
+  a video track still plays. mpv's own `stop-playback-on-init-failure` is rejected: it also
+  stops a file whose audio cannot play, such as on a device without an audio output, and its
+  reason is only `something happened`. Assumed: mpv has tried to start the video by the time it
+  reports the file loaded, as mpv 0.42 does; the playback screen may show for a moment before
+  the list returns (plan, 14 Dec 2026).
+- **A link whose target cannot be read.** The sandbox shows a link that points outside it as a
+  link to nothing. The scan records any link whose target cannot be read, in or out of the
+  Flatpak, with the `error` text `<link>: link to <target>: <reason>`, and skips it. A file that
+  is gone by the time the scan reads it, and is no link, is still skipped without a line (plan,
+  14 Dec 2026).
+- **The modules, as the spike built them.** Each source is pinned by a commit or a checksum,
+  checked against its upstream on 14 Dec 2026. The manifest lists them in this order, with
+  hwdata nested in libdisplay-info, and removes `/include`, `/lib/pkgconfig`, `*.la` and `*.a`
+  from the package.
+
+  | Module | Build system | Source | Options |
+  | --- | --- | --- | --- |
+  | `libplacebo` | meson | git `https://code.videolan.org/videolan/libplacebo.git`, tag `v7.387.0`, commit `275f7dea27924cdd34ab2e6c20e448b6bc4fab65` | `-Dvulkan=disabled`, `-Dshaderc=disabled`, `-Dglslang=disabled`, `-Dopengl=enabled`, `-Ddemos=false`, `-Dtests=false` |
+  | `libass` | autotools | git `https://github.com/libass/libass.git`, tag `0.17.5`, commit `4a05d8127f525943ebf45fdc6497c9e665947f0d` | `--disable-static`, `--enable-asm`, `--enable-harfbuzz`, `--enable-fontconfig` |
+  | `libXpresent` | autotools | git `https://gitlab.freedesktop.org/xorg/lib/libxpresent.git`, tag `libXpresent-1.0.2`, commit `4d92149372461bf575e8a09b1064a2884c38c3aa` | none |
+  | `libdisplay-info` | meson | archive `https://gitlab.freedesktop.org/emersion/libdisplay-info/-/releases/0.4.0/downloads/libdisplay-info-0.4.0.tar.xz`, sha256 `43b180baa143e2035654759d84e2b2f5ee77d5fe817c423838c7fe59c0d68459` | none |
+  | `hwdata` | autotools | archive with `archive-type: tar`, `https://api.github.com/repos/vcrhonek/hwdata/tarball/v0.414`, sha256 `9e0f07fdc6c10582664eed4f924ad534b3ac7bdf172a70307b8a50b006e0bc74` | none |
+  | `mpv` | meson | git `https://github.com/mpv-player/mpv.git`, tag `v0.42.0`, commit `b0841e8c4d156b8403dc1876c4cbd9011eb583f3` | `-Dwerror=false`, `-Dlibmpv=true`, `-Dcplayer=false`, `-Dbuild-date=false`, `-Dlua=disabled`, `-Djavascript=disabled`, `-Dmanpage-build=disabled`, `-Dhtml-build=disabled`, `-Dgl=enabled`, `-Degl=enabled`, `-Degl-x11=enabled`, `-Degl-wayland=enabled`, `-Dx11=enabled`, `-Dwayland=enabled`, `-Dvaapi=enabled`, `-Dvaapi-x11=enabled`, `-Dvaapi-wayland=enabled`, `-Dvaapi-drm=enabled`, `-Ddrm=enabled`, `-Dpulse=enabled`, `-Dpipewire=enabled`, `-Dalsa=enabled` |
