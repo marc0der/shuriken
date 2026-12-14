@@ -29,6 +29,7 @@ This amends three clauses of `specs/001-steel-thread.md`:
 - It amends FR-1: the media folder is still the first command-line argument, and without one it
   is the user's Videos folder (FR-6 here).
 - It replaces the 'No folder argument' row of its Errors and edge cases with the rows below.
+- It amends the 'Error lines' decision: without an argument, `<text>` is `usage: shuriken <media-folder>` only when no Videos folder is configured.
 
 It needs `specs/008-gamepad-discovery.md` implemented first: inside a Flatpak, gilrs watches
 `/dev/input`, and only 008's gamepad test keeps the touchscreen from steering the focus.
@@ -67,7 +68,10 @@ It needs `specs/008-gamepad-discovery.md` implemented first: inside a Flatpak, g
   installed once per device and updated apart from the app.
 - **codecs-extra:** the runtime extension `org.freedesktop.Platform.codecs-extra`, which adds the
   H.264 and HEVC decoders the base runtime leaves out. Flatpak installs it with the runtime.
-- **Videos folder:** the folder `xdg-user-dir VIDEOS` names, usually `~/Videos`.
+- **Videos folder:** the folder `XDG_VIDEOS_DIR` names in `user-dirs.dirs` under
+  `$XDG_CONFIG_HOME` (default `~/.config`), usually `~/Videos`. None is configured when the file or
+  that line is missing, or when the line names the home folder itself, which is how xdg-user-dirs
+  marks a disabled folder.
 
 ## Functional requirements
 
@@ -75,15 +79,15 @@ It needs `specs/008-gamepad-discovery.md` implemented first: inside a Flatpak, g
 | --- | --- | --- |
 | FR-1 | Package | The app ID is `io.github.marc0der.Shuriken`. The package runs on the freedesktop runtime 26.08 and its command is `shuriken`, which takes the same arguments as the development build. The package is x86_64 only. |
 | FR-2 | Playback | Inside the Flatpak, H.264 and HEVC play with zero-copy hardware decoding wherever the development build has it, on the runtime's FFmpeg with codecs-extra. The package ships libmpv and the libraries it needs that the runtime lacks, and no FFmpeg of its own. |
-| FR-3 | Permissions | The sandbox gets exactly these permissions: the GPU and input devices (`--device=dri` and `--device=input`), the Videos folder read-only (`--filesystem=xdg-videos:ro`), X11 and Wayland (`--socket=x11`, `--socket=wayland`), audio (`--socket=pulseaudio`) and IPC (`--share=ipc`). It has no network access. A permission is added only with its reason in Decisions. |
+| FR-3 | Permissions | The sandbox gets exactly these permissions: the GPU and input devices (`--device=dri` and `--device=input`), the Videos folder read-only (`--filesystem=xdg-videos:ro`), X11 and Wayland (`--socket=x11`, `--socket=wayland`), audio (`--socket=pulseaudio`) and IPC (`--share=ipc`). It has no network access. The manifest also requires Flatpak 1.15.6 (`--require-version=1.15.6`), the first version with `--device=input`. A permission is added only with its reason in Decisions. |
 | FR-4 | Desktop entry | A desktop entry named `Shuriken` starts the app without arguments, so it opens the Videos folder (FR-6). Its categories are `AudioVideo`, `Video` and `Player`, and it passes `desktop-file-validate`. |
-| FR-5 | Metainfo and icon | The AppStream metainfo gives the name, a one-line summary, a description taken from the README's opening, the developer, the licence (MIT), the project and issue URLs, an OARS content rating with no content, at least one screenshot, and one `release` entry per version, starting with the version in `Cargo.toml`. It passes `appstreamcli validate`. The package installs a scalable icon. Until the owner supplies the final artwork, the icon is a placeholder: a four-pointed shuriken in the theme's accent colour from `ui/theme.slint`. |
+| FR-5 | Metainfo and icon | The AppStream metainfo gives the name, a one-line summary, a description taken from the README's opening, the developer, the licence (MIT), the project and issue URLs, an OARS content rating with no content, at least one screenshot: an image already on `main`, linked by a URL that names its commit, and one `release` entry per version, starting with the version in `Cargo.toml`. It passes `appstreamcli validate`. The package installs a scalable icon. Until the owner supplies the final artwork, the icon is a placeholder: a four-pointed shuriken in `Theme.focus-fill` (#f5f5f7) on a rounded square of `Theme.background` (#0a0a0c), from `ui/theme.slint`. |
 | FR-6 | Default folder | Without a folder argument, Shuriken opens the Videos folder, in or out of the Flatpak. With one, it opens that folder, as before. |
-| FR-7 | Offline build | The package builds without network access: every source, the Rust crates included, is listed in the manifest with a checksum or commit. The crate list is generated from `Cargo.lock`, and a check fails when the two disagree. |
+| FR-7 | Offline build | The package builds without network access: every source, the Rust crates included, is listed in the manifest with a checksum or commit. Shuriken's own source is a `git` source of the checked-out repository. The committed manifest leaves out its `commit`, and `cargo xtask flatpak` and CI build and lint a copy with the checked-out commit filled in. The crate list is generated from `Cargo.lock` by `cargo xtask flatpak-sources`, and a check fails when the two disagree. |
 | FR-8 | Local build | `cargo xtask flatpak` builds the bundle into `target/flatpak/io.github.marc0der.Shuriken.flatpak`, using `shell.nix` for its tools, and prints the bundle's path. It works on the development machine (NixOS). |
-| FR-9 | CI | On every pull request and push to `main`, CI builds the bundle, runs `flatpak-builder-lint` on the manifest and the built repository, `desktop-file-validate` and `appstreamcli validate`, and keeps the bundle as a workflow artifact. Any failure fails the check. |
-| FR-10 | Gamescope | When `GAMESCOPE_WAYLAND_DISPLAY` is set and `WAYLAND_DISPLAY` is not, Shuriken stays on X11 unless `SHURIKEN_WAYLAND` is set, with any value. With `SHURIKEN_WAYLAND` set, it sets `WAYLAND_DISPLAY` to Gamescope's display, as it did before this spec. `SHURIKEN_X11` keeps X11 even when `SHURIKEN_WAYLAND` is set. Outside Gamescope nothing changes. |
-| FR-11 | Report: platform | The `platform` line keeps its keys (`rules/diagnostics.md`, RULE-002) and gains `wayland_requested=yes` or `no`, which says whether `SHURIKEN_WAYLAND` is set. `wayland_switch=yes` still means `WAYLAND_DISPLAY` was set to Gamescope's display, and `x11_forced=yes` still means `SHURIKEN_X11` is set. |
+| FR-9 | CI | On every pull request and push to `main`, CI builds the bundle, mirroring the screenshots into the repository as Flathub does (`--mirror-screenshots-url=https://dl.flathub.org/media`), runs `flatpak-builder-lint` on that filled-in manifest and the built repository, `desktop-file-validate` and `appstreamcli validate`, and keeps the bundle as a workflow artifact. Any failure fails the check. |
+| FR-10 | Gamescope | When `GAMESCOPE_WAYLAND_DISPLAY` is set and `WAYLAND_DISPLAY` is not, Shuriken stays on X11 unless `SHURIKEN_WAYLAND` is set to a non-empty value; an empty value counts as unset, as for `SHURIKEN_X11`. With `SHURIKEN_WAYLAND` set, it sets `WAYLAND_DISPLAY` to Gamescope's display, as it did before this spec. `SHURIKEN_X11` keeps X11 even when `SHURIKEN_WAYLAND` is set. Outside Gamescope nothing changes. |
+| FR-11 | Report: platform | The `platform` line keeps its keys (`rules/diagnostics.md`, RULE-002) and gains `wayland_requested=yes` or `no` as its last key, which says whether `SHURIKEN_WAYLAND` is set. `wayland_switch=yes` still means `WAYLAND_DISPLAY` was set to Gamescope's display, and `x11_forced=yes` still means `SHURIKEN_X11` is set. |
 | FR-12 | Player start | When the player cannot start, Shuriken writes `Error: player: <reason>` to stderr and the report, finishes writing the report, and exits with status 1 before opening a window. It never ends by a signal. When mpv logged a fatal message while starting, `<reason>` includes it, such as `libavcodec: build version 62.28.104 incompatible with runtime version 62.28.102`. |
 
 ## Errors and edge cases
@@ -93,11 +97,13 @@ It needs `specs/008-gamepad-discovery.md` implemented first: inside a Flatpak, g
 | No folder argument, and a Videos folder exists | Shuriken opens the Videos folder (FR-6). |
 | No folder argument, and no Videos folder is configured or it does not exist | `Error: <path>: <reason>` for the folder it tried, or `usage: shuriken <media-folder>` when none is configured, to stderr and a new report, then exit with status 1 before any window, as 001 does for a missing folder. |
 | Inside the Flatpak, the folder argument is outside the Videos folder (an SD card, another drive) | The folder cannot be read, and Shuriken reports it as an unreadable folder, as 001 does. `flatpak override --user --filesystem=<path>:ro io.github.marc0der.Shuriken` gives access. |
+| Inside the Flatpak, a link in the Videos folder points outside it (an SD card folder linked into `~/Videos`) | The linked folder is skipped, and the report gains an `error` line naming the link and its target. `flatpak override --user --filesystem=<target>:ro io.github.marc0der.Shuriken` gives access. |
 | The runtime on the device is older than the one the package was built on | mpv refuses to start, and Shuriken reports it by FR-12. `flatpak update` fixes it. |
-| codecs-extra is not installed | H.264 and HEVC files do not play, and the report says so as for any file that does not play. Other codecs play. |
+| codecs-extra is not installed | An H.264 or HEVC file fails to play even when its audio could play: Shuriken returns to the list with `Could not play <name>: <reason>` and writes an `error` line. Other codecs play. |
 | Launched by Steam inside the Flatpak | `flatpak run` drops Steam's `LD_PRELOAD`, so Steam's overlay is not in the process. The physical pad Steam reads is listed with `ignored=yes` and gives no input; Steam's virtual pads give it (`specs/008-gamepad-discovery.md`, Decisions). |
-| `SHURIKEN_WAYLAND` and `SHURIKEN_X11` both set | X11 (FR-10). The report says `wayland_requested=yes x11_forced=yes wayland_switch=no`. |
+| `SHURIKEN_WAYLAND` and `SHURIKEN_X11` both set | X11 (FR-10). The report says `wayland_switch=no x11_forced=yes wayland_requested=yes`. |
 | A Wayland desktop outside Gamescope | Wayland, as before (FR-10). |
+| Inside the Flatpak, `SHURIKEN_WAYLAND` set without access to Gamescope's Wayland socket | The window cannot open, and Shuriken exits with `Error: window:`. `flatpak override --user --filesystem=xdg-run/gamescope-0 io.github.marc0der.Shuriken` gives access. |
 
 ## Non-functional requirements
 
@@ -116,8 +122,12 @@ Made in the same change as the implementation, so the documents never disagree w
   - RULE-004 becomes: "When `GAMESCOPE_WAYLAND_DISPLAY` is set and `WAYLAND_DISPLAY` is not, stay on
     X11 unless `SHURIKEN_WAYLAND` is set; with it set, and `SHURIKEN_X11` not set, set
     `WAYLAND_DISPLAY` to its value. Do this as the first statement of `main`…" with the rest of its
-    text kept. Its *Why* gains: Steam Gaming Mode on the Legion Go 2 shows the window only over X11,
+    text kept, except that the *Why*'s 'Wayland is the default inside Gamescope.' becomes 'X11 is
+    the default inside Gamescope.' Its *Why* gains: Steam Gaming Mode on the Legion Go 2 shows the window only over X11,
     and a Flatpak started from Steam has no launch script to set `SHURIKEN_X11`.
+  - The ✅ example switches only when `SHURIKEN_WAYLAND` is set and `SHURIKEN_X11` is not, and the
+    TL;DR's 'Must switch to Gamescope's Wayland server and size the window to the screen' becomes
+    'Must stay on X11 inside Gamescope unless asked, and size the window to the screen'.
   - Add a Should Have rule: build libmpv in the Flatpak against the runtime's FFmpeg, with
     codecs-extra for H.264 and HEVC; never ship an FFmpeg in the package. *Why:* it keeps the
     package to a few small modules and lets the runtime's security updates reach the codecs; the
@@ -137,7 +147,9 @@ Made in the same change as the implementation, so the documents never disagree w
     and keeping the runtimes current with `flatpak update`, which over SSH needs `sudo`, because
     polkit refuses system changes from a session that is not logged in on the device.
 - **`AGENTS.md`:** the Verify section says `shell.nix` also provides `flatpak-builder` for
-  `cargo xtask flatpak`, and that the bundle is built in CI, not by the verification command.
+  `cargo xtask flatpak`, that the bundle is built in CI, not by the verification command, and
+  that after any `Cargo.lock` change the crate list is regenerated with
+  `cargo xtask flatpak-sources`, whose tools `shell.nix` provides.
 - **`README.md`:** the Repository guide gains a row for the folder that holds the Flatpak files.
 
 ## Acceptance criteria
@@ -146,14 +158,16 @@ Made in the same change as the implementation, so the documents never disagree w
 
 - FR-10 and FR-11 have tests for every combination of `GAMESCOPE_WAYLAND_DISPLAY`,
   `WAYLAND_DISPLAY`, `SHURIKEN_WAYLAND` and `SHURIKEN_X11` being set: the decision, and the
-  `platform` line's three keys.
+  all four keys of the `platform` line.
 - FR-6 has tests with a fixture Videos folder: no argument opens it; an argument wins over it; no
   configured Videos folder gives the usage error; a configured folder that does not exist gives
   the `<path>: <reason>` error.
 - FR-12 has a test where the player fails to start with a fatal message: the report holds the
   `Error: player:` line with that message, and the exit status is 1.
 - `cargo xtask flatpak` has tests for its command parsing, as the other xtask commands do.
-- The FR-7 check runs in CI and fails on a `Cargo.lock` change without a regenerated crate list.
+- The FR-7 check is a test in `cargo test --workspace` and runs without network. It fails when a
+  package in `Cargo.lock` is missing from the crate list or has a different checksum or commit
+  there.
 
 **In CI** (FR-9)
 
@@ -167,10 +181,10 @@ Gates)
   started from a Steam shortcut with `run io.github.marc0der.Shuriken` and nothing else: no
   environment variables and no folder argument.
   - The report's `env` line has `FLATPAK_ID=io.github.marc0der.Shuriken`, the `platform` line says
-    `gamescope=yes wayland_requested=no wayland_switch=no`, and `display:` says `type=x11`.
+    `gamescope=yes wayland_switch=no x11_forced=no wayland_requested=no`, and `display:` says `type=x11`.
   - The library is the Videos folder.
   - A 1080p H.264 file and a 1080p HEVC file each play with `hwdec=vaapi`, within NFR-1.
-  - `discovery=dev-input`, the touchscreen says `kind=other`, and tapping and swiping move no focus.
+  - `discovery=dev-input`, the touchscreen says `kind=other`, and tapping and swiping move the focus only as touch moves it, never drifting after the finger lifts (`specs/008-gamepad-discovery.md`).
   - With a video playing, switching the pad off on its own side and back on gives `removed` and
     `connected`, and the pad works again.
 - On a desktop or laptop with a Wayland session, the Flatpak started from the app menu opens the
@@ -212,9 +226,13 @@ Gates)
   `cargo xtask ui-check`'s Layer B already runs that way. A launch script set `SHURIKEN_X11=1`
   for the development build, but a Flatpak added to Steam has no script, and most users would not
   know to set it. With X11 as the default, `SHURIKEN_WAYLAND` keeps the Wayland switch available
-  for comparison (`rules/platform.md`, RULE-103). Chosen over setting `SHURIKEN_X11` in the
-  manifest, which would force X11 on every desktop too, and over documenting a launch option
-  (owner, 14 Dec 2026).
+  for comparison (`rules/platform.md`, RULE-103). In the Flatpak it also needs
+  `flatpak override --user --filesystem=xdg-run/gamescope-0 io.github.marc0der.Shuriken`; without
+  it the window cannot open and Shuriken exits with `Error: window:`. Chosen over setting `SHURIKEN_X11=1` in the
+  manifest, which would also keep X11 in Gamescope and leave Wayland desktops on Wayland, because
+  `SHURIKEN_X11` only blocks the Gamescope switch. It is rejected because every report would then
+  say `x11_forced=yes` and builds outside the Flatpak would still need a launch script.
+  Documenting a launch option is rejected too (owner, 14 Dec 2026).
 - **The Videos folder when no folder is given.** A desktop entry and a Steam shortcut both start
   the app without arguments, and the sandbox can read the Videos folder by default. Without this,
   the app started from the menu would exit at once with a usage error.
@@ -232,6 +250,6 @@ Gates)
   the build must point the linker at the package's own `lib` folder. On NixOS, `flatpak-builder`
   from `nix-shell` cannot mount its FUSE overlay and needs `--disable-rofiles-fuse`. mpv 0.42
   needs libdisplay-info for its DRM support and libXpresent for X11, neither in the runtime.
-- **Flathub later.** The manifest builds from the checked-out repository, so CI tests the change
+- **Flathub later.** The manifest builds the checked-out commit (FR-7), so CI tests the change
   under review. The Flathub copy points at a release tag instead; that copy, its update pull
   requests and the release workflow belong to later specs.
