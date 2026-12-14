@@ -106,8 +106,9 @@ fn list_folder(folder: &Path) -> io::Result<Vec<PathBuf>> {
 /// Walks `root` and its subfolders in natural order, following links and skipping hidden names,
 /// listing each folder with `read_dir`. A folder inside `root` is scanned only at its real
 /// location; a folder outside it only through the first link to reach it. A folder that
-/// `read_dir` fails on, and a child whose metadata cannot be read, are recorded and skipped. A
-/// child that no longer exists is skipped without a record.
+/// `read_dir` fails on, a link whose target cannot be read, and a child whose metadata cannot be
+/// read, are recorded and skipped. A child that no longer exists, and is no link, is skipped
+/// without a record.
 #[must_use]
 fn scan_with<F>(root: &Path, mut read_dir: F) -> Scan
 where
@@ -145,8 +146,17 @@ where
         for child in children {
             let metadata = match fs::metadata(&child) {
                 Ok(metadata) => metadata,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
                 Err(error) => {
+                    if let Ok(target) = fs::read_link(&child) {
+                        scan.errors.push(ScanError {
+                            path: child,
+                            reason: format!("link to {}: {error}", target.display()),
+                        });
+                        continue;
+                    }
+                    if error.kind() == io::ErrorKind::NotFound {
+                        continue;
+                    }
                     scan.errors.push(ScanError {
                         path: child,
                         reason: error.to_string(),
@@ -784,6 +794,32 @@ mod tests {
 
         assert!(scan.videos.is_empty());
         assert!(scan.errors.is_empty());
+    }
+
+    #[test]
+    fn a_link_to_a_missing_folder_is_recorded_with_its_target() {
+        let root = tempfile::tempdir().unwrap();
+        create_file(&root.path().join("Movie.mkv"), 0);
+        let missing = root.path().join("Missing");
+        let link = root.path().join("Linked");
+        std::os::unix::fs::symlink(&missing, &link).unwrap();
+
+        let scan = scan(root.path());
+
+        assert_eq!(
+            video_paths(&scan, root.path()),
+            [PathBuf::from("Movie.mkv")]
+        );
+        assert_eq!(scan.errors.len(), 1);
+        assert_eq!(scan.errors[0].path, link);
+        assert_eq!(
+            scan.errors[0].reason,
+            format!(
+                "link to {}: {}",
+                missing.display(),
+                fs::metadata(&missing).unwrap_err(),
+            ),
+        );
     }
 
     #[test]
