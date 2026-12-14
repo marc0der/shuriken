@@ -3,6 +3,39 @@ use serde_json::Value;
 const METAINFO: &str = include_str!("../flatpak/io.github.marc0der.Shuriken.metainfo.xml");
 const CARGO_LOCK: &str = include_str!("../Cargo.lock");
 const CRATE_LIST: &str = include_str!("../flatpak/cargo-sources.json");
+const MANIFEST: &str = include_str!("../flatpak/io.github.marc0der.Shuriken.yaml");
+
+/// The list entries of the top-level `finish-args` key of the manifest text.
+fn finish_args(manifest: &str) -> Vec<&str> {
+    manifest
+        .lines()
+        .skip_while(|line| *line != "finish-args:")
+        .skip(1)
+        .map_while(|line| {
+            line.trim_start()
+                .strip_prefix("- ")
+                .filter(|_| line.starts_with(' '))
+        })
+        .collect()
+}
+
+#[test]
+fn the_manifest_gives_exactly_the_permissions_of_fr_3() {
+    let mut granted = finish_args(MANIFEST);
+    granted.sort_unstable();
+    let mut expected = [
+        "--device=dri",
+        "--device=input",
+        "--filesystem=xdg-videos:ro",
+        "--socket=x11",
+        "--socket=wayland",
+        "--socket=pulseaudio",
+        "--share=ipc",
+        "--require-version=1.16.0",
+    ];
+    expected.sort_unstable();
+    assert_eq!(granted, expected);
+}
 
 /// The `version` attribute of the first `release` element, the newest release by AppStream order.
 fn first_release_version(metainfo: &str) -> Option<&str> {
