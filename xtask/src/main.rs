@@ -1,4 +1,5 @@
 mod clip;
+mod flatpak;
 mod run;
 mod steel_thread;
 mod tool;
@@ -16,13 +17,15 @@ use xtask::steps;
 
 const UI_CHECK: &str = "ui-check";
 const UI_EVIDENCE: &str = "ui-evidence";
+const FLATPAK_SOURCES: &str = "flatpak-sources";
 
 const USAGE: &str = "\
 usage: cargo xtask <command>
 
 commands:
   ui-check                   run the steel-thread steps in headless Gamescope at the default profile
-  ui-evidence [<profile>...] take screenshots of every step at the named profiles, or at all of them";
+  ui-evidence [<profile>...] take screenshots of every step at the named profiles, or at all of them
+  flatpak-sources            write the Flatpak crate list flatpak/cargo-sources.json from Cargo.lock";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
@@ -30,6 +33,15 @@ fn main() -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
+    if command == FLATPAK_SOURCES {
+        return match tool::run_visibly(flatpak::sources_command()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{command}: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let interrupted = Arc::new(AtomicBool::new(false));
     let handler_flag = Arc::clone(&interrupted);
     if let Err(error) = ctrlc::set_handler(move || handler_flag.store(true, Ordering::Relaxed)) {
@@ -53,11 +65,12 @@ fn main() -> ExitCode {
 }
 
 /// The command `arguments` name and the profiles they pass it, or `None` when they name no
-/// command or pass `ui-check` anything.
+/// command or pass `ui-check` or `flatpak-sources` anything.
 fn parse_command(arguments: &[String]) -> Option<(&'static str, &[String])> {
     match arguments.split_first()? {
         (command, []) if command == UI_CHECK => Some((UI_CHECK, &[])),
         (command, profiles) if command == UI_EVIDENCE => Some((UI_EVIDENCE, profiles)),
+        (command, []) if command == FLATPAK_SOURCES => Some((FLATPAK_SOURCES, &[])),
         _ => None,
     }
 }
@@ -246,8 +259,25 @@ mod tests {
     }
 
     #[test]
-    fn usage_names_both_commands() {
+    fn flatpak_sources_takes_no_arguments() {
+        assert_eq!(
+            parse_command(&arguments(&["flatpak-sources"])),
+            Some((FLATPAK_SOURCES, &[][..]))
+        );
+        assert_eq!(
+            parse_command(&arguments(&["flatpak-sources", "Cargo.lock"])),
+            None
+        );
+    }
+
+    #[test]
+    fn usage_names_ui_check_and_ui_evidence() {
         assert!(USAGE.contains("ui-check"));
         assert!(USAGE.contains("ui-evidence"));
+    }
+
+    #[test]
+    fn usage_names_flatpak_sources() {
+        assert!(USAGE.contains("\n  flatpak-sources "));
     }
 }
