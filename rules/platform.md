@@ -22,7 +22,7 @@ How Shuriken integrates with mpv, Slint, OpenGL, gamepads and Gamescope. Every r
 - *RULE-001:* Never block the UI thread: no file or network I/O, no sleeping and no waiting on mpv in event-loop callbacks, timers or the rendering notifier. *Why:* mpv waiting inside each render cut input handling to about 24 times a second.
 - *RULE-002:* Create the mpv render context with `MPV_RENDER_PARAM_ADVANCED_CONTROL = 1`. Call `mpv_render_context_update` before every render, and render with `MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME = 0`.
 - *RULE-003:* Pass the window's native display (`MPV_RENDER_PARAM_WL_DISPLAY` or `MPV_RENDER_PARAM_X11_DISPLAY`) when creating the render context. *Why:* without it mpv cannot use zero-copy decoding.
-- *RULE-004:* When `GAMESCOPE_WAYLAND_DISPLAY` is set and `WAYLAND_DISPLAY` is not, set `WAYLAND_DISPLAY` to its value, unless `SHURIKEN_X11` is set. Do this as the first statement of `main`, before any thread is spawned or window created: `env::set_var` is `unsafe` in Rust 2024 and sound only while the process has one thread (`rules/architecture.md`, RULE-006). *Why:* Wayland is the default inside Gamescope. `SHURIKEN_X11` keeps X11, which Steam Gaming Mode on the Legion Go 2 needs to show the window; Slint (from the fork in `Cargo.toml`) prefers EGL on X11 too, so zero-copy decoding works on both. Without the fork, X11 gets GLX and falls back to `vaapi-copy`.
+- *RULE-004:* When `GAMESCOPE_WAYLAND_DISPLAY` is set and `WAYLAND_DISPLAY` is not, stay on X11 unless `SHURIKEN_WAYLAND` is set; with it set, and `SHURIKEN_X11` not set, set `WAYLAND_DISPLAY` to its value. Do this as the first statement of `main`, before any thread is spawned or window created: `env::set_var` is `unsafe` in Rust 2024 and sound only while the process has one thread (`rules/architecture.md`, RULE-006). *Why:* X11 is the default inside Gamescope. Steam Gaming Mode on the Legion Go 2 shows the window only over X11, and a Flatpak started from Steam has no launch script to set `SHURIKEN_X11`. `SHURIKEN_X11` keeps X11, which Steam Gaming Mode on the Legion Go 2 needs to show the window; Slint (from the fork in `Cargo.toml`) prefers EGL on X11 too, so zero-copy decoding works on both. Without the fork, X11 gets GLX and falls back to `vaapi-copy`.
 - *RULE-005:* After the window exists, size it to the monitor's physical size. Never rely on the fullscreen request alone. *Why:* Gamescope's Wayland server ignores it, and the window is upscaled and blurry.
 - *RULE-006:* Keep Slint on its OpenGL renderer (femtovg on winit). Never enable another renderer or backend as the default. *Why:* the video is drawn into Slint's OpenGL framebuffer.
 - *RULE-007:* Configure mpv with `vo=libmpv`, `hwdec=auto-safe` (overridable with `SHURIKEN_HWDEC`) and `keep-open=yes`. When a file has Japanese audio and English subtitles, play those, chosen as `specs/002-track-selection.md` describes, from the file's first frame; for any other file, leave track selection to mpv, which honours the file's default flags. *Why:* Shuriken is built for anime first, and dual-audio releases often mark the English dub as default.
@@ -49,7 +49,10 @@ How Shuriken integrates with mpv, Slint, OpenGL, gamepads and Gamescope. Every r
 ```rust
 // platform: called as the first statement of main
 if let Some(wl) = env::var_os("GAMESCOPE_WAYLAND_DISPLAY") {
-    if env::var_os("WAYLAND_DISPLAY").is_none() && env::var_os("SHURIKEN_X11").is_none() {
+    if env::var_os("WAYLAND_DISPLAY").is_none()
+        && env::var_os("SHURIKEN_WAYLAND").is_some()
+        && env::var_os("SHURIKEN_X11").is_none()
+    {
         // SAFETY: runs first in main, before any other thread exists.
         unsafe { env::set_var("WAYLAND_DISPLAY", wl) };
     }
@@ -114,7 +117,7 @@ app.on_action(|_| { let files = scan_videos(&dir); /* ... */ });
 *Critical Rules:*
 - Must use advanced control with `BLOCK_FOR_TARGET_TIME = 0`
 - Must pass the native display to mpv
-- Must switch to Gamescope's Wayland server and size the window to the screen
+- Must stay on X11 inside Gamescope unless asked, and size the window to the screen
 
 *Quick Decision Guide:*
 When in doubt: run it on real hardware and let the session report decide.
