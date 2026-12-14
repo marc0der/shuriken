@@ -689,4 +689,48 @@ mod tests {
             assert_eq!(pad_button(button), None, "{button:?}");
         }
     }
+
+    #[test]
+    fn a_new_virtual_pad_is_active_after_the_old_one_is_removed() {
+        let mut roster = Roster::default();
+        let _ = roster.present(
+            0,
+            "Steam Virtual Gamepad".to_owned(),
+            false,
+            DeviceKind::Gamepad,
+        );
+        assert_eq!(
+            roster.removed(0),
+            fields("removed", "Steam Virtual Gamepad", "gamepad")
+        );
+        assert_eq!(
+            roster.connected(
+                1,
+                "Steam Virtual Gamepad".to_owned(),
+                false,
+                DeviceKind::Gamepad
+            ),
+            added_fields("connected", "Steam Virtual Gamepad", "no", "gamepad")
+        );
+        assert_eq!(roster.active(), Some(1));
+        assert_eq!(roster.active_pad_name(), "Steam Virtual Gamepad");
+    }
+
+    #[test]
+    fn a_pad_and_its_virtual_pad_each_give_a_connected_line() {
+        let mut roster = Roster::default();
+        assert_eq!(
+            roster.connected(0, "Pro Controller".to_owned(), false, DeviceKind::Gamepad),
+            added_fields("connected", "Pro Controller", "no", "gamepad")
+        );
+        assert_eq!(
+            roster.connected(
+                1,
+                "Steam Virtual Gamepad".to_owned(),
+                false,
+                DeviceKind::Gamepad
+            ),
+            added_fields("connected", "Steam Virtual Gamepad", "no", "gamepad")
+        );
+    }
 }
