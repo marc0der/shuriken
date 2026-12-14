@@ -991,13 +991,12 @@ mod tests {
         let report = Report::create(Some(Path::new(&folder)));
         let mut options = start_options(DEFAULT_HWDEC, false);
         options.push(("o", "out.nosuchformat"));
-        let probe = create_probe(&options).unwrap();
-        // SAFETY: `create_probe` gave a valid handle asking for its fatal log messages, and the
-        // process ends before it could be freed.
-        unsafe { guard_start(probe, &report) };
-        // SAFETY: `create_probe` gave a valid handle that is not initialised yet.
-        unsafe { libmpv2_sys::mpv_initialize(probe) };
-        std::process::exit(3);
+        let outcome = check_start_with(&options, &report, |probe| {
+            // SAFETY: `check_start_with` passes a valid handle that is not initialised yet.
+            unsafe { libmpv2_sys::mpv_initialize(probe) };
+            std::process::exit(3)
+        });
+        panic!("the start check returned without starting mpv: {outcome:?}");
     }
 
     #[test]
