@@ -185,6 +185,17 @@ impl Report {
     }
 }
 
+/// Flushes `report` and returns every line of the session report in `folder`.
+#[cfg(test)]
+pub(crate) fn lines_after_flush(report: &Report, folder: &Path) -> Vec<String> {
+    report.flush();
+    fs::read_to_string(folder.join(REPORT_FILE))
+        .expect("the report reads")
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
 fn now_unix_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
