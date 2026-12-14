@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use flatpak::FlatpakError;
 use run::RunError;
 use steel_thread::CheckFailure;
 use xtask::profiles::{self, DEFAULT_PROFILE, Profile};
@@ -35,8 +36,14 @@ fn main() -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    if command == FLATPAK_SOURCES {
-        return match tool::run_visibly(flatpak::sources_command()) {
+    // No handler here, so SIGINT and SIGTERM end xtask at once while a Flatpak tool runs.
+    if command == FLATPAK_SOURCES || command == FLATPAK {
+        let outcome = if command == FLATPAK {
+            flatpak::build().map(|bundle| println!("{}", bundle.display()))
+        } else {
+            tool::run_visibly(flatpak::sources_command()).map_err(FlatpakError::from)
+        };
+        return match outcome {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("{command}: {error}");
@@ -52,13 +59,6 @@ fn main() -> ExitCode {
     }
     let outcome = if command == UI_CHECK {
         ui_check(|names| run::evidence(names, &interrupted))
-    } else if command == FLATPAK {
-        flatpak::build()
-            .map(|bundle| {
-                println!("{}", bundle.display());
-                Vec::new()
-            })
-            .map_err(RunError::from)
     } else {
         run::evidence(profiles, &interrupted).map(|_| Vec::new())
     };
