@@ -144,9 +144,15 @@ The report lists Steam's virtual pads and, while Steam's overlay is on, not the 
 overlay hides the pads on Steam's ignore list (`SDL_GAMECONTROLLER_IGNORE_DEVICES`) from the game.
 With the overlay off, the physical pad is listed with `ignored=yes`.
 
-To test a reconnect without waiting for the pad to time out, run
-`bluetoothctl disconnect <address>` from SSH while a video plays, then press the pad's Home button.
-The report gains a `removed` line and then a `connected` line, and the pad works again.
+To test a reconnect without waiting for the pad to time out, switch the pad off on its own side
+while a video plays, then switch it back on. On an 8BitDo Pro 2, take the battery out and put it
+back; holding Start to switch it off would quit Shuriken first. The report gains a `removed` line
+and then a `connected` line, and the pad works again.
+
+Do not end the link from the Go instead, with `bluetoothctl disconnect` or by restarting the
+Bluetooth or network service. The pad reconnects and Shuriken logs it, but Steam then stops
+passing any pad's input to the game, the built-in controller's included, while its own menus keep
+working.
 
 ## 7. Run the first-frame probe
 
