@@ -37,6 +37,8 @@ How Shuriken integrates with mpv, Slint, OpenGL, gamepads and Gamescope. Every r
 - *RULE-103:* Every new platform workaround gets an environment variable that turns it off for comparison (as `SHURIKEN_X11` does), and a report line saying whether it was applied.
 - *RULE-104:* Draw the video only while playing; while browsing, skip the mpv render entirely.
 - *RULE-105:* Leave the discovery to gilrs; never set `GILRS_DISABLE_UDEV` from Shuriken. A launch inside a rootless container sets it in its launch script. *Why:* udev's notifications do not reach a rootless container, so a pad that is reconnected or replaced is never seen; on the host udev works, and in a Flatpak gilrs already watches `/dev/input`.
+- *RULE-106:* Build libmpv in the Flatpak against the runtime's FFmpeg, with codecs-extra for H.264 and HEVC; never ship an FFmpeg in the package. *Why:* it keeps the package to a few small modules and lets the runtime's security updates reach the codecs; the cost is that the package needs a runtime at least as new as the one it was built on.
+- *RULE-107:* The Flatpak's permissions are those of `specs/009-flatpak-package.md`, FR-3; a new one needs its reason recorded in a spec. `tests/flatpak.rs` pins them.
 
 ### Could Have (Preferred)
 
