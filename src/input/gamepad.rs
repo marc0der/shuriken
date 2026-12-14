@@ -1,6 +1,8 @@
 //! The gilrs adapter: gamepad buttons and the left stick to the shared `Action`.
 
 use std::env;
+use std::ffi::OsString;
+use std::path::Path;
 use std::time::Duration;
 
 use gilrs::{Axis, Button, Event, EventType, Gamepad, GamepadId, Gilrs};
@@ -12,6 +14,7 @@ use crate::input::{PadButton, StickRepeat, ignored_pad, map_pad};
 const NO_GAMEPAD: &str = "none";
 const UNKNOWN_NAME: &str = "unknown";
 const IGNORE_DEVICES_VAR: &str = "SDL_GAMECONTROLLER_IGNORE_DEVICES";
+const DISABLE_UDEV_VAR: &str = "GILRS_DISABLE_UDEV";
 
 /// Whether a device is a gamepad: gilrs maps one of its buttons to `South`. Touchscreens and
 /// touchpads that gilrs offers as a button and two axes have none.
@@ -36,6 +39,46 @@ fn device_kind<C>(button_code: impl Fn(Button) -> Option<C>) -> DeviceKind {
     } else {
         DeviceKind::Other
     }
+}
+
+/// How gilrs learns which input devices exist, as it decides by its own test.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Discovery {
+    Udev,
+    DevInput,
+}
+
+impl Discovery {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Udev => "udev",
+            Self::DevInput => "dev-input",
+        }
+    }
+
+    /// gilrs watches `/dev/input` inside a Flatpak and when `GILRS_DISABLE_UDEV` holds any valid
+    /// Unicode value, an empty one included. It reads a value that is not Unicode as not set.
+    fn from_env(flatpak_info: bool, lookup: impl Fn(&str) -> Option<OsString>) -> Self {
+        let disabled = lookup(DISABLE_UDEV_VAR).is_some_and(|value| value.to_str().is_some());
+        if flatpak_info || disabled {
+            Self::DevInput
+        } else {
+            Self::Udev
+        }
+    }
+
+    fn detect() -> Self {
+        Self::from_env(Path::new("/.flatpak-info").exists(), |name| {
+            env::var_os(name)
+        })
+    }
+}
+
+fn gamepads_fields(count: usize, discovery: Discovery) -> [(&'static str, String); 2] {
+    [
+        ("count", count.to_string()),
+        ("discovery", discovery.as_str().to_owned()),
+    ]
 }
 
 /// The connected gamepads, read with gilrs on the UI thread.
@@ -76,7 +119,10 @@ impl Pads {
                 (id, gamepad.name().to_owned(), ignored, kind)
             })
             .collect();
-        report.line("gamepads", &[("count", present.len().to_string())]);
+        report.line(
+            "gamepads",
+            &gamepads_fields(present.len(), Discovery::detect()),
+        );
         for (id, name, ignored, kind) in present {
             report.line("gamepad", &roster.present(id, name, ignored, kind));
         }
@@ -319,6 +365,69 @@ mod tests {
                 .iter()
                 .position(|entry| *entry == AxisOrBtn::Btn(button))
         }
+    }
+
+    fn lookup_of(var: &'static str, value: OsString) -> impl Fn(&str) -> Option<OsString> {
+        move |name| (name == var).then(|| value.clone())
+    }
+
+    fn nothing_set(_: &str) -> Option<OsString> {
+        None
+    }
+
+    #[test]
+    fn discovery_is_udev_when_nothing_is_set() {
+        assert_eq!(Discovery::from_env(false, nothing_set), Discovery::Udev);
+    }
+
+    #[test]
+    fn discovery_is_dev_input_when_udev_is_disabled_with_a_value() {
+        let lookup = lookup_of(DISABLE_UDEV_VAR, "1".into());
+        assert_eq!(Discovery::from_env(false, lookup), Discovery::DevInput);
+    }
+
+    #[test]
+    fn discovery_is_dev_input_when_udev_is_disabled_with_an_empty_value() {
+        let lookup = lookup_of(DISABLE_UDEV_VAR, OsString::new());
+        assert_eq!(Discovery::from_env(false, lookup), Discovery::DevInput);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn discovery_is_udev_when_the_disable_value_is_not_unicode() {
+        use std::os::unix::ffi::OsStringExt;
+        let lookup = lookup_of(DISABLE_UDEV_VAR, OsString::from_vec(vec![0xff, 0xfe]));
+        assert_eq!(Discovery::from_env(false, lookup), Discovery::Udev);
+    }
+
+    #[test]
+    fn discovery_is_dev_input_inside_a_flatpak() {
+        assert_eq!(Discovery::from_env(true, nothing_set), Discovery::DevInput);
+    }
+
+    #[test]
+    fn discovery_ignores_unrelated_variables() {
+        let lookup = lookup_of("GILRS_DISABLE", "1".into());
+        assert_eq!(Discovery::from_env(false, lookup), Discovery::Udev);
+    }
+
+    #[test]
+    fn the_gamepads_line_names_the_udev_discovery() {
+        assert_eq!(
+            gamepads_fields(2, Discovery::Udev),
+            [("count", "2".to_owned()), ("discovery", "udev".to_owned())]
+        );
+    }
+
+    #[test]
+    fn the_gamepads_line_names_the_dev_input_discovery() {
+        assert_eq!(
+            gamepads_fields(0, Discovery::DevInput),
+            [
+                ("count", "0".to_owned()),
+                ("discovery", "dev-input".to_owned())
+            ]
+        );
     }
 
     fn fields(event: &str, name: &str, kind: &str) -> [(&'static str, String); 3] {
