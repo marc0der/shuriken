@@ -514,11 +514,24 @@ fn test_option(value: Option<&str>) -> Option<(&str, &str)> {
 /// Returns `PlayerError::Create` when mpv cannot be created, rejects an option or refuses to
 /// start, with the fatal messages it logged joined by `; `, or else its error text.
 fn check_start(options: &[(&str, &str)], report: &Report) -> Result<(), PlayerError> {
+    check_start_with(options, report, |probe| {
+        // SAFETY: `check_start_with` passes a valid handle that is not initialised yet.
+        unsafe { libmpv2_sys::mpv_initialize(probe) }
+    })
+}
+
+/// `check_start` with `initialize` as the step that starts the throwaway mpv, the only step
+/// under the exit guard. It gets a valid handle that is not initialised yet and gives mpv's
+/// result code.
+fn check_start_with(
+    options: &[(&str, &str)],
+    report: &Report,
+    initialize: impl FnOnce(*mut libmpv2_sys::mpv_handle) -> c_int,
+) -> Result<(), PlayerError> {
     let probe = create_probe(options)?;
     // SAFETY: `create_probe` gave a valid handle, and `end_guard` runs before it is freed.
     unsafe { guard_start(probe, report) };
-    // SAFETY: `create_probe` gave a valid handle that is not initialised yet.
-    let result = unsafe { libmpv2_sys::mpv_initialize(probe) };
+    let result = initialize(probe);
     end_guard();
     let messages = fatal_messages(probe);
     // SAFETY: the handle is valid, and nothing uses it after this call frees it.
