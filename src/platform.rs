@@ -16,21 +16,24 @@ pub struct WaylandSwitch {
     pub gamescope: bool,
     pub applied: bool,
     pub x11_forced: bool,
+    pub wayland_requested: bool,
 }
 
 impl WaylandSwitch {
     /// The `platform:` report line's fields, each `yes` or `no`.
     #[must_use]
-    pub fn report_fields(&self) -> [(&'static str, &'static str); 3] {
+    pub fn report_fields(&self) -> [(&'static str, &'static str); 4] {
         [
             ("gamescope", yes_no(self.gamescope)),
             ("wayland_switch", yes_no(self.applied)),
             ("x11_forced", yes_no(self.x11_forced)),
+            ("wayland_requested", yes_no(self.wayland_requested)),
         ]
     }
 }
 
-/// Points `WAYLAND_DISPLAY` at Gamescope's Wayland display (`rules/platform.md`, RULE-004).
+/// Points `WAYLAND_DISPLAY` at Gamescope's Wayland display when `SHURIKEN_WAYLAND` asks for it,
+/// and stays on X11 otherwise (`rules/platform.md`, RULE-004).
 ///
 /// Call it as the first statement of `main`, before any thread exists.
 #[must_use]
@@ -40,6 +43,7 @@ pub fn switch_to_gamescope_wayland() -> WaylandSwitch {
         gamescope_display.as_deref(),
         env::var_os("WAYLAND_DISPLAY").as_deref(),
         env::var_os("SHURIKEN_X11").as_deref(),
+        env::var_os("SHURIKEN_WAYLAND").as_deref(),
     );
     if switch.applied
         && let Some(display) = gamescope_display
@@ -220,13 +224,16 @@ fn decide_wayland_switch(
     gamescope_wayland_display: Option<&OsStr>,
     wayland_display: Option<&OsStr>,
     shuriken_x11: Option<&OsStr>,
+    shuriken_wayland: Option<&OsStr>,
 ) -> WaylandSwitch {
     let gamescope = is_set(gamescope_wayland_display);
     let x11_forced = is_set(shuriken_x11);
+    let wayland_requested = is_set(shuriken_wayland);
     WaylandSwitch {
         gamescope,
-        applied: gamescope && !is_set(wayland_display) && !x11_forced,
+        applied: gamescope && !is_set(wayland_display) && wayland_requested && !x11_forced,
         x11_forced,
+        wayland_requested,
     }
 }
 
@@ -247,108 +254,107 @@ mod tests {
         gamescope_wayland_display: Option<&str>,
         wayland_display: Option<&str>,
         shuriken_x11: Option<&str>,
+        shuriken_wayland: Option<&str>,
     ) -> WaylandSwitch {
         decide_wayland_switch(
             gamescope_wayland_display.map(OsStr::new),
             wayland_display.map(OsStr::new),
             shuriken_x11.map(OsStr::new),
+            shuriken_wayland.map(OsStr::new),
         )
     }
 
     #[test]
-    fn without_gamescope_nothing_is_switched() {
-        assert_eq!(
-            decide(None, None, None),
-            WaylandSwitch {
-                gamescope: false,
-                applied: false,
-                x11_forced: false,
-            }
-        );
-    }
-
-    #[test]
-    fn gamescope_without_wayland_display_applies_the_switch() {
-        assert_eq!(
-            decide(Some("gamescope-0"), None, None),
-            WaylandSwitch {
-                gamescope: true,
-                applied: true,
-                x11_forced: false,
-            }
-        );
-    }
-
-    #[test]
-    fn existing_wayland_display_is_kept() {
-        assert_eq!(
-            decide(Some("gamescope-0"), Some("wayland-1"), None),
-            WaylandSwitch {
-                gamescope: true,
-                applied: false,
-                x11_forced: false,
-            }
-        );
-    }
-
-    #[test]
-    fn shuriken_x11_prevents_the_switch() {
-        assert_eq!(
-            decide(Some("gamescope-0"), None, Some("1")),
-            WaylandSwitch {
-                gamescope: true,
-                applied: false,
-                x11_forced: true,
-            }
-        );
-    }
-
-    #[test]
-    fn shuriken_x11_is_reported_without_gamescope() {
-        assert_eq!(
-            decide(None, None, Some("1")),
-            WaylandSwitch {
-                gamescope: false,
-                applied: false,
-                x11_forced: true,
-            }
-        );
+    fn each_variable_combination_gives_its_decision_and_report_fields() {
+        const GAMESCOPE: Option<&str> = Some("gamescope-0");
+        const WAYLAND: Option<&str> = Some("wayland-1");
+        const SET: Option<&str> = Some("1");
+        // GAMESCOPE_WAYLAND_DISPLAY, WAYLAND_DISPLAY, SHURIKEN_WAYLAND, SHURIKEN_X11, then
+        // gamescope, wayland_switch, x11_forced, wayland_requested.
+        let combinations = [
+            (None, None, None, None, ["no", "no", "no", "no"]),
+            (None, None, None, SET, ["no", "no", "yes", "no"]),
+            (None, None, SET, None, ["no", "no", "no", "yes"]),
+            (None, None, SET, SET, ["no", "no", "yes", "yes"]),
+            (None, WAYLAND, None, None, ["no", "no", "no", "no"]),
+            (None, WAYLAND, None, SET, ["no", "no", "yes", "no"]),
+            (None, WAYLAND, SET, None, ["no", "no", "no", "yes"]),
+            (None, WAYLAND, SET, SET, ["no", "no", "yes", "yes"]),
+            (GAMESCOPE, None, None, None, ["yes", "no", "no", "no"]),
+            (GAMESCOPE, None, None, SET, ["yes", "no", "yes", "no"]),
+            (GAMESCOPE, None, SET, None, ["yes", "yes", "no", "yes"]),
+            (GAMESCOPE, None, SET, SET, ["yes", "no", "yes", "yes"]),
+            (GAMESCOPE, WAYLAND, None, None, ["yes", "no", "no", "no"]),
+            (GAMESCOPE, WAYLAND, None, SET, ["yes", "no", "yes", "no"]),
+            (GAMESCOPE, WAYLAND, SET, None, ["yes", "no", "no", "yes"]),
+            (GAMESCOPE, WAYLAND, SET, SET, ["yes", "no", "yes", "yes"]),
+        ];
+        for (gamescope_display, wayland_display, shuriken_wayland, shuriken_x11, fields) in
+            combinations
+        {
+            let switch = decide(
+                gamescope_display,
+                wayland_display,
+                shuriken_x11,
+                shuriken_wayland,
+            );
+            let inputs = (
+                gamescope_display,
+                wayland_display,
+                shuriken_wayland,
+                shuriken_x11,
+            );
+            assert_eq!(
+                switch,
+                WaylandSwitch {
+                    gamescope: fields[0] == "yes",
+                    applied: fields[1] == "yes",
+                    x11_forced: fields[2] == "yes",
+                    wayland_requested: fields[3] == "yes",
+                },
+                "{inputs:?}"
+            );
+            assert_eq!(
+                switch.report_fields(),
+                [
+                    ("gamescope", fields[0]),
+                    ("wayland_switch", fields[1]),
+                    ("x11_forced", fields[2]),
+                    ("wayland_requested", fields[3]),
+                ],
+                "{inputs:?}"
+            );
+        }
     }
 
     #[test]
     fn empty_values_count_as_unset() {
         assert_eq!(
-            decide(Some(""), None, None),
+            decide(Some(""), None, None, Some("1")),
             WaylandSwitch {
                 gamescope: false,
                 applied: false,
                 x11_forced: false,
+                wayland_requested: true,
             }
         );
         assert_eq!(
-            decide(Some("gamescope-0"), Some(""), Some("")),
+            decide(Some("gamescope-0"), None, None, Some("")),
+            WaylandSwitch {
+                gamescope: true,
+                applied: false,
+                x11_forced: false,
+                wayland_requested: false,
+            }
+        );
+        assert_eq!(
+            decide(Some("gamescope-0"), Some(""), Some(""), Some("1")),
             WaylandSwitch {
                 gamescope: true,
                 applied: true,
                 x11_forced: false,
+                wayland_requested: true,
             }
-        );
-    }
-
-    #[test]
-    fn report_fields_write_each_decision_as_yes_or_no() {
-        let switch = WaylandSwitch {
-            gamescope: true,
-            applied: false,
-            x11_forced: true,
-        };
-        assert_eq!(
-            switch.report_fields(),
-            [
-                ("gamescope", "yes"),
-                ("wayland_switch", "no"),
-                ("x11_forced", "yes"),
-            ]
         );
     }
 
@@ -450,23 +456,6 @@ mod tests {
     fn shuriken_vsync_keeps_vsync_on_x11() {
         assert!(!decide_vsync_off(DisplayKind::X11, Some(OsStr::new("1"))));
         assert!(decide_vsync_off(DisplayKind::X11, Some(OsStr::new(""))));
-    }
-
-    #[test]
-    fn report_fields_name_the_applied_switch_wayland_switch() {
-        let switch = WaylandSwitch {
-            gamescope: false,
-            applied: true,
-            x11_forced: false,
-        };
-        assert_eq!(
-            switch.report_fields(),
-            [
-                ("gamescope", "no"),
-                ("wayland_switch", "yes"),
-                ("x11_forced", "no"),
-            ]
-        );
     }
 
     fn fit(fitted: bool) -> Fit {
