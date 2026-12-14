@@ -28,6 +28,7 @@ How Shuriken integrates with mpv, Slint, OpenGL, gamepads and Gamescope. Every r
 - *RULE-007:* Configure mpv with `vo=libmpv`, `hwdec=auto-safe` (overridable with `SHURIKEN_HWDEC`) and `keep-open=yes`. When a file has Japanese audio and English subtitles, play those, chosen as `specs/002-track-selection.md` describes, from the file's first frame; for any other file, leave track selection to mpv, which honours the file's default flags. *Why:* Shuriken is built for anime first, and dual-audio releases often mark the English dub as default.
 - *RULE-008:* Drain mpv's event queue from the event loop at least every 8 ms, with `wait_event(0.0)`, never with a positive timeout.
 - *RULE-009:* On X11 with an EGL context, set the swap interval to 0 when the rendering context is set up (`SHURIKEN_VSYNC` keeps Slint's interval of 1). *Why:* Slint asks for vsync, and Mesa's EGL swap on X11 then waits for the vertical blank on the UI thread, which held `ui_ticks/s` at 60 (RULE-001).
+- *RULE-010:* Take input only from devices gilrs maps a `South` button for (`specs/008-gamepad-discovery.md`, FR-3 and FR-4). *Why:* with `dev-input` discovery, as in every Flatpak, gilrs offers every device with a button and two axes. A touchscreen then acts as a left stick held where the finger last was, and the focus drifts.
 
 ### Should Have (Important)
 
@@ -35,6 +36,7 @@ How Shuriken integrates with mpv, Slint, OpenGL, gamepads and Gamescope. Every r
 - *RULE-102:* Record every platform decision in the session report: Gamescope detected, Wayland switch, display type, native display passed, swap interval turned off, screen and window size, decoding mode.
 - *RULE-103:* Every new platform workaround gets an environment variable that turns it off for comparison (as `SHURIKEN_X11` does), and a report line saying whether it was applied.
 - *RULE-104:* Draw the video only while playing; while browsing, skip the mpv render entirely.
+- *RULE-105:* Leave the discovery to gilrs; never set `GILRS_DISABLE_UDEV` from Shuriken. A launch inside a rootless container sets it in its launch script. *Why:* udev's notifications do not reach a rootless container, so a pad that is reconnected or replaced is never seen; on the host udev works, and in a Flatpak gilrs already watches `/dev/input`.
 
 ### Could Have (Preferred)
 
