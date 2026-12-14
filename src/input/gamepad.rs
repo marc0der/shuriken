@@ -122,9 +122,8 @@ impl Pads {
             .iter()
             .flat_map(Gilrs::gamepads)
             .map(|(id, gamepad)| {
-                let ignored = is_listed(gamepad, &ignore_list);
-                let kind = device_kind(|button| gamepad.button_code(button));
-                (id, gamepad.name().to_owned(), ignored, kind)
+                let (name, ignored, kind) = describe(gamepad, &ignore_list);
+                (id, name, ignored, kind)
             })
             .collect();
         report.line("gamepads", &gamepads_fields(present.len(), discovery));
@@ -155,9 +154,7 @@ impl Pads {
                 EventType::Connected => {
                     let fields = match gilrs.connected_gamepad(id) {
                         Some(gamepad) => {
-                            let ignored = is_listed(gamepad, &self.ignore_list);
-                            let kind = device_kind(|button| gamepad.button_code(button));
-                            let name = gamepad.name().to_owned();
+                            let (name, ignored, kind) = describe(gamepad, &self.ignore_list);
                             self.roster.connected(id, name, ignored, kind)
                         }
                         None => self.roster.connected_undescribed(id),
@@ -352,6 +349,13 @@ fn input_action<Id: Copy + PartialEq>(
     pressed.and_then(pad_button).map(map_pad)
 }
 
+/// The name of a device, whether `ignore_list` names it, and its kind.
+fn describe(device: Gamepad<'_>, ignore_list: &str) -> (String, bool, DeviceKind) {
+    let ignored = is_listed(device, ignore_list);
+    let kind = device_kind(|button| device.button_code(button));
+    (device.name().to_owned(), ignored, kind)
+}
+
 fn is_listed(gamepad: Gamepad<'_>, ignore_list: &str) -> bool {
     match (gamepad.vendor_id(), gamepad.product_id()) {
         (Some(vendor), Some(product)) => ignored_pad(vendor, product, ignore_list),
@@ -389,6 +393,7 @@ fn pad_button(button: Button) -> Option<PadButton> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diag;
     use gilrs::ev::AxisOrBtn;
 
     fn code_in(mapped: &[AxisOrBtn]) -> impl Fn(Button) -> Option<usize> + '_ {
@@ -401,15 +406,6 @@ mod tests {
 
     fn lookup_of(var: &'static str, value: OsString) -> impl Fn(&str) -> Option<OsString> {
         move |name| (name == var).then(|| value.clone())
-    }
-
-    fn report_lines_after_flush(report: &Report, report_folder: &Path) -> Vec<String> {
-        report.flush();
-        std::fs::read_to_string(report_folder.join("session-report.txt"))
-            .expect("the report reads")
-            .lines()
-            .map(str::to_owned)
-            .collect()
     }
 
     fn nothing_set(_: &str) -> Option<OsString> {
@@ -952,7 +948,7 @@ mod tests {
 
         let mut pads = Pads::from_opened(Err(setup_error), Discovery::DevInput, report.clone());
 
-        let lines = report_lines_after_flush(&report, report_folder.path());
+        let lines = diag::lines_after_flush(&report, report_folder.path());
         assert!(
             lines
                 .iter()

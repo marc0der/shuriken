@@ -200,6 +200,7 @@ impl Saver {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diag;
     use crate::progress::Entry;
 
     fn store_of_two() -> Store {
@@ -454,12 +455,9 @@ mod tests {
     }
 
     fn error_lines_after_flush(report: &Report, report_folder: &Path) -> Vec<String> {
-        report.flush();
-        fs::read_to_string(report_folder.join("session-report.txt"))
-            .expect("the report reads")
-            .lines()
+        diag::lines_after_flush(report, report_folder)
+            .into_iter()
             .filter(|line| line.contains("  error: "))
-            .map(str::to_owned)
             .collect()
     }
 
