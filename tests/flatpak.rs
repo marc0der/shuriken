@@ -5,18 +5,52 @@ const CARGO_LOCK: &str = include_str!("../Cargo.lock");
 const CRATE_LIST: &str = include_str!("../flatpak/cargo-sources.json");
 const MANIFEST: &str = include_str!("../flatpak/io.github.marc0der.Shuriken.yaml");
 
-/// The list entries of the top-level `finish-args` key of the manifest text.
+/// The list entries of the top-level `finish-args` key of the manifest text, read past comment
+/// and blank lines up to the next top-level line.
 fn finish_args(manifest: &str) -> Vec<&str> {
     manifest
         .lines()
         .skip_while(|line| *line != "finish-args:")
         .skip(1)
-        .map_while(|line| {
-            line.trim_start()
-                .strip_prefix("- ")
-                .filter(|_| line.starts_with(' '))
-        })
+        .map(|line| (line, line.trim()))
+        .filter(|(_, entry)| !entry.is_empty() && !entry.starts_with('#'))
+        .take_while(|(line, _)| line.starts_with(char::is_whitespace))
+        .map(|(_, entry)| entry.strip_prefix("- ").unwrap_or(entry))
         .collect()
+}
+
+#[test]
+fn finish_args_reads_entries_after_a_comment_and_a_blank_line() {
+    let manifest = "id: io.github.marc0der.Shuriken
+finish-args:
+  - --share=ipc
+  # Audio.
+  - --socket=pulseaudio
+
+  - --device=dri
+# The Videos folder, read-only.
+  - --filesystem=xdg-videos:ro
+cleanup:
+  - /include
+";
+    assert_eq!(
+        finish_args(manifest),
+        [
+            "--share=ipc",
+            "--socket=pulseaudio",
+            "--device=dri",
+            "--filesystem=xdg-videos:ro",
+        ]
+    );
+}
+
+#[test]
+fn finish_args_keeps_a_line_without_a_list_dash() {
+    let manifest = "finish-args:
+  - --share=ipc
+    --socket=x11
+";
+    assert_eq!(finish_args(manifest), ["--share=ipc", "--socket=x11"]);
 }
 
 #[test]
