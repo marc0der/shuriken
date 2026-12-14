@@ -15,17 +15,24 @@ fn run_shuriken(data_home: &Path, args: &[&str]) -> Output {
         .expect("the shuriken binary runs")
 }
 
-fn run_without_display(data_home: &Path, args: &[&Path]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_shuriken"))
+fn without_display(data_home: &Path, args: &[&Path]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_shuriken"));
+    command
         .args(args)
         .env("XDG_DATA_HOME", data_home)
         .env("XDG_CONFIG_HOME", data_home)
         .env_remove("SHURIKEN_HWDEC")
         .env_remove("SHURIKEN_TEST_NULL_AUDIO")
+        .env_remove("SHURIKEN_TEST_MPV_OPTION")
         .env_remove("WAYLAND_DISPLAY")
         .env_remove("WAYLAND_SOCKET")
         .env_remove("DISPLAY")
-        .env_remove("GAMESCOPE_WAYLAND_DISPLAY")
+        .env_remove("GAMESCOPE_WAYLAND_DISPLAY");
+    command
+}
+
+fn run_without_display(data_home: &Path, args: &[&Path]) -> Output {
+    without_display(data_home, args)
         .output()
         .expect("the shuriken binary runs")
 }
@@ -168,6 +175,34 @@ fn startup_reports_player_options_and_writes_mpv_log() {
     );
     let mpv_log = fs::metadata(data_home.path().join("shuriken/mpv.log")).expect("mpv.log exists");
     assert!(mpv_log.len() > 0, "mpv wrote nothing to mpv.log");
+}
+
+#[test]
+fn player_start_failure_reports_mpvs_fatal_message() {
+    let data_home = TempDir::new().unwrap();
+    let media_folder = TempDir::new().unwrap();
+
+    let output = without_display(data_home.path(), &[media_folder.path()])
+        .env("SHURIKEN_TEST_MPV_OPTION", "o=out.nosuchformat")
+        .output()
+        .expect("the shuriken binary runs");
+
+    assert_eq!(output.status.code(), Some(1));
+    let expected = "player: mpv could not start: format not found";
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr
+            .lines()
+            .any(|line| line == format!("Error: {expected}")),
+        "unexpected stderr: {stderr}"
+    );
+    let report = read_report(data_home.path());
+    assert!(
+        report
+            .lines()
+            .any(|line| line.ends_with(&format!("  error: message=\"{expected}\""))),
+        "no player start error line in report:\n{report}"
+    );
 }
 
 #[test]
