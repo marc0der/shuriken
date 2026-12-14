@@ -10,14 +10,16 @@ fn run_shuriken(data_home: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_shuriken"))
         .args(args)
         .env("XDG_DATA_HOME", data_home)
+        .env("XDG_CONFIG_HOME", data_home)
         .output()
         .expect("the shuriken binary runs")
 }
 
-fn run_without_display(data_home: &Path, media_folder: &Path) -> Output {
+fn run_without_display(data_home: &Path, args: &[&Path]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_shuriken"))
-        .arg(media_folder)
+        .args(args)
         .env("XDG_DATA_HOME", data_home)
+        .env("XDG_CONFIG_HOME", data_home)
         .env_remove("SHURIKEN_HWDEC")
         .env_remove("SHURIKEN_TEST_NULL_AUDIO")
         .env_remove("WAYLAND_DISPLAY")
@@ -26,6 +28,20 @@ fn run_without_display(data_home: &Path, media_folder: &Path) -> Output {
         .env_remove("GAMESCOPE_WAYLAND_DISPLAY")
         .output()
         .expect("the shuriken binary runs")
+}
+
+fn write_videos_folder(config_home: &Path, videos: &Path) {
+    let line = [b"XDG_VIDEOS_DIR=\"", videos.as_os_str().as_bytes(), b"\"\n"].concat();
+    fs::write(config_home.join("user-dirs.dirs"), line).unwrap();
+}
+
+fn assert_window_error(output: &Output) {
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.starts_with("Error: window: "),
+        "unexpected stderr: {stderr}"
+    );
 }
 
 fn read_report(data_home: &Path) -> String {
@@ -46,7 +62,7 @@ fn assert_error_logged_with_empty_mpv_log(data_home: &Path) {
 }
 
 #[test]
-fn missing_argument_exits_with_usage_error() {
+fn missing_argument_without_a_videos_folder_exits_with_usage_error() {
     let data_home = TempDir::new().unwrap();
 
     let output = run_shuriken(data_home.path(), &[]);
@@ -80,18 +96,53 @@ fn missing_folder_exits_with_path_error() {
 }
 
 #[test]
+fn missing_argument_with_a_missing_videos_folder_exits_with_its_path_error() {
+    let data_home = TempDir::new().unwrap();
+    let missing = data_home.path().join("Videos");
+    write_videos_folder(data_home.path(), &missing);
+
+    let output = run_shuriken(data_home.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let expected_start = format!("Error: {}: ", missing.display());
+    assert!(
+        stderr.starts_with(&expected_start),
+        "unexpected stderr: {stderr}"
+    );
+    assert_error_logged_with_empty_mpv_log(data_home.path());
+}
+
+#[test]
+fn missing_argument_opens_the_videos_folder() {
+    let data_home = TempDir::new().unwrap();
+    let videos = TempDir::new().unwrap();
+    write_videos_folder(data_home.path(), videos.path());
+
+    let output = run_without_display(data_home.path(), &[]);
+
+    assert_window_error(&output);
+}
+
+#[test]
+fn an_argument_wins_over_the_videos_folder() {
+    let data_home = TempDir::new().unwrap();
+    let media_folder = TempDir::new().unwrap();
+    write_videos_folder(data_home.path(), &data_home.path().join("no-such-videos"));
+
+    let output = run_without_display(data_home.path(), &[media_folder.path()]);
+
+    assert_window_error(&output);
+}
+
+#[test]
 fn window_failure_exits_with_window_error() {
     let data_home = TempDir::new().unwrap();
     let media_folder = TempDir::new().unwrap();
 
-    let output = run_without_display(data_home.path(), media_folder.path());
+    let output = run_without_display(data_home.path(), &[media_folder.path()]);
 
-    assert_eq!(output.status.code(), Some(1));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.starts_with("Error: window: "),
-        "unexpected stderr: {stderr}"
-    );
+    assert_window_error(&output);
     let report = read_report(data_home.path());
     assert!(
         report
@@ -106,7 +157,7 @@ fn startup_reports_player_options_and_writes_mpv_log() {
     let data_home = TempDir::new().unwrap();
     let media_folder = TempDir::new().unwrap();
 
-    let _ = run_without_display(data_home.path(), media_folder.path());
+    let _ = run_without_display(data_home.path(), &[media_folder.path()]);
 
     let report = read_report(data_home.path());
     assert!(
@@ -125,7 +176,7 @@ fn player_failure_exits_with_player_error() {
     let data_home = temp.path().join(OsStr::from_bytes(b"not-utf8-\xff"));
     let media_folder = TempDir::new().unwrap();
 
-    let output = run_without_display(&data_home, media_folder.path());
+    let output = run_without_display(&data_home, &[media_folder.path()]);
 
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
