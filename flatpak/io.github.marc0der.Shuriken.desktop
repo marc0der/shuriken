@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Shuriken
+Comment=Play a folder of videos with a gamepad or touch
+Exec=shuriken
+Icon=io.github.marc0der.Shuriken
+Terminal=false
+Categories=AudioVideo;Video;Player;
