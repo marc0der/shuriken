@@ -120,8 +120,11 @@ Made in the same change as the implementation, so the documents never disagree w
   - Explain that the report lists Steam's virtual pads and, while Steam's overlay is on, not the
     physical pad, because the overlay hides the pads on Steam's ignore list from the game; with the
     overlay off, the physical pad is listed with `ignored=yes`.
-  - Explain how to test a reconnect without waiting for the pad to time out:
-    `bluetoothctl disconnect <address>` from SSH, then the pad's Home button.
+  - Explain how to test a reconnect without waiting for the pad to time out: switch the pad off
+    on its own side while a video plays (on an 8BitDo Pro 2, take the battery out; holding Start
+    to switch it off quits Shuriken first), then switch it back on. Warn against ending the link
+    from the Go instead, with `bluetoothctl disconnect` or by restarting the Bluetooth or network
+    service: Steam then stops passing any pad's input to the game (see Decisions).
   - The `systemd-devel` row's reason becomes "libudev, which gilrs links against".
 
 ## Acceptance criteria
@@ -149,9 +152,10 @@ Gates)
   Go, remove the touchscreen's entry added while finding this bug):
   - The startup lines say `discovery=dev-input`. The virtual pads say `kind=gamepad` and the
     touchscreen says `kind=other`.
-  - With a video playing, `bluetoothctl disconnect` the pad. The report gains `removed`. Press Home
-    on the pad: the report gains `connected`, the pad's buttons work, and the next playback line
-    says `last_input=gamepad:…`.
+  - With a video playing, switch the pad off on its own side (on an 8BitDo Pro 2, take the battery
+    out). The report gains `removed`. Switch it back on: the report gains `connected`, the pad's
+    buttons work, and the next playback line says `last_input=gamepad:…`. Never end the link from
+    the Go for this test (see Decisions, 'A disconnect from the Go's side stops Steam's input').
   - The same with a USB pad unplugged and plugged back in.
   - Tap and swipe in the browse screen and during playback: the focus moves only as touch moves
     it, and never drifts after the finger lifts.
@@ -212,11 +216,27 @@ Gates)
   devices on `SDL_GAMECONTROLLER_IGNORE_DEVICES`. That is why the report on the Go never lists the
   physical Pro Controller, only `Steam Virtual Gamepad`s, and why adding the touchscreen's id hid
   it completely instead of marking it `ignored=yes`. Shuriken's own check of the list stays, for
-  launches without the overlay.
+  launches without the overlay. A Flatpak is one: `flatpak run` drops Steam's `LD_PRELOAD`, so in
+  the spike build of 14 Dec 2026 the physical pad was listed as `Nintendo Switch Pro Controller`
+  with `ignored=yes`, and gave no input.
 - **What Steam does when a pad comes back.** It removes the `Steam Virtual Gamepad` it made for the
   pad when the pad drops out, and creates a new one under the same name when the pad comes back,
   so the old device never comes back. A pad that only idles, with its Bluetooth link up, changes
   nothing.
+- **A disconnect from the Go's side stops Steam's input.** Found on the Legion Go 2 on 14 Dec
+  2026, with the built-in controller and an 8BitDo Pro 2 (in Switch mode, so named
+  `Pro Controller`) connected, in both the distrobox and a Flatpak spike build.
+  - Restarting the network service, or `bluetoothctl disconnect` from SSH, gave `removed` and then
+    `connected` once the pad came back, as FR-2 requires. From then on, no pad reached Shuriken,
+    not even the built-in one, which never went away: `evtest` on Steam's virtual pads showed no
+    button events while buttons were pressed, though Steam's own menus still answered both pads.
+    Shuriken held the right devices open; Steam sent nothing to them.
+  - Switching the pad off on its own side, by taking out its battery, gave `removed` and
+    `connected`, and input came back within seconds, in both builds.
+  - The earlier `bluetoothctl disconnect` test in 'The cause' worked. What differed is not known;
+    this time two pads were connected. A pad loses power or sleeps on its own side in real use, so
+    the tests here switch the pad off on its side. What Steam does after a host-side disconnect is
+    outside Shuriken.
 - **Environments.**
 
   | Environment | Discovery | Hotplug | Evidence |
@@ -226,12 +246,11 @@ Gates)
   | Rootless Podman: distrobox, without the setting | `udev` | Pads connected later are never seen | Tested on the Legion Go 2 |
   | Rootless Podman: distrobox, with `GILRS_DISABLE_UDEV=1` | `dev-input` | Works | Tested on the Legion Go 2 |
   | Rootless Podman: toolbox | As distrobox | Expected as distrobox | Not tested |
-  | Flatpak | `dev-input`, chosen by gilrs | Expected to work. The sandbox must be given the input devices (`--device=input`, or `--device=all` on older Flatpak) | Not tested |
+  | Flatpak | `dev-input`, chosen by gilrs | Works. The sandbox must be given the input devices (`--device=input`, or `--device=all` on older Flatpak) | Tested on the Legion Go 2 with a spike build given `--device=all` (14 Dec 2026): `discovery=dev-input`, the touchscreen `kind=other`, and a pad switched off and on came back |
   | Snap | Unknown | Unknown: its confinement decides which device files may be opened | Not tested |
   | Containers given single device files | Either | Cannot work | Out of scope |
 
-  The Flatpak and AppImage rows are reasoned from gilrs-core 0.6.8's code and the tests above, not
-  run.
+  The AppImage row is reasoned from gilrs-core 0.6.8's code and the tests above, not run.
 - **A `GILRS_DISABLE_UDEV` value that is not valid Unicode counts as not set.** Gilrs-core 0.6.8
   reads the variable with `std::env::var`, which fails on such a value, so gilrs stays on `udev`.
   The `discovery` key says what gilrs does (FR-5), so here it does not follow FR-1's 'any value'.
