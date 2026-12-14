@@ -142,7 +142,8 @@ impl Pads {
 
     /// Takes every pending gamepad event at `now`, a time since a fixed start, and returns the
     /// actions they give, followed by a left-stick move of the last active gamepad when one is due.
-    /// Input events of an ignored pad give no action and leave the active gamepad unchanged.
+    /// Input events of an ignored pad or a device of kind `other` give no action and leave the
+    /// active gamepad unchanged.
     #[must_use]
     pub fn poll(&mut self, now: Duration) -> Vec<Action> {
         let Some(gilrs) = self.gilrs.as_mut() else {
@@ -166,15 +167,15 @@ impl Pads {
                 EventType::Disconnected => {
                     self.report.line("gamepad", &self.roster.removed(id));
                 }
-                _ if !self.roster.takes_input(id) => {}
                 EventType::ButtonPressed(button, _) => {
-                    self.roster.used(id);
-                    actions.extend(pad_button(button).map(map_pad));
+                    actions.extend(input_action(&mut self.roster, id, Some(button)));
                 }
                 EventType::ButtonRepeated(..)
                 | EventType::ButtonReleased(..)
                 | EventType::ButtonChanged(..)
-                | EventType::AxisChanged(..) => self.roster.used(id),
+                | EventType::AxisChanged(..) => {
+                    actions.extend(input_action(&mut self.roster, id, None));
+                }
                 _ => {}
             }
         }
@@ -323,6 +324,20 @@ impl<Id: Copy + PartialEq> Roster<Id> {
             .find(|(known, ..)| *known == active)
             .map_or(UNKNOWN_NAME, |(_, name, _)| name)
     }
+}
+
+/// Takes an input event of device `id`, with the button it pressed if any, and returns the action
+/// it gives. A device that takes no input gives none and leaves the roster unchanged.
+fn input_action<Id: Copy + PartialEq>(
+    roster: &mut Roster<Id>,
+    id: Id,
+    pressed: Option<Button>,
+) -> Option<Action> {
+    if !roster.takes_input(id) {
+        return None;
+    }
+    roster.used(id);
+    pressed.and_then(pad_button).map(map_pad)
 }
 
 fn is_listed(gamepad: Gamepad<'_>, ignore_list: &str) -> bool {
@@ -756,6 +771,45 @@ mod tests {
         assert!(roster.takes_input(0));
         assert!(!roster.takes_input(1));
         assert!(!roster.takes_input(2));
+    }
+
+    #[test]
+    fn an_other_device_gives_no_action() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad".to_owned(), false, DeviceKind::Gamepad);
+        let _ = roster.connected(1, "Touchscreen".to_owned(), false, DeviceKind::Other);
+        assert_eq!(input_action(&mut roster, 1, Some(Button::DPadUp)), None);
+        assert_eq!(roster.active(), Some(0));
+    }
+
+    #[test]
+    fn an_ignored_gamepad_gives_no_action() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad".to_owned(), false, DeviceKind::Gamepad);
+        let _ = roster.connected(1, "Legion Go".to_owned(), true, DeviceKind::Gamepad);
+        assert_eq!(input_action(&mut roster, 1, Some(Button::DPadUp)), None);
+        assert_eq!(roster.active(), Some(0));
+    }
+
+    #[test]
+    fn a_gamepad_gives_the_action_of_its_button() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad A".to_owned(), false, DeviceKind::Gamepad);
+        let _ = roster.connected(1, "Pad B".to_owned(), false, DeviceKind::Gamepad);
+        assert_eq!(
+            input_action(&mut roster, 0, Some(Button::DPadUp)),
+            Some(Action::Up)
+        );
+        assert_eq!(roster.active(), Some(0));
+    }
+
+    #[test]
+    fn an_input_without_a_pressed_button_makes_its_gamepad_active_and_gives_no_action() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad A".to_owned(), false, DeviceKind::Gamepad);
+        let _ = roster.connected(1, "Pad B".to_owned(), false, DeviceKind::Gamepad);
+        assert_eq!(input_action(&mut roster, 0, None), None);
+        assert_eq!(roster.active(), Some(0));
     }
 
     #[test]
