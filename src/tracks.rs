@@ -561,6 +561,19 @@ mod tests {
     }
 
     #[test]
+    fn lost_video_skips_cover_art_before_a_lost_video_track() {
+        let props = props(vec![
+            ("track-list/count", Prop::Int(2)),
+            ("track-list/0/type", Prop::Text("video")),
+            ("track-list/0/codec", Prop::Text("mjpeg")),
+            ("track-list/0/albumart", Prop::Flag(true)),
+            ("track-list/1/type", Prop::Text("video")),
+            ("track-list/1/codec", Prop::Text("hevc")),
+        ]);
+        assert_eq!(lost_video(&props), Some("hevc".to_owned()));
+    }
+
+    #[test]
     fn lost_video_gives_none_for_audio_only() {
         let props = props(vec![
             ("track-list/count", Prop::Int(1)),
