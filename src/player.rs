@@ -44,6 +44,7 @@ static STARTING: AtomicPtr<libmpv2_sys::mpv_handle> = AtomicPtr::new(std::ptr::n
 static START_REPORT: Mutex<Option<Report>> = Mutex::new(None);
 static REGISTER_EXIT_GUARD: Once = Once::new();
 
+// SAFETY: both declarations match their C library signatures, in atexit(3) and _exit(2).
 unsafe extern "C" {
     fn atexit(function: extern "C" fn()) -> c_int;
     fn _exit(status: c_int) -> !;
