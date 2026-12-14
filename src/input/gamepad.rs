@@ -115,7 +115,7 @@ impl Pads {
                 EventType::Disconnected => {
                     self.report.line("gamepad", &self.roster.removed(id));
                 }
-                _ if self.roster.is_ignored(id) => {}
+                _ if !self.roster.takes_input(id) => {}
                 EventType::ButtonPressed(button, _) => {
                     self.roster.used(id);
                     actions.extend(pad_button(button).map(map_pad));
@@ -149,8 +149,8 @@ impl Pads {
     }
 }
 
-/// The names of the connected gamepads, which of them are ignored, and which one was connected
-/// or used last. An ignored gamepad never becomes the active one.
+/// The names of the connected devices, which of them are ignored, and which gamepad was connected
+/// or used last. An ignored gamepad and a device of kind `other` never become the active one.
 #[derive(Debug)]
 struct Roster<Id> {
     names: Vec<(Id, String, DeviceKind)>,
@@ -203,7 +203,7 @@ impl<Id: Copy + PartialEq> Roster<Id> {
         self.names.push((id, name.clone(), kind));
         if ignored {
             self.ignored.push(id);
-        } else {
+        } else if kind == DeviceKind::Gamepad {
             self.active = Some(id);
         }
         let ignored = if ignored { "yes" } else { "no" };
@@ -242,7 +242,17 @@ impl<Id: Copy + PartialEq> Roster<Id> {
     }
 
     fn used(&mut self, id: Id) {
-        self.active = Some(id);
+        if self.takes_input(id) {
+            self.active = Some(id);
+        }
+    }
+
+    fn takes_input(&self, id: Id) -> bool {
+        let is_other = self
+            .names
+            .iter()
+            .any(|(known, _, kind)| *known == id && *kind == DeviceKind::Other);
+        !self.is_ignored(id) && !is_other
     }
 
     fn is_ignored(&self, id: Id) -> bool {
@@ -581,6 +591,48 @@ mod tests {
         let mut roster = Roster::default();
         roster.used(2);
         assert_eq!(roster.active_pad_name(), "unknown");
+    }
+
+    #[test]
+    fn an_other_device_never_becomes_active_through_present_or_connected() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Touchscreen".to_owned(), false, DeviceKind::Other);
+        assert_eq!(roster.active(), None);
+        let _ = roster.connected(1, "Touchpad".to_owned(), false, DeviceKind::Other);
+        assert_eq!(roster.active(), None);
+    }
+
+    #[test]
+    fn using_an_other_device_leaves_the_active_gamepad_unchanged() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad".to_owned(), false, DeviceKind::Gamepad);
+        let _ = roster.connected(1, "Touchscreen".to_owned(), false, DeviceKind::Other);
+        assert_eq!(roster.active(), Some(0));
+        roster.used(1);
+        assert_eq!(roster.active(), Some(0));
+        assert_eq!(roster.active_pad_name(), "Pad");
+    }
+
+    #[test]
+    fn a_roster_of_only_other_devices_gives_no_active_pad_name() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Touchscreen".to_owned(), false, DeviceKind::Other);
+        let _ = roster.connected(1, "Touchpad".to_owned(), false, DeviceKind::Other);
+        roster.used(0);
+        roster.used(1);
+        assert_eq!(roster.active_pad_name(), "none");
+        assert_eq!(roster.active(), None);
+    }
+
+    #[test]
+    fn takes_input_is_false_for_an_other_device_and_an_ignored_one() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad".to_owned(), false, DeviceKind::Gamepad);
+        let _ = roster.present(1, "Touchscreen".to_owned(), false, DeviceKind::Other);
+        let _ = roster.present(2, "Steam Pad".to_owned(), true, DeviceKind::Gamepad);
+        assert!(roster.takes_input(0));
+        assert!(!roster.takes_input(1));
+        assert!(!roster.takes_input(2));
     }
 
     #[test]
