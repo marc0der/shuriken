@@ -3,8 +3,8 @@
 This guide covers one way to build Shuriken on the Legion Go 2 and run it from Steam Gaming Mode
 for the on-device acceptance of [the steel thread](../specs/001-steel-thread.md). Bazzite's
 system image is read-only, so the build runs in a Fedora box made with distrobox, which Bazzite
-ships. The box shares your home folder and the GPU with the host. This is a development build
-only, not a package.
+ships. The box shares your home folder and the GPU with the host. Sections 1 to 7 cover this
+development build; section 8 covers the Flatpak package instead.
 
 Run every command in Desktop Mode, in a terminal (Konsole). A `$` prompt means the Bazzite host,
 and a `⬢` prompt means inside the box.
@@ -165,6 +165,59 @@ distrobox enter shuriken -- env GILRS_DISABLE_UDEV=1 SHURIKEN_PROBE=1 "$HOME/src
 Each playback then writes a `first_frame: black=yes` or `black=no` line. The probe reads back a
 frame from the GPU, so remove the option again for performance runs. Because each launch replaces
 the report, copy `session-report.txt` after each of the 20 launches.
+
+## 8. Run the Flatpak build
+
+The Flatpak, `io.github.marc0der.Shuriken`, needs no box and no launch script. It is built
+elsewhere and installed on the Go as a single bundle file.
+
+**Get the bundle** in one of two ways:
+
+- Build it on the development machine. The build needs a `flathub` remote in your user
+  installation, from which it takes the runtime, the SDK and its Rust extension. It builds the
+  checked-out commit, so commit a change before you build it:
+
+  ```console
+  $ flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+  $ nix-shell --run "cargo xtask flatpak"
+  ```
+
+  The last line it prints is the bundle's path,
+  `target/flatpak/io.github.marc0der.Shuriken.flatpak`.
+- Take it from CI. The Flatpak job keeps the bundle as an artifact of its workflow run: download
+  it from the run's page on GitHub and unzip it.
+
+**Install it.** Copy the bundle to the Go, then install it on the Go for your user:
+
+```console
+$ scp target/flatpak/io.github.marc0der.Shuriken.flatpak <user>@<go>:
+$ flatpak install --user io.github.marc0der.Shuriken.flatpak
+```
+
+When the Go lacks them, Flatpak also installs the freedesktop runtime 26.08 from Flathub, with its
+codecs-extra extension, which holds the H.264 and HEVC decoders. To install a newer bundle over the old one, add
+`--reinstall`.
+
+**Add it to Steam.** In Desktop Mode:
+
+1. In Steam, choose **Games › Add a Non-Steam Game to My Library**, then **Browse**, and pick
+   `/usr/bin/flatpak`.
+2. Open the new entry's **Properties**, name it `Shuriken`, and set **Launch Options** to
+   `run io.github.marc0der.Shuriken`. Add no environment variables and no folder.
+3. Switch to Gaming Mode and start Shuriken from the library.
+
+Without a folder, Shuriken opens your Videos folder, the only folder the sandbox can read. For a
+folder elsewhere, such as on an SD card, grant it once:
+`flatpak override --user --filesystem=<path>:ro io.github.marc0der.Shuriken`.
+
+**Read the report.** The sandbox keeps the app's data apart, so `session-report.txt` and
+`mpv.log` are in `~/.var/app/io.github.marc0der.Shuriken/data/shuriken/`. Check them as in
+section 6. The `env:` line also has `FLATPAK_ID=io.github.marc0der.Shuriken`.
+
+**Keep the runtimes current** with `flatpak update`. mpv refuses to start on a runtime older than
+the one the bundle was built on, and Shuriken then exits with an `Error: player:` line. Over SSH,
+run it as `sudo flatpak update`: polkit refuses system changes from a session that is not logged
+in on the device.
 
 ## Slint fork
 

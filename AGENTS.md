@@ -26,6 +26,11 @@ development files, which `shell.nix` provides (`nix-shell --run "<command>"`). `
 provides Gamescope, `xdotool`, `ffmpeg` and Mesa, which `cargo xtask ui-check` and
 `cargo xtask ui-evidence` need.
 
+`shell.nix` also provides `flatpak-builder` for `cargo xtask flatpak`, which builds the Flatpak
+bundle. CI builds the bundle; the verification command does not. After any change to
+`Cargo.lock`, regenerate the Flatpak crate list with `cargo xtask flatpak-sources`, whose tools
+`shell.nix` provides.
+
 The suite proves the testable core only. Hardware decoding, Gamescope behaviour and frame timing
 are verified by the owner on a device, from the session report (`rules/platform.md`, Quality
 Gates). Never claim them as verified from a test run.
