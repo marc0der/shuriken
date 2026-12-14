@@ -950,6 +950,48 @@ mod tests {
         );
     }
 
+    /// The variable that names the report folder of `exit_guard_child`; without it the test
+    /// does nothing.
+    const TEST_EXIT_GUARD_VARIABLE: &str = "SHURIKEN_TEST_EXIT_GUARD";
+
+    #[test]
+    fn exit_guard_child() {
+        let Some(folder) = std::env::var_os(TEST_EXIT_GUARD_VARIABLE) else {
+            return;
+        };
+        let report = Report::create(Some(Path::new(&folder)));
+        let mut options = start_options(DEFAULT_HWDEC, false);
+        options.push(("o", "out.nosuchformat"));
+        let probe = create_probe(&options).unwrap();
+        // SAFETY: `create_probe` gave a valid handle asking for its fatal log messages, and the
+        // process ends before it could be freed.
+        unsafe { guard_start(probe, &report) };
+        // SAFETY: `create_probe` gave a valid handle that is not initialised yet.
+        unsafe { libmpv2_sys::mpv_initialize(probe) };
+        std::process::exit(3);
+    }
+
+    #[test]
+    fn a_process_exit_while_mpv_starts_is_reported_with_status_1() {
+        let folder = tempfile::tempdir().unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "player::tests::exit_guard_child"])
+            .env(TEST_EXIT_GUARD_VARIABLE, folder.path())
+            .output()
+            .unwrap();
+        assert_eq!(
+            child.status.code(),
+            Some(1),
+            "stderr: {}",
+            String::from_utf8_lossy(&child.stderr)
+        );
+        let report = std::fs::read_to_string(folder.path().join("session-report.txt")).unwrap();
+        assert!(
+            report.contains("player: mpv could not start: format not found"),
+            "report without the player error: {report}"
+        );
+    }
+
     #[test]
     fn refused_start_joins_the_fatal_messages_else_gives_the_reason_without_one() {
         let joined = refused_start(vec!["a".to_owned(), "b".to_owned()], String::new);
