@@ -20,6 +20,9 @@ const KEEP_OPEN: &str = "yes";
 /// The variable with which only the Layer B harness asks for mpv's null audio output, which
 /// takes the audio at the speed it plays (`specs/007-watch-progress.md`, Layer B playback).
 const TEST_NULL_AUDIO_VARIABLE: &str = "SHURIKEN_TEST_NULL_AUDIO";
+/// The variable with which only tests give the start check one more mpv option, as
+/// `<name>=<value>`, to force a start mpv refuses (`specs/009-flatpak-package.md`, Decisions).
+const TEST_MPV_OPTION_VARIABLE: &str = "SHURIKEN_TEST_MPV_OPTION";
 const NULL_AUDIO_OUTPUT: &str = "null";
 /// The report's `ao` value when mpv picks its own audio output.
 const AUTO_AUDIO_OUTPUT: &str = "auto";
@@ -227,16 +230,21 @@ impl PictureValues {
 impl Player {
     /// Creates mpv with `vo=libmpv`, `keep-open=yes`, the `hwdec` from `SHURIKEN_HWDEC` and
     /// `ao=null` when `SHURIKEN_TEST_NULL_AUDIO` is set, observing the playback properties and
-    /// choosing each file's tracks at `on_preloaded`.
+    /// choosing each file's tracks at `on_preloaded`. First runs the start check with those
+    /// options and the option of `TEST_MPV_OPTION_VARIABLE`.
     ///
     /// # Errors
     ///
     /// Returns `PlayerError::LogPath` for a log path that is not UTF-8, and
-    /// `PlayerError::Create` when mpv rejects an option, fails to initialise, cannot
-    /// observe a property or add the hook, or the `tracks` thread cannot start.
+    /// `PlayerError::Create` when the start check fails, mpv rejects an option, fails to
+    /// initialise, cannot observe a property or add the hook, or the `tracks` thread cannot start.
     pub fn new(log_file: Option<&Path>) -> Result<Self, PlayerError> {
         let hwdec = hwdec_option(std::env::var("SHURIKEN_HWDEC").ok().as_deref());
         let null_audio = platform::is_set(std::env::var_os(TEST_NULL_AUDIO_VARIABLE).as_deref());
+        let test_value = std::env::var(TEST_MPV_OPTION_VARIABLE).ok();
+        let mut options = start_options(&hwdec, null_audio);
+        options.extend(test_option(test_value.as_deref()));
+        check_start(&options)?;
         Self::create(log_file, hwdec, null_audio)
     }
 
@@ -455,6 +463,14 @@ fn start_options(hwdec: &str, null_audio: bool) -> Vec<(&'static str, &str)> {
     options
 }
 
+/// The `<name>=<value>` option of `TEST_MPV_OPTION_VARIABLE`, split at its first `=`; `None`
+/// for no value, an empty value or a value without `=`.
+fn test_option(value: Option<&str>) -> Option<(&str, &str)> {
+    value
+        .filter(|value| !value.is_empty())
+        .and_then(|value| value.split_once('='))
+}
+
 /// Starts and stops a throwaway mpv with `options`, so that a start mpv refuses gives mpv's fatal
 /// messages (`specs/009-flatpak-package.md`, FR-12).
 ///
@@ -462,10 +478,6 @@ fn start_options(hwdec: &str, null_audio: bool) -> Vec<(&'static str, &str)> {
 ///
 /// Returns `PlayerError::Create` when mpv cannot be created, rejects an option or refuses to
 /// start, with the fatal messages it logged joined by `; `, or else its error text.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "Player::new does not run the start check yet")
-)]
 fn check_start(options: &[(&str, &str)]) -> Result<(), PlayerError> {
     let probe = create_probe(options)?;
     // SAFETY: `create_probe` gave a valid handle that is not initialised yet.
@@ -858,6 +870,22 @@ mod tests {
     #[test]
     fn the_usual_options_pass_the_start_check() {
         check_start(&start_options(DEFAULT_HWDEC, false)).unwrap();
+    }
+
+    #[test]
+    fn test_option_splits_a_pair_at_its_first_equals_sign() {
+        assert_eq!(test_option(Some("o=a=b")), Some(("o", "a=b")));
+    }
+
+    #[test]
+    fn test_option_ignores_an_empty_value() {
+        assert_eq!(test_option(Some("")), None);
+        assert_eq!(test_option(None), None);
+    }
+
+    #[test]
+    fn test_option_ignores_a_value_without_an_equals_sign() {
+        assert_eq!(test_option(Some("out.nosuchformat")), None);
     }
 
     #[test]
