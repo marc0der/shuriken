@@ -75,7 +75,7 @@ falls back to software decoding.
 ## 5. Add it to Steam as a non-Steam game
 
 Steam on the host starts the binary in the box through a small launch script. The script logs the
-launch, runs Shuriken on X11, and stops the box when Shuriken exits. Save it on the host as
+launch, runs Shuriken, and stops the box when Shuriken exits. Save it on the host as
 `~/bin/shuriken-launch.sh` and make it executable (`chmod +x`):
 
 ```bash
@@ -86,7 +86,7 @@ echo "== launched $(date)"
 echo "== open-file limits (soft, hard)"
 ulimit -Sn; ulimit -Hn
 echo "== starting distrobox"
-distrobox enter shuriken -- env SHURIKEN_X11=1 GILRS_DISABLE_UDEV=1 "$HOME/src/shuriken/target/release/shuriken" "$HOME/Videos/Anime"
+distrobox enter shuriken -- env GILRS_DISABLE_UDEV=1 "$HOME/src/shuriken/target/release/shuriken" "$HOME/Videos/Anime"
 status=$?
 echo "== exit code $status"
 # Stop the box so Steam sees the game end, and so the next launch starts it with Gaming Mode's limits
@@ -104,8 +104,8 @@ Then add it to Steam. Run `echo $HOME` and use what it prints in place of `/var/
 
 Why the script does what it does:
 
-- **`SHURIKEN_X11=1`.** Gaming Mode shows Shuriken's window only when it connects over X11; as a
-  Wayland client it runs but stays invisible. Zero-copy decoding on X11 needs an EGL context, which
+- **No display setting.** Shuriken stays on X11 inside Gamescope by itself. Gaming Mode shows its
+  window only when it connects over X11; as a Wayland client it runs but stays invisible. Zero-copy decoding on X11 needs an EGL context, which
   Shuriken gets from its Slint fork (see [Slint fork](#slint-fork)).
 - **`GILRS_DISABLE_UDEV=1`.** udev's notifications do not reach the box, so without it a pad that
   powers down and comes back is never seen again. The setting makes gilrs watch `/dev/input`, as it
@@ -132,7 +132,7 @@ Check these lines against `rules/platform.md`, Quality Gates, and the NFR target
 
 - `env:` gives `GAMESCOPE_WAYLAND_DISPLAY` a value, not `unset`, so `distrobox enter` passed
   Gaming Mode's environment into the box, and `platform:` says `gamescope=yes`.
-- `display:` says `type=x11 native_passed=yes` (the launch script sets `SHURIKEN_X11=1`).
+- `display:` says `type=x11 native_passed=yes`.
 - `window:` has `after` equal to `screen`.
 - `auto:` and `stop:` lines say `hwdec=vaapi`, with the dropped-frame, CPU and render values
   within their targets.
@@ -159,7 +159,7 @@ working.
 For NFR-7, add `SHURIKEN_PROBE=1` to the `env` in the launch script:
 
 ```bash
-distrobox enter shuriken -- env SHURIKEN_X11=1 GILRS_DISABLE_UDEV=1 SHURIKEN_PROBE=1 "$HOME/src/shuriken/target/release/shuriken" "$HOME/Videos/Anime"
+distrobox enter shuriken -- env GILRS_DISABLE_UDEV=1 SHURIKEN_PROBE=1 "$HOME/src/shuriken/target/release/shuriken" "$HOME/Videos/Anime"
 ```
 
 Each playback then writes a `first_frame: black=yes` or `black=no` line. The probe reads back a
