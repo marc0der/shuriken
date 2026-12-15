@@ -1,7 +1,7 @@
 ---
 id: "010"
 title: "Versioned Releases"
-status: draft
+status: implemented
 created: 2026-12-15
 ---
 
