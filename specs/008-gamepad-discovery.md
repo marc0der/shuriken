@@ -1,7 +1,7 @@
 ---
 id: "008"
 title: "Gamepad Discovery"
-status: draft
+status: implemented
 created: 2026-12-13
 amends: ["001"]
 ---
