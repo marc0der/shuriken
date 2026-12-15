@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.96"
 license = "MIT"
+# specs/010-versioned-releases.md, FR-2: Shuriken is an app, released on GitHub, never on crates.io.
+publish = false
 
 [workspace]
 members = ["xtask"]
