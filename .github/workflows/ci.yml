@@ -98,6 +98,11 @@ jobs:
           # flatpak-builder-x86_64, so a changed manifest still starts from the last cache.
           cache-key: flatpak-builder-x86_64-${{ hashFiles('flatpak/io.github.marc0der.Shuriken.yaml') }}
 
+      # The committed manifest, not the filled-in copy: the linter wants the file named after the
+      # app ID, and the copy differs only by its commit line (specs/009-flatpak-package.md, FR-9).
+      - name: Lint the manifest
+        run: flatpak-builder-lint --exceptions --user-exceptions flatpak/lint-exceptions.json manifest flatpak/io.github.marc0der.Shuriken.yaml
+
       # The first repo names the check, the second the folder the builder action exports to.
       - name: Lint the built repository
         run: flatpak-builder-lint --exceptions --user-exceptions flatpak/lint-exceptions.json repo repo
