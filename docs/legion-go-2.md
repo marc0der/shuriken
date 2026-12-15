@@ -1,137 +1,83 @@
-# Development build on the Legion Go 2 under Bazzite
+# Shuriken on the Legion Go 2 under Bazzite
 
-This guide covers one way to build Shuriken on the Legion Go 2 and run it from Steam Gaming Mode
-for the on-device acceptance of [the steel thread](../specs/001-steel-thread.md). Bazzite's
-system image is read-only, so the build runs in a Fedora box made with distrobox, which Bazzite
-ships. The box shares your home folder and the GPU with the host. Sections 1 to 7 cover this
-development build; section 8 covers the Flatpak package instead.
+This guide covers running Shuriken on the Legion Go 2 from Steam Gaming Mode, for the on-device
+acceptance of the specs. Shuriken runs there as its Flatpak, `io.github.marc0der.Shuriken`
+([the package spec](../specs/009-flatpak-package.md)). It needs no build tools on the Go and no
+launch script: the bundle is built elsewhere and installed as a single file.
 
-Run every command in Desktop Mode, in a terminal (Konsole). A `$` prompt means the Bazzite host,
-and a `⬢` prompt means inside the box.
+A `$` prompt means a terminal on the Go (Konsole in Desktop Mode, or SSH), unless a step says it
+runs on the development machine.
 
-## 1. Create the Fedora box
+## 1. Get the bundle
 
-Match the box's Fedora release to the one Bazzite is built on:
+Take it in one of two ways:
 
-```console
-$ distrobox create --name shuriken --image registry.fedoraproject.org/fedora-toolbox:$(rpm -E %fedora)
-$ distrobox enter shuriken
-```
+- **From CI.** The Flatpak job of every pull request and push to `main` keeps the bundle as an
+  artifact of its workflow run: download it from the run's page on GitHub and unzip it.
+- **Build it on the development machine.** The build needs a `flathub` remote in your user
+  installation, from which it takes the runtime, the SDK and its Rust extension. It builds the
+  checked-out commit, so commit a change before you build it:
 
-The first `enter` sets up the box and takes a few minutes. Every later command runs inside it.
+  ```console
+  $ flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+  $ nix-shell --run "cargo xtask flatpak"
+  ```
 
-## 2. Install the build packages
+  The last line it prints is the bundle's path,
+  `target/flatpak/io.github.marc0der.Shuriken.flatpak`.
 
-```console
-⬢ sudo dnf install -y gcc git pkgconf-pkg-config mpv-devel systemd-devel fontconfig-devel libxkbcommon-devel libxkbcommon-x11 mesa-dri-drivers libva-utils
-```
+## 2. Install it
 
-| Package | Why |
-| --- | --- |
-| `gcc` | Linker and C compiler for the `-sys` crates |
-| `git` | Clones the repository |
-| `pkgconf-pkg-config` | Finds fontconfig and libudev at build time |
-| `mpv-devel` | libmpv and its headers, for playback |
-| `systemd-devel` | libudev, which gilrs links against |
-| `fontconfig-devel` | Font lookup for Slint's text |
-| `libxkbcommon-devel` | Keyboard handling for winit |
-| `libxkbcommon-x11` | Keyboard handling on X11; without it Shuriken panics on start in Gaming Mode |
-| `mesa-dri-drivers` | The OpenGL driver that draws the window and the video |
-| `libva-utils` | `vainfo`, to check the hardware decoder |
-
-## 3. Enable the full codecs from RPM Fusion
-
-Fedora's own FFmpeg and Mesa VA-API driver leave out H.264 and HEVC. RPM Fusion's builds include
-them, and hardware decoding (`hwdec=vaapi`) needs both. Keep Fedora's `ffmpeg-free` (mpv-devel
-depends on it) and add RPM Fusion's codec library and driver alongside it; swapping `ffmpeg-free`
-for `ffmpeg` did not work in the box:
+Copy the bundle to the Go, then install it there for your user:
 
 ```console
-⬢ sudo dnf install -y https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm
-⬢ sudo dnf install -y --allowerasing mesa-va-drivers-freeworld libavcodec-freeworld
-⬢ vainfo
+$ scp io.github.marc0der.Shuriken.flatpak <user>@<go>:
+$ flatpak install --user io.github.marc0der.Shuriken.flatpak
 ```
 
-`vainfo` should list `VAProfileHEVCMain` and `VAProfileH264High`. If it lists neither, playback
-falls back to software decoding.
+When the Go lacks them, Flatpak also installs the freedesktop runtime 26.08 from Flathub, with its
+codecs-extra extension, which holds the H.264 and HEVC decoders. To install a newer bundle over the
+old one, add `--reinstall`. Your watch progress and reports are kept across reinstalls.
 
-## 4. Install Rust and build
+## 3. Add it to Steam
+
+In Desktop Mode:
+
+1. In Steam, choose **Games › Add a Non-Steam Game to My Library**. The installed app is in the
+   list as **Shuriken**: tick it and add it. Steam fills in `flatpak` as the target and the
+   Flatpak's own `run` command as the launch options.
+2. Switch to Gaming Mode and start Shuriken from the library. Start on the controller quits.
+
+Without a folder, Shuriken opens your Videos folder (`XDG_VIDEOS_DIR` in
+`~/.config/user-dirs.dirs`, usually `~/Videos`), the only folder the sandbox can read. To open a
+folder inside it, append its path to the shortcut's **Launch Options**, after the app ID:
+
+```text
+run --branch=master --arch=x86_64 --command=shuriken io.github.marc0der.Shuriken /home/<user>/Videos/Anime
+```
+
+For a folder outside the Videos folder, such as on an SD card, or for a link in the Videos folder
+that points there, grant it once:
 
 ```console
-⬢ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-⬢ source ~/.cargo/env
-⬢ git clone https://github.com/marc0der/shuriken.git ~/src/shuriken
-⬢ cd ~/src/shuriken
-⬢ cargo build --release
+$ flatpak override --user --filesystem=<path>:ro io.github.marc0der.Shuriken
 ```
 
-`rust-toolchain.toml` pins the toolchain, and rustup fetches it on the first build. The binary is
-`~/src/shuriken/target/release/shuriken`. Try it from the terminal on the desktop first:
+Gaming Mode shows Shuriken's window only over X11, and Shuriken stays on X11 inside Gamescope by
+itself, so the shortcut needs no environment variables. Zero-copy decoding on X11 needs an EGL
+context, which Shuriken gets from its Slint fork (see [Slint fork](#slint-fork)).
 
-```console
-⬢ ./target/release/shuriken ~/Videos/Anime
-```
+## 4. Read the session report
 
-## 5. Add it to Steam as a non-Steam game
+The sandbox keeps the app's data apart. Every run replaces two files in
+`~/.var/app/io.github.marc0der.Shuriken/data/shuriken/`: `session-report.txt` and `mpv.log`. Copy
+them away before the next launch if you want to keep them. Watch progress, `progress.json`, lives
+there too.
 
-Steam on the host starts the binary in the box through a small launch script. The script logs the
-launch, runs Shuriken, and stops the box when Shuriken exits. Save it on the host as
-`~/bin/shuriken-launch.sh` and make it executable (`chmod +x`):
+Check these lines against `rules/platform.md`, Quality Gates, and the NFR targets in the specs:
 
-```bash
-#!/bin/bash
-# Log everything Steam would otherwise throw away
-exec > "$HOME/shuriken-launch.log" 2>&1
-echo "== launched $(date)"
-echo "== open-file limits (soft, hard)"
-ulimit -Sn; ulimit -Hn
-echo "== starting distrobox"
-distrobox enter shuriken -- env GILRS_DISABLE_UDEV=1 "$HOME/src/shuriken/target/release/shuriken" "$HOME/Videos/Anime"
-status=$?
-echo "== exit code $status"
-# Stop the box so Steam sees the game end, and so the next launch starts it with Gaming Mode's limits
-echo "== stopping distrobox"
-podman stop shuriken
-exit $status
-```
-
-Then add it to Steam. Run `echo $HOME` and use what it prints in place of `/var/home/<user>`.
-
-1. In Steam, choose **Games › Add a Non-Steam Game to My Library**, then **Browse**, and pick
-   `/var/home/<user>/bin/shuriken-launch.sh`.
-2. Open the new entry's **Properties** and name it `Shuriken`.
-3. Switch to Gaming Mode and start Shuriken from the library. Start on the controller quits.
-
-Why the script does what it does:
-
-- **No display setting.** Shuriken stays on X11 inside Gamescope by itself. Gaming Mode shows its
-  window only when it connects over X11; as a Wayland client it runs but stays invisible. Zero-copy decoding on X11 needs an EGL context, which
-  Shuriken gets from its Slint fork (see [Slint fork](#slint-fork)).
-- **`GILRS_DISABLE_UDEV=1`.** udev's notifications do not reach the box, so without it a pad that
-  powers down and comes back is never seen again. The setting makes gilrs watch `/dev/input`, as it
-  does in a Flatpak, so the box also behaves like the Flatpak build.
-- **`podman stop shuriken`.** Without it the box keeps running after Shuriken quits, so Steam's
-  spinner never ends. It also fixes a launch failure: Gaming Mode's hard open-file limit
-  (`RLIMIT_NOFILE`) is 524288, Desktop Mode's and SSH's is 1048576, and distrobox starts the box
-  with the limits of whoever starts it first. A box started from Desktop Mode or SSH then cannot
-  be entered from Gaming Mode (`crun: setrlimit RLIMIT_NOFILE: Operation not permitted`, exit
-  126). Passing `--additional-flags --ulimit` to distrobox does not help. If a launch fails like
-  this, run `podman stop shuriken` once on the host.
-- **The log.** Steam throws away a non-Steam game's output; `~/shuriken-launch.log` keeps it.
-
-After building or testing from Desktop Mode or SSH, run `podman stop shuriken` before switching to
-Gaming Mode, for the same reason.
-
-## 6. Read the session report
-
-Every run replaces two files in `~/.local/share/shuriken/` (`$XDG_DATA_HOME/shuriken/` when that is
-set): `session-report.txt` and `mpv.log`. The box shares your home folder, so the host sees the
-same files. Copy them away before the next launch if you want to keep them.
-
-Check these lines against `rules/platform.md`, Quality Gates, and the NFR targets in the spec:
-
-- `env:` gives `GAMESCOPE_WAYLAND_DISPLAY` a value, not `unset`, so `distrobox enter` passed
-  Gaming Mode's environment into the box, and `platform:` says `gamescope=yes`.
+- `env:` has `FLATPAK_ID=io.github.marc0der.Shuriken` and gives `GAMESCOPE_WAYLAND_DISPLAY` a
+  value, not `unset`, and `platform:` says `gamescope=yes wayland_switch=no`.
 - `display:` says `type=x11 native_passed=yes`.
 - `window:` has `after` equal to `screen`.
 - `auto:` and `stop:` lines say `hwdec=vaapi`, with the dropped-frame, CPU and render values
@@ -140,9 +86,9 @@ Check these lines against `rules/platform.md`, Quality Gates, and the NFR target
   and the touchscreen, `GXTP6933:00 27C6:0133`, says `kind=other`. Shuriken takes no input from a
   device of kind `other`.
 
-The report lists Steam's virtual pads and, while Steam's overlay is on, not the physical pad. The
-overlay hides the pads on Steam's ignore list (`SDL_GAMECONTROLLER_IGNORE_DEVICES`) from the game.
-With the overlay off, the physical pad is listed with `ignored=yes`.
+Steam's overlay is not loaded into the Flatpak: `flatpak run` drops Steam's `LD_PRELOAD`. So the
+report also lists the physical pad Steam reads, with `ignored=yes`, and Shuriken takes its input
+from Steam's virtual pads.
 
 To test a reconnect without waiting for the pad to time out, switch the pad off on its own side
 while a video plays, then switch it back on. On an 8BitDo Pro 2, take the battery out and put it
@@ -154,70 +100,25 @@ Bluetooth or network service. The pad reconnects and Shuriken logs it, but Steam
 passing any pad's input to the game, the built-in controller's included, while its own menus keep
 working.
 
-## 7. Run the first-frame probe
+## 5. Run the first-frame probe
 
-For NFR-7, add `SHURIKEN_PROBE=1` to the `env` in the launch script:
+For NFR-7 of the steel thread, add the probe's variable to the shortcut's **Launch Options**,
+before the app ID:
 
-```bash
-distrobox enter shuriken -- env GILRS_DISABLE_UDEV=1 SHURIKEN_PROBE=1 "$HOME/src/shuriken/target/release/shuriken" "$HOME/Videos/Anime"
+```text
+run --branch=master --arch=x86_64 --command=shuriken --env=SHURIKEN_PROBE=1 io.github.marc0der.Shuriken
 ```
 
 Each playback then writes a `first_frame: black=yes` or `black=no` line. The probe reads back a
 frame from the GPU, so remove the option again for performance runs. Because each launch replaces
 the report, copy `session-report.txt` after each of the 20 launches.
 
-## 8. Run the Flatpak build
+## 6. Keep the runtimes current
 
-The Flatpak, `io.github.marc0der.Shuriken`, needs no box and no launch script. It is built
-elsewhere and installed on the Go as a single bundle file.
-
-**Get the bundle** in one of two ways:
-
-- Build it on the development machine. The build needs a `flathub` remote in your user
-  installation, from which it takes the runtime, the SDK and its Rust extension. It builds the
-  checked-out commit, so commit a change before you build it:
-
-  ```console
-  $ flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-  $ nix-shell --run "cargo xtask flatpak"
-  ```
-
-  The last line it prints is the bundle's path,
-  `target/flatpak/io.github.marc0der.Shuriken.flatpak`.
-- Take it from CI. The Flatpak job keeps the bundle as an artifact of its workflow run: download
-  it from the run's page on GitHub and unzip it.
-
-**Install it.** Copy the bundle to the Go, then install it on the Go for your user:
-
-```console
-$ scp target/flatpak/io.github.marc0der.Shuriken.flatpak <user>@<go>:
-$ flatpak install --user io.github.marc0der.Shuriken.flatpak
-```
-
-When the Go lacks them, Flatpak also installs the freedesktop runtime 26.08 from Flathub, with its
-codecs-extra extension, which holds the H.264 and HEVC decoders. To install a newer bundle over the old one, add
-`--reinstall`.
-
-**Add it to Steam.** In Desktop Mode:
-
-1. In Steam, choose **Games › Add a Non-Steam Game to My Library**, then **Browse**, and pick
-   `/usr/bin/flatpak`.
-2. Open the new entry's **Properties**, name it `Shuriken`, and set **Launch Options** to
-   `run io.github.marc0der.Shuriken`. Add no environment variables and no folder.
-3. Switch to Gaming Mode and start Shuriken from the library.
-
-Without a folder, Shuriken opens your Videos folder, the only folder the sandbox can read. For a
-folder elsewhere, such as on an SD card, grant it once:
-`flatpak override --user --filesystem=<path>:ro io.github.marc0der.Shuriken`.
-
-**Read the report.** The sandbox keeps the app's data apart, so `session-report.txt` and
-`mpv.log` are in `~/.var/app/io.github.marc0der.Shuriken/data/shuriken/`. Check them as in
-section 6. The `env:` line also has `FLATPAK_ID=io.github.marc0der.Shuriken`.
-
-**Keep the runtimes current** with `flatpak update`. mpv refuses to start on a runtime older than
-the one the bundle was built on, and Shuriken then exits with an `Error: player:` line. Over SSH,
-run it as `sudo flatpak update`: polkit refuses system changes from a session that is not logged
-in on the device.
+Update them with `flatpak update`. mpv refuses to start on a runtime older than the one the bundle
+was built on, and Shuriken then exits with an `Error: player:` line. Over SSH, run it as
+`sudo flatpak update`: polkit refuses system changes from a session that is not logged in on the
+device.
 
 ## Slint fork
 
@@ -237,8 +138,10 @@ machine (Intel GPU):
 | Slint 1.19.1 | `vaapi-copy` | 61-67 | 2.9-3.2 |
 | Slint fork | `vaapi` | 19-22 | 0.7-1.1 |
 
-On the Legion Go 2 in Gaming Mode, with the fork and the launch script, a 1080p H.264 clip at
-23.98 fps played with `hwdec=vaapi`, 4-7% CPU, 0 dropped frames and 0.5 ms per frame.
+On the Legion Go 2 in Gaming Mode, with the fork, a 1080p H.264 clip at 23.98 fps played with
+`hwdec=vaapi`, 4-7% CPU, 0 dropped frames and 0.5 ms per frame. The Flatpak gives the same: 1080p
+HEVC at 23.98 fps played with `hwdec=vaapi`, 5-10% CPU, 0 dropped frames and about 0.5 ms per
+frame.
 
 Slint's Skia renderer is not an alternative: it always uses EGL, but during playback it failed
 with `flush failed` on UI redraws and cost more than FemtoVG (`rules/platform.md`, RULE-006).
