@@ -30,6 +30,39 @@ Shuriken makes the decisions so you don't have to.
 - **Handles controllers.** It picks up gamepads when you plug them in or remove them, even mid-episode.
 - **Reports on itself.** Every session writes a plain-text report on decoding, dropped frames, CPU use and responsiveness.
 
+## Install
+
+Shuriken comes as a Flatpak bundle, a single file attached to each
+[GitHub release](https://github.com/marc0der/shuriken/releases/latest). Download the `.flatpak`
+file of the latest release and install it for your user:
+
+```console
+$ flatpak install --user io.github.marc0der.Shuriken-<version>.flatpak
+```
+
+It needs Flatpak 1.16.0 or newer (`flatpak --version`). Flatpak fetches the runtime Shuriken runs
+on from Flathub. To update, download the newer bundle and install it over the old one with
+`--reinstall`:
+
+```console
+$ flatpak install --user --reinstall io.github.marc0der.Shuriken-<version>.flatpak
+```
+
+Shuriken opens your Videos folder. To open a folder inside it, give its path as an argument:
+
+```console
+$ flatpak run io.github.marc0der.Shuriken ~/Videos/Anime
+```
+
+A folder outside the Videos folder, such as on an SD card, also needs read access, granted once:
+
+```console
+$ flatpak override --user --filesystem=<path>:ro io.github.marc0der.Shuriken
+```
+
+How to add Shuriken to Steam and run it in Gaming Mode is in
+[the Legion Go 2 guide](docs/legion-go-2.md#3-add-it-to-steam).
+
 ## Controls
 
 | Action | Gamepad | Touch | Keyboard |
