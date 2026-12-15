@@ -1,7 +1,7 @@
 ---
 id: "009"
 title: "Flatpak Package"
-status: draft
+status: implemented
 created: 2026-12-14
 amends: ["001"]
 ---
