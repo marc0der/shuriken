@@ -35,6 +35,9 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
 
+      - name: Lint the workflows
+        run: nix-shell --run "actionlint"
+
       - name: Format
         run: nix-shell --run "cargo fmt --all --check"
 
@@ -58,70 +61,8 @@ jobs:
             target
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
+  # The steps live in flatpak.yml, which the Release workflow builds its bundle with too
+  # (specs/010-versioned-releases.md, FR-4).
   flatpak:
     name: Flatpak
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
-      # The image's runtimes sit in a read-only overlay layer, where updating them fails with
-      # "Invalid cross-device link" (flatpak/flatpak-github-actions#267). Docker copies them onto
-      # this volume, a plain filesystem, so flatpak-builder can update them.
-      options: --privileged --volume /var/lib/flatpak
-    steps:
-      # flatpak-builder mirrors this checkout as Shuriken's git source, and a shallow clone gives
-      # a shallow mirror.
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      # The container's root does not own the checkout, and git refuses it without this.
-      - name: Trust the checkout
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      # The committed manifest leaves out the commit of its own source (specs/009, FR-7).
-      - name: Fill in the checked-out commit
-        run: |
-          commit="$(git rev-parse HEAD)"
-          filled=flatpak/io.github.marc0der.Shuriken.filled.yaml
-          sed -E "s/^( *)path: \.\.$/&\n\1commit: ${commit}/" flatpak/io.github.marc0der.Shuriken.yaml > "$filled"
-          if [ "$(grep -Ec "^ *commit: ${commit}$" "$filled")" != 1 ]; then
-            echo "::error::$filled needs one commit: ${commit} line, under the single 'path: ..' line"
-            exit 1
-          fi
-
-      - name: Build the bundle
-        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
-        with:
-          manifest-path: flatpak/io.github.marc0der.Shuriken.filled.yaml
-          bundle: io.github.marc0der.Shuriken.flatpak
-          upload-artifact: true
-          mirror-screenshots-url: https://dl.flathub.org/media
-          # The action appends the arch, and on a miss restores the newest key that starts with
-          # flatpak-builder-x86_64, so a changed manifest still starts from the last cache.
-          cache-key: flatpak-builder-x86_64-${{ hashFiles('flatpak/io.github.marc0der.Shuriken.yaml') }}
-
-      # The committed manifest, not the filled-in copy: the linter wants the file named after the
-      # app ID, and the copy differs only by its commit line (specs/009-flatpak-package.md, FR-9).
-      - name: Lint the manifest
-        run: flatpak-builder-lint --exceptions --user-exceptions flatpak/lint-exceptions.json manifest flatpak/io.github.marc0der.Shuriken.yaml
-
-      # The first repo names the check, the second the folder the builder action exports to.
-      - name: Lint the built repository
-        run: flatpak-builder-lint --exceptions --user-exceptions flatpak/lint-exceptions.json repo repo
-
-      - name: Validate the desktop entry
-        run: desktop-file-validate flatpak/io.github.marc0der.Shuriken.desktop
-
-      - name: Validate the metainfo
-        run: appstreamcli validate flatpak/io.github.marc0der.Shuriken.metainfo.xml
-
-      - name: Check the bundle size
-        run: |
-          bundle=io.github.marc0der.Shuriken.flatpak
-          limit=31457280
-          size="$(stat -c %s "$bundle")"
-          if [ "$size" -ge "$limit" ]; then
-            echo "::error::$bundle is $size bytes; specs/009 NFR-2 needs under $limit (30 MB)"
-            exit 1
-          fi
+    uses: ./.github/workflows/flatpak.yml
