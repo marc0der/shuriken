@@ -64,7 +64,10 @@ jobs:
     timeout-minutes: 60
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
-      options: --privileged
+      # The image's runtimes sit in a read-only overlay layer, where updating them fails with
+      # "Invalid cross-device link" (flatpak/flatpak-github-actions#267). Docker copies them onto
+      # this volume, a plain filesystem, so flatpak-builder can update them.
+      options: --privileged --volume /var/lib/flatpak
     steps:
       # flatpak-builder mirrors this checkout as Shuriken's git source, and a shallow clone gives
       # a shallow mirror.
