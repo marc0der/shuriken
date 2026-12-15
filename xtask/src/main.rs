@@ -1,5 +1,6 @@
 mod clip;
 mod flatpak;
+mod release;
 mod run;
 mod steel_thread;
 mod tool;
@@ -20,6 +21,7 @@ const UI_CHECK: &str = "ui-check";
 const UI_EVIDENCE: &str = "ui-evidence";
 const FLATPAK_SOURCES: &str = "flatpak-sources";
 const FLATPAK: &str = "flatpak";
+const RELEASE_ENTRY: &str = "release-entry";
 
 const USAGE: &str = "\
 usage: cargo xtask <command>
@@ -28,7 +30,9 @@ commands:
   ui-check                   run the steel-thread steps in headless Gamescope at the default profile
   ui-evidence [<profile>...] take screenshots of every step at the named profiles, or at all of them
   flatpak-sources            write the Flatpak crate list flatpak/cargo-sources.json from Cargo.lock
-  flatpak                    build the Flatpak bundle of the checked-out commit and print its path";
+  flatpak                    build the Flatpak bundle of the checked-out commit and print its path
+  release-entry <version> <date>
+                             make <version> on <date> (YYYY-MM-DD) the metainfo's newest release";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
@@ -36,6 +40,18 @@ fn main() -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
+    if let (RELEASE_ENTRY, [version, date]) = (command, profiles) {
+        return match release::record_in_repository(version, date) {
+            Ok(recorded) => {
+                println!("{recorded:?} the release {version} of {date}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("{command}: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     // No handler here, so SIGINT and SIGTERM end xtask at once while a Flatpak tool runs.
     if command == FLATPAK_SOURCES || command == FLATPAK {
         let outcome = if command == FLATPAK {
@@ -73,14 +89,18 @@ fn main() -> ExitCode {
     ExitCode::from(exit_status(&outcome))
 }
 
-/// The command `arguments` name and the profiles they pass it, or `None` when they name no
-/// command or pass `ui-check`, `flatpak-sources` or `flatpak` anything.
+/// The command `arguments` name and the profiles they pass it (for `release-entry`, its version
+/// and date), or `None` when they name no command, pass `ui-check`, `flatpak-sources` or
+/// `flatpak` anything, or pass `release-entry` other than two values.
 fn parse_command(arguments: &[String]) -> Option<(&'static str, &[String])> {
     match arguments.split_first()? {
         (command, []) if command == UI_CHECK => Some((UI_CHECK, &[])),
         (command, profiles) if command == UI_EVIDENCE => Some((UI_EVIDENCE, profiles)),
         (command, []) if command == FLATPAK_SOURCES => Some((FLATPAK_SOURCES, &[])),
         (command, []) if command == FLATPAK => Some((FLATPAK, &[])),
+        (command, arguments @ [_, _]) if command == RELEASE_ENTRY => {
+            Some((RELEASE_ENTRY, arguments))
+        }
         _ => None,
     }
 }
@@ -287,6 +307,17 @@ mod tests {
             Some((FLATPAK, &[][..]))
         );
         assert_eq!(parse_command(&arguments(&["flatpak", "--sandbox"])), None);
+    }
+
+    #[test]
+    fn release_entry_parses_with_its_version_and_date_only() {
+        let words = arguments(&["release-entry", "0.1.1", "2026-12-20"]);
+        assert_eq!(parse_command(&words), Some((RELEASE_ENTRY, &words[1..])));
+        assert_eq!(parse_command(&arguments(&["release-entry", "0.1.1"])), None);
+        assert_eq!(
+            parse_command(&arguments(&["release-entry", "0.1.1", "2026-12-20", "x"])),
+            None
+        );
     }
 
     #[test]
