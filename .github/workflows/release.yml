@@ -1,0 +1,275 @@
+# Releases Shuriken by hand: raises the version by the chosen level, tags it, builds the Flatpak
+# bundle from the tag and publishes a GitHub release (specs/010-versioned-releases.md).
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      level:
+        description: The part of the version to raise. The first release ignores it (FR-7).
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+        required: true
+
+# One run at a time: a second run waits, then stops because main moved on (FR-1).
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  BUNDLE_PREFIX: io.github.marc0der.Shuriken
+
+jobs:
+  prepare:
+    name: Version and tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      first: ${{ steps.version.outputs.first }}
+      commit: ${{ steps.push.outputs.commit }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check the run is on main
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [ "$REF_TYPE" != branch ] || [ "$REF_NAME" != main ]; then
+            echo "::error::Releases come from main; this run was started on $REF_TYPE $REF_NAME."
+            exit 1
+          fi
+
+      - name: Check the release token
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          if [ -z "$RELEASE_TOKEN" ]; then
+            echo "::error::The repository secret RELEASE_TOKEN is missing; the run needs it to push the release commit and tag to main (FR-6)."
+            exit 1
+          fi
+
+      - name: Check main has not moved on
+        run: |
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::error::main has moved from $GITHUB_SHA, where this run was started, to $tip. Start the run again once CI has passed on $tip (FR-9)."
+            exit 1
+          fi
+
+      - name: Check CI passed on main
+        run: |
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main&per_page=1" \
+            --jq '.workflow_runs[0] // empty | [.status, (.conclusion // "none"), .html_url] | @tsv')"
+          if [ -z "$run" ]; then
+            echo "::error::Commit $GITHUB_SHA of main has no CI run, so it cannot be released (FR-9)."
+            exit 1
+          fi
+          IFS=$'\t' read -r status conclusion url <<< "$run"
+          if [ "$status" != completed ]; then
+            echo "::error::CI is still running on commit $GITHUB_SHA of main: $url. Start the run again once it has passed (FR-9)."
+            exit 1
+          fi
+          if [ "$conclusion" != success ]; then
+            echo "::error::CI did not pass on commit $GITHUB_SHA of main ($conclusion): $url. Fix main through a pull request, then start the run again (FR-9)."
+            exit 1
+          fi
+          echo "CI passed on $GITHUB_SHA: $url"
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-release@1.1.7
+
+      - name: Raise the version
+        id: version
+        env:
+          LEVEL: ${{ inputs.level }}
+        run: |
+          if [ -z "$(git tag --list 'v*')" ]; then
+            first=true
+          else
+            first=false
+            cargo release version "$LEVEL" --package shuriken --execute --no-confirm
+          fi
+          version="$(cargo metadata --no-deps --format-version 1 --locked \
+            | jq -r '.packages[] | select(.name == "shuriken") | .version')"
+          tag="v$version"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "::error::The tag $tag exists already, so $version cannot be released again."
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "first=$first"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Record the release in the metainfo
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: cargo xtask release-entry "$VERSION" "$(date -u +%F)"
+
+      - name: Commit, tag and push
+        id: push
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Empty only on a first release whose metainfo date was the run's day already.
+          git commit --all --allow-empty --message "chore(release): $VERSION"
+          git tag --annotate "$TAG" --message "Shuriken $VERSION"
+          # Atomic, so a main that moved on gets neither the commit nor the tag.
+          if ! git push --atomic "https://x-access-token:$RELEASE_TOKEN@github.com/$GITHUB_REPOSITORY.git" \
+            HEAD:refs/heads/main "refs/tags/$TAG"; then
+            echo "::error::Pushing the release commit and $TAG failed; nothing was pushed. If main moved on, start the run again once CI has passed on it."
+            exit 1
+          fi
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  bundle:
+    name: Bundle
+    needs: prepare
+    uses: ./.github/workflows/flatpak.yml
+    with:
+      ref: ${{ needs.prepare.outputs.tag }}
+      bundle: io.github.marc0der.Shuriken-${{ needs.prepare.outputs.version }}.flatpak
+
+  ci:
+    name: CI of the release commit
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      COMMIT: ${{ needs.prepare.outputs.commit }}
+    steps:
+      - name: Wait for CI to pass on the release commit
+        run: |
+          # The push starts the run; give GitHub a few minutes to list it.
+          for attempt in $(seq 1 170); do
+            run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&per_page=1" \
+              --jq '.workflow_runs[0] // empty | [.status, (.conclusion // "none"), .html_url] | @tsv')"
+            if [ -n "$run" ]; then
+              IFS=$'\t' read -r status conclusion url <<< "$run"
+              if [ "$status" = completed ]; then
+                if [ "$conclusion" = success ]; then
+                  echo "CI passed on the release commit $COMMIT: $url"
+                  exit 0
+                fi
+                echo "::error::CI did not pass on the release commit $COMMIT ($conclusion): $url. Re-run it, then re-run this run's failed jobs (FR-5)."
+                exit 1
+              fi
+            elif [ "$attempt" -gt 10 ]; then
+              echo "::error::The release commit $COMMIT has no CI run after five minutes."
+              exit 1
+            fi
+            sleep 30
+          done
+          echo "::error::CI on the release commit $COMMIT did not finish in time."
+          exit 1
+
+  publish:
+    name: Publish
+    needs: [prepare, bundle, ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: io.github.marc0der.Shuriken-${{ needs.prepare.outputs.version }}.flatpak
+          path: dist
+
+      - name: Publish the GitHub release
+        run: |
+          # The newest version stays the latest release, even when an older tag is published late.
+          latest="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2> /dev/null || true)"
+          make_latest=true
+          if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "${latest#v}" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]; then
+            make_latest=false
+          fi
+          gh release create "$TAG" "dist/$BUNDLE_PREFIX-$VERSION.flatpak" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Shuriken $VERSION" \
+            --generate-notes \
+            --verify-tag \
+            --latest="$make_latest"
+
+  summary:
+    name: Summary
+    if: always()
+    needs: [prepare, bundle, ci, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      FIRST: ${{ needs.prepare.outputs.first }}
+      COMMIT: ${{ needs.prepare.outputs.commit }}
+      LEVEL: ${{ inputs.level }}
+      PREPARE_RESULT: ${{ needs.prepare.result }}
+      BUNDLE_RESULT: ${{ needs.bundle.result }}
+      CI_RESULT: ${{ needs.ci.result }}
+      PUBLISH_RESULT: ${{ needs.publish.result }}
+    steps:
+      - name: Write the run summary
+        run: |
+          {
+            if [ "$PUBLISH_RESULT" = success ]; then
+              echo "## Released Shuriken $VERSION"
+              echo
+              echo "- Tag: \`$TAG\`"
+              echo "- Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+            else
+              echo "## The release stopped"
+              echo
+              echo "| Job | Result |"
+              echo "| --- | --- |"
+              echo "| Version and tag | $PREPARE_RESULT |"
+              echo "| Bundle | $BUNDLE_RESULT |"
+              echo "| CI of the release commit | $CI_RESULT |"
+              echo "| Publish | $PUBLISH_RESULT |"
+              echo
+              echo "The failed job's error annotation names the step that failed."
+              echo
+              if [ -n "$COMMIT" ]; then
+                echo "The release commit \`$COMMIT\` and the tag \`$TAG\` are on main, with no GitHub release. Re-run the failed jobs to build and publish $TAG without raising the version again."
+              else
+                echo "Nothing was pushed: main and the tags are unchanged."
+              fi
+            fi
+            if [ "$FIRST" = true ]; then
+              echo
+              echo "This was the first release: it released Cargo.toml's version $VERSION as it was, and the level \`$LEVEL\` was not applied (FR-7)."
+            fi
+            # Tags whose run never published them, such as one whose build failed every time.
+            unpublished="$(comm -23 \
+              <(gh api "repos/$GITHUB_REPOSITORY/tags" --paginate --jq '.[].name' | grep '^v' | sort) \
+              <(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName --jq '.[].tagName' | sort) \
+              | grep -vxF "$TAG" || true)"
+            if [ -n "$unpublished" ]; then
+              echo
+              echo "Tagged but never published: $(echo "$unpublished" | paste -sd ' ')."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
