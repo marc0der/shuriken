@@ -10,8 +10,11 @@ runs on the development machine.
 
 ## 1. Get the bundle
 
-Take it in one of two ways:
+Take it in one of three ways:
 
+- **From a release.** Each GitHub release has the bundle of that version attached, as
+  `io.github.marc0der.Shuriken-<version>.flatpak`: download it from the
+  [latest release](https://github.com/marc0der/shuriken/releases/latest).
 - **From CI.** The Flatpak job of every pull request and push to `main` keeps the bundle as an
   artifact of its workflow run: download it from the run's page on GitHub and unzip it.
 - **Build it on the development machine.** The build needs a `flathub` remote in your user
@@ -28,11 +31,12 @@ Take it in one of two ways:
 
 ## 2. Install it
 
-Copy the bundle to the Go, then install it there for your user:
+Copy the bundle to the Go, then install it there for your user. `<bundle>` is the file's name
+without `.flatpak`, such as `io.github.marc0der.Shuriken-0.1.0`:
 
 ```console
-$ scp io.github.marc0der.Shuriken.flatpak <user>@<go>:
-$ flatpak install --user io.github.marc0der.Shuriken.flatpak
+$ scp <bundle>.flatpak <user>@<go>:
+$ flatpak install --user <bundle>.flatpak
 ```
 
 When the Go lacks them, Flatpak also installs the freedesktop runtime 26.08 from Flathub, with its
