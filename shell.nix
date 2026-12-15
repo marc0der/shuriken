@@ -39,6 +39,8 @@ pkgs.mkShell {
     flatpak # cargo xtask flatpak packs the bundle with flatpak build-bundle
     appstream # appstreamcli: flatpak-builder composes the metainfo with it, and crashes without it
     flatpak-builder-tools # flatpak-cargo-generator: cargo xtask flatpak-sources writes the crate list
+    actionlint # CI's Check job lints the workflows with it (specs/010-versioned-releases.md)
+    shellcheck # actionlint checks the workflows' run scripts with it
   ];
 
   LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtimeLibs;
