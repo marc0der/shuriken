@@ -3,7 +3,7 @@ id: "011"
 title: "Flatpak Repository"
 status: draft
 created: 2026-12-16
-amends: ["010"]
+amends: ["009", "010"]
 ---
 
 # 011: Flatpak Repository
@@ -15,22 +15,25 @@ Dec 16, 2026 · @Marco Vermeulen
 Shuriken gets its own Flatpak repository, signed with the owner's key and served from this
 repository's GitHub Pages. A user installs Shuriken once from a `.flatpakref` link, and from then
 on every release reaches them through `flatpak update` or their software centre, as Flathub apps
-do. Every release rebuilds the repository from the bundles attached to the newest GitHub releases,
+do. Every release rebuilds the repository from the bundles attached to the kept releases,
 so the releases stay the one source of truth and nothing binary is stored in Git. The app moves to
 the Flatpak branch `stable`, the branch Flathub uses.
 
 It builds on `specs/010-versioned-releases.md`, which must be implemented first: the repository
 holds the bundles that spec's releases publish.
 
-This amends one clause of `specs/010-versioned-releases.md`:
+This amends one clause each of `specs/009-flatpak-package.md` and
+`specs/010-versioned-releases.md`:
 
+- It amends 009's Decision 'The filled-in manifest': `cargo xtask flatpak` bundles the branch
+  `stable`, passing `stable` as the last argument of `flatpak build-bundle`.
 - It amends FR-8: the run's summary also reports the repository's publication (FR-7 here).
 
 ## Scope
 
 **In scope**
 
-- The signed Flatpak repository on GitHub Pages, with the five newest releases (FR-1 to FR-3).
+- The signed Flatpak repository on GitHub Pages, with the five kept releases (FR-1 to FR-3).
 - The `.flatpakrepo` and `.flatpakref` files that add the repository and install the app (FR-4 and
   FR-5).
 - The `Repository` workflow, started by the `Release` workflow and by hand (FR-6 and FR-7).
@@ -65,15 +68,15 @@ This amends one clause of `specs/010-versioned-releases.md`:
 
 | ID | Area | Requirement |
 | --- | --- | --- |
-| FR-1 | Repository | The site serves the repository at `https://marc0der.github.io/shuriken/flatpak/repo/`. It holds one app, `app/io.github.marc0der.Shuriken/x86_64/stable`, whose history has one commit per kept release, oldest first, so the newest version is what installs and updates get. It offers static deltas from each kept version to the newest, so an update downloads what changed rather than the whole app. |
-| FR-2 | Branch | Every bundle of `specs/009-flatpak-package.md` (the local build, CI and releases) is on the Flatpak branch `stable`. A kept release whose bundle is on another branch, as 0.1.0's is on `master`, is published in the repository on `stable` all the same, with its content unchanged. |
+| FR-1 | Repository | The site serves the repository at `https://marc0der.github.io/shuriken/flatpak/repo/`. It holds one app, `app/io.github.marc0der.Shuriken/x86_64/stable`, with one commit per kept release. Each commit has no parent, so adding or dropping a release changes no other commit, and the ref points at the highest version, which is what installs and updates get. It offers static deltas from each kept release's commit to the newest, so an update downloads what changed rather than the whole app. The run's summary lists each kept version's commit, for `flatpak update --commit`. It also holds the AppStream data of the newest version (`appstream/x86_64` and `appstream2/x86_64`), signed like the app's commits. A run over the same kept releases publishes the same commits: each commit takes its timestamp, subject, body and metadata from its bundle, and nothing from the run. |
+| FR-2 | Branch | Every bundle of `specs/009-flatpak-package.md` (the local build, CI and releases) is on the Flatpak branch `stable`. A kept release whose bundle is on another branch, as 0.1.0's is on `master`, is published on `stable` as a new commit of the same files, bound to `app/io.github.marc0der.Shuriken/x86_64/stable`. |
 | FR-3 | Signing | Every commit and the repository's summary are signed with the signing key. The public key is committed at `flatpak/repository-key.asc`. When `FLATPAK_GPG_KEY` is missing, the run stops before it deploys anything, with an error naming the secret. |
-| FR-4 | Repository file | The site serves `https://marc0der.github.io/shuriken/flatpak/shuriken.flatpakrepo`, which adds the repository under the name `shuriken`, titled `Shuriken`, with the repository's URL, Shuriken's homepage and the public key. |
+| FR-4 | Repository file | The site serves `https://marc0der.github.io/shuriken/flatpak/shuriken.flatpakrepo`, titled `Shuriken`, with the repository's URL, Shuriken's homepage and the public key. |
 | FR-5 | Install file | The site serves `https://marc0der.github.io/shuriken/flatpak/io.github.marc0der.Shuriken.flatpakref`, which installs `io.github.marc0der.Shuriken` on branch `stable` from the repository, suggests the remote name `shuriken`, carries the public key, and names Flathub (`https://dl.flathub.org/repo/flathub.flatpakrepo`) as where the runtime comes from. `flatpak install --user <that URL>` installs Shuriken and, when missing, the runtime and both remotes. |
 | FR-6 | Repository workflow | A workflow named `Repository` rebuilds the repository from the bundles attached to the kept releases and deploys the site with them. It is started by the `Release` workflow (FR-7) and by hand from GitHub, with no inputs; nothing else starts it. It never runs two at once: a second run waits for the first. It uses the workflow's own `GITHUB_TOKEN` and the signing key, and no other secret. |
 | FR-7 | Release | Once the `Release` workflow has published its GitHub release, it starts the `Repository` workflow's rebuild. A failed rebuild never undoes the release: the GitHub release and its bundle stand. The release run's summary (010 FR-8) also says whether the repository was published, with the `.flatpakref` URL, or, when it failed, that re-running the failed job or starting `Repository` by hand publishes it. |
 | FR-8 | Updates | A user who installed from the `.flatpakref` gets each new release through `flatpak update`, and through a software centre that shows Flatpak updates, such as KDE Discover, once the `Repository` run that follows the release has finished. Their watch progress and settings are kept. |
-| FR-9 | Check before deploy | Before it deploys, the run checks the rebuilt repository: it has one commit per kept release, the newest commit is the highest version, and every commit's signature verifies with the committed public key. When any check fails, the run stops without deploying, and the site keeps what it served before. |
+| FR-9 | Check before deploy | Before it deploys, the run checks the rebuilt repository: it has one app commit per kept release, not counting AppStream commits, the newest commit is the highest version, and every commit's signature verifies with the committed public key, and every commit on `stable` is bound to `app/io.github.marc0der.Shuriken/x86_64/stable`. When any check fails, the run stops without deploying, and the site keeps what it served before. |
 | FR-10 | Summary | The `Repository` run's summary names the versions the repository now holds, newest first, and the `.flatpakref` URL; or, for a run that stopped, the step that failed, and that the site is unchanged. |
 
 ## Errors and edge cases
@@ -86,9 +89,9 @@ This amends one clause of `specs/010-versioned-releases.md`:
 | A kept release's bundle is on the branch `master` (0.1.0) | It is published on `stable` (FR-2). |
 | `FLATPAK_GPG_KEY` is missing | The run stops before it deploys, naming the secret (FR-3). |
 | GitHub Pages is not turned on, or does not publish from GitHub Actions | The deploy fails, and the summary says to set the Pages source to GitHub Actions in the repository's settings. |
-| A user installed Shuriken from a bundle, not from the repository | They get no updates from the repository until they install once from the `.flatpakref` (Changes to other documents). Their data is kept: it belongs to the app ID, not to the branch or the remote. |
-| `Repository` is started by hand while a release runs | It waits for the release's own rebuild to finish, then rebuilds again from the same releases. |
-| The signing key is replaced | The owner starts `Repository` by hand to re-sign everything with the new key. Users who added the repository with the old key must add it again from the new `.flatpakrepo` or `.flatpakref`. |
+| A user installed Shuriken from a bundle, not from the repository | They get no updates from the repository until they run `flatpak install --user --reinstall <.flatpakref URL>` once; installing a bundle over a repository install stops them until that is run again (Changes to other documents). Their data is kept: it belongs to the app ID, not to the branch or the remote. |
+| `Repository` is started by hand while a release runs | If the release's rebuild is running or queued, it waits for it, then rebuilds from the same releases; otherwise it runs at once, and the release's rebuild deploys again after it. |
+| The signing key is replaced | The owner starts `Repository` by hand to re-sign everything with the new key. Users who added the repository with the old key import the new one with `flatpak remote-modify --user --gpg-import=<key file> shuriken`, as the README says. |
 
 ## Non-functional requirements
 
@@ -100,14 +103,18 @@ This amends one clause of `specs/010-versioned-releases.md`:
 
 ## Owner setup
 
-Before the first `Repository` run, the owner:
+Before this spec is implemented, the owner:
 
 - creates the signing key: an ed25519 signing key without expiry or passphrase, used for nothing
   else; stores its private half as the repository secret `FLATPAK_GPG_KEY` and keeps a backup
   offline;
+- commits its public half at `flatpak/repository-key.asc`.
+
+Before the first `Repository` run, the owner:
+
 - sets the source of this repository's GitHub Pages to GitHub Actions.
 
-The implementation commits the public half at `flatpak/repository-key.asc`, from the owner.
+The implementation reads the public key from `flatpak/repository-key.asc` and never creates a key.
 
 ## Changes to other documents
 
@@ -116,12 +123,14 @@ Made in the same change as the implementation, so the documents never disagree w
 
 - **`README.md`:** 'Install' leads with the repository: `flatpak install --user` with the
   `.flatpakref` URL, and updates through `flatpak update` or the software centre. The bundle on
-  each GitHub release stays as the second way, without updates. A user who installed a bundle
-  installs once from the `.flatpakref` to get updates.
+  each GitHub release stays as the second way, without updates. A user who installed a bundle runs `flatpak install --user --reinstall <.flatpakref URL>` once to get updates; installing a bundle over a repository install stops them until that is run again. Adding the repository alone is `flatpak remote-add --user shuriken https://marc0der.github.io/shuriken/flatpak/shuriken.flatpakrepo`.
 - **`docs/legion-go-2.md`:** 'Get the bundle' and 'Install it' lead with the repository; the
   shortcut's launch options in 'Add it to Steam' and 'Run the first-frame probe' say
-  `--branch=stable`; 'Keep the runtimes current' says that `flatpak update` updates Shuriken too.
-  It also says how to move an install from a bundle to the repository: install from the
+  `--branch=stable`; 'Keep the runtimes current' says that `flatpak update --user` updates
+  Shuriken, which is in the user installation, and that over SSH `sudo flatpak update` updates
+  only the system's runtimes, so both are run. 'Install it' says that installing a bundle over a
+  repository install, as when testing a CI bundle, stops updates until
+  `flatpak install --user --reinstall <.flatpakref URL>` is run again. It also says how to move an install from a bundle to the repository: install from the
   `.flatpakref`, uninstall the `master` branch, and change the Steam shortcut to
   `--branch=stable`.
 - **`AGENTS.md`:** the 'Release' section adds that the `Release` workflow publishes the repository
@@ -132,9 +141,12 @@ Made in the same change as the implementation, so the documents never disagree w
 
 **Automated** (`cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo xtask ui-check`)
 
-- A test checks that the Flatpak manifest builds the branch `stable`.
-- A test checks that the committed public key is a valid armoured public key, and that the
-  repository and install files carry exactly that key. Both files are committed under
+- The manifest sets `default-branch: stable` and has no `branch` key, which Flathub's linter
+  rejects. CI passes `branch: stable` to the builder action, and `cargo xtask flatpak` bundles the
+  branch `stable`. Tests check the manifest's `default-branch` and that it has no `branch`, the
+  action's `branch` input in `.github/workflows/flatpak.yml`, and the branch argument of the local
+  `flatpak build-bundle` command.
+- A test checks that `flatpak/repository-key.asc` holds one `PGP PUBLIC KEY BLOCK` whose CRC-24 matches its body, and that the `GPGKey=` value of both files equals that body's base64, joined without line breaks and without the checksum line. Both files are committed under
   `flatpak/`, and the site serves them as they are.
 - A test checks that the install file names `io.github.marc0der.Shuriken`, the branch `stable`,
   the repository's URL and Flathub as the runtime's source.
@@ -161,8 +173,8 @@ Made in the same change as the implementation, so the documents never disagree w
 
 ## Decisions
 
-- **Rebuilt from the releases, on this repository's Pages.** Each run imports the bundles of the
-  kept releases into a new repository and deploys it. Nothing binary is committed to Git, no
+- **Rebuilt from the releases, on this repository's Pages.** Each run makes a new commit of each kept release's
+  bundle files, bound to `stable`, in a new repository, and deploys it. Nothing binary is committed to Git, no
   second repository or token is needed, and the GitHub releases stay the one source of truth.
   Chosen over a separate repository with a `gh-pages` branch, which needs a second token, and over
   a `gh-pages` branch here, which would add each release's bundle to this repository's Git
