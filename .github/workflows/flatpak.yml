@@ -53,6 +53,9 @@ jobs:
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           manifest-path: flatpak/io.github.marc0der.Shuriken.filled.yaml
+          # Without it the action passes --default-branch=master, which overrides the manifest's
+          # default-branch (specs/011-flatpak-repository.md, FR-2).
+          branch: stable
           bundle: ${{ inputs.bundle }}
           upload-artifact: true
           artifact-name: ${{ inputs.bundle }}

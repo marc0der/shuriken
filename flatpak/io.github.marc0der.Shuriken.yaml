@@ -1,4 +1,7 @@
 id: io.github.marc0der.Shuriken
+# Flathub's branch (specs/011-flatpak-repository.md, FR-2). Not `branch`, which Flathub's linter
+# rejects (toplevel-unnecessary-branch).
+default-branch: stable
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
 sdk: org.freedesktop.Sdk

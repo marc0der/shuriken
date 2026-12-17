@@ -71,6 +71,112 @@ fn the_manifest_gives_exactly_the_permissions_of_fr_3() {
     assert_eq!(granted, expected);
 }
 
+const BUILD_WORKFLOW: &str = include_str!("../.github/workflows/flatpak.yml");
+const BUILDER_ACTION: &str = "flatpak/flatpak-github-actions/flatpak-builder@";
+
+/// The value of the top-level `key` of the manifest text, a `key: value` line with no indent.
+fn top_level_value<'a>(manifest: &'a str, key: &str) -> Option<&'a str> {
+    manifest
+        .lines()
+        .find_map(|line| line.strip_prefix(key)?.strip_prefix(':'))
+        .map(str::trim)
+}
+
+#[test]
+fn top_level_value_reads_only_keys_without_an_indent() {
+    let manifest = "id: io.github.marc0der.Shuriken
+default-branch: stable
+modules:
+  - name: libass
+    branch: main
+";
+    assert_eq!(top_level_value(manifest, "default-branch"), Some("stable"));
+    assert_eq!(top_level_value(manifest, "branch"), None);
+}
+
+#[test]
+fn the_manifest_builds_the_stable_branch() {
+    assert_eq!(top_level_value(MANIFEST, "default-branch"), Some("stable"));
+}
+
+#[test]
+fn the_manifest_has_no_top_level_branch_which_flathub_rejects() {
+    assert_eq!(top_level_value(MANIFEST, "branch"), None);
+}
+
+/// The trimmed `with` lines of the workflow step that uses an action whose reference starts with
+/// `action`, read past comment and blank lines up to the step's next key.
+fn step_inputs<'a>(workflow: &'a str, action: &str) -> Vec<&'a str> {
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let uses = format!("uses: {action}");
+    let mut lines = workflow
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+        .skip_while(|line| {
+            !line
+                .trim_start()
+                .trim_start_matches("- ")
+                .starts_with(&uses)
+        });
+    let Some(uses_line) = lines.next() else {
+        return Vec::new();
+    };
+    let key_indent = indent(uses_line) + uses_line.trim_start().len()
+        - uses_line.trim_start().trim_start_matches("- ").len();
+    lines
+        .take_while(|line| indent(line) >= key_indent)
+        .skip_while(|line| line.trim() != "with:")
+        .skip(1)
+        .take_while(|line| indent(line) > key_indent)
+        .map(str::trim)
+        .collect()
+}
+
+#[test]
+fn step_inputs_reads_the_with_lines_of_the_named_step_only() {
+    let workflow = "    steps:
+      - uses: actions/checkout@v7
+        with:
+          branch: main
+      - name: Build the bundle
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        env:
+          branch: beta
+        with:
+          # The branch.
+          branch: stable
+
+          bundle: x.flatpak
+        timeout-minutes: 5
+      - name: Lint
+        with:
+          branch: other
+";
+    assert_eq!(
+        step_inputs(workflow, BUILDER_ACTION),
+        ["branch: stable", "bundle: x.flatpak"]
+    );
+}
+
+#[test]
+fn step_inputs_reads_a_step_that_starts_with_its_action() {
+    let workflow = "      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          branch: stable
+      - run: true
+";
+    assert_eq!(step_inputs(workflow, BUILDER_ACTION), ["branch: stable"]);
+}
+
+#[test]
+fn ci_builds_the_bundle_on_the_stable_branch() {
+    assert!(
+        step_inputs(BUILD_WORKFLOW, BUILDER_ACTION).contains(&"branch: stable"),
+        "{:?}",
+        step_inputs(BUILD_WORKFLOW, BUILDER_ACTION)
+    );
+}
+
 /// The `version` attribute of the first `release` element, the newest release by AppStream order.
 fn first_release_version(metainfo: &str) -> Option<&str> {
     let release = &metainfo[metainfo.find("<release ")?..];
