@@ -558,8 +558,9 @@ impl App {
         true
     }
 
-    /// Moves the focused card one card, one row or one page of rows, stopping at the ends of
-    /// its row and column, or on the last card of a shorter last row.
+    /// Moves the focused card one card in episode order, across rows, stopping on the grid's
+    /// first and last cards, or one row or one page of rows, stopping at the ends of its
+    /// column, or on the last card of a shorter last row.
     fn move_in_grid(&mut self, action: Action) {
         let Some(card) = self.browse.card else {
             return;
@@ -572,8 +573,8 @@ impl App {
         let (row, column) = (card / columns, card % columns);
         let in_row = |target: usize| card_in_row(target, column, columns, last);
         self.browse.card = Some(match action {
-            Action::Left if column > 0 => card - 1,
-            Action::Right if column + 1 < columns && card < last => card + 1,
+            Action::Left if card > 0 => card - 1,
+            Action::Right if card < last => card + 1,
             Action::Up => in_row(row.saturating_sub(1)),
             Action::Down => in_row(row + 1),
             Action::PageUp => in_row(row.saturating_sub(page)),
@@ -1315,28 +1316,133 @@ mod tests {
     }
 
     #[test]
-    fn right_in_the_grid_moves_one_card_and_stops_at_the_end_of_its_row() {
+    fn right_in_the_grid_moves_one_card_along_its_row() {
         let mut app = grid(9, 3, 3);
 
         handle_all(&mut app, &[Action::Right]);
         assert_eq!(app.card(), Some(1));
 
-        handle_all(&mut app, &[Action::Right, Action::Right]);
+        handle_all(&mut app, &[Action::Right]);
         assert_eq!(app.card(), Some(2));
         assert_eq!(app.zone(), Some(Zone::Grid));
     }
 
     #[test]
-    fn left_in_the_grid_moves_one_card_and_stops_at_the_start_of_its_row() {
+    fn left_in_the_grid_moves_one_card_along_its_row() {
         let mut app = grid(9, 3, 3);
         app.browse.card = Some(5);
 
         handle_all(&mut app, &[Action::Left]);
         assert_eq!(app.card(), Some(4));
 
-        handle_all(&mut app, &[Action::Left, Action::Left]);
+        handle_all(&mut app, &[Action::Left]);
         assert_eq!(app.card(), Some(3));
         assert_eq!(app.zone(), Some(Zone::Grid));
+    }
+
+    #[test]
+    fn right_on_the_last_card_of_a_row_moves_across_rows() {
+        let mut app = grid(9, 3, 3);
+        app.browse.card = Some(2);
+
+        handle_all(&mut app, &[Action::Right]);
+        assert_eq!(app.card(), Some(3));
+
+        handle_all(&mut app, &[Action::Right; 3]);
+        assert_eq!(app.card(), Some(6));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+    }
+
+    #[test]
+    fn right_into_a_shorter_last_row_moves_across_rows() {
+        let mut app = grid(7, 3, 3);
+        app.browse.card = Some(5);
+
+        handle_all(&mut app, &[Action::Right]);
+
+        assert_eq!(app.card(), Some(6));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+    }
+
+    #[test]
+    fn left_on_the_first_card_of_a_row_moves_across_rows() {
+        let mut app = grid(9, 3, 3);
+        app.browse.card = Some(6);
+
+        handle_all(&mut app, &[Action::Left]);
+        assert_eq!(app.card(), Some(5));
+
+        handle_all(&mut app, &[Action::Left; 3]);
+        assert_eq!(app.card(), Some(2));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+    }
+
+    #[test]
+    fn left_on_the_grids_first_card_stays_in_the_grid_across_rows() {
+        let mut app = seasons(2, 6);
+        handle_all(&mut app, &[Action::Down, Action::Down]);
+        let before = focus(&app);
+        assert_eq!((before.0, before.3), (Some(Zone::Grid), Some(0)));
+
+        handle_all(&mut app, &[Action::Left]);
+
+        assert_eq!(focus(&app), before);
+    }
+
+    #[test]
+    fn right_on_the_grids_last_card_does_not_wrap_across_rows() {
+        let mut app = grid(9, 3, 3);
+        app.browse.card = Some(8);
+
+        handle_all(&mut app, &[Action::Right]);
+
+        assert_eq!(app.card(), Some(8));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+    }
+
+    #[test]
+    fn a_season_of_one_row_stops_at_its_ends_across_rows() {
+        let mut app = grid(3, 3, 3);
+
+        handle_all(&mut app, &[Action::Right; 4]);
+        assert_eq!(app.card(), Some(2));
+
+        handle_all(&mut app, &[Action::Left; 4]);
+        assert_eq!(app.card(), Some(0));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+    }
+
+    #[test]
+    fn held_stick_walks_across_rows() {
+        let mut app = grid(7, 3, 3);
+
+        let mut cards = Vec::new();
+        for _ in 0..9 {
+            handle_all(&mut app, &[Action::MoveRight]);
+            cards.push(app.card());
+        }
+
+        let walked: Vec<_> = [1, 2, 3, 4, 5, 6, 6, 6, 6].map(Some).into();
+        assert_eq!(cards, walked);
+
+        handle_all(&mut app, &[Action::MoveLeft; 9]);
+        assert_eq!(app.card(), Some(0));
+        assert_eq!(app.zone(), Some(Zone::Grid));
+    }
+
+    #[test]
+    fn scrolls_to_the_card_across_rows() {
+        let mut app = grid(12, 2, 2);
+        app.browse.card = Some(3);
+
+        handle_all(&mut app, &[Action::Right]);
+        assert_eq!((app.card(), app.first_row()), (Some(4), 1));
+
+        handle_all(&mut app, &[Action::Left]);
+        assert_eq!((app.card(), app.first_row()), (Some(3), 1));
+
+        handle_all(&mut app, &[Action::Left, Action::Left]);
+        assert_eq!((app.card(), app.first_row()), (Some(1), 0));
     }
 
     #[test]
@@ -1614,7 +1720,8 @@ mod tests {
         assert_eq!(app.first_row(), 1);
 
         handle_all(&mut app, &[Action::Right]);
-        assert_eq!(app.card(), Some(1));
+        assert_eq!(app.card(), Some(2));
+        assert_eq!(app.first_row(), 2);
     }
 
     #[test]
