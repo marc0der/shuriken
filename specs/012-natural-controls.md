@@ -38,11 +38,13 @@ The look follows `rules/design.md` and the tokens in `ui/theme.slint`.
 This spec overrides:
 
 - `specs/001-steel-thread.md`: it amends the playback column of its Controls by screen table (A,
-  B, LB / RB and Start rows, Controls by screen below), and FR-16: Quit is reached through the quit
-  dialog (FR-12) and `q`, no longer through Start.
+  D-pad, B, LB / RB and Start rows, Controls by screen below), and FR-16: Quit is reached through
+  the quit dialog (FR-12) and `q`, no longer through Start, and replaces step 6 of its User flow
+  (FR-11, FR-12).
 - `specs/005-browse-screen.md`: it amends FR-3 (Left and Right in the grid move on to the next or
   previous row, FR-19), FR-8 (B on the series row asks to quit, FR-11) and
-  FR-12 (the series row's hints, FR-15), and replaces the B and Start rows of its Controls by
+  FR-12 (the series row's hints, FR-15), and FR-13 (the hint bar shows B Quit while scanning and
+  when a scan finds no videos, FR-15), and replaces the B and Start rows of its Controls by
   screen table (Controls by screen below).
 - `specs/006-playback-overlays.md`: it replaces the out-of-scope item "An OSD while playing"
   (FR-1 to FR-6). It amends FR-1 (the bottom panel also shows while playing, FR-1), FR-9 (the hints
@@ -50,8 +52,8 @@ This spec overrides:
   FR-13 and FR-19 (the info stack without hints, FR-10), and replaces FR-12 (no info hints, FR-8)
   and FR-23 (FR-8). It amends its decision "Input is a mapped press": Start maps to no action, and
   LB and RB during playback map to the volume (FR-13). It amends its states `paused-info`,
-  `paused-idle`, `info`, `info-letterbox` and every `paused-info-*` state, and the `resume` step
-  of its Layer B steps (UI tests).
+  `paused-idle`, `info`, `info-letterbox` and every `paused-info-*` state, and the `pause` and `resume` steps
+  of its Layer B steps (UI tests), and amends NFR-3 (NFR-2).
 - `specs/007-watch-progress.md`: it replaces the info hints of FR-18 (FR-8), amends its
   `paused-info` state and its `rewind` step (UI tests), and amends NFR-4 (NFR-2).
 
@@ -68,7 +70,6 @@ This spec overrides:
 **Out of scope**
 
 - Wrapping in the series row or the pills, or from the grid's last card back to its first.
-
 - The browse hint bar and the paused OSD's hint row, beyond the hints FR-5 and FR-15 name.
 - Remapping buttons, or any setting for the controls (`README.md`, Principles: opinionated over
   configurable).
@@ -114,10 +115,10 @@ This spec overrides:
 
 | ID | Area | Requirement |
 | --- | --- | --- |
-| FR-11 | Ask | Amends 005 FR-8: B, Esc or Backspace on the series row opens the quit dialog. So does B while the browse screen shows no series: while scanning, when a scan finds no videos, and with an error and no series. B in the pills and the grid moves the focus to the selected series tile, as before. |
-| FR-12 | Dialog | The quit dialog is a panel centred on the window, filled with `surface-raised`, with `panel-radius` corners and `panel-padding-x` and `panel-padding-y` inside. It reads `Quit Shuriken?` in the title role, above two buttons side by side, Cancel then Quit, each a pill with the on-screen button look and focus look of `rules/design.md`, RULE-003, at least the touch target of `rules/ui.md`, RULE-101. Cancel has focus when the dialog opens. While it shows, the dialog holds the only focus (`rules/ui.md`, RULE-003): Left and Right move between its buttons, and every other control of the browse screen does nothing. A, Enter or Space presses the focused button. B, Esc or Backspace closes the dialog, as Cancel does. A tap on a button presses it; a tap elsewhere closes the dialog. Cancel closes the dialog and puts the focus back where it was. Quit quits, as `q` does. The dialog appears and goes at once, with no animation. |
+| FR-11 | Ask | Amends 005 FR-8: B, Esc or Backspace on the series row opens the quit dialog. So does B while the browse screen shows no series: while scanning and when a scan finds no videos. B in the pills and the grid moves the focus to the selected series tile, as before. |
+| FR-12 | Dialog | The quit dialog is a panel centred on the window, filled with `surface-raised`, with `panel-radius` corners and `panel-padding-x` and `panel-padding-y` inside. It reads `Quit Shuriken?` in the title role, above two buttons side by side, Cancel then Quit, each a pill with the on-screen button look and focus look of `rules/design.md`, RULE-003, at least the touch target of `rules/ui.md`, RULE-101. Cancel has focus when the dialog opens. While it shows, the dialog holds the only focus (`rules/ui.md`, RULE-003): Left and Right, on the D-pad, the arrows or the left stick (005 FR-3), move between its buttons, and every other control of the browse screen does nothing. A, Enter or Space presses the focused button. B, Esc or Backspace closes the dialog, as Cancel does. A tap on a button presses it; a tap elsewhere closes the dialog. Cancel closes the dialog and puts the focus back where it was. Quit quits, as `q` does. The dialog appears and goes at once, with no animation. |
 | FR-13 | Start | Start maps to no action anywhere. Amends 006's decision "Input is a mapped press": Start is no longer input for 006 FR-15 or a wake for FR-16. `q` still quits at once from any screen, as before. Closing the window still quits with no dialog. |
-| FR-14 | Scan | A scan that finishes while the dialog shows leaves it open; the browse screen behind it updates as usual. |
+| FR-14 | Scan | A scan that finishes while the dialog shows leaves it open with its focus unchanged. The browse screen behind it updates as usual, and Cancel then focuses the tile the scan chose (005 FR-1, 007 FR-11). |
 | FR-15 | Hints | Amends 005 FR-12: the series row's hints are A Episodes, LB RB Page, B Quit. While the quit dialog shows, the hint bar shows A Select, B Cancel. While the browse screen shows no series, the hint bar shows B Quit. The pills' and the grid's hints are unchanged (005 FR-12, 007 FR-18). |
 
 ### Volume
@@ -125,8 +126,8 @@ This spec overrides:
 | ID | Area | Requirement |
 | --- | --- | --- |
 | FR-16 | Volume | During playback, playing or paused, LB lowers the player's volume by 5 and RB raises it by 5, between 0 and 100 %. The keys `-` and `=` do the same. On the browse screen LB and RB still page (005 FR-6), and `-` and `=` do nothing. A press at 0 or 100 changes nothing and still shows the pill. |
-| FR-17 | Pill | Each volume press shows the volume pill for 1.5 s from the last press: a pill `back-height` tall, centred on the top edge of the overlay frame (006 FR-18), a solid `Theme.overlay` fill (`rules/design.md`, RULE-004), holding the speaker icon of 006 FR-24 and the level in body (`70 %`). It shows over whatever else shows, appears and goes at once, and never moves another overlay. It shows alone when no OSD shows: a volume press shows neither OSD. |
-| FR-18 | Kept | The level is kept across runs in `$XDG_DATA_HOME/shuriken/player.json` (default `~/.local/share/shuriken/`), read at startup and written after each change, with the safe writes of 007 FR-7. The first run, and a run whose file is missing or unreadable, starts at 100 %. Every file plays at the kept level. |
+| FR-17 | Pill | Each volume press that acts shows the volume pill for 1.5 s from the last press: a pill `back-height` tall, its top on the overlay frame's top edge, centred between its left and right (006 FR-18), and moved clear of the picture's top edge as 006 FR-21 moves the Back button, a solid `Theme.overlay` fill (`rules/design.md`, RULE-004), holding the speaker icon of 006 FR-24 and the level in body (`70 %`). It shows over whatever else shows, appears and goes at once, and never moves another overlay. It shows alone when no OSD shows: a volume press shows neither OSD. |
+| FR-18 | Kept | The level is kept across runs in `$XDG_DATA_HOME/shuriken/player.json` (default `~/.local/share/shuriken/`), read at startup and written after each change, with the safe writes of 007 FR-7. The first run, and a run whose file is missing or unreadable, starts at 100 %. Every file plays at the kept level. The report records a `player` line once the file is read, with `volume=<n>` and `status=ok`, `status=missing` or `status=unreadable`. A failed write is reported once per run, and the level is then kept in memory. |
 
 ### Episode grid
 
@@ -159,7 +160,7 @@ unchanged.
 | The episode ends while the playing OSD shows | Back to browse as before (005 FR-11, 007 FR-15); the OSD goes with playback. |
 | The playing OSD times out while the info panel shows | Only the bottom panel hides; the info panel stays until Y. |
 | A volume press while the playing OSD shows | The volume changes, the pill shows, and the OSD's 3 s start again. |
-| A volume press while the paused OSD is hidden by 006 FR-15 | Only wakes the OSD (006 FR-16); the volume does not change. |
+| A volume press while the paused OSD is hidden by 006 FR-15 | Only wakes the OSD (006 FR-16): the volume does not change and the pill does not show. |
 | A subtitle on screen while the playing OSD shows | It is lifted above the bottom panel (006 FR-14), and returns to its place when the OSD hides. |
 | Double tap on the video while the playing OSD shows | Pauses: the paused OSD shows, as FR-2. |
 | `player.json` holds a level outside 0 to 100 | The level is clamped into that range. |
@@ -188,24 +189,36 @@ These tests use the harness, profiles, test library, states and fit rules of 003
 | `paused-info` and every `paused-info-*` state (006, 007) | Remade: the info panel with its heading and no hints above the paused OSD, at least `info-gap` apart (FR-10). |
 | `paused-idle` (006) | Remade: only the info panel, with its heading and without hints. |
 | 005's and 007's series row states | Remade: the hint reads B Quit. |
+| `scanning`, `empty` (005) | Remade: the hint bar shows B Quit. |
 | `playing-osd` | Playing 葬送のフリーレン's first episode: the bottom panel with the playing hints (FR-5), no Back button and no paused glyph. |
 | `playing-osd-info` | `playing-osd` with the info panel showing, with its heading. |
 | `volume` | Playing, no OSD, the volume pill at 70 %. |
 | `volume-paused` | The paused OSD with the volume pill at 0 %. |
+| `volume-scope` | `volume-paused` with a 2.39:1 picture. |
 | `quit` | The series row with the quit dialog, Cancel focused, and the hints A Select, B Cancel. |
 | `quit-empty` | A scan that found no videos, with the quit dialog after Right: Quit focused. |
 
 ### Layer B steps
 
-The `resume` step of 006 is taken once the playing OSD has hidden: at least the OSD timeout and
-300 ms after its key, then as 005's override of 003 FR-15 says. Its row now reads:
+The `pause` step of 006 now reads:
 
 | Step | Keys | Shows |
 | --- | --- | --- |
-| `resume` | space | Playing, the info panel showing with its heading, no OSD, the subtitle back in its usual place. |
+| `pause` | space space | The paused OSD over the clip, the subtitle above the bottom panel: the first space shows the playing OSD, the second pauses (FR-1, FR-2). |
 
-The `rewind` step of 007 shows the paused OSD and the info panel, the scrubber at 0:00 of 1:30;
-it no longer names a last input.
+The `resume` step of 006 hides the playing OSD itself, so it takes no longer than in 007:
+
+| Step | Keys | Shows |
+| --- | --- | --- |
+| `resume` | space Escape | Playing, the info panel showing with its heading, no OSD (Escape hides it, FR-7), the subtitle back in its usual place. |
+
+007's `rewind` folds into `pause-info`, whose row now reads:
+
+| Step | Keys | Shows |
+| --- | --- | --- |
+| `pause-info` | y Down | The paused OSD and the info panel, the scrubber at 0:00 of 1:30. |
+
+`seek` then always moves from 0:00 to 0:10, so no two steps show the same screen.
 
 This step is added after 007's:
 
@@ -213,8 +226,7 @@ This step is added after 007's:
 | --- | --- | --- |
 | `ask-quit` | Escape Escape | The series row with 葬送のフリーレン selected and the quit dialog, Cancel focused. |
 
-`stop` still shows the bar at 0:10 of 1:30 (007, Decisions, 'The stop's bar in Layer B'): the
-longer `resume` step must not let the clip reach its next frame at 0:20 before `stop`.
+`stop` still shows the bar at 0:10 of 1:30 (007, Decisions, 'The stop's bar in Layer B'): `resume` takes no longer than in 007.
 
 ### Fit rules
 
@@ -225,10 +237,10 @@ longer `resume` step must not let the clip reach its next frame at 0:20 before `
 
 | ID | Layer | Test |
 | --- | --- | --- |
-| UT-11 | A | Each state above, drawn at every profile of 003, passes every layout check with the fit rules of 005, 006 and this spec, and matches its reference image at that profile. |
-| UT-12 | A | In every state with the info panel and the bottom panel, at every profile, they do not overlap and at least `info-gap` lies between them (FR-10). |
-| UT-13 | A | The quit dialog's buttons pass the touch-target check of 005's override of 003 FR-8, at every profile. |
-| UT-14 | B | `cargo xtask ui-check` passes with the steps above, under 006 UT-9's conditions. |
+| UT-15 | A | Each state above, drawn at every profile of 003, passes every layout check with the fit rules of 005, 006 and this spec, and matches its reference image at that profile. |
+| UT-16 | A | In every state with the info panel and the bottom panel, at every profile, they do not overlap and at least `info-gap` lies between them (FR-10). |
+| UT-17 | A | The quit dialog's buttons pass the touch-target check of 005's override of 003 FR-8, at every profile. |
+| UT-18 | B | `cargo xtask ui-check` passes with the steps above, under 006 UT-9's conditions. |
 
 ## Changes to other documents
 
@@ -255,6 +267,12 @@ Made in the same change as the implementation:
 - **`README.md`:** the controls table follows RULE-002 (`rules/ui.md`, which requires it): the
   Quit row becomes 'B on the series row, then Quit', a Volume row is added (LB / RB, `-` / `=`),
   and the Pause row says the first press shows the controls.
+- **`rules/diagnostics.md`:** add the `player` line of FR-18: `volume=<n>` and `status=ok`,
+  `status=missing` or `status=unreadable`.
+- **`docs/legion-go-2.md`:** step 2 of 'Add it to Steam' ends 'B on the series row, then Quit,
+  quits.', and the reconnect test drops 'holding Start to switch it off would quit Shuriken first'.
+- **`rules/architecture.md`:** RULE-001's module list names the module that keeps the player's
+  volume in `player.json`, and the RULE-004 check covers it.
 - **`docs/design/README.md`:** the Info panel row no longer mentions the Y and View hints.
 
 For the owner, outside the change: export `docs/design/playback-info.png` again without the info
@@ -264,7 +282,7 @@ hints and the Last input row. Until then, this spec wins where the picture disag
 
 **Automated** (`cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo xtask ui-check`)
 
-- UT-11 to UT-14 pass, and `cargo xtask ui-evidence` gives, at every profile, one screenshot per
+- UT-15 to UT-18 pass, and 007's UT-13 and UT-14 still pass, and `cargo xtask ui-evidence` gives, at every profile, one screenshot per
   step that shows what its row says, opened and recorded as `rules/ui-testing.md`, RULE-002 and
   RULE-003 require.
 - Through `App::handle`, with time driven by the test: A while playing shows the playing OSD and
@@ -274,8 +292,11 @@ hints and the Last input row. Until then, this spec wins where the picture disag
   playing OSD showing hides it and does not leave playback; B with no OSD showing leaves playback.
 - Through `App::handle`: B on the series row opens the quit dialog with Cancel focused; Left and
   Right move between its buttons and nothing else moves; A on Cancel and B close it with the
-  focus back on the tile; A on Quit quits; with no series, B opens the dialog; Start does nothing
-  and is not input for 006 FR-15.
+  focus back on the tile; A on Quit quits; with no series, B opens the dialog.
+- The gamepad mapping gives Start no action, so a Start press reaches neither `App::handle` nor
+  006 FR-15's idle timer.
+- Through `App::handle`: B while scanning, then a finished scan, then Cancel focuses the startup
+  tile.
 - Through `App::handle`: LB and RB during playback change the volume by 5 within 0 to 100 and show
   the pill for 1.5 s; on the browse screen they page as before; the level is written to
   `player.json` and read at the next start; a missing, unreadable or out-of-range file gives 100 %
