@@ -1,7 +1,7 @@
 ---
 id: "011"
 title: "Flatpak Repository"
-status: draft
+status: implemented
 created: 2026-12-16
 amends: ["009", "010"]
 ---
