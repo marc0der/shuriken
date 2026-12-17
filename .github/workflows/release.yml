@@ -1,5 +1,6 @@
 # Releases Shuriken by hand: raises the version by the chosen level, tags it, builds the Flatpak
-# bundle from the tag and publishes a GitHub release (specs/010-versioned-releases.md).
+# bundle from the tag and publishes a GitHub release (specs/010-versioned-releases.md), then
+# publishes the Flatpak repository with it (specs/011-flatpak-repository.md, FR-7).
 name: Release
 
 on:
@@ -23,6 +24,7 @@ permissions:
 
 env:
   BUNDLE_PREFIX: io.github.marc0der.Shuriken
+  FLATPAKREF: https://marc0der.github.io/shuriken/flatpak/io.github.marc0der.Shuriken.flatpakref
 
 jobs:
   prepare:
@@ -215,10 +217,24 @@ jobs:
             --verify-tag \
             --latest="$make_latest"
 
+  # Only once the GitHub release is published, which the rebuild reads its bundle from; a failed
+  # rebuild leaves the release standing (specs/011-flatpak-repository.md, FR-7).
+  repository:
+    name: Repository
+    needs: publish
+    uses: ./.github/workflows/repository.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    # The signing key and no other secret (specs/011-flatpak-repository.md, FR-6).
+    secrets:
+      FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
+
   summary:
     name: Summary
     if: always()
-    needs: [prepare, bundle, ci, publish]
+    needs: [prepare, bundle, ci, publish, repository]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -232,6 +248,7 @@ jobs:
       BUNDLE_RESULT: ${{ needs.bundle.result }}
       CI_RESULT: ${{ needs.ci.result }}
       PUBLISH_RESULT: ${{ needs.publish.result }}
+      REPOSITORY_RESULT: ${{ needs.repository.result }}
     steps:
       - name: Write the run summary
         run: |
@@ -241,6 +258,12 @@ jobs:
               echo
               echo "- Tag: \`$TAG\`"
               echo "- Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+              if [ "$REPOSITORY_RESULT" = success ]; then
+                echo "- Flatpak repository: published; install with \`flatpak install --user $FLATPAKREF\`"
+              else
+                echo
+                echo "The Flatpak repository was not published ($REPOSITORY_RESULT); the GitHub release and its bundle stand. Re-run the failed jobs of this run, or start the Repository workflow by hand, to publish it."
+              fi
             else
               echo "## The release stopped"
               echo
