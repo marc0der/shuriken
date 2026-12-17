@@ -1,0 +1,240 @@
+# Rebuilds Shuriken's signed Flatpak repository from the bundles of the kept releases and deploys
+# it to this repository's GitHub Pages (specs/011-flatpak-repository.md). The Release workflow
+# calls it once its GitHub release is published (FR-7), and the owner starts it by hand to rebuild
+# without a release, such as after replacing the signing key (FR-6).
+name: Repository
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      # Optional, so that a missing key stops the run with its own error, naming it (FR-3).
+      FLATPAK_GPG_KEY:
+        required: false
+
+# One run at a time, whether the Release workflow or the owner started it: a second run waits,
+# then rebuilds from the releases as they are by then (FR-6). The Release workflow's own group
+# differs, so calling this workflow from it cannot deadlock.
+concurrency:
+  group: flatpak-repository
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  APP_ID: io.github.marc0der.Shuriken
+  FLATPAKREF: https://marc0der.github.io/shuriken/flatpak/io.github.marc0der.Shuriken.flatpakref
+
+jobs:
+  build:
+    name: Rebuild
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The image the Flatpak job builds in, which has flatpak, ostree, gpg and gh.
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      commits: ${{ steps.check.outputs.commits }}
+      failed: ${{ steps.failed.outputs.step }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check the signing key
+        id: key
+        env:
+          FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
+        run: |
+          if [ -z "$FLATPAK_GPG_KEY" ]; then
+            echo "::error::The repository secret FLATPAK_GPG_KEY is missing; the run needs it to sign the Flatpak repository (FR-3)."
+            exit 1
+          fi
+
+      - name: Check out
+        id: checkout
+        uses: actions/checkout@v7
+
+      # Kept releases: the five published releases with the highest versions (Terms, and
+      # Decisions, 'Five releases are kept'). Drafts are not published.
+      - name: Download the kept releases
+        id: releases
+        run: |
+          releases="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName')"
+          mapfile -t tags < <(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$releases" | sort -V -r | sed -n '1,5p')
+          if [ "${#tags[@]}" -eq 0 ]; then
+            echo "::error::No GitHub release is published yet, so there is nothing to publish."
+            exit 1
+          fi
+          mkdir bundles
+          for tag in "${tags[@]}"; do
+            bundle="$APP_ID-${tag#v}.flatpak"
+            assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+            if ! grep -xF "$bundle" <<< "$assets" > /dev/null; then
+              echo "::error::The release $tag has no bundle $bundle attached, so the repository cannot hold it."
+              exit 1
+            fi
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$bundle" --dir bundles
+          done
+          echo "Kept releases: ${tags[*]}"
+
+      - name: Import the signing key
+        id: import
+        env:
+          FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          install -d -m 700 "$GNUPGHOME"
+          gpg --batch --import <<< "$FLATPAK_GPG_KEY"
+          fingerprint="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" && !found { print $10; found = 1 }')"
+          if [ -z "$fingerprint" ]; then
+            echo "::error::FLATPAK_GPG_KEY holds no secret key to sign with (FR-3)."
+            exit 1
+          fi
+          {
+            echo "GNUPGHOME=$GNUPGHOME"
+            echo "SIGNING_KEY=$fingerprint"
+          } >> "$GITHUB_ENV"
+
+      - name: Build the repository
+        id: build
+        run: flatpak/build-repository.sh bundles _site
+
+      # FR-9: nothing is deployed unless the rebuilt repository passes.
+      - name: Check the repository
+        id: check
+        run: |
+          commits="$(flatpak/check-repository.sh bundles _site/flatpak/repo flatpak/repository-key.asc)"
+          echo "$commits"
+          {
+            echo "commits<<EOF"
+            echo "$commits"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      # A plain artifact, which the Deploy job turns into the Pages one: upload-pages-artifact
+      # uploads its archive from the runner.temp path, which a container job resolves to the
+      # host's folder, not the container's.
+      - name: Keep the site
+        id: keep
+        uses: actions/upload-artifact@v7
+        with:
+          name: flatpak-site
+          path: _site
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Name the failed step
+        id: failed
+        if: failure()
+        env:
+          OUTCOMES: |
+            Check the signing key=${{ steps.key.outcome }}
+            Check out=${{ steps.checkout.outcome }}
+            Download the kept releases=${{ steps.releases.outcome }}
+            Import the signing key=${{ steps.import.outcome }}
+            Build the repository=${{ steps.build.outcome }}
+            Check the repository=${{ steps.check.outcome }}
+            Keep the site=${{ steps.keep.outcome }}
+        run: echo "step=$(sed -n 's/=failure$//p' <<< "$OUTCOMES" | sed -n 1p)" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Called from the Release workflow, its calling job must grant these too: a called workflow
+    # cannot raise its caller's permissions.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    outputs:
+      failed: ${{ steps.failed.outputs.step }}
+    steps:
+      # Fails unless GitHub Pages is turned on and publishes from GitHub Actions (Owner setup).
+      - name: Check GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v6
+
+      - name: Download the site
+        id: site
+        uses: actions/download-artifact@v8
+        with:
+          name: flatpak-site
+          path: _site
+
+      # A deployment replaces the whole site: everything it serves comes from this run
+      # (Decisions, 'The site root is kept for a website').
+      - name: Upload the site to Pages
+        id: upload
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - name: Deploy the site
+        id: deploy
+        uses: actions/deploy-pages@v5
+
+      - name: Name the failed step
+        id: failed
+        if: failure()
+        env:
+          OUTCOMES: |
+            Check GitHub Pages=${{ steps.pages.outcome }}
+            Download the site=${{ steps.site.outcome }}
+            Upload the site to Pages=${{ steps.upload.outcome }}
+            Deploy the site=${{ steps.deploy.outcome }}
+        run: echo "step=$(sed -n 's/=failure$//p' <<< "$OUTCOMES" | sed -n 1p)" >> "$GITHUB_OUTPUT"
+
+  summary:
+    name: Summary
+    if: always()
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BUILD_RESULT: ${{ needs.build.result }}
+      DEPLOY_RESULT: ${{ needs.deploy.result }}
+      BUILD_FAILED: ${{ needs.build.outputs.failed }}
+      DEPLOY_FAILED: ${{ needs.deploy.outputs.failed }}
+      COMMITS: ${{ needs.build.outputs.commits }}
+    steps:
+      - name: Write the run summary
+        run: |
+          {
+            if [ "$DEPLOY_RESULT" = success ]; then
+              echo "## Published the Flatpak repository"
+              echo
+              echo "It holds these versions, newest first (FR-1, FR-10):"
+              echo
+              echo "| Version | Commit |"
+              echo "| --- | --- |"
+              while read -r version commit; do
+                echo "| $version | \`$commit\` |"
+              done <<< "$COMMITS"
+              echo
+              echo "Install Shuriken with \`flatpak install --user $FLATPAKREF\`."
+              echo "Go back to a version with \`flatpak update --user --commit=<commit> $APP_ID\`."
+            else
+              echo "## The repository was not published"
+              echo
+              if [ -n "$BUILD_FAILED" ]; then
+                echo "The step that failed: **$BUILD_FAILED**, in the Rebuild job."
+              elif [ -n "$DEPLOY_FAILED" ]; then
+                echo "The step that failed: **$DEPLOY_FAILED**, in the Deploy job."
+              else
+                echo "The run stopped: Rebuild $BUILD_RESULT, Deploy $DEPLOY_RESULT."
+              fi
+              echo
+              echo "Nothing was deployed: the site serves what it served before."
+              if [ "$BUILD_RESULT" = success ]; then
+                echo
+                echo "If GitHub Pages is not turned on, or does not publish from GitHub Actions, set its source to GitHub Actions in the repository's settings, under Pages, then run this workflow again."
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
