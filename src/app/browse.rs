@@ -199,12 +199,21 @@ impl App {
         self.quit_dialog
     }
 
-    /// Acts on `action` while the quit dialog shows: B closes it, and the focus behind it stays
-    /// where it was.
+    /// Acts on `action` while the quit dialog shows: Left and Right move between its buttons, A
+    /// presses the focused one, a tap presses its button, and B closes the dialog as Cancel does.
+    /// Closing it leaves the focus behind it where it was.
     pub(super) fn handle_quit_dialog(&mut self, action: Action) -> Vec<Command> {
-        if action == Action::Back {
-            self.quit_dialog = None;
-        }
+        let choice = match (action, self.quit_dialog) {
+            (Action::Left | Action::MoveLeft, Some(_)) => Some(QuitChoice::Cancel),
+            (Action::Right | Action::MoveRight, Some(_)) => Some(QuitChoice::Quit),
+            (Action::Confirm, Some(QuitChoice::Quit)) | (Action::TapQuit, _) => {
+                return vec![Command::Quit];
+            }
+            (Action::Confirm, Some(QuitChoice::Cancel))
+            | (Action::Back | Action::TapCancelQuit, _) => None,
+            (_, choice) => choice,
+        };
+        self.quit_dialog = choice;
         Vec::new()
     }
 
@@ -264,7 +273,8 @@ impl App {
         ))
     }
 
-    /// The series row's visible tiles, from `first_tile`; none without a zone.
+    /// The series row's visible tiles, from `first_tile`; none without a zone, and none focused
+    /// while the quit dialog shows.
     #[must_use]
     pub fn tiles(&self) -> Vec<TileView> {
         let (Some(zone), Some(shows)) = (self.browse.zone, &self.shows) else {
@@ -283,7 +293,9 @@ impl App {
                     meta: label.text,
                     watched: label.check,
                     tint: series.tint,
-                    focused: zone == Zone::Series && index == self.browse.series,
+                    focused: zone == Zone::Series
+                        && index == self.browse.series
+                        && self.quit_dialog.is_none(),
                 }
             })
             .collect()
@@ -2503,6 +2515,65 @@ mod tests {
             assert_eq!(app.quit_dialog(), None, "{zone:?}");
             assert_eq!(app.zone(), Some(Zone::Series), "{zone:?}");
         }
+    }
+
+    #[test]
+    fn quit_dialog_opens_on_the_second_back_from_the_grid() {
+        let [_, _, mut app] = each_zone_of_b();
+        assert_eq!(app.zone(), Some(Zone::Grid));
+
+        handle_all(&mut app, &[Action::Back]);
+        assert_eq!(app.quit_dialog(), None);
+        assert_eq!(app.zone(), Some(Zone::Series));
+
+        handle_all(&mut app, &[Action::Back]);
+        assert_eq!(app.quit_dialog(), Some(QuitChoice::Cancel));
+        assert_eq!(app.selected_series(), Some(1));
+    }
+
+    #[test]
+    fn quit_dialog_stays_closed_on_a_series_name_tap() {
+        for mut app in each_zone_of_b() {
+            let zone = app.zone();
+
+            assert_eq!(app.handle(Action::TapSeriesName), Vec::new(), "{zone:?}");
+
+            assert_eq!(app.quit_dialog(), None, "{zone:?}");
+            assert_eq!(app.zone(), Some(Zone::Series), "{zone:?}");
+            assert_eq!(app.selected_series(), Some(1), "{zone:?}");
+        }
+    }
+
+    #[test]
+    fn quit_dialog_survives_a_finished_scan() {
+        let mut app = App::new(Path::new("/media"), None);
+        app.set_layout(Layout {
+            tiles: 3,
+            columns: 2,
+            rows: 2,
+        });
+        app.set_progress(store_of(&[("B/B - 01.mkv", played_at(5))]));
+        handle_all(&mut app, &[Action::Back, Action::Right]);
+        assert_eq!(app.quit_dialog(), Some(QuitChoice::Quit));
+
+        app.finish_scan(
+            [
+                "/media/A/A - 01.mkv",
+                "/media/B/B - 01.mkv",
+                "/media/C/C - 01.mkv",
+            ]
+            .iter()
+            .map(|path| Video::new(Path::new("/media"), PathBuf::from(path), 0))
+            .collect(),
+        );
+        assert_eq!(app.quit_dialog(), Some(QuitChoice::Quit));
+        assert_eq!(app.selected_series(), Some(1));
+        assert!(app.tiles().iter().all(|tile| !tile.focused));
+
+        handle_all(&mut app, &[Action::Left, Action::Back]);
+        assert_eq!(app.quit_dialog(), None);
+        let focused: Vec<bool> = app.tiles().iter().map(|tile| tile.focused).collect();
+        assert_eq!(focused, [false, true, false]);
     }
 
     /// The library of `seasons(2, 6)` focused in each zone, with a card remembered.

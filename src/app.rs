@@ -90,6 +90,10 @@ pub enum Action {
     /// A tap on the paused glyph, at its time since the process started.
     TapPausedGlyph(Duration),
     TapBottomPanel,
+    /// A tap on the quit dialog's Cancel button, or beside its panel.
+    TapCancelQuit,
+    /// A tap on the quit dialog's Quit button.
+    TapQuit,
 }
 
 impl Action {
@@ -124,6 +128,8 @@ impl Action {
             Self::TapVideo(_) => "TapVideo",
             Self::TapPausedGlyph(_) => "TapPausedGlyph",
             Self::TapBottomPanel => "TapBottomPanel",
+            Self::TapCancelQuit => "TapCancelQuit",
+            Self::TapQuit => "TapQuit",
         }
     }
 }
@@ -925,6 +931,115 @@ mod tests {
         let _ = app.handle(Action::Back);
 
         assert_eq!(app.handle(Action::Quit), vec![Command::Quit]);
+    }
+
+    /// `App::tiles`' focused flags, in order.
+    fn focused_tiles(app: &App) -> Vec<bool> {
+        app.tiles().iter().map(|tile| tile.focused).collect()
+    }
+
+    /// Two series, `A` and `B`, both on screen and focused on `B`'s tile, with the quit dialog
+    /// open.
+    fn asking_to_quit_on_b() -> App {
+        let mut app = App::new(Path::new("/media"), None);
+        app.set_layout(Layout {
+            tiles: 3,
+            columns: 2,
+            rows: 2,
+        });
+        app.finish_scan(vec![video("A.mkv"), video("B/B - 01.mkv")]);
+        let _ = app.handle(Action::Right);
+        let _ = app.handle(Action::Back);
+        assert_eq!(app.quit_dialog(), Some(QuitChoice::Cancel));
+        app
+    }
+
+    #[test]
+    fn quit_dialog_moves_between_its_buttons_on_left_and_right_and_nothing_else_moves() {
+        let mut app = asking_to_quit_on_b();
+
+        for (action, choice) in [
+            (Action::Right, QuitChoice::Quit),
+            (Action::Right, QuitChoice::Quit),
+            (Action::Left, QuitChoice::Cancel),
+            (Action::Left, QuitChoice::Cancel),
+            (Action::MoveRight, QuitChoice::Quit),
+            (Action::MoveLeft, QuitChoice::Cancel),
+        ] {
+            assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+            assert_eq!(app.quit_dialog(), Some(choice), "{action:?}");
+            assert_eq!(app.zone(), Some(Zone::Series), "{action:?}");
+            assert_eq!(app.selected_series(), Some(1), "{action:?}");
+            assert_eq!(app.first_tile(), 0, "{action:?}");
+        }
+    }
+
+    #[test]
+    fn quit_dialog_holds_the_only_focus() {
+        let mut app = asking_to_quit_on_b();
+
+        assert_eq!(focused_tiles(&app), [false, false]);
+
+        let _ = app.handle(Action::Back);
+        assert_eq!(focused_tiles(&app), [false, true]);
+    }
+
+    #[test]
+    fn quit_dialog_closes_on_confirm_on_cancel_with_the_focus_on_the_tile() {
+        let mut app = asking_to_quit_on_b();
+
+        assert_eq!(app.handle(Action::Confirm), Vec::new());
+        assert_eq!(app.quit_dialog(), None);
+        assert_eq!(app.zone(), Some(Zone::Series));
+        assert_eq!(app.selected_series(), Some(1));
+        assert_eq!(app.card(), None);
+        assert_eq!(focused_tiles(&app), [false, true]);
+    }
+
+    #[test]
+    fn quit_dialog_quits_on_confirm_on_quit() {
+        let mut app = asking_to_quit_on_b();
+        let _ = app.handle(Action::Right);
+
+        assert_eq!(app.handle(Action::Confirm), vec![Command::Quit]);
+    }
+
+    #[test]
+    fn quit_dialog_closes_on_a_cancel_tap_with_the_focus_on_the_tile() {
+        for focused in [QuitChoice::Cancel, QuitChoice::Quit] {
+            let mut app = asking_to_quit_on_b();
+            if focused == QuitChoice::Quit {
+                let _ = app.handle(Action::Right);
+            }
+
+            assert_eq!(app.handle(Action::TapCancelQuit), Vec::new(), "{focused:?}");
+            assert_eq!(app.quit_dialog(), None, "{focused:?}");
+            assert_eq!(focused_tiles(&app), [false, true], "{focused:?}");
+        }
+    }
+
+    #[test]
+    fn quit_dialog_quits_on_a_quit_tap() {
+        for focused in [QuitChoice::Cancel, QuitChoice::Quit] {
+            let mut app = asking_to_quit_on_b();
+            if focused == QuitChoice::Quit {
+                let _ = app.handle(Action::Right);
+            }
+
+            assert_eq!(
+                app.handle(Action::TapQuit),
+                vec![Command::Quit],
+                "{focused:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn quit_dialog_takes_no_snapshot() {
+        let mut app = asking_to_quit_on_b();
+
+        assert_eq!(app.handle(Action::Snapshot), Vec::new());
+        assert_eq!(app.quit_dialog(), Some(QuitChoice::Cancel));
     }
 
     #[test]
@@ -2381,6 +2496,8 @@ mod tests {
             Action::TapVideo(Duration::from_millis(5)),
             Action::TapPausedGlyph(Duration::from_millis(6)),
             Action::TapBottomPanel,
+            Action::TapCancelQuit,
+            Action::TapQuit,
         ];
 
         for action in actions {
