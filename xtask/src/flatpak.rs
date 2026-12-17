@@ -16,6 +16,9 @@ const MANIFEST: &str = "flatpak/io.github.marc0der.Shuriken.yaml";
 const FILLED_MANIFEST: &str = "flatpak/io.github.marc0der.Shuriken.filled.yaml";
 const OUTPUT_FOLDER: &str = "target/flatpak";
 const BUNDLE: &str = "target/flatpak/io.github.marc0der.Shuriken.flatpak";
+/// The Flatpak branch of every bundle, which the manifest's `default-branch` builds
+/// (`specs/011-flatpak-repository.md`, FR-2).
+const BRANCH: &str = "stable";
 /// The line that makes Shuriken's own source the checked-out repository.
 const SOURCE_PATH_LINE: &str = "path: ..";
 
@@ -83,7 +86,8 @@ fn builder_command() -> Command {
     )
 }
 
-/// The command that writes the bundle from the repository `builder_command` fills (FR-8).
+/// The command that writes the bundle of the branch `stable` from the repository
+/// `builder_command` fills (FR-8).
 fn bundle_command() -> Command {
     in_repository_root(
         "flatpak",
@@ -94,6 +98,7 @@ fn bundle_command() -> Command {
             "target/flatpak/repo",
             BUNDLE,
             APP_ID,
+            BRANCH,
         ],
     )
 }
@@ -277,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn the_bundle_is_written_from_the_built_repository() {
+    fn the_bundle_is_written_from_the_stable_branch_of_the_built_repository() {
         let command = bundle_command();
 
         assert_eq!(command.get_program(), "flatpak");
@@ -290,6 +295,7 @@ mod tests {
                 "target/flatpak/repo",
                 "target/flatpak/io.github.marc0der.Shuriken.flatpak",
                 "io.github.marc0der.Shuriken",
+                "stable",
             ]
         );
         assert_runs_in_the_repository_root(&command);
