@@ -14,6 +14,13 @@ pub enum Zone {
     Grid,
 }
 
+/// The button of the quit dialog that has the focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuitChoice {
+    Cancel,
+    Quit,
+}
+
 /// How many series tiles, card columns and fully visible card rows the browse screen shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Layout {
@@ -186,6 +193,21 @@ impl App {
         self.browse.zone
     }
 
+    /// The quit dialog's focused button; `None` while the dialog is closed.
+    #[must_use]
+    pub fn quit_dialog(&self) -> Option<QuitChoice> {
+        self.quit_dialog
+    }
+
+    /// Acts on `action` while the quit dialog shows: B closes it, and the focus behind it stays
+    /// where it was.
+    pub(super) fn handle_quit_dialog(&mut self, action: Action) -> Vec<Command> {
+        if action == Action::Back {
+            self.quit_dialog = None;
+        }
+        Vec::new()
+    }
+
     /// The index into `Shows::series` of the selected series; `None` without a zone.
     #[must_use]
     pub fn selected_series(&self) -> Option<usize> {
@@ -344,7 +366,6 @@ impl App {
             Action::MoveDown => Action::Down,
             Action::MoveLeft => Action::Left,
             Action::MoveRight => Action::Right,
-            Action::TapSeriesName => Action::Back,
             other => other,
         };
         match (self.browse.zone, action) {
@@ -374,8 +395,11 @@ impl App {
             | (Some(Zone::Seasons), Action::Down) => {
                 self.browse.enter_grid(self.pending_film_card());
             }
-            (Some(Zone::Seasons | Zone::Grid), Action::Back)
+            (Some(Zone::Seasons | Zone::Grid), Action::Back | Action::TapSeriesName)
             | (Some(Zone::Seasons), Action::Up) => self.browse.zone = Some(Zone::Series),
+            (Some(Zone::Series) | None, Action::Back) => {
+                self.quit_dialog = Some(QuitChoice::Cancel);
+            }
             (Some(Zone::Grid), Action::Up) if self.on_top_row() => {
                 self.browse.zone = Some(if self.has_pills() {
                     Zone::Seasons
@@ -2464,6 +2488,21 @@ mod tests {
         assert_eq!(app.selected_season(), Some(1));
         assert_eq!(app.card(), Some(2));
         assert_eq!(app.screen(), Screen::Browse);
+    }
+
+    #[test]
+    fn quit_dialog_stays_closed_on_back_in_the_pills_and_the_grid() {
+        let [_, mut pills, mut grid] = each_zone_of_b();
+
+        for app in [&mut pills, &mut grid] {
+            let zone = app.zone();
+            assert_ne!(zone, Some(Zone::Series));
+
+            assert_eq!(app.handle(Action::Back), Vec::new(), "{zone:?}");
+
+            assert_eq!(app.quit_dialog(), None, "{zone:?}");
+            assert_eq!(app.zone(), Some(Zone::Series), "{zone:?}");
+        }
     }
 
     /// The library of `seasons(2, 6)` focused in each zone, with a card remembered.
