@@ -45,6 +45,11 @@ jobs:
       - name: Lint the workflows
         run: nix-shell --run "actionlint"
 
+      # The Repository workflow's scripts, which actionlint does not reach
+      # (specs/011-flatpak-repository.md).
+      - name: Lint the scripts
+        run: nix-shell --run "shellcheck flatpak/*.sh"
+
       - name: Format
         run: nix-shell --run "cargo fmt --all --check"
 
