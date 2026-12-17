@@ -368,3 +368,21 @@ hints and the Last input row. Until then, this spec wins where the picture disag
   season ends; stopping there, as 005 does, keeps the ends of the season clear.
 - **The hint rows stay.** Without its hint row, the bottom panel would end at the scrubber and look
   unfinished; the browse hint bar is out of the owner's scope for this change.
+- **Two `player` lines.** The report already holds a `player` line with mpv's options (`vo`,
+  `hwdec`, `keep_open`, `ao`), written when mpv starts. FR-18's line is a second `player` line,
+  written after it, with `volume` and `status` alone, and the first keeps its keys
+  (`rules/diagnostics.md`, RULE-002). Assumption: one label may hold lines of more than one kind,
+  as `progress` does (007 FR-19 to FR-21).
+- **An unreadable `player.json` stays where it is.** It holds one value, so it is not moved aside
+  as `progress.json` is (007, Errors and edge cases): its read error is reported
+  (`rules/diagnostics.md`, RULE-005), and the next volume change replaces the file. Without a data
+  folder the level starts at 100 %, the line reads `status=missing`, and the level is kept in
+  memory.
+- **Only `q` passes the dialog.** While the quit dialog shows, View and `x` take no snapshot, as
+  FR-12 leaves every other control without effect. `q` still quits (FR-13).
+- **The dialog's buttons.** Each button is `back-height` tall, with its label in the control role
+  and `pill-padding-x` either side, as on a season pill. At rest it is filled with `surface` and
+  its label is `text`, so both read as buttons on the `surface-raised` panel; the focused one has
+  the look of `rules/design.md`, RULE-003. The title sits `panel-line-gap` above the buttons, and
+  the buttons lie `tile-gap` apart. Assumption: `rules/design.md` gives an on-screen button a
+  focused look only, so its look at rest is chosen here from the tokens `Theme` already has.
