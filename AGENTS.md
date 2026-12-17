@@ -31,8 +31,9 @@ bundle. CI builds the bundle; the verification command does not. After any chang
 `Cargo.lock`, regenerate the Flatpak crate list with `cargo xtask flatpak-sources`, whose tools
 `shell.nix` provides.
 
-CI also lints the workflows under `.github/workflows/` with `actionlint`, which `shell.nix`
-provides: run `nix-shell --run actionlint` after changing one.
+CI also lints the workflows under `.github/workflows/` with `actionlint`, and the scripts under
+`flatpak/` with `shellcheck`, both of which `shell.nix` provides: run `nix-shell --run actionlint`
+after changing a workflow, and `nix-shell --run "shellcheck flatpak/*.sh"` after changing a script.
 
 The suite proves the testable core only. Hardware decoding, Gamescope behaviour and frame timing
 are verified by the owner on a device, from the session report (`rules/platform.md`, Quality
@@ -45,6 +46,11 @@ Only the owner releases Shuriken, by starting the `Release` workflow on GitHub
 edit the `<releases>` of the metainfo by hand: the workflow does all three. Nothing but the
 workflow's release commit reaches `main` without a pull request, because the release notes
 GitHub generates list only pull requests.
+
+The `Release` workflow also publishes the release to Shuriken's Flatpak repository on GitHub
+Pages, through the `Repository` workflow (`specs/011-flatpak-repository.md`). Agents never deploy
+the site by hand and never handle the signing key: only the owner creates or replaces it, and its
+private half exists only as the secret `FLATPAK_GPG_KEY`.
 
 ## UI changes
 
