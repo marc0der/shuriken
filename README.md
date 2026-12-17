@@ -32,20 +32,51 @@ Shuriken makes the decisions so you don't have to.
 
 ## Install
 
-Shuriken comes as a Flatpak bundle, a single file attached to each
-[GitHub release](https://github.com/marc0der/shuriken/releases/latest). Download the `.flatpak`
-file of the latest release and install it for your user:
+Install Shuriken for your user from its Flatpak repository:
+
+```console
+$ flatpak install --user https://marc0der.github.io/shuriken/flatpak/io.github.marc0der.Shuriken.flatpakref
+```
+
+It needs Flatpak 1.16.0 or newer (`flatpak --version`). The command adds the repository as the
+remote `shuriken` and, if you do not have them yet, Flathub and the runtime Shuriken runs on,
+which comes from there. Every new release then reaches you with `flatpak update`, or in a
+software centre that shows Flatpak updates, such as KDE Discover:
+
+```console
+$ flatpak update --user
+```
+
+To add the repository without installing anything:
+
+```console
+$ flatpak remote-add --user shuriken https://marc0der.github.io/shuriken/flatpak/shuriken.flatpakrepo
+```
+
+Each [GitHub release](https://github.com/marc0der/shuriken/releases/latest) also has a Flatpak
+bundle attached, a single `.flatpak` file, which installs without the repository but gets no
+updates:
 
 ```console
 $ flatpak install --user io.github.marc0der.Shuriken-<version>.flatpak
 ```
 
-It needs Flatpak 1.16.0 or newer (`flatpak --version`). Flatpak fetches the runtime Shuriken runs
-on from Flathub. To update, download the newer bundle and install it over the old one with
-`--reinstall`:
+If you installed a bundle, run this once to get updates from the repository. Installing a bundle
+over a repository install stops its updates until you run it again:
 
 ```console
-$ flatpak install --user --reinstall io.github.marc0der.Shuriken-<version>.flatpak
+$ flatpak install --user --reinstall https://marc0der.github.io/shuriken/flatpak/io.github.marc0der.Shuriken.flatpakref
+```
+
+The bundle of 0.1.0 installed the branch `master`, which the repository does not update; remove
+it with `flatpak uninstall --user io.github.marc0der.Shuriken//master`. Your watch progress is
+kept: it belongs to the app, not to the branch or the remote.
+
+Should the repository's signing key ever be replaced, import the new
+[`repository-key.asc`](flatpak/repository-key.asc) into the remote once:
+
+```console
+$ flatpak remote-modify --user --gpg-import=repository-key.asc shuriken
 ```
 
 Shuriken opens your Videos folder. To open a folder inside it, give its path as an argument:
@@ -103,7 +134,7 @@ How to add Shuriken to Steam and run it in Gaming Mode is in
 | [`rules/`](rules/) | How to build it: architecture, Rust, platform, testing, diagnostics, UI and design |
 | [`AGENTS.md`](AGENTS.md) | The runbook for coding agents working in this repository |
 | [`docs/legion-go-2.md`](docs/legion-go-2.md) | Installing and testing the Flatpak on the Legion Go 2 under Bazzite |
-| [`flatpak/`](flatpak/) | The files that package Shuriken as a Flatpak, `io.github.marc0der.Shuriken` |
+| [`flatpak/`](flatpak/) | The files that package Shuriken as a Flatpak, `io.github.marc0der.Shuriken`, and build its repository |
 
 ## Licence
 

@@ -3,14 +3,18 @@
 This guide covers running Shuriken on the Legion Go 2 from Steam Gaming Mode, for the on-device
 acceptance of the specs. Shuriken runs there as its Flatpak, `io.github.marc0der.Shuriken`
 ([the package spec](../specs/009-flatpak-package.md)). It needs no build tools on the Go and no
-launch script: the bundle is built elsewhere and installed as a single file.
+launch script: it installs from Shuriken's Flatpak repository
+([the repository spec](../specs/011-flatpak-repository.md)), or from a bundle built elsewhere, a
+single file.
 
 A `$` prompt means a terminal on the Go (Konsole in Desktop Mode, or SSH), unless a step says it
 runs on the development machine.
 
 ## 1. Get the bundle
 
-Take it in one of three ways:
+Installing from the repository needs no bundle: go on to [Install it](#2-install-it). A bundle is
+for testing a build the repository does not have, or a release without the repository. Take it
+in one of three ways:
 
 - **From a release.** Each GitHub release has the bundle of that version attached, as
   `io.github.marc0der.Shuriken-<version>.flatpak`: download it from the
@@ -31,17 +35,45 @@ Take it in one of three ways:
 
 ## 2. Install it
 
-Copy the bundle to the Go, then install it there for your user. `<bundle>` is the file's name
-without `.flatpak`, such as `io.github.marc0der.Shuriken-0.1.0`:
+Install Shuriken for your user from the repository, which also brings every later release through
+`flatpak update` and Discover:
+
+```console
+$ flatpak install --user https://marc0der.github.io/shuriken/flatpak/io.github.marc0der.Shuriken.flatpakref
+```
+
+When the Go lacks them, Flatpak also adds the remotes `shuriken` and `flathub` and installs the
+freedesktop runtime 26.08 from Flathub, with its codecs-extra extension, which holds the H.264
+and HEVC decoders. Shuriken is on the branch `stable`.
+
+To install a bundle instead, copy it to the Go, then install it there for your user. `<bundle>` is
+the file's name without `.flatpak`, such as `io.github.marc0der.Shuriken-0.1.0`:
 
 ```console
 $ scp <bundle>.flatpak <user>@<go>:
 $ flatpak install --user <bundle>.flatpak
 ```
 
-When the Go lacks them, Flatpak also installs the freedesktop runtime 26.08 from Flathub, with its
-codecs-extra extension, which holds the H.264 and HEVC decoders. To install a newer bundle over the
-old one, add `--reinstall`. Your watch progress and reports are kept across reinstalls.
+To install a newer bundle over the old one, add `--reinstall`. Installing a bundle over a
+repository install, as when testing a CI bundle, stops the updates from the repository until you
+install from it again:
+
+```console
+$ flatpak install --user --reinstall https://marc0der.github.io/shuriken/flatpak/io.github.marc0der.Shuriken.flatpakref
+```
+
+Your watch progress and reports are kept across reinstalls: they belong to the app, not to the
+branch or the remote.
+
+To move an install from a bundle to the repository, install from the `.flatpakref` as above,
+uninstall the bundle's branch `master` (the bundles of 0.1.0 and older builds are on it), and
+change the Steam shortcut's `--branch=master` to `--branch=stable` ([Add it to
+Steam](#3-add-it-to-steam)):
+
+```console
+$ flatpak install --user https://marc0der.github.io/shuriken/flatpak/io.github.marc0der.Shuriken.flatpakref
+$ flatpak uninstall --user io.github.marc0der.Shuriken//master
+```
 
 ## 3. Add it to Steam
 
@@ -57,7 +89,7 @@ Without a folder, Shuriken opens your Videos folder (`XDG_VIDEOS_DIR` in
 folder inside it, append its path to the shortcut's **Launch Options**, after the app ID:
 
 ```text
-run --branch=master --arch=x86_64 --command=shuriken io.github.marc0der.Shuriken /home/<user>/Videos/Anime
+run --branch=stable --arch=x86_64 --command=shuriken io.github.marc0der.Shuriken /home/<user>/Videos/Anime
 ```
 
 For a folder outside the Videos folder, such as on an SD card, or for a link in the Videos folder
@@ -110,7 +142,7 @@ For NFR-7 of the steel thread, add the probe's variable to the shortcut's **Laun
 before the app ID:
 
 ```text
-run --branch=master --arch=x86_64 --command=shuriken --env=SHURIKEN_PROBE=1 io.github.marc0der.Shuriken
+run --branch=stable --arch=x86_64 --command=shuriken --env=SHURIKEN_PROBE=1 io.github.marc0der.Shuriken
 ```
 
 Each playback then writes a `first_frame: black=yes` or `black=no` line. The probe reads back a
@@ -119,10 +151,16 @@ the report, copy `session-report.txt` after each of the 20 launches.
 
 ## 6. Keep the runtimes current
 
-Update them with `flatpak update`. mpv refuses to start on a runtime older than the one the bundle
-was built on, and Shuriken then exits with an `Error: player:` line. Over SSH, run it as
-`sudo flatpak update`: polkit refuses system changes from a session that is not logged in on the
-device.
+mpv refuses to start on a runtime older than the one Shuriken was built on, and Shuriken then
+exits with an `Error: player:` line. Shuriken is in the user installation, which
+`flatpak update --user` updates, with any runtime there. Over SSH, only `sudo flatpak update` can
+update the system's runtimes, as polkit refuses system changes from a session that is not logged
+in on the device, and it leaves your user installation alone. So run both:
+
+```console
+$ flatpak update --user
+$ sudo flatpak update
+```
 
 ## Slint fork
 
