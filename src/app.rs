@@ -15,7 +15,7 @@ mod next_up;
 pub mod osd;
 mod watch;
 
-use browse::{Browse, Hint, Layout};
+use browse::{Browse, Hint, Layout, QuitChoice};
 use osd::{Chips, Heading, Scrubber};
 
 /// A second tap on the video within this time of the first is a double tap, and a tap on the
@@ -205,6 +205,8 @@ pub struct App {
     browse: Browse,
     /// What the browse screen shows at once, kept through every scan.
     layout: Layout,
+    /// The quit dialog's focused button; `None` while the dialog is closed.
+    quit_dialog: Option<QuitChoice>,
     /// `None` in `Screen::Browse`.
     playback: Option<Playback>,
     /// Why the last playback failed, shown on the browse screen until the next playback starts.
@@ -236,6 +238,7 @@ impl App {
             shows: None,
             browse: Browse::default(),
             layout: Layout::default(),
+            quit_dialog: None,
             playback: None,
             error: None,
             now: Duration::ZERO,
@@ -508,6 +511,9 @@ impl App {
     }
 
     fn act(&mut self, action: Action) -> Vec<Command> {
+        if self.quit_dialog.is_some() && action != Action::Quit {
+            return self.handle_quit_dialog(action);
+        }
         if let Some(playback) = self.playback.as_mut().filter(|playback| playback.paused) {
             playback.last_input = self.now;
             if std::mem::take(&mut playback.idle_hidden) {
@@ -839,13 +845,86 @@ mod tests {
     }
 
     #[test]
-    fn back_in_the_series_row_has_no_effect() {
+    fn quit_dialog_opens_with_cancel_focused_on_back_in_the_series_row() {
         let mut app = browsing(3);
+        assert_eq!(app.quit_dialog(), None);
 
         assert_eq!(app.handle(Action::Back), Vec::new());
+        assert_eq!(app.quit_dialog(), Some(QuitChoice::Cancel));
         assert_eq!(app.screen(), Screen::Browse);
         assert_eq!(app.zone(), Some(Zone::Series));
         assert_eq!(app.selected_series(), Some(0));
+    }
+
+    #[test]
+    fn quit_dialog_opens_on_back_while_scanning() {
+        let mut app = App::new(Path::new("/media"), None);
+
+        assert_eq!(app.handle(Action::Back), Vec::new());
+        assert_eq!(app.quit_dialog(), Some(QuitChoice::Cancel));
+        assert_eq!(app.zone(), None);
+    }
+
+    #[test]
+    fn quit_dialog_opens_on_back_when_the_scan_found_no_videos() {
+        let mut app = browsing(0);
+
+        assert_eq!(app.handle(Action::Back), Vec::new());
+        assert_eq!(app.quit_dialog(), Some(QuitChoice::Cancel));
+        assert_eq!(app.zone(), None);
+    }
+
+    #[test]
+    fn quit_dialog_closes_on_back_with_the_focus_where_it_was() {
+        let mut app = App::new(Path::new("/media"), None);
+        app.finish_scan(vec![video("A.mkv"), video("B/B - 01.mkv")]);
+        let _ = app.handle(Action::Right);
+        let _ = app.handle(Action::Back);
+        assert!(app.quit_dialog().is_some());
+
+        assert_eq!(app.handle(Action::Back), Vec::new());
+        assert_eq!(app.quit_dialog(), None);
+        assert_eq!(app.zone(), Some(Zone::Series));
+        assert_eq!(app.selected_series(), Some(1));
+    }
+
+    #[test]
+    fn quit_dialog_ignores_every_other_browse_action() {
+        let mut app = browsing(3);
+        let _ = app.handle(Action::Back);
+
+        for action in [
+            Action::Up,
+            Action::Down,
+            Action::MoveDown,
+            Action::PageUp,
+            Action::PageDown,
+            Action::ToggleInfo,
+            Action::ToggleWatched,
+            Action::TapTile(0),
+            Action::TapSeason(0),
+            Action::TapCard(0, 0),
+            Action::LongPressCard(0, 0),
+            Action::TapSeriesName,
+            Action::ScrollTiles(1),
+            Action::ScrollGrid(1),
+            Action::TilesDragEnded,
+            Action::GridDragEnded,
+        ] {
+            assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+            assert_eq!(app.quit_dialog(), Some(QuitChoice::Cancel), "{action:?}");
+            assert_eq!(app.zone(), Some(Zone::Series), "{action:?}");
+            assert_eq!(app.card(), None, "{action:?}");
+            assert_eq!(app.screen(), Screen::Browse, "{action:?}");
+        }
+    }
+
+    #[test]
+    fn quit_dialog_lets_quit_through() {
+        let mut app = browsing(3);
+        let _ = app.handle(Action::Back);
+
+        assert_eq!(app.handle(Action::Quit), vec![Command::Quit]);
     }
 
     #[test]
