@@ -71,8 +71,16 @@ pub(super) const BACK: Hint = Hint {
     label: "Back",
 };
 const QUIT: Hint = Hint {
-    glyph: "Start",
+    glyph: "B",
     label: "Quit",
+};
+const SELECT: Hint = Hint {
+    glyph: "A",
+    label: "Select",
+};
+const CANCEL: Hint = Hint {
+    glyph: "B",
+    label: "Cancel",
 };
 
 /// A series tile as the series row draws it.
@@ -247,11 +255,15 @@ impl App {
         self.browse.first_row
     }
 
-    /// The hint bar's controls for the focused zone; none without a zone.
+    /// The hint bar's controls: the quit dialog's while it shows, else the focused zone's, and
+    /// B Quit alone without a zone.
     #[must_use]
     pub fn hints(&self) -> &'static [Hint] {
+        if self.quit_dialog.is_some() {
+            return &[SELECT, CANCEL];
+        }
         match self.browse.zone {
-            None => &[],
+            None => &[QUIT],
             Some(Zone::Series) => &[EPISODES, PAGE, QUIT],
             Some(Zone::Seasons) => &[EPISODES, BACK],
             Some(Zone::Grid) if self.focused_card_is_watched() => &[PLAY, PAGE, UNWATCHED, BACK],
@@ -3828,8 +3840,10 @@ mod tests {
 
     #[test]
     fn hint_glyphs_and_labels_follow_fr_12_and_fr_18() {
-        let hints = [EPISODES, PLAY, PAGE, WATCHED, UNWATCHED, BACK, QUIT]
-            .map(|hint| (hint.glyph, hint.label));
+        let hints = [
+            EPISODES, PLAY, PAGE, WATCHED, UNWATCHED, BACK, QUIT, SELECT, CANCEL,
+        ]
+        .map(|hint| (hint.glyph, hint.label));
 
         assert_eq!(
             hints,
@@ -3840,16 +3854,42 @@ mod tests {
                 ("X", "Watched"),
                 ("X", "Unwatched"),
                 ("B", "Back"),
-                ("Start", "Quit"),
+                ("B", "Quit"),
+                ("A", "Select"),
+                ("B", "Cancel"),
             ]
         );
     }
 
     #[test]
-    fn no_zone_shows_no_hints() {
+    fn no_zone_shows_only_quit() {
         for app in [App::new(Path::new("/media"), None), scanned(&[])] {
-            assert_eq!(app.hints(), &[]);
+            assert_eq!(app.hints(), &[QUIT]);
         }
+    }
+
+    #[test]
+    fn the_quit_dialog_hints_are_select_and_cancel() {
+        let mut series_row = library();
+        let mut scanning = App::new(Path::new("/media"), None);
+        let mut empty = scanned(&[]);
+        for app in [&mut series_row, &mut scanning, &mut empty] {
+            let _ = app.handle(Action::Back);
+            assert!(app.quit_dialog().is_some());
+            assert_eq!(app.hints(), &[SELECT, CANCEL]);
+
+            let _ = app.handle(Action::Right);
+            assert_eq!(app.hints(), &[SELECT, CANCEL]);
+        }
+    }
+
+    #[test]
+    fn closing_the_quit_dialog_brings_back_the_hints_behind_it() {
+        let mut app = library();
+        handle_all(&mut app, &[Action::Back, Action::Back]);
+
+        assert_eq!(app.quit_dialog(), None);
+        assert_eq!(app.hints(), &[EPISODES, PAGE, QUIT]);
     }
 
     #[test]
