@@ -12,8 +12,8 @@ const REPOSITORY_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 
 const APP_ID: &str = "io.github.marc0der.Shuriken";
 const MANIFEST: &str = "flatpak/io.github.marc0der.Shuriken.yaml";
-/// The committed manifest with the checked-out commit and its date filled in, which Git ignores
-/// (FR-7).
+/// The committed manifest with the checked-out commit, its date and its devel version filled in,
+/// which Git ignores (FR-7).
 const FILLED_MANIFEST: &str = "flatpak/io.github.marc0der.Shuriken.filled.yaml";
 const OUTPUT_FOLDER: &str = "target/flatpak";
 const BUNDLE: &str = "target/flatpak/io.github.marc0der.Shuriken.flatpak";
@@ -40,6 +40,8 @@ pub enum FlatpakError {
     NoSingleSourcePath { manifest: PathBuf },
     #[error("the manifest {} has no single `{ENV_LINE}` line to fill the environment in under", manifest.display())]
     NoSingleEnvLine { manifest: PathBuf },
+    #[error("the `Cargo.toml` of HEAD has no quoted `version` in its `[package]` table")]
+    NoPackageVersion,
     #[error("cannot write the filled-in manifest {}: {source}", manifest.display())]
     UnwritableManifest {
         manifest: PathBuf,
@@ -86,6 +88,43 @@ fn date_command() -> Command {
     );
     command.env("TZ", "UTC");
     command
+}
+
+/// The command that prints the checked-out commit's `Cargo.toml`.
+fn package_command() -> Command {
+    in_repository_root("git", &["show", "HEAD:Cargo.toml"])
+}
+
+/// The quoted `version` value of the `[package]` table of `cargo_toml`, or `None` when that table
+/// has none.
+fn package_version(cargo_toml: &str) -> Option<&str> {
+    let mut in_package = false;
+    for line in cargo_toml.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_package = line == "[package]";
+            continue;
+        }
+        if !in_package {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() == "version" {
+            return value
+                .trim()
+                .strip_prefix('"')
+                .and_then(|value| value.strip_suffix('"'));
+        }
+    }
+    None
+}
+
+/// The devel version of `commit` built from `version`: `<version>+devel.<first seven characters
+/// of commit>` (`specs/014-devel-channel.md`, Terms).
+fn devel_version(version: &str, commit: &str) -> String {
+    let short_commit: String = commit.chars().take(7).collect();
+    format!("{version}+devel.{short_commit}")
 }
 
 /// The command that builds the filled-in manifest on the branch `devel` into the build folder and
@@ -167,11 +206,19 @@ fn fill_env(manifest: &str, name: &str, value: &str) -> Option<String> {
     insert_below_single(manifest, ENV_LINE, &format!("{name}: '{value}'"))
 }
 
+/// `manifest` with `SHURIKEN_DEVEL_VERSION` and `SHURIKEN_DEVEL_DATE` filled in by `fill_env`.
+fn fill_devel_env(manifest: &str, devel_version: &str, date: &str) -> Option<String> {
+    let with_date = fill_env(manifest, "SHURIKEN_DEVEL_DATE", date)?;
+    fill_env(&with_date, "SHURIKEN_DEVEL_VERSION", devel_version)
+}
+
 /// Builds the bundle of the checked-out commit and returns its path (FR-8).
 pub fn build() -> Result<PathBuf, FlatpakError> {
     let root = Path::new(REPOSITORY_ROOT);
     let commit = tool::run(commit_command())?;
     let date = tool::run(date_command())?;
+    let cargo_toml = tool::run(package_command())?;
+    let version = package_version(&cargo_toml).ok_or(FlatpakError::NoPackageVersion)?;
     let manifest = root.join(MANIFEST);
     let text =
         fs::read_to_string(&manifest).map_err(|source| FlatpakError::UnreadableManifest {
@@ -182,8 +229,12 @@ pub fn build() -> Result<PathBuf, FlatpakError> {
         fill_commit(&text, commit.trim()).ok_or_else(|| FlatpakError::NoSingleSourcePath {
             manifest: manifest.clone(),
         })?;
-    let filled = fill_env(&with_commit, "SHURIKEN_DEVEL_DATE", date.trim())
-        .ok_or(FlatpakError::NoSingleEnvLine { manifest })?;
+    let filled = fill_devel_env(
+        &with_commit,
+        &devel_version(version, commit.trim()),
+        date.trim(),
+    )
+    .ok_or(FlatpakError::NoSingleEnvLine { manifest })?;
     let filled_manifest = root.join(FILLED_MANIFEST);
     fs::write(&filled_manifest, filled).map_err(|source| FlatpakError::UnwritableManifest {
         manifest: filled_manifest,
@@ -356,6 +407,20 @@ mod tests {
     }
 
     #[test]
+    fn the_committed_manifest_takes_the_devel_version_and_date() {
+        let manifest = fs::read_to_string(Path::new(REPOSITORY_ROOT).join(MANIFEST)).unwrap();
+
+        let filled = fill_devel_env(&manifest, "0.1.0+devel.873c1ae", "2026-12-18").unwrap();
+
+        assert!(
+            filled.contains(
+                "\n        CARGO_NET_OFFLINE: 'true'\n        SHURIKEN_DEVEL_VERSION: '0.1.0+devel.873c1ae'\n        SHURIKEN_DEVEL_DATE: '2026-12-18'\n"
+            ),
+            "{filled}"
+        );
+    }
+
+    #[test]
     fn the_commit_date_is_read_from_git_in_utc() {
         let command = date_command();
 
@@ -374,6 +439,82 @@ mod tests {
             command.get_envs().collect::<Vec<_>>(),
             [(OsStr::new("TZ"), Some(OsStr::new("UTC")))]
         );
+        assert_runs_in_the_repository_root(&command);
+    }
+
+    #[test]
+    fn devel_version_appends_the_first_seven_characters_of_the_commit() {
+        assert_eq!(
+            devel_version("0.1.0", "873c1ae0d4f1"),
+            "0.1.0+devel.873c1ae"
+        );
+    }
+
+    #[test]
+    fn devel_version_keeps_a_commit_shorter_than_seven_characters() {
+        assert_eq!(devel_version("1.2.3", "abc"), "1.2.3+devel.abc");
+    }
+
+    #[test]
+    fn package_version_reads_the_version_of_the_package_table() {
+        let cargo_toml = "\
+[package]
+name = \"shuriken\"
+version = \"0.1.0\"
+
+[dependencies]
+version = \"9.9.9\"
+";
+
+        assert_eq!(package_version(cargo_toml), Some("0.1.0"));
+    }
+
+    #[test]
+    fn package_version_ignores_a_version_outside_the_package_table() {
+        let cargo_toml = "\
+[workspace.package]
+version = \"9.9.9\"
+
+[package]
+name = \"shuriken\"
+";
+
+        assert_eq!(package_version(cargo_toml), None);
+    }
+
+    #[test]
+    fn package_version_gives_nothing_for_an_unquoted_version() {
+        assert_eq!(package_version("[package]\nversion = 1\n"), None);
+    }
+
+    #[test]
+    fn package_version_gives_nothing_for_an_inherited_version() {
+        assert_eq!(
+            package_version("[package]\nversion.workspace = true\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn package_version_reads_the_committed_cargo_toml() {
+        let cargo_toml = fs::read_to_string(Path::new(REPOSITORY_ROOT).join("Cargo.toml")).unwrap();
+
+        let version = package_version(&cargo_toml).unwrap();
+
+        assert!(
+            cargo_toml.starts_with(&format!(
+                "[package]\nname = \"shuriken\"\nversion = \"{version}\"\n"
+            )),
+            "{version}"
+        );
+    }
+
+    #[test]
+    fn the_package_is_read_from_git_in_the_repository_root() {
+        let command = package_command();
+
+        assert_eq!(command.get_program(), "git");
+        assert_eq!(arguments(&command), ["show", "HEAD:Cargo.toml"]);
         assert_runs_in_the_repository_root(&command);
     }
 
