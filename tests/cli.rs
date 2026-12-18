@@ -221,6 +221,21 @@ fn startup_reports_a_missing_volume_file() {
 }
 
 #[test]
+fn startup_reports_the_cargo_version_outside_flatpak() {
+    let data_home = TempDir::new().unwrap();
+    let media_folder = TempDir::new().unwrap();
+
+    let _ = run_without_display(data_home.path(), &[media_folder.path()]);
+
+    let report = read_report(data_home.path());
+    let expected = concat!("  app: version=", env!("CARGO_PKG_VERSION"));
+    assert!(
+        report.lines().any(|line| line.ends_with(expected)),
+        "no `{expected}` line in report:\n{report}"
+    );
+}
+
+#[test]
 fn startup_reports_an_unreadable_volume_file_and_its_error() {
     let data_home = TempDir::new().unwrap();
     let media_folder = TempDir::new().unwrap();

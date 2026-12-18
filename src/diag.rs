@@ -639,6 +639,15 @@ pub fn player_volume_fields(volume: u32, status: &str) -> Vec<(&'static str, Str
     ]
 }
 
+/// The `app` keys of the first report line (`rules/diagnostics.md`, RULE-003): the devel
+/// version when the build has one (`specs/014-devel-channel.md`, FR-9), otherwise the package
+/// version.
+#[must_use]
+pub fn app_fields(package: &str, devel: Option<&str>) -> Vec<(&'static str, String)> {
+    let version = devel.filter(|devel| !devel.is_empty()).unwrap_or(package);
+    vec![("version", version.to_owned())]
+}
+
 /// The info panel's label and value rows (`specs/012-natural-controls.md`, FR-9), in order,
 /// from the same values as the report, with the file name last; `tracks` is `None` before the
 /// file's tracks are known.
@@ -1537,6 +1546,30 @@ mod tests {
         assert_eq!(
             line_after_the_time("player", &player_volume_fields(100, "unreadable")),
             "player: volume=100 status=unreadable"
+        );
+    }
+
+    #[test]
+    fn app_fields_give_the_devel_version_of_a_devel_build() {
+        assert_eq!(
+            line_after_the_time("app", &app_fields("0.1.0", Some("0.1.0+devel.873c1ae"))),
+            "app: version=0.1.0+devel.873c1ae"
+        );
+    }
+
+    #[test]
+    fn app_fields_give_the_package_version_without_a_devel_version() {
+        assert_eq!(
+            line_after_the_time("app", &app_fields("0.1.0", None)),
+            "app: version=0.1.0"
+        );
+    }
+
+    #[test]
+    fn app_fields_give_the_package_version_for_an_empty_devel_version() {
+        assert_eq!(
+            line_after_the_time("app", &app_fields("0.1.0", Some(""))),
+            "app: version=0.1.0"
         );
     }
 
