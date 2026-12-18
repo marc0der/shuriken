@@ -199,6 +199,15 @@ impl Shell {
         self.report.flush();
     }
 
+    /// Gives the app and mpv the level read from `player.json`, which is not a change to save.
+    fn start_at_kept_volume(&mut self, level: u32) {
+        self.app.set_volume(level);
+        let set_kept_volume = Command::Volume(self.app.volume());
+        if let Err(error) = self.player.apply(&set_kept_volume) {
+            self.report.error(&error.to_string());
+        }
+    }
+
     fn fit_window(&mut self) {
         if matches!(self.window_fit, WindowFit::Reported) {
             return;
@@ -682,7 +691,6 @@ fn main() -> ExitCode {
         &media_folder,
         env::var_os("HOME").map(PathBuf::from).as_deref(),
     );
-    app.set_volume(kept_volume.level);
     app.set_wall_clock(unix_millis_at_start(
         SystemTime::now(),
         process_start.elapsed(),
@@ -842,10 +850,7 @@ fn main() -> ExitCode {
         let _ = shell
             .app
             .set_subtitle_lift(ui::subtitle_lift(window.get_subtitle_position()));
-        let set_kept_volume = Command::Volume(shell.app.volume());
-        if let Err(error) = shell.player.apply(&set_kept_volume) {
-            shell.report.error(&error.to_string());
-        }
+        shell.start_at_kept_volume(kept_volume.level);
         shell.sync();
     }
     let event_loop = window.show().and_then(|()| slint::run_event_loop());
