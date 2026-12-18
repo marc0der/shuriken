@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::app::Action;
+use crate::app::{Action, Screen};
 
 pub mod gamepad;
 
@@ -45,6 +45,8 @@ pub fn map_key(text: &str) -> Option<Action> {
         "x" => Some(Action::Snapshot),
         "w" => Some(Action::ToggleWatched),
         "q" => Some(Action::Quit),
+        "-" => Some(Action::VolumeDown),
+        "=" => Some(Action::VolumeUp),
         _ => None,
     }
 }
@@ -65,21 +67,25 @@ pub enum PadButton {
     RightBumper,
 }
 
-/// Maps a gamepad button to its action, per the gamepad column of `rules/ui.md`.
+/// Maps a gamepad button pressed on `screen` to its action, per the gamepad column of
+/// `rules/ui.md`. The bumpers page on the browse screen and change the volume during playback
+/// (`specs/012-natural-controls.md`, FR-16).
 #[must_use]
-pub fn map_pad(button: PadButton) -> Action {
-    match button {
-        PadButton::DPadUp => Action::Up,
-        PadButton::DPadDown => Action::Down,
-        PadButton::DPadLeft => Action::Left,
-        PadButton::DPadRight => Action::Right,
-        PadButton::South => Action::Confirm,
-        PadButton::East => Action::Back,
-        PadButton::North => Action::ToggleInfo,
-        PadButton::West => Action::ToggleWatched,
-        PadButton::View => Action::Snapshot,
-        PadButton::LeftBumper => Action::PageUp,
-        PadButton::RightBumper => Action::PageDown,
+pub fn map_pad(button: PadButton, screen: Screen) -> Action {
+    match (button, screen) {
+        (PadButton::DPadUp, _) => Action::Up,
+        (PadButton::DPadDown, _) => Action::Down,
+        (PadButton::DPadLeft, _) => Action::Left,
+        (PadButton::DPadRight, _) => Action::Right,
+        (PadButton::South, _) => Action::Confirm,
+        (PadButton::East, _) => Action::Back,
+        (PadButton::North, _) => Action::ToggleInfo,
+        (PadButton::West, _) => Action::ToggleWatched,
+        (PadButton::View, _) => Action::Snapshot,
+        (PadButton::LeftBumper, Screen::Browse) => Action::PageUp,
+        (PadButton::RightBumper, Screen::Browse) => Action::PageDown,
+        (PadButton::LeftBumper, Screen::Playing) => Action::VolumeDown,
+        (PadButton::RightBumper, Screen::Playing) => Action::VolumeUp,
     }
 }
 
@@ -885,57 +891,137 @@ mod tests {
     }
 
     #[test]
+    fn minus_maps_to_volume_down() {
+        assert_eq!(map_key("-"), Some(Action::VolumeDown));
+    }
+
+    #[test]
+    fn equals_maps_to_volume_up() {
+        assert_eq!(map_key("="), Some(Action::VolumeUp));
+    }
+
+    const SCREENS: [Screen; 2] = [Screen::Browse, Screen::Playing];
+
+    #[test]
     fn dpad_up_maps_to_up() {
-        assert_eq!(map_pad(PadButton::DPadUp), Action::Up);
+        for screen in SCREENS {
+            assert_eq!(map_pad(PadButton::DPadUp, screen), Action::Up, "{screen:?}");
+        }
     }
 
     #[test]
     fn dpad_down_maps_to_down() {
-        assert_eq!(map_pad(PadButton::DPadDown), Action::Down);
+        for screen in SCREENS {
+            assert_eq!(
+                map_pad(PadButton::DPadDown, screen),
+                Action::Down,
+                "{screen:?}"
+            );
+        }
     }
 
     #[test]
     fn dpad_left_maps_to_left() {
-        assert_eq!(map_pad(PadButton::DPadLeft), Action::Left);
+        for screen in SCREENS {
+            assert_eq!(
+                map_pad(PadButton::DPadLeft, screen),
+                Action::Left,
+                "{screen:?}"
+            );
+        }
     }
 
     #[test]
     fn dpad_right_maps_to_right() {
-        assert_eq!(map_pad(PadButton::DPadRight), Action::Right);
+        for screen in SCREENS {
+            assert_eq!(
+                map_pad(PadButton::DPadRight, screen),
+                Action::Right,
+                "{screen:?}"
+            );
+        }
     }
 
     #[test]
     fn south_maps_to_confirm() {
-        assert_eq!(map_pad(PadButton::South), Action::Confirm);
+        for screen in SCREENS {
+            assert_eq!(
+                map_pad(PadButton::South, screen),
+                Action::Confirm,
+                "{screen:?}"
+            );
+        }
     }
 
     #[test]
     fn east_maps_to_back() {
-        assert_eq!(map_pad(PadButton::East), Action::Back);
+        for screen in SCREENS {
+            assert_eq!(map_pad(PadButton::East, screen), Action::Back, "{screen:?}");
+        }
     }
 
     #[test]
     fn north_maps_to_toggle_info() {
-        assert_eq!(map_pad(PadButton::North), Action::ToggleInfo);
+        for screen in SCREENS {
+            assert_eq!(
+                map_pad(PadButton::North, screen),
+                Action::ToggleInfo,
+                "{screen:?}"
+            );
+        }
     }
 
     #[test]
     fn west_maps_to_toggle_watched() {
-        assert_eq!(map_pad(PadButton::West), Action::ToggleWatched);
+        for screen in SCREENS {
+            assert_eq!(
+                map_pad(PadButton::West, screen),
+                Action::ToggleWatched,
+                "{screen:?}"
+            );
+        }
     }
 
     #[test]
     fn view_maps_to_snapshot() {
-        assert_eq!(map_pad(PadButton::View), Action::Snapshot);
+        for screen in SCREENS {
+            assert_eq!(
+                map_pad(PadButton::View, screen),
+                Action::Snapshot,
+                "{screen:?}"
+            );
+        }
     }
 
     #[test]
-    fn left_bumper_maps_to_page_up() {
-        assert_eq!(map_pad(PadButton::LeftBumper), Action::PageUp);
+    fn left_bumper_maps_to_page_up_on_the_browse_screen() {
+        assert_eq!(
+            map_pad(PadButton::LeftBumper, Screen::Browse),
+            Action::PageUp
+        );
     }
 
     #[test]
-    fn right_bumper_maps_to_page_down() {
-        assert_eq!(map_pad(PadButton::RightBumper), Action::PageDown);
+    fn right_bumper_maps_to_page_down_on_the_browse_screen() {
+        assert_eq!(
+            map_pad(PadButton::RightBumper, Screen::Browse),
+            Action::PageDown
+        );
+    }
+
+    #[test]
+    fn left_bumper_maps_to_volume_down_during_playback() {
+        assert_eq!(
+            map_pad(PadButton::LeftBumper, Screen::Playing),
+            Action::VolumeDown
+        );
+    }
+
+    #[test]
+    fn right_bumper_maps_to_volume_up_during_playback() {
+        assert_eq!(
+            map_pad(PadButton::RightBumper, Screen::Playing),
+            Action::VolumeUp
+        );
     }
 }

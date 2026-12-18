@@ -113,7 +113,10 @@ impl Shell {
         for event in self.player.poll() {
             self.on_player_event(event);
         }
-        for action in self.pads.poll(self.process_start.elapsed()) {
+        for action in self
+            .pads
+            .poll(self.process_start.elapsed(), self.app.screen())
+        {
             self.dispatch(action, Source::Gamepad);
         }
         if let Some(action) = self.grid_gesture.long_press(self.process_start.elapsed()) {
