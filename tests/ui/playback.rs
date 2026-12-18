@@ -13,7 +13,7 @@ use shuriken::diag::{self, PlaybackStats};
 use shuriken::library::Video;
 use shuriken::tracks::{Rule, Track, TrackKind, TracksPlaying};
 use shuriken::ui::{self, AppWindow, Theme};
-use slint::platform::{PointerEventButton, WindowEvent};
+use slint::platform::WindowEvent;
 use slint::{Color, ComponentHandle, LogicalPosition, Rgba8Pixel};
 use xtask::profiles::{PROFILES, Profile, profile};
 
@@ -562,7 +562,7 @@ fn only_visible<'a>(tree: &'a ElementTree, suffix: &'a str, at: &str) -> &'a Nod
     nodes[0]
 }
 
-fn centre(rect: Rect) -> (f32, f32) {
+pub fn centre(rect: Rect) -> (f32, f32) {
     (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
 }
 
@@ -578,7 +578,7 @@ fn near(length: f32, other: f32) -> bool {
     (length - other).abs() < TOLERANCE
 }
 
-fn same_point((x, y): (f32, f32), (other_x, other_y): (f32, f32)) -> bool {
+pub fn same_point((x, y): (f32, f32), (other_x, other_y): (f32, f32)) -> bool {
     near(x, other_x) && near(y, other_y)
 }
 
@@ -1111,14 +1111,7 @@ fn count_pointer_callbacks(window: &AppWindow) -> Rc<Cell<PointerCallbacks>> {
 /// the tap runs.
 fn taps_at(window: &AppWindow, position: LogicalPosition) -> Taps {
     let callbacks = count_pointer_callbacks(window);
-    let button = PointerEventButton::Left;
-    for event in [
-        WindowEvent::PointerPressed { position, button },
-        WindowEvent::PointerReleased { position, button },
-        WindowEvent::PointerExited,
-    ] {
-        window.window().dispatch_event(event);
-    }
+    harness::tap(window, position);
     callbacks.get().playback_taps
 }
 
