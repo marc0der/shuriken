@@ -12,7 +12,8 @@ const REPOSITORY_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 
 const APP_ID: &str = "io.github.marc0der.Shuriken";
 const MANIFEST: &str = "flatpak/io.github.marc0der.Shuriken.yaml";
-/// The committed manifest with the checked-out commit filled in, which Git ignores (FR-7).
+/// The committed manifest with the checked-out commit and its date filled in, which Git ignores
+/// (FR-7).
 const FILLED_MANIFEST: &str = "flatpak/io.github.marc0der.Shuriken.filled.yaml";
 const OUTPUT_FOLDER: &str = "target/flatpak";
 const BUNDLE: &str = "target/flatpak/io.github.marc0der.Shuriken.flatpak";
@@ -22,6 +23,9 @@ const BUNDLE: &str = "target/flatpak/io.github.marc0der.Shuriken.flatpak";
 const BRANCH: &str = "devel";
 /// The line that makes Shuriken's own source the checked-out repository.
 const SOURCE_PATH_LINE: &str = "path: ..";
+/// The line of Shuriken's module environment that the devel variables go under
+/// (`specs/014-devel-channel.md`, Decision 'The filled-in manifest carries the devel version').
+const ENV_LINE: &str = "CARGO_NET_OFFLINE: 'true'";
 
 #[derive(Debug, thiserror::Error)]
 pub enum FlatpakError {
@@ -34,6 +38,8 @@ pub enum FlatpakError {
     },
     #[error("the manifest {} has no single `{SOURCE_PATH_LINE}` line to fill the commit in under", manifest.display())]
     NoSingleSourcePath { manifest: PathBuf },
+    #[error("the manifest {} has no single `{ENV_LINE}` line to fill the environment in under", manifest.display())]
+    NoSingleEnvLine { manifest: PathBuf },
     #[error("cannot write the filled-in manifest {}: {source}", manifest.display())]
     UnwritableManifest {
         manifest: PathBuf,
@@ -63,6 +69,23 @@ pub fn sources_command() -> Command {
 /// The command that prints the checked-out commit.
 fn commit_command() -> Command {
     in_repository_root("git", &["rev-parse", "HEAD"])
+}
+
+/// The command that prints the checked-out commit's committer date in UTC, as `YYYY-MM-DD`
+/// (FR-10).
+fn date_command() -> Command {
+    let mut command = in_repository_root(
+        "git",
+        &[
+            "show",
+            "--no-patch",
+            "--format=%cd",
+            "--date=format-local:%Y-%m-%d",
+            "HEAD",
+        ],
+    );
+    command.env("TZ", "UTC");
+    command
 }
 
 /// The command that builds the filled-in manifest on the branch `devel` into the build folder and
@@ -106,43 +129,61 @@ fn bundle_command() -> Command {
     )
 }
 
-/// `manifest` with `commit: <commit>` under its single `path: ..` line, at that line's indent,
+/// `manifest` with `inserted` under its single line that trims to `anchor`, at that line's indent,
 /// or `None` when it has no such line or several.
-pub fn fill_commit(manifest: &str, commit: &str) -> Option<String> {
-    let is_source_path = |line: &str| line.trim() == SOURCE_PATH_LINE;
-    let mut source_paths = manifest
+fn insert_below_single(manifest: &str, anchor: &str, inserted: &str) -> Option<String> {
+    let is_anchor = |line: &str| line.trim() == anchor;
+    let mut anchors = manifest
         .split_inclusive('\n')
-        .filter(|line| is_source_path(line));
-    let path_line = source_paths.next()?;
-    if source_paths.next().is_some() {
+        .filter(|line| is_anchor(line));
+    let anchor_line = anchors.next()?;
+    if anchors.next().is_some() {
         return None;
     }
-    let indent = &path_line[..path_line.len() - path_line.trim_start().len()];
+    let indent = &anchor_line[..anchor_line.len() - anchor_line.trim_start().len()];
     let mut filled = String::new();
     for line in manifest.split_inclusive('\n') {
         filled.push_str(line);
-        if is_source_path(line) {
+        if is_anchor(line) {
             if !line.ends_with('\n') {
                 filled.push('\n');
             }
-            filled.push_str(&format!("{indent}commit: {commit}\n"));
+            filled.push_str(&format!("{indent}{inserted}\n"));
         }
     }
     Some(filled)
+}
+
+/// `manifest` with `commit: <commit>` under its single `path: ..` line, at that line's indent,
+/// or `None` when it has no such line or several.
+pub fn fill_commit(manifest: &str, commit: &str) -> Option<String> {
+    insert_below_single(manifest, SOURCE_PATH_LINE, &format!("commit: {commit}"))
+}
+
+/// `manifest` with the environment variable `<name>: '<value>'` under its single
+/// `CARGO_NET_OFFLINE: 'true'` line, at that line's indent, or `None` when it has no such line or
+/// several.
+fn fill_env(manifest: &str, name: &str, value: &str) -> Option<String> {
+    insert_below_single(manifest, ENV_LINE, &format!("{name}: '{value}'"))
 }
 
 /// Builds the bundle of the checked-out commit and returns its path (FR-8).
 pub fn build() -> Result<PathBuf, FlatpakError> {
     let root = Path::new(REPOSITORY_ROOT);
     let commit = tool::run(commit_command())?;
+    let date = tool::run(date_command())?;
     let manifest = root.join(MANIFEST);
     let text =
         fs::read_to_string(&manifest).map_err(|source| FlatpakError::UnreadableManifest {
             manifest: manifest.clone(),
             source,
         })?;
-    let filled =
-        fill_commit(&text, commit.trim()).ok_or(FlatpakError::NoSingleSourcePath { manifest })?;
+    let with_commit =
+        fill_commit(&text, commit.trim()).ok_or_else(|| FlatpakError::NoSingleSourcePath {
+            manifest: manifest.clone(),
+        })?;
+    let filled = fill_env(&with_commit, "SHURIKEN_DEVEL_DATE", date.trim())
+        .ok_or(FlatpakError::NoSingleEnvLine { manifest })?;
     let filled_manifest = root.join(FILLED_MANIFEST);
     fs::write(&filled_manifest, filled).map_err(|source| FlatpakError::UnwritableManifest {
         manifest: filled_manifest,
@@ -161,6 +202,7 @@ pub fn build() -> Result<PathBuf, FlatpakError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::OsStr;
 
     fn arguments(command: &Command) -> Vec<&str> {
         command
@@ -256,6 +298,82 @@ mod tests {
 
         assert_eq!(command.get_program(), "git");
         assert_eq!(arguments(&command), ["rev-parse", "HEAD"]);
+        assert_runs_in_the_repository_root(&command);
+    }
+
+    const MODULE_ENV: &str = "\
+      env:
+        CARGO_HOME: /run/build/shuriken/cargo
+        CARGO_NET_OFFLINE: 'true'
+        RUSTFLAGS: -L /app/lib
+";
+
+    #[test]
+    fn fill_env_puts_the_variable_under_the_offline_line_at_its_indent() {
+        assert_eq!(
+            fill_env(MODULE_ENV, "SHURIKEN_DEVEL_DATE", "2026-12-18").unwrap(),
+            "\
+      env:
+        CARGO_HOME: /run/build/shuriken/cargo
+        CARGO_NET_OFFLINE: 'true'
+        SHURIKEN_DEVEL_DATE: '2026-12-18'
+        RUSTFLAGS: -L /app/lib
+"
+        );
+    }
+
+    #[test]
+    fn fill_env_gives_nothing_without_the_offline_line() {
+        assert_eq!(
+            fill_env(
+                "      env:\n        CARGO_HOME: x\n",
+                "SHURIKEN_DEVEL_DATE",
+                "d"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn fill_env_gives_nothing_with_two_offline_lines() {
+        let manifest = format!("{MODULE_ENV}{MODULE_ENV}");
+
+        assert_eq!(fill_env(&manifest, "SHURIKEN_DEVEL_DATE", "d"), None);
+    }
+
+    #[test]
+    fn fill_env_fills_the_committed_manifest_in_the_shuriken_module() {
+        let manifest = fs::read_to_string(Path::new(REPOSITORY_ROOT).join(MANIFEST)).unwrap();
+
+        let filled = fill_env(&manifest, "SHURIKEN_DEVEL_DATE", "2026-12-18").unwrap();
+
+        assert!(
+            filled.contains(
+                "\n        CARGO_NET_OFFLINE: 'true'\n        SHURIKEN_DEVEL_DATE: '2026-12-18'\n"
+            ),
+            "{filled}"
+        );
+    }
+
+    #[test]
+    fn the_commit_date_is_read_from_git_in_utc() {
+        let command = date_command();
+
+        assert_eq!(command.get_program(), "git");
+        assert_eq!(
+            arguments(&command),
+            [
+                "show",
+                "--no-patch",
+                "--format=%cd",
+                "--date=format-local:%Y-%m-%d",
+                "HEAD",
+            ]
+        );
+        assert_eq!(
+            command.get_envs().collect::<Vec<_>>(),
+            [(OsStr::new("TZ"), Some(OsStr::new("UTC")))]
+        );
         assert_runs_in_the_repository_root(&command);
     }
 
