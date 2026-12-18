@@ -71,6 +71,23 @@ fn the_manifest_gives_exactly_the_permissions_of_fr_3() {
     assert_eq!(granted, expected);
 }
 
+#[test]
+fn the_manifest_adds_the_devel_entry_before_it_installs_the_metainfo() {
+    let commands: Vec<&str> = MANIFEST.lines().map(str::trim).collect();
+    let position = |command: &str| {
+        commands
+            .iter()
+            .position(|line| *line == command)
+            .unwrap_or_else(|| panic!("the manifest has no build command `{command}`"))
+    };
+    let devel_entry =
+        position("- bash flatpak/devel-entry.sh flatpak/io.github.marc0der.Shuriken.metainfo.xml");
+    let install = position(
+        "- install -Dm644 flatpak/io.github.marc0der.Shuriken.metainfo.xml -t /app/share/metainfo",
+    );
+    assert_eq!(devel_entry + 1, install);
+}
+
 const BUILD_WORKFLOW: &str = include_str!("../.github/workflows/flatpak.yml");
 const CI_WORKFLOW: &str = include_str!("../.github/workflows/ci.yml");
 const RELEASE_WORKFLOW: &str = include_str!("../.github/workflows/release.yml");
