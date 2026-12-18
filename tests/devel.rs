@@ -222,3 +222,90 @@ fn the_devel_workflow_uploads_the_bundle_the_repository_downloads() {
         "DEVEL_BUNDLE: io.github.marc0der.Shuriken-devel.flatpak"
     ));
 }
+
+/// The script of the named step of a workflow: the lines of its `run: |` block, without their
+/// indent.
+fn step_script(workflow: &str, name: &str) -> String {
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let heading = format!("- name: {name}");
+    let mut lines = workflow
+        .lines()
+        .skip_while(|line| line.trim() != heading)
+        .skip_while(|line| line.trim() != "run: |");
+    let Some(run) = lines.next() else {
+        return String::new();
+    };
+    let block: Vec<&str> = lines
+        .take_while(|line| line.trim().is_empty() || indent(line) > indent(run))
+        .collect();
+    let block_indent = block
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| indent(line))
+        .min()
+        .unwrap_or(0);
+    block
+        .iter()
+        .map(|line| line.get(block_indent..).unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Runs the script of the Repository workflow's step `Download the devel bundle` as GitHub runs
+/// it, below the given shell function `gh`. Returns its output and the step outputs it wrote.
+fn download_devel_bundle(gh: &str) -> (Output, String) {
+    let folder = TempDir::new().expect("a temporary folder");
+    let step_outputs = folder.path().join("step-outputs");
+    fs::write(&step_outputs, "").expect("the step outputs file is written");
+    let script = format!(
+        "{gh}\n{}",
+        step_script(REPOSITORY_WORKFLOW, "Download the devel bundle")
+    );
+    let output = Command::new("bash")
+        .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", &script])
+        .current_dir(folder.path())
+        .env_remove("BASH_ENV")
+        .env("TMPDIR", folder.path())
+        .env("GITHUB_OUTPUT", &step_outputs)
+        .env("GITHUB_REPOSITORY", "marc0der/shuriken")
+        .env("DEVEL_BUNDLE", "io.github.marc0der.Shuriken-devel.flatpak")
+        .output()
+        .expect("bash runs the step's script");
+    let written = fs::read_to_string(&step_outputs).expect("the step outputs file is read");
+    (output, written)
+}
+
+#[test]
+fn the_repository_workflow_tells_a_missing_prerelease_from_a_failed_read() {
+    assert!(REPOSITORY_WORKFLOW.contains("release not found"));
+
+    let missing = "gh() { echo 'release not found' >&2; return 1; }";
+    let (output, written) = download_devel_bundle(missing);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(written, "state=none\n");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("::warning::"), "{stdout}");
+
+    let without_bundle = "gh() { echo io.github.marc0der.Shuriken-0.1.0.flatpak; }";
+    let (output, written) = download_devel_bundle(without_bundle);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(written, "state=none\n");
+
+    let failed_read = "gh() { printf 'HTTP 502: Bad Gateway\\n(https://api.github.com/graphql)\\n' >&2; return 1; }";
+    let (output, written) = download_devel_bundle(failed_read);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(written, "state=failed\n");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let warning = "::warning::The devel prerelease could not be read, so the run publishes stable \
+                   only. gh said: HTTP 502: Bad Gateway (https://api.github.com/graphql)";
+    assert!(stdout.lines().any(|line| line == warning), "{stdout}");
+
+    let (output, written) = download_devel_bundle("gh() { return 1; }");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(written, "state=failed\n");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("stable only. gh said: nothing\n"),
+        "{stdout}"
+    );
+}
