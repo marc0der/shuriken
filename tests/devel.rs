@@ -1,4 +1,5 @@
-//! The devel channel of `specs/014-devel-channel.md` (FR-2, FR-10 and Acceptance criteria).
+//! The devel channel of `specs/014-devel-channel.md` (FR-2, FR-4 to FR-6, FR-10 and Acceptance
+//! criteria).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -180,4 +181,44 @@ fn the_devel_workflow_queues_and_never_cancels() {
     assert!(has_line(DEVEL_WORKFLOW, "group: devel"));
     assert!(has_line(DEVEL_WORKFLOW, "cancel-in-progress: false"));
     assert!(!has_line(DEVEL_WORKFLOW, "cancel-in-progress: true"));
+}
+
+const REPOSITORY_WORKFLOW: &str = include_str!("../.github/workflows/repository.yml");
+const BUILD_WORKFLOW: &str = include_str!("../.github/workflows/flatpak.yml");
+
+#[test]
+fn the_devel_workflow_reads_a_step_of_the_repository_workflow() {
+    assert!(has_line(
+        REPOSITORY_WORKFLOW,
+        "- name: Confirm devel is published"
+    ));
+    assert!(DEVEL_WORKFLOW.contains(".name == \"Confirm devel is published\""));
+}
+
+#[test]
+fn the_repository_workflow_reads_the_version_line_of_the_prerelease() {
+    assert!(DEVEL_WORKFLOW.contains("\"Version: $VERSION\""));
+    assert!(REPOSITORY_WORKFLOW.contains("s/^Version: //p"));
+}
+
+#[test]
+fn the_devel_workflow_takes_the_bundle_that_ci_keeps() {
+    assert!(DEVEL_WORKFLOW.contains("--name io.github.marc0der.Shuriken.flatpak --dir"));
+    assert!(has_line(
+        BUILD_WORKFLOW,
+        "default: io.github.marc0der.Shuriken.flatpak"
+    ));
+}
+
+#[test]
+fn the_devel_workflow_uploads_the_bundle_the_repository_downloads() {
+    for command in ["upload", "create"] {
+        let upload =
+            format!("gh release {command} devel dist/io.github.marc0der.Shuriken-devel.flatpak ");
+        assert!(DEVEL_WORKFLOW.contains(&upload), "{upload}");
+    }
+    assert!(has_line(
+        REPOSITORY_WORKFLOW,
+        "DEVEL_BUNDLE: io.github.marc0der.Shuriken-devel.flatpak"
+    ));
 }
