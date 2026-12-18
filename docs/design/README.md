@@ -13,7 +13,7 @@ from `Theme`.
 | Browse, series focused | ![](browse-series.png) | Header, series row with the focused tile (ring, scale, shadow), selected series, season pills, first row of episodes, hint bar. Spec 005, Layout and FR-12; spec 007, FR-11, FR-13 and FR-14. |
 | Browse, episode focused | ![](browse-episodes.png) | The screen scrolled down: series row off screen, name and pills on one line, episode grid with a focused card (white fill), position and hints. Spec 005, Layout and FR-1 to FR-8; spec 007, FR-12 and FR-18. |
 | Paused OSD | ![](playback-paused.png) | Back button, paused glyph and the bottom panel: heading, track chips, scrubber, hints. The background stands in for video. Spec 006, FR-1 to FR-9. |
-| Info panel | ![](playback-info.png) | Heading and label and value rows in an overlay panel top-right, with Y and View hints, during playback. Spec 006, FR-10 to FR-12; spec 007, FR-18. |
+| Info panel | ![](playback-info.png) | Heading and label and value rows in an overlay panel top-right, during playback. Spec 006, FR-10 to FR-12; spec 007, FR-18. |
 | Tokens | ![](tokens.png) | Colours, type roles, radii and the focused, active and idle states. `rules/design.md` and `ui/theme.slint`. |
 
 ## Updating
