@@ -1,6 +1,8 @@
 //! The release guards of `specs/010-versioned-releases.md` (FR-2 and Acceptance criteria) and the
 //! release notes of `specs/014-devel-channel.md` (FR-11).
 
+use std::process::Command;
+
 const CARGO_TOML: &str = include_str!("../Cargo.toml");
 const RELEASE_WORKFLOW: &str = include_str!("../.github/workflows/release.yml");
 
@@ -43,8 +45,62 @@ fn command<'a>(workflow: &'a str, start: &str) -> Vec<&'a str> {
     command
 }
 
+/// The start of the notes that the `Release` workflow passes to `gh release create` for the new
+/// `tag`, with the `published` tags listed by GitHub. Runs the workflow's own lines under
+/// `bash -e`, GitHub's shell for a step that names none, below a shell function `gh`.
+fn notes_start(published: &[&str], tag: &str) -> String {
+    let mut lines = Vec::new();
+    let mut past_the_reset = false;
+    for line in RELEASE_WORKFLOW
+        .lines()
+        .skip_while(|line| !line.trim().starts_with("releases=\"$(gh release list"))
+    {
+        lines.push(line);
+        past_the_reset |= line.trim() == "notes_start=()";
+        if past_the_reset && line.trim() == "fi" {
+            break;
+        }
+    }
+    let script = format!(
+        "gh() {{ printf '%s\\n' {}; }}\nTAG='{tag}'\n{}\necho \"${{notes_start[*]}}\"",
+        published
+            .iter()
+            .map(|published_tag| format!("'{published_tag}'"))
+            .collect::<Vec<_>>()
+            .join(" "),
+        lines.join("\n")
+    );
+    let output = Command::new("bash")
+        .args(["-e", "-c", &script])
+        .env_remove("BASH_ENV")
+        .output()
+        .expect("bash runs the lines of the release workflow");
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout)
+        .expect("the start of the notes is UTF-8")
+        .trim_end_matches('\n')
+        .to_owned()
+}
+
 #[test]
 fn the_release_notes_start_at_the_previous_published_tag() {
+    assert_eq!(
+        notes_start(
+            &["v0.1.0", "v0.9.0", "v0.10.0", "devel", "v0.2.0-rc1"],
+            "v0.10.1"
+        ),
+        "--notes-start-tag v0.10.0"
+    );
+    assert_eq!(
+        notes_start(&["v0.2.0", "v0.9.0"], "v0.10.0"),
+        "--notes-start-tag v0.9.0"
+    );
+    assert_eq!(
+        notes_start(&["v0.1.0", "v0.3.0"], "v0.2.0"),
+        "--notes-start-tag v0.1.0"
+    );
+    assert_eq!(notes_start(&["devel"], "v0.1.0"), "");
+
     let published = command(RELEASE_WORKFLOW, "releases=\"$(gh release list");
     assert!(
         published.concat().contains("--exclude-drafts"),
