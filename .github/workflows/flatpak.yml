@@ -160,3 +160,22 @@ jobs:
             echo "::error::$bundle is $size bytes; specs/009 NFR-2 needs under $limit (30 MB)"
             exit 1
           fi
+
+      # A pull request's bundle is built from GitHub's merge commit, so the summary also names the
+      # pull request's head commit (specs/014-devel-channel.md, Terms, Devel version).
+      - name: Write the job summary
+        if: inputs.branch == 'devel'
+        env:
+          DEVEL_VERSION: ${{ steps.fill.outputs.devel_version }}
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          commit="$(git rev-parse HEAD)"
+          {
+            echo "## Devel bundle"
+            echo
+            echo "- Devel version: \`$DEVEL_VERSION\`"
+            echo "- Built commit: \`$commit\`"
+            if [ -n "$HEAD_COMMIT" ]; then
+              echo "- Head commit of the pull request: \`$HEAD_COMMIT\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
