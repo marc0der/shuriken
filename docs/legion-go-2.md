@@ -113,7 +113,8 @@ In Desktop Mode:
 2. Open the shortcut's **Properties** and check that its **Launch Options** say
    `--branch=stable`, the release's branch. If they say `--branch=devel`, change it to
    `--branch=stable`.
-3. Switch to Gaming Mode and start Shuriken from the library. Start on the controller quits.
+3. Switch to Gaming Mode and start Shuriken from the library. B on the series row, then Quit,
+   quits.
 
 To start a devel install, add a second shortcut for Shuriken the same way. In its
 **Properties**, rename it `Shuriken Devel` and make its **Launch Options** say `--branch=devel`:
@@ -176,8 +177,7 @@ from Steam's virtual pads.
 
 To test a reconnect without waiting for the pad to time out, switch the pad off on its own side
 while a video plays, then switch it back on. On an 8BitDo Pro 2, take the battery out and put it
-back; holding Start to switch it off would quit Shuriken first. The report gains a `removed` line
-and then a `connected` line, and the pad works again.
+back. The report gains a `removed` line and then a `connected` line, and the pad works again.
 
 Do not end the link from the Go instead, with `bluetoothctl disconnect` or by restarting the
 Bluetooth or network service. The pad reconnects and Shuriken logs it, but Steam then stops
