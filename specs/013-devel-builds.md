@@ -1,7 +1,7 @@
 ---
 id: "013"
 title: "Devel Builds"
-status: draft
+status: implemented
 created: 2026-12-18
 amends: ["009", "010", "011"]
 ---
