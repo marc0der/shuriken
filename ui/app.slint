@@ -2,6 +2,7 @@ import { Theme } from "theme.slint";
 import { BrowseScreen, CardData, PillData, TileData } from "browse.slint";
 import { HintBar, HintData } from "hints.slint";
 import { BackButton, BottomPanel, InfoHints, InfoPanel, InfoRow, InfoRowLine, PausedGlyph } from "playback.slint";
+import { QuitDialog } from "quit.slint";
 
 export { Theme, TileData, PillData, CardData, HintData, InfoRow }
 
@@ -40,6 +41,10 @@ export component AppWindow inherits Window {
     in property <bool> grid-focused;
     in property <int> first-tile;
     in property <int> first-row;
+    // Whether the quit dialog shows, and whether Quit rather than Cancel has its focus
+    // (specs/012-natural-controls.md, FR-12).
+    in property <bool> quit-visible;
+    in property <bool> quit-focused;
     in property <bool> playing;
     in property <bool> info-visible;
     in property <[InfoRow]> info-rows;
@@ -116,6 +121,8 @@ export component AppWindow inherits Window {
     callback back-clicked();
     callback tap-paused-glyph();
     callback tap-bottom-panel();
+    callback tap-cancel-quit();
+    callback tap-quit();
     callback tiles-press <=> browse.tiles-press;
     callback tiles-move <=> browse.tiles-move;
     callback tiles-release <=> browse.tiles-release;
@@ -184,6 +191,20 @@ export component AppWindow inherits Window {
         grid-focused: root.grid-focused;
         first-tile: root.first-tile;
         first-row: root.first-row;
+    }
+
+    // Declared after the browse screen, so it draws over it and takes every tap meant for it.
+    if root.quit-visible && !root.playing: quit-dialog := QuitDialog {
+        width: root.width;
+        height: root.height;
+        quit-focused: root.quit-focused;
+
+        cancel => {
+            root.tap-cancel-quit();
+        }
+        quit => {
+            root.tap-quit();
+        }
     }
 
     // Under the video's touch area and every overlay, as the video is.

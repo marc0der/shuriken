@@ -1,0 +1,117 @@
+import { Theme } from "theme.slint";
+
+// A button of the quit dialog: its label in a pill filled with `surface` at rest, with the focus
+// look while focused (specs/012-natural-controls.md, FR-12 and Decisions, 'The dialog's buttons').
+component DialogButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> focused;
+
+    callback tapped();
+
+    width: label-text.preferred-width + 2 * Theme.pill-padding-x;
+    height: Theme.back-height;
+    background: root.focused ? Theme.focus-fill : Theme.surface;
+    border-radius: self.height / 2;
+    transform-scale: root.focused ? Theme.focus-scale : 1.0;
+    drop-shadow-blur: root.focused ? Theme.focus-shadow-blur : 0px;
+    drop-shadow-offset-y: root.focused ? Theme.focus-shadow-y : 0px;
+    drop-shadow-color: Theme.shadow;
+    animate transform-scale, drop-shadow-blur, drop-shadow-offset-y {
+        duration: Theme.focus-duration;
+        easing: ease-out;
+    }
+
+    label-text := Text {
+        x: Theme.pill-padding-x;
+        width: parent.width - 2 * Theme.pill-padding-x;
+        height: parent.height;
+        text: root.label;
+        color: root.focused ? Theme.focus-ink : Theme.text;
+        font-size: Theme.control-size;
+        font-weight: Theme.control-weight;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    TouchArea {
+        width: max(Theme.touch-target, parent.width);
+        height: max(Theme.touch-target, parent.height);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+
+        clicked => {
+            root.tapped();
+        }
+    }
+}
+
+// The quit dialog of specs/012-natural-controls.md, FR-12: `Quit Shuriken?` above Cancel and Quit,
+// on a raised panel centred on the dialog, which covers the window. A tap beside the buttons cancels.
+export component QuitDialog inherits Rectangle {
+    // Whether Quit has the focus; else Cancel has it.
+    in property <bool> quit-focused;
+
+    callback cancel();
+    callback quit();
+
+    // Under the panel, so it takes every tap but those on the buttons.
+    TouchArea {
+        width: root.width;
+        height: root.height;
+
+        clicked => {
+            root.cancel();
+        }
+    }
+
+    panel := Rectangle {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: content.preferred-width;
+        height: content.preferred-height;
+        background: Theme.surface-raised;
+        border-radius: Theme.panel-radius;
+
+        content := VerticalLayout {
+            padding-left: Theme.panel-padding-x;
+            padding-right: Theme.panel-padding-x;
+            padding-top: Theme.panel-padding-y;
+            padding-bottom: Theme.panel-padding-y;
+            spacing: Theme.panel-line-gap;
+
+            title := Text {
+                text: "Quit Shuriken?";
+                color: Theme.text;
+                font-size: Theme.title-size;
+                font-weight: Theme.title-weight;
+                letter-spacing: Theme.title-tracking;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: Theme.tile-gap;
+
+                cancel-button := DialogButton {
+                    label: "Cancel";
+                    focused: !root.quit-focused;
+
+                    tapped => {
+                        root.cancel();
+                    }
+                }
+
+                quit-button := DialogButton {
+                    label: "Quit";
+                    focused: root.quit-focused;
+
+                    tapped => {
+                        root.quit();
+                    }
+                }
+            }
+        }
+    }
+}
