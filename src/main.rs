@@ -1151,6 +1151,64 @@ mod tests {
         assert_eq!(loaded.status, LoadStatus::Ok);
     }
 
+    /// A `Shell` with mpv and a volume saver for `data_dir`, which also holds its report, but no
+    /// window, scan or progress saver.
+    fn shell_without_a_window(data_dir: &Path) -> Shell {
+        let report = Report::create(Some(data_dir));
+        let player = Player::new(None, &report).expect("mpv starts");
+        let volume_saver =
+            spawn_volume_saver(Some(data_dir), &report).expect("the volume saver starts");
+        let (_, scan_result) = mpsc::channel();
+        Shell {
+            app: App::new(Path::new("/media"), None),
+            pads: Pads::new(report.clone()),
+            player,
+            window: slint::Weak::default(),
+            browse_models: ui::BrowseModels::default(),
+            scan_result,
+            saver: None,
+            volume_saver: Some(volume_saver),
+            tile_gesture: DragGesture::new(TouchStrip::Tiles),
+            grid_gesture: DragGesture::new(TouchStrip::Grid),
+            video: Rc::default(),
+            window_fit: WindowFit::Pending,
+            last_input: NO_INPUT.to_owned(),
+            sampled_at: Duration::ZERO,
+            playback_lines: diag::PlaybackLines::default(),
+            info_refreshed_at: None,
+            list_ready_pending: None,
+            probe_enabled: false,
+            test_redraw: TestRedraw::new(false),
+            process_start: Instant::now(),
+            report,
+        }
+    }
+
+    #[test]
+    fn a_volume_command_is_saved_to_player_json() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+
+        shell.apply(&[Command::Volume(45)]);
+        shell.finish_session();
+
+        let loaded = volume::load(data.path());
+        assert_eq!(loaded.level, 45);
+        assert_eq!(loaded.status, LoadStatus::Ok);
+    }
+
+    #[test]
+    fn the_kept_volume_reaches_the_app_and_is_not_saved() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+
+        shell.start_at_kept_volume(70);
+        shell.finish_session();
+
+        assert_eq!(shell.app.volume(), 70);
+        assert_eq!(volume::load(data.path()).status, LoadStatus::Missing);
+    }
+
     #[test]
     fn the_stop_line_fields_follow_the_stop() {
         let stopped = Stopped {
