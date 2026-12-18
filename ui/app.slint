@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { BrowseScreen, CardData, PillData, TileData } from "browse.slint";
 import { HintBar, HintData } from "hints.slint";
-import { BackButton, BottomPanel, InfoPanel, InfoRow, InfoRowLine, PausedGlyph } from "playback.slint";
+import { BackButton, BottomPanel, Heading, InfoPanel, InfoRow, InfoRowLine, PausedGlyph } from "playback.slint";
 import { QuitDialog } from "quit.slint";
 
 export { Theme, TileData, PillData, CardData, HintData, InfoRow }
@@ -18,7 +18,7 @@ export struct OverlaySizes {
     back-width: length,
     back-height: length,
     info-width: length,
-    // The info panel without its heading.
+    // The info panel, with its heading.
     info-stack-height: length,
     bottom-panel-height: length,
     // The wider of the bottom panel's two hint rows.
@@ -48,12 +48,10 @@ export component AppWindow inherits Window {
     in property <bool> playing;
     in property <bool> info-visible;
     in property <[InfoRow]> info-rows;
-    // Whether the info panel draws its heading and divider; not while the bottom panel, which shows
-    // the same heading, does (specs/006-playback-overlays.md, FR-23).
-    in property <bool> info-heading-visible;
     // Whether the paused OSD shows: the Back button, the paused glyph and the bottom panel.
     in property <bool> osd-visible;
-    // The bottom panel's heading and track chips; an empty string leaves its line or chip out.
+    // The heading of the bottom panel and the info panel, and the bottom panel's track chips; an
+    // empty string leaves its line or chip out.
     in property <string> heading-series;
     in property <string> heading-title;
     in property <string> audio-chip;
@@ -101,8 +99,8 @@ export component AppWindow inherits Window {
         back-width: back-button.width,
         back-height: back-button.height,
         info-width: root.width * Theme.info-panel-width,
-        info-stack-height: root.info-row-count * info-row-measure.preferred-height
-            + 2 * Theme.panel-padding-y,
+        info-stack-height: info-heading-measure.preferred-height + 1px + 2 * Theme.info-divider-gap
+            + root.info-row-count * info-row-measure.preferred-height + 2 * Theme.panel-padding-y,
         bottom-panel-height: bottom-panel.height,
         hints-width: max(paused-hints-measure.preferred-width, paused-hints-with-info-measure.preferred-width),
     };
@@ -250,8 +248,14 @@ export component AppWindow inherits Window {
         }
     }
 
-    // Never drawn: `overlay-sizes` reads the size of a row of the info panel and of each row of
-    // hints from them.
+    // Never drawn: `overlay-sizes` reads the size of the info panel's heading and of a row of it,
+    // and of each row of hints, from them.
+    info-heading-measure := Heading {
+        visible: false;
+        series: root.heading-series;
+        title: root.heading-title;
+    }
+
     info-row-measure := InfoRowLine {
         visible: false;
         label: "Label";
@@ -272,7 +276,6 @@ export component AppWindow inherits Window {
         x: root.info-right - self.width;
         y: root.info-top;
         width: root.width * Theme.info-panel-width;
-        heading-visible: root.info-heading-visible;
         heading-series: root.heading-series;
         heading-title: root.heading-title;
         rows: root.info-rows;
