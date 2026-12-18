@@ -101,13 +101,14 @@ How to add Shuriken to Steam and run it in Gaming Mode is in
 | Move between series, seasons and episodes | D-pad or left stick | Drag the series row or the episodes, tap a series or season | Arrow keys |
 | Jump a page | LB / RB | | Page Up / Page Down |
 | Play the selected episode | A | Tap an episode | Enter or Space |
-| Pause or resume | A | Double tap the video, or tap the paused glyph to resume | Enter or Space |
-| Seek 10 s / 60 s | Left, right / up, down | | Left, right / up, down |
+| Pause or resume; while playing, the first press shows the controls | A | Double tap the video, or tap the paused glyph to resume | Enter or Space |
+| Seek 10 s / 60 s, showing the controls | Left, right / up, down | | Left, right / up, down |
+| Volume down / up while playing | LB / RB | | - / = |
 | Show or hide the info panel | Y | Tap the video | y |
 | Write a snapshot to the report | View | | x |
 | Mark an episode watched or unwatched | X | Long press an episode | w |
-| Back to the series, or out of playback | B | Back button, or tap the series name | Esc or Backspace |
-| Quit | Start | | q |
+| Back to the series, out of playback, or hide the controls while playing | B | Back button, or tap the series name | Esc or Backspace |
+| Quit | B on the series row, then Quit | Quit in the quit dialog | q |
 
 ## Principles
 
