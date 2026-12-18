@@ -43,8 +43,12 @@ jobs:
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      # The committed manifest leaves out the commit of its own source (specs/009, FR-7).
+      # The committed manifest leaves out the commit of its own source (specs/009, FR-7), and the
+      # devel version and date a devel build carries (specs/014-devel-channel.md, FR-9 and FR-10).
       - name: Fill in the checked-out commit
+        id: fill
+        env:
+          BRANCH: ${{ inputs.branch }}
         run: |
           commit="$(git rev-parse HEAD)"
           filled=flatpak/io.github.marc0der.Shuriken.filled.yaml
@@ -52,6 +56,25 @@ jobs:
           if [ "$(grep -Ec "^ *commit: ${commit}$" "$filled")" != 1 ]; then
             echo "::error::$filled needs one commit: ${commit} line, under the single 'path: ..' line"
             exit 1
+          fi
+          if [ "$BRANCH" = devel ]; then
+            line="$(bash flatpak/devel-version.sh)"
+            read -r devel_version devel_date <<< "$line"
+            if [ -z "$devel_version" ] || [ -z "$devel_date" ]; then
+              echo "::error::flatpak/devel-version.sh printed '$line', not a devel version and a date, for ${commit}"
+              exit 1
+            fi
+            sed -i -E "s/^( *)CARGO_NET_OFFLINE: 'true'$/&\n\1SHURIKEN_DEVEL_VERSION: '${devel_version}'\n\1SHURIKEN_DEVEL_DATE: '${devel_date}'/" "$filled"
+            for env_line in "SHURIKEN_DEVEL_VERSION: '${devel_version}'" "SHURIKEN_DEVEL_DATE: '${devel_date}'"; do
+              if [ "$(grep -Fc "$env_line" "$filled")" != 1 ]; then
+                echo "::error::$filled needs one $env_line line, under the single CARGO_NET_OFFLINE: 'true' line"
+                exit 1
+              fi
+            done
+            {
+              echo "devel_version=$devel_version"
+              echo "devel_date=$devel_date"
+            } >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build the bundle
@@ -86,7 +109,8 @@ jobs:
           echo "The built repository holds $expected and no other app/ ref."
 
       # The committed manifest, not the filled-in copy: the linter wants the file named after the
-      # app ID, and the copy differs only by its commit line (specs/009-flatpak-package.md, FR-9).
+      # app ID, and the copy differs only by its commit line and, on devel, its two devel variables
+      # (specs/009-flatpak-package.md, FR-9, and specs/014-devel-channel.md, Decisions).
       - name: Lint the manifest
         run: flatpak-builder-lint --exceptions --user-exceptions flatpak/lint-exceptions.json manifest flatpak/io.github.marc0der.Shuriken.yaml
 
