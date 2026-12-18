@@ -351,8 +351,8 @@ impl App {
         frame::picture(self.picture, &self.overlay_sizes)
     }
 
-    /// Where the Back button, the info panel and the bottom panel sit. They depend on the picture
-    /// and the window only, never on which overlays show.
+    /// Where the Back button, the info panel, the bottom panel and the volume pill sit. They
+    /// depend on the picture and the window only, never on which overlays show.
     #[must_use]
     pub fn overlay_places(&self) -> frame::Places {
         frame::places(self.picture(), &self.overlay_sizes)
@@ -2271,6 +2271,7 @@ mod tests {
         frame::Places {
             back_x: 40.0,
             back_y: 12.0,
+            volume_centre: 640.0,
             info_right: 1240.0,
             info_top: 40.0,
             panel_left: 40.0,
@@ -2301,6 +2302,9 @@ mod tests {
         seen.push(("playing OSD", app.overlay_places()));
         let _ = app.handle(Action::Confirm);
         seen.push(("paused", app.overlay_places()));
+        let _ = app.handle(Action::VolumeDown);
+        assert!(app.volume_pill().is_some());
+        seen.push(("paused with the volume pill", app.overlay_places()));
         let _ = app.handle(Action::ToggleInfo);
         seen.push(("paused with info", app.overlay_places()));
         tick_at(&mut app, 300_000);

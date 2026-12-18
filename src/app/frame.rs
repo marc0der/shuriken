@@ -151,13 +151,15 @@ pub fn frame(picture: Rect, sizes: &Sizes) -> Frame {
     }
 }
 
-/// Where the Back button, the info panel and the bottom panel sit, in the window's lengths: the
-/// Back button by its left and top, the info panel by its right and top, and the bottom panel by
-/// its left, right and bottom.
+/// Where the Back button, the info panel, the bottom panel and the volume pill sit, in the
+/// window's lengths: the Back button by its left and top, the info panel by its right and top, the
+/// bottom panel by its left, right and bottom, and the volume pill by its centre, with the Back
+/// button's top (`specs/012-natural-controls.md`, FR-17).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Places {
     pub back_x: f32,
     pub back_y: f32,
+    pub volume_centre: f32,
     pub info_right: f32,
     pub info_top: f32,
     pub panel_left: f32,
@@ -176,6 +178,7 @@ pub fn places(picture: Rect, sizes: &Sizes) -> Places {
     let mut places = Places {
         back_x: rect.left,
         back_y: rect.top,
+        volume_centre: (rect.left + rect.right) / 2.0,
         info_right: rect.right,
         info_top: rect.top,
         panel_left: rect.left,
@@ -569,6 +572,7 @@ pub(super) mod tests {
         Places {
             back_x: frame.left,
             back_y: frame.top,
+            volume_centre: (frame.left + frame.right) / 2.0,
             info_right: frame.right,
             info_top: frame.top,
             panel_left: frame.left,
@@ -583,6 +587,7 @@ pub(super) mod tests {
         assert!(
             close(actual.back_x, expected.back_x)
                 && close(actual.back_y, expected.back_y)
+                && close(actual.volume_centre, expected.volume_centre)
                 && close(actual.info_right, expected.info_right)
                 && close(actual.info_top, expected.info_top)
                 && close(actual.panel_left, expected.panel_left)
@@ -778,5 +783,69 @@ pub(super) mod tests {
         let frame = frame(window, &sizes);
         assert_flags(&frame, true, true);
         assert_places(places(window, &sizes), on_frame(frame.rect));
+    }
+
+    #[track_caller]
+    fn assert_volume_centre(picture: Rect, sizes: &Sizes, expected: f32) {
+        let centre = places(picture, sizes).volume_centre;
+        assert!(
+            (centre - expected).abs() <= EDGE_TOLERANCE,
+            "volume_centre {centre} is not {expected}"
+        );
+    }
+
+    #[test]
+    fn volume_centre_of_a_filling_picture_is_the_middle_of_the_window() {
+        for sizes in [sizes_1280_by_800(), sizes_of(1920.0, 1080.0)] {
+            let filling = centred(&sizes, sizes.window_width / sizes.window_height);
+            let picture = picture(Some(filling), &sizes);
+            assert_volume_centre(picture, &sizes, sizes.window_width / 2.0);
+        }
+    }
+
+    #[test]
+    fn volume_centre_of_a_4_3_picture_is_the_middle_of_the_frame_it_sets() {
+        let sizes = sizes_1280_by_800();
+        let off_centre = Margins {
+            width: 1280,
+            height: 800,
+            top: 0,
+            bottom: 0,
+            left: 100,
+            right: 113,
+        };
+        let picture = picture(Some(off_centre), &sizes);
+        let frame = frame(picture, &sizes);
+        assert_flags(&frame, false, false);
+        assert_rect(frame.rect, rect(120.0, 40.0, 1147.0, 760.0));
+        assert_volume_centre(picture, &sizes, 633.5);
+    }
+
+    #[test]
+    fn volume_centre_of_a_2_39_picture_is_the_middle_of_the_window_frame() {
+        for sizes in [sizes_1280_by_800(), sizes_1280_by_720()] {
+            let picture = picture(Some(centred(&sizes, 2.39)), &sizes);
+            assert_flags(&frame(picture, &sizes), true, false);
+            assert_volume_centre(picture, &sizes, 640.0);
+        }
+    }
+
+    #[test]
+    fn volume_centre_stays_on_the_frame_when_clearance_moves_the_side_overlays() {
+        let sizes = Sizes {
+            hints_width: 1100.0,
+            ..sizes_1280_by_800()
+        };
+        let off_centre = Margins {
+            width: 1280,
+            height: 800,
+            top: 0,
+            bottom: 0,
+            left: 50,
+            right: 150,
+        };
+        let picture = picture(Some(off_centre), &sizes);
+        assert_flags(&frame(picture, &sizes), false, true);
+        assert_volume_centre(picture, &sizes, 640.0);
     }
 }
