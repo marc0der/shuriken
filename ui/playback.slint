@@ -92,7 +92,7 @@ export component PausedGlyph inherits Rectangle {
 
 // The heading: the series and season over the episode's title, each elided on one line, and an
 // empty series line left out (specs/006-playback-overlays.md, FR-5).
-component Heading inherits VerticalLayout {
+export component Heading inherits VerticalLayout {
     in property <string> series;
     in property <string> title;
 
@@ -350,10 +350,9 @@ export component InfoRowLine inherits HorizontalLayout {
     }
 }
 
-// The info panel (specs/006-playback-overlays.md, FR-10): the heading and a divider, while
-// `heading-visible` (FR-23), then a row per value.
+// The info panel (specs/006-playback-overlays.md, FR-10): the heading and a divider, then a row
+// per value (specs/012-natural-controls.md, FR-8).
 export component InfoPanel inherits Rectangle {
-    in property <bool> heading-visible;
     in property <string> heading-series;
     in property <string> heading-title;
     in property <[InfoRow]> rows;
@@ -369,12 +368,12 @@ export component InfoPanel inherits Rectangle {
         padding-bottom: Theme.panel-padding-y;
         spacing: Theme.info-divider-gap;
 
-        if root.heading-visible: Heading {
+        Heading {
             series: root.heading-series;
             title: root.heading-title;
         }
 
-        if root.heading-visible: divider := Rectangle {
+        divider := Rectangle {
             height: 1px;
             background: Theme.divider;
         }

@@ -1939,65 +1939,43 @@ fn the_info_panel_shows_nine_rows_in_order() {
 }
 
 #[test]
-fn the_paused_info_panel_leaves_out_its_heading() {
+fn the_info_panel_shows_its_heading_beside_the_bottom_panel() {
     let library = screens::test_library();
     for profile in PROFILES {
-        let (paused, _) = draw(OsdState::PausedInfo, &library, profile);
+        let (paused, paused_app) = draw(OsdState::PausedInfo, &library, profile);
         let (playing, _) = draw(OsdState::Info, &library, profile);
         let paused_tree = ElementTree::read(&paused);
         let playing_tree = ElementTree::read(&playing);
-        let theme = paused.global::<Theme>();
         let at = format!("the paused-info state at {}", profile.name);
         let info_at = format!("the info state at {}", profile.name);
+        assert!(paused_app.osd_visible(), "{at} shows the bottom panel");
 
         let panel = only_visible(&paused_tree, "::info-panel", &at);
-        let rect = panel.rect;
-        let rows: Vec<_> = INFO_ROWS
-            .iter()
-            .flat_map(|(label, value)| [*label, *value])
+        let rows = INFO_ROWS.iter().flat_map(|(label, value)| [*label, *value]);
+        let expected: Vec<_> = [FRIEREN, FRIEREN_FIRST_EPISODE]
+            .into_iter()
+            .chain(rows)
             .collect();
         let texts: Vec<_> = texts_within(&paused_tree, panel)
             .into_iter()
             .map(text_of)
             .collect();
         assert_eq!(
-            texts, rows,
-            "{at}: the info panel holds its rows and nothing else"
+            texts, expected,
+            "{at}: the info panel holds its heading, then its rows"
         );
-        let dividers = visible_named(&paused_tree, "InfoPanel::divider");
+        let divider = only_visible(&paused_tree, "InfoPanel::divider", &at).rect;
+        let title = texts_within(&paused_tree, panel)[1].rect;
         assert!(
-            dividers.is_empty(),
-            "{at}: the divider shows: {dividers:#?}"
-        );
-
-        let playing_panel = only_visible(&playing_tree, "::info-panel", &info_at);
-        let heading_top =
-            texts_within(&playing_tree, playing_panel)[0].rect.y - playing_panel.rect.y;
-        let first_label = info_row_texts(&paused_tree)[0].0.rect;
-        assert!(
-            near(rect.y, playing_panel.rect.y)
-                && near(
-                    first_label.y - rect.y - theme.get_info_row_padding_y(),
-                    heading_top
-                ),
-            "{at}: the panel at {rect:?} and its first row at {first_label:?} are not where the \
-             info panel at {:?} has its top and its heading, {heading_top} px below its top",
-            playing_panel.rect
-        );
-        let rows_height: f32 = visible_named(&paused_tree, "InfoRowLine")
-            .iter()
-            .map(|row| row.rect.height)
-            .sum();
-        assert!(
-            near(rect.height, rows_height + 2.0 * theme.get_panel_padding_y()),
-            "{at}: the panel {rect:?} is not its rows, {rows_height} px, and its padding tall"
+            bottom(title) < divider.y,
+            "{at}: the divider {divider:?} is not below the title {title:?}"
         );
 
-        let measured = paused.get_overlay_sizes().info_stack_height;
+        let playing_panel = only_visible(&playing_tree, "::info-panel", &info_at).rect;
         assert!(
-            near(rect.height, measured),
-            "{at}: the info panel is {} tall, not the {measured} that FR-19's fit counts",
-            rect.height
+            same_rect(panel.rect, playing_panel),
+            "{at}: the info panel is at {:?}, not where the info panel alone is, {playing_panel:?}",
+            panel.rect
         );
     }
 }
@@ -2227,11 +2205,10 @@ fn the_overlay_sizes_are_those_of_the_overlays_drawn() {
 
         let rows = visible_named(&tree, "InfoRowLine");
         assert_eq!(rows.len(), osd::INFO_ROW_COUNT, "{at}: the info rows");
-        let rows_height: f32 = rows.iter().map(|row| row.rect.height).sum();
-        let stack = rows_height + 2.0 * theme.get_panel_padding_y();
         assert!(
-            near(sizes.info_stack_height, stack),
-            "{at}: the info stack, without its heading, is {stack} tall, not {}",
+            near(sizes.info_stack_height, info.height),
+            "{at}: the info panel, with its heading, is {} tall, not {}",
+            info.height,
             sizes.info_stack_height
         );
 
