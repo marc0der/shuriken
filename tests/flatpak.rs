@@ -72,7 +72,11 @@ fn the_manifest_gives_exactly_the_permissions_of_fr_3() {
 }
 
 const BUILD_WORKFLOW: &str = include_str!("../.github/workflows/flatpak.yml");
+const CI_WORKFLOW: &str = include_str!("../.github/workflows/ci.yml");
+const RELEASE_WORKFLOW: &str = include_str!("../.github/workflows/release.yml");
 const BUILDER_ACTION: &str = "flatpak/flatpak-github-actions/flatpak-builder@";
+/// The reusable workflow that builds the bundle, as CI and the `Release` workflow call it.
+const CALLED_BUILD_WORKFLOW: &str = "./.github/workflows/flatpak.yml";
 
 /// The value of the top-level `key` of the manifest text, a `key: value` line with no indent.
 fn top_level_value<'a>(manifest: &'a str, key: &str) -> Option<&'a str> {
@@ -95,7 +99,7 @@ modules:
 }
 
 #[test]
-fn the_manifest_builds_the_stable_branch() {
+fn the_manifest_defaults_to_the_stable_branch() {
     assert_eq!(top_level_value(MANIFEST, "default-branch"), Some("stable"));
 }
 
@@ -104,11 +108,11 @@ fn the_manifest_has_no_top_level_branch_which_flathub_rejects() {
     assert_eq!(top_level_value(MANIFEST, "branch"), None);
 }
 
-/// The trimmed `with` lines of the workflow step that uses an action whose reference starts with
-/// `action`, read past comment and blank lines up to the step's next key.
-fn step_inputs<'a>(workflow: &'a str, action: &str) -> Vec<&'a str> {
+/// The trimmed `with` lines of the first step or job of the workflow whose `uses` starts with
+/// `uses`, an action or a reusable workflow, read past comment and blank lines up to its next key.
+fn with_inputs<'a>(workflow: &'a str, uses: &str) -> Vec<&'a str> {
     let indent = |line: &str| line.len() - line.trim_start().len();
-    let uses = format!("uses: {action}");
+    let uses = format!("uses: {uses}");
     let mut lines = workflow
         .lines()
         .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
@@ -133,7 +137,7 @@ fn step_inputs<'a>(workflow: &'a str, action: &str) -> Vec<&'a str> {
 }
 
 #[test]
-fn step_inputs_reads_the_with_lines_of_the_named_step_only() {
+fn with_inputs_reads_the_with_lines_of_the_named_step_only() {
     let workflow = "    steps:
       - uses: actions/checkout@v7
         with:
@@ -153,28 +157,64 @@ fn step_inputs_reads_the_with_lines_of_the_named_step_only() {
           branch: other
 ";
     assert_eq!(
-        step_inputs(workflow, BUILDER_ACTION),
+        with_inputs(workflow, BUILDER_ACTION),
         ["branch: stable", "bundle: x.flatpak"]
     );
 }
 
 #[test]
-fn step_inputs_reads_a_step_that_starts_with_its_action() {
+fn with_inputs_reads_a_step_that_starts_with_its_action() {
     let workflow = "      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           branch: stable
       - run: true
 ";
-    assert_eq!(step_inputs(workflow, BUILDER_ACTION), ["branch: stable"]);
+    assert_eq!(with_inputs(workflow, BUILDER_ACTION), ["branch: stable"]);
 }
 
 #[test]
-fn ci_builds_the_bundle_on_the_stable_branch() {
-    assert!(
-        step_inputs(BUILD_WORKFLOW, BUILDER_ACTION).contains(&"branch: stable"),
-        "{:?}",
-        step_inputs(BUILD_WORKFLOW, BUILDER_ACTION)
+fn with_inputs_reads_a_job_that_calls_a_reusable_workflow() {
+    let workflow = "jobs:
+  check:
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+  flatpak:
+    name: Flatpak
+    uses: ./.github/workflows/flatpak.yml
+    with:
+      # The branch.
+      branch: devel
+  summary:
+    with:
+      branch: other
+";
+    assert_eq!(
+        with_inputs(workflow, CALLED_BUILD_WORKFLOW),
+        ["branch: devel"]
     );
+}
+
+#[test]
+fn the_flatpak_workflow_builds_the_branch_its_caller_passes() {
+    let inputs = with_inputs(BUILD_WORKFLOW, BUILDER_ACTION);
+    assert!(
+        inputs.contains(&"branch: ${{ inputs.branch }}"),
+        "{inputs:?}"
+    );
+}
+
+#[test]
+fn ci_builds_the_bundle_on_the_devel_branch() {
+    let inputs = with_inputs(CI_WORKFLOW, CALLED_BUILD_WORKFLOW);
+    assert!(inputs.contains(&"branch: devel"), "{inputs:?}");
+}
+
+#[test]
+fn the_release_builds_the_bundle_on_the_stable_branch() {
+    let inputs = with_inputs(RELEASE_WORKFLOW, CALLED_BUILD_WORKFLOW);
+    assert!(inputs.contains(&"branch: stable"), "{inputs:?}");
 }
 
 /// The `version` attribute of the first `release` element, the newest release by AppStream order.
