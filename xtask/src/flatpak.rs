@@ -12,6 +12,7 @@ const REPOSITORY_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 
 const APP_ID: &str = "io.github.marc0der.Shuriken";
 const MANIFEST: &str = "flatpak/io.github.marc0der.Shuriken.yaml";
+const CRATE_LIST: &str = "flatpak/cargo-sources.json";
 /// The committed manifest with the checked-out commit, its date and its devel version filled in,
 /// which Git ignores (FR-7).
 const FILLED_MANIFEST: &str = "flatpak/io.github.marc0der.Shuriken.filled.yaml";
@@ -31,6 +32,8 @@ const ENV_LINE: &str = "CARGO_NET_OFFLINE: 'true'";
 pub enum FlatpakError {
     #[error(transparent)]
     Tool(#[from] ToolError),
+    #[error("{file} has uncommitted changes: commit them before building")]
+    Uncommitted { file: String },
     #[error("cannot read the manifest {}: {source}", manifest.display())]
     UnreadableManifest {
         manifest: PathBuf,
@@ -62,10 +65,22 @@ fn in_repository_root(program: &str, arguments: &[&str]) -> Command {
 
 /// The command that writes the crate list `flatpak/cargo-sources.json` from `Cargo.lock` (FR-7).
 pub fn sources_command() -> Command {
+    in_repository_root("flatpak-cargo-generator", &["Cargo.lock", "-o", CRATE_LIST])
+}
+
+/// The command that lists the manifest and the crate list when either differs from the commit
+/// (`specs/014-devel-channel.md`, FR-12).
+fn status_command() -> Command {
     in_repository_root(
-        "flatpak-cargo-generator",
-        &["Cargo.lock", "-o", "flatpak/cargo-sources.json"],
+        "git",
+        &["status", "--porcelain", "--", MANIFEST, CRATE_LIST],
     )
+}
+
+/// The path of the first file that `git status --porcelain` lists in `status`, or `None` when it
+/// lists none.
+fn uncommitted(status: &str) -> Option<&str> {
+    status.lines().next().and_then(|line| line.get(3..))
 }
 
 /// The command that prints the checked-out commit.
@@ -215,6 +230,12 @@ fn fill_devel_env(manifest: &str, devel_version: &str, date: &str) -> Option<Str
 /// Builds the bundle of the checked-out commit and returns its path (FR-8).
 pub fn build() -> Result<PathBuf, FlatpakError> {
     let root = Path::new(REPOSITORY_ROOT);
+    let status = tool::run(status_command())?;
+    if let Some(file) = uncommitted(&status) {
+        return Err(FlatpakError::Uncommitted {
+            file: file.to_owned(),
+        });
+    }
     let commit = tool::run(commit_command())?;
     let date = tool::run(date_command())?;
     let cargo_toml = tool::run(package_command())?;
@@ -341,6 +362,51 @@ mod tests {
             filled.contains("\n        path: ..\n        commit: abc\n"),
             "{filled}"
         );
+    }
+
+    #[test]
+    fn uncommitted_names_the_file_of_the_first_status_line() {
+        assert_eq!(
+            uncommitted(" M flatpak/cargo-sources.json\n"),
+            Some("flatpak/cargo-sources.json")
+        );
+    }
+
+    #[test]
+    fn uncommitted_gives_nothing_for_empty_status() {
+        assert_eq!(uncommitted(""), None);
+    }
+
+    #[test]
+    fn a_dirty_file_error_names_the_file_and_its_changes() {
+        let message = FlatpakError::Uncommitted {
+            file: "flatpak/cargo-sources.json".to_owned(),
+        }
+        .to_string();
+
+        assert!(
+            message.starts_with("flatpak/cargo-sources.json has ")
+                && message.contains(" uncommitted changes"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn the_status_of_the_manifest_and_crate_list_is_read_from_git_in_the_repository_root() {
+        let command = status_command();
+
+        assert_eq!(command.get_program(), "git");
+        assert_eq!(
+            arguments(&command),
+            [
+                "status",
+                "--porcelain",
+                "--",
+                "flatpak/io.github.marc0der.Shuriken.yaml",
+                "flatpak/cargo-sources.json",
+            ]
+        );
+        assert_runs_in_the_repository_root(&command);
     }
 
     #[test]
