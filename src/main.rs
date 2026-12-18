@@ -84,6 +84,8 @@ struct Shell {
     scan_result: Receiver<Scanned>,
     /// Writes the progress store; `None` without a data folder or when its thread did not start.
     saver: Option<Saver>,
+    /// Writes the volume level; `None` without a data folder or when its thread did not start.
+    volume_saver: Option<volume::Saver>,
     pads: Pads,
     tile_gesture: DragGesture,
     grid_gesture: DragGesture,
@@ -182,13 +184,16 @@ impl Shell {
     }
 
     /// Records the progress stop and writes the `stop` line of playback the closed window cut
-    /// short, then flushes the progress saver and the report.
+    /// short, then flushes the progress and volume savers and the report.
     fn finish_session(&mut self) {
         let commands = self.app.end_session();
         self.apply(&commands);
         self.write_stop_line();
         if let Some(saver) = &self.saver {
             saver.flush();
+        }
+        if let Some(volume_saver) = &self.volume_saver {
+            volume_saver.flush();
         }
         self.report.flush();
     }
@@ -368,6 +373,11 @@ impl Shell {
                 Command::SaveProgress => {
                     if let Some(saver) = &self.saver {
                         saver.save(self.app.progress_snapshot());
+                    }
+                }
+                Command::Volume(level) => {
+                    if let Some(volume_saver) = &self.volume_saver {
+                        volume_saver.save(*level);
                     }
                 }
                 Command::ProgressStopped(stopped) => {
@@ -561,6 +571,19 @@ fn spawn_saver(data_dir: Option<&Path>, report: &Report) -> Option<Saver> {
     }
 }
 
+/// Starts the volume saver for `data_dir`, and reports why it could not start. Without a data
+/// folder there is none, and the level stays in memory.
+fn spawn_volume_saver(data_dir: Option<&Path>, report: &Report) -> Option<volume::Saver> {
+    let folder = data_dir?;
+    match volume::Saver::spawn(folder.to_owned(), report.clone()) {
+        Ok(volume_saver) => Some(volume_saver),
+        Err(error) => {
+            report.error(&format!("volume saver: {error}"));
+            None
+        }
+    }
+}
+
 /// Reports `text` and stops mpv, so that its threads cannot outlive the exit handlers.
 fn exit_before_render(report: &Report, player: Player, text: &str) -> ExitCode {
     report.error(text);
@@ -649,6 +672,7 @@ fn main() -> ExitCode {
         }
     };
     let saver = spawn_saver(data_dir.as_deref(), &report);
+    let volume_saver = spawn_volume_saver(data_dir.as_deref(), &report);
 
     let pads = Pads::new(report.clone());
     let browse_models = ui::BrowseModels::default();
@@ -670,6 +694,7 @@ fn main() -> ExitCode {
         browse_models,
         scan_result,
         saver,
+        volume_saver,
         pads,
         tile_gesture: DragGesture::new(TouchStrip::Tiles),
         grid_gesture: DragGesture::new(TouchStrip::Grid),
@@ -1094,6 +1119,30 @@ mod tests {
             progress::load_store(data.path()).store,
             store_of_one_watched_episode()
         );
+    }
+
+    #[test]
+    fn without_a_data_folder_there_is_no_volume_saver() {
+        let report_folder = tempfile::tempdir().expect("a temp folder");
+        let report = Report::create(Some(report_folder.path()));
+
+        assert!(spawn_volume_saver(None, &report).is_none());
+    }
+
+    #[test]
+    fn the_volume_saver_writes_the_level_to_the_data_folder() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let report_folder = tempfile::tempdir().expect("a temp folder");
+        let report = Report::create(Some(report_folder.path()));
+
+        let volume_saver =
+            spawn_volume_saver(Some(data.path()), &report).expect("the volume saver starts");
+        volume_saver.save(45);
+        volume_saver.flush();
+
+        let loaded = volume::load(data.path());
+        assert_eq!(loaded.level, 45);
+        assert_eq!(loaded.status, LoadStatus::Ok);
     }
 
     #[test]
