@@ -1185,10 +1185,7 @@ mod tests {
         let mut app = started_at(600.0);
         let _ = press_pause(&mut app);
 
-        assert_eq!(
-            app.handle(Action::Confirm),
-            vec![Command::Pause(false), lowered_subtitles()]
-        );
+        assert_eq!(app.handle(Action::Confirm), vec![Command::Pause(false)]);
     }
 
     #[test]
@@ -1236,6 +1233,7 @@ mod tests {
         let _ = tick_at(&mut app, 5_000);
         let _ = press_pause(&mut app);
         let _ = app.handle(Action::Confirm);
+        assert_eq!(tick_at(&mut app, 8_000), vec![lowered_subtitles()]);
 
         assert_eq!(tick_at(&mut app, 14_999), Vec::new());
         assert_eq!(tick_at(&mut app, 15_000), vec![Command::SaveProgress]);

@@ -539,10 +539,10 @@ impl App {
             }
             (_, Action::Quit) => vec![Command::Quit],
             (Screen::Browse, _) => self.handle_browse(action),
-            (Screen::Playing, Action::Up) => vec![Command::Seek(60)],
-            (Screen::Playing, Action::Down) => vec![Command::Seek(-60)],
-            (Screen::Playing, Action::Left) => vec![Command::Seek(-10)],
-            (Screen::Playing, Action::Right) => vec![Command::Seek(10)],
+            (Screen::Playing, Action::Up) => self.seek(60),
+            (Screen::Playing, Action::Down) => self.seek(-60),
+            (Screen::Playing, Action::Left) => self.seek(-10),
+            (Screen::Playing, Action::Right) => self.seek(10),
             (Screen::Playing, Action::Confirm) => self.confirm_playback(),
             (Screen::Playing, Action::ToggleInfo) => {
                 if let Some(playback) = &mut self.playback {
@@ -550,7 +550,7 @@ impl App {
                 }
                 Vec::new()
             }
-            (Screen::Playing, Action::Back) => self.stop_playback(),
+            (Screen::Playing, Action::Back) => self.back_from_playback(),
             (Screen::Playing, Action::TapVideo(at)) => self.tap_video(at),
             (Screen::Playing, Action::TapPausedGlyph(at)) => self.tap_paused_glyph(at),
             (Screen::Playing, _) => Vec::new(),
@@ -605,13 +605,22 @@ impl App {
         }
     }
 
+    /// Seeks by `seconds`, and shows the playing OSD while the video plays.
+    fn seek(&mut self, seconds: i32) -> Vec<Command> {
+        if let Some(playback) = self.playback.as_mut().filter(|playback| !playback.paused) {
+            playback.playing_osd = true;
+        }
+        vec![Command::Seek(seconds)]
+    }
+
+    /// Pauses with the paused OSD, or resumes with the playing OSD.
     fn toggle_pause(&mut self) -> Vec<Command> {
         let Some(playback) = &mut self.playback else {
             return Vec::new();
         };
         playback.paused = !playback.paused;
         playback.idle_hidden = false;
-        playback.playing_osd = false;
+        playback.playing_osd = !playback.paused;
         playback.last_input = self.now;
         let mut commands = vec![Command::Pause(playback.paused)];
         if playback.paused {
@@ -649,6 +658,19 @@ impl App {
         playback.pending_tap = None;
         playback.glyph_tap = Some(at);
         self.toggle_pause()
+    }
+
+    /// Hides the playing OSD while it shows, and otherwise leaves playback.
+    fn back_from_playback(&mut self) -> Vec<Command> {
+        if let Some(playback) = self
+            .playback
+            .as_mut()
+            .filter(|playback| !playback.paused && playback.playing_osd)
+        {
+            playback.playing_osd = false;
+            return Vec::new();
+        }
+        self.stop_playback()
     }
 
     /// Back from playback: records the stop and focuses the series' next up when the stop was at
@@ -776,8 +798,15 @@ mod tests {
         Command::SubtitlePosition(USUAL_SUBTITLE_POSITION)
     }
 
+    /// The commands of a resume, which keeps the bottom panel up as the playing OSD.
     fn resume() -> Vec<Command> {
-        vec![Command::Pause(false), usual_subtitles()]
+        vec![Command::Pause(false)]
+    }
+
+    /// The commands of a seek while the video plays with no OSD and the subtitle lift at the
+    /// usual place: the seek, then the playing OSD's subtitle move.
+    fn seek_showing_the_osd(seconds: i32) -> Vec<Command> {
+        vec![Command::Seek(seconds), usual_subtitles()]
     }
 
     /// Presses A twice while playing: the first shows the playing OSD, the second pauses.
@@ -1088,10 +1117,11 @@ mod tests {
         assert!(app.osd_visible());
 
         assert_eq!(app.handle(Action::Confirm), resume());
-        assert!(!app.osd_visible());
-
-        let _ = press_pause(&mut app);
         assert!(app.osd_visible());
+        assert!(!app.paused_osd_visible());
+
+        assert_eq!(app.handle(Action::Confirm), vec![Command::Pause(true)]);
+        assert!(app.paused_osd_visible());
 
         assert_eq!(
             app.handle(Action::Back),
@@ -1186,7 +1216,7 @@ mod tests {
     fn up_while_playing_seeks_60_forward() {
         let mut app = playing_card(3, 1);
 
-        assert_eq!(app.handle(Action::Up), vec![Command::Seek(60)]);
+        assert_eq!(app.handle(Action::Up), seek_showing_the_osd(60));
         assert_eq!(app.screen(), Screen::Playing);
     }
 
@@ -1194,7 +1224,7 @@ mod tests {
     fn down_while_playing_seeks_60_back() {
         let mut app = playing_card(3, 1);
 
-        assert_eq!(app.handle(Action::Down), vec![Command::Seek(-60)]);
+        assert_eq!(app.handle(Action::Down), seek_showing_the_osd(-60));
         assert_eq!(app.screen(), Screen::Playing);
     }
 
@@ -1202,7 +1232,7 @@ mod tests {
     fn left_while_playing_seeks_10_back() {
         let mut app = playing_card(3, 1);
 
-        assert_eq!(app.handle(Action::Left), vec![Command::Seek(-10)]);
+        assert_eq!(app.handle(Action::Left), seek_showing_the_osd(-10));
         assert_eq!(app.screen(), Screen::Playing);
     }
 
@@ -1210,7 +1240,7 @@ mod tests {
     fn right_while_playing_seeks_10_forward() {
         let mut app = playing_card(3, 1);
 
-        assert_eq!(app.handle(Action::Right), vec![Command::Seek(10)]);
+        assert_eq!(app.handle(Action::Right), seek_showing_the_osd(10));
         assert_eq!(app.screen(), Screen::Playing);
     }
 
@@ -1345,7 +1375,8 @@ mod tests {
 
             assert_eq!(tap_paused_glyph_at(&mut app, 1_000), resume());
             assert!(!app.paused());
-            assert!(!app.osd_visible());
+            assert!(app.osd_visible());
+            assert!(!app.paused_osd_visible());
             assert_eq!(app.info_visible(), info_visible);
             assert_eq!(app.screen(), Screen::Playing);
         }
@@ -1372,7 +1403,7 @@ mod tests {
         assert!(app.info_visible());
         assert!(!app.paused());
 
-        assert_eq!(tap_video_at(&mut app, 1_400), pause_lifting_to(100));
+        assert_eq!(tap_video_at(&mut app, 1_400), vec![Command::Pause(true)]);
         assert!(!app.info_visible());
         assert!(app.paused());
     }
@@ -1405,6 +1436,8 @@ mod tests {
         let mut app = paused_with_info(false);
         let _ = tap_paused_glyph_at(&mut app, 1_000);
         let _ = app.handle(Action::Back);
+        let _ = app.handle(Action::Back);
+        assert_eq!(app.screen(), Screen::Browse);
         let _ = app.handle(Action::Confirm);
 
         assert_eq!(tap_video_at(&mut app, 1_100), Vec::new());
@@ -1667,6 +1700,151 @@ mod tests {
     }
 
     #[test]
+    fn playing_osd_shows_on_a_seek_and_hides_3_s_after_it() {
+        for (action, seconds) in [
+            (Action::Left, -10),
+            (Action::Right, 10),
+            (Action::Up, 60),
+            (Action::Down, -60),
+        ] {
+            let mut app = playing_card(3, 0);
+            let _ = app.set_subtitle_lift(83);
+            tick_at(&mut app, 1_000);
+
+            assert_eq!(
+                app.handle(action),
+                vec![Command::Seek(seconds), Command::SubtitlePosition(83)],
+                "{action:?}"
+            );
+            assert!(app.osd_visible(), "{action:?}");
+            assert!(!app.paused_osd_visible(), "{action:?}");
+            assert!(!app.paused(), "{action:?}");
+
+            tick_at(&mut app, 3_999);
+            assert!(app.osd_visible(), "{action:?}");
+
+            tick_at(&mut app, 4_000);
+            assert!(!app.osd_visible(), "{action:?}");
+        }
+    }
+
+    #[test]
+    fn playing_osd_seeks_on_a_seek_while_it_shows() {
+        let mut app = showing_the_playing_osd();
+
+        assert_eq!(app.handle(Action::Right), vec![Command::Seek(10)]);
+        assert!(app.osd_visible());
+        assert!(!app.paused());
+    }
+
+    #[test]
+    fn playing_osd_shows_on_a_resume_by_a_the_glyph_or_a_double_tap_and_hides_3_s_later() {
+        let resumes: [&[Action]; 3] = [
+            &[Action::Confirm],
+            &[Action::TapPausedGlyph(Duration::from_millis(1_000))],
+            &[
+                Action::TapVideo(Duration::from_millis(1_000)),
+                Action::TapVideo(Duration::from_millis(1_100)),
+            ],
+        ];
+        for actions in resumes {
+            let mut app = playing_card(3, 0);
+            let _ = app.set_subtitle_lift(83);
+            let _ = press_pause(&mut app);
+            tick_at(&mut app, 1_000);
+
+            let commands: Vec<Command> = actions
+                .iter()
+                .flat_map(|action| app.handle(*action))
+                .collect();
+
+            assert_eq!(commands, resume(), "{actions:?}");
+            assert!(!app.paused(), "{actions:?}");
+            assert!(app.osd_visible(), "{actions:?}");
+            assert!(!app.paused_osd_visible(), "{actions:?}");
+
+            assert_eq!(app.tick(Duration::from_millis(3_999)), Vec::new());
+            assert_eq!(
+                app.tick(Duration::from_millis(4_000)),
+                vec![usual_subtitles()],
+                "{actions:?}"
+            );
+            assert!(!app.osd_visible(), "{actions:?}");
+        }
+    }
+
+    #[test]
+    fn playing_osd_hides_on_b_and_playback_goes_on() {
+        let mut app = showing_the_playing_osd();
+
+        assert_eq!(app.handle(Action::Back), vec![usual_subtitles()]);
+        assert!(!app.osd_visible());
+        assert!(!app.paused());
+        assert_eq!(app.screen(), Screen::Playing);
+        assert_eq!(playing_name(&app), Some("Show - 01.mkv"));
+    }
+
+    #[test]
+    fn playing_osd_hidden_lets_b_leave_playback() {
+        let mut never_shown = playing_card(3, 0);
+        let mut timed_out = showing_the_playing_osd();
+        tick_at(&mut timed_out, 4_000);
+        let mut hidden_by_b = showing_the_playing_osd();
+        let _ = hidden_by_b.handle(Action::Back);
+
+        for app in [&mut never_shown, &mut timed_out, &mut hidden_by_b] {
+            assert!(!app.osd_visible());
+            assert_eq!(app.handle(Action::Back), vec![Command::Stop]);
+            assert_eq!(app.screen(), Screen::Browse);
+        }
+    }
+
+    #[test]
+    fn playing_osd_lifts_the_subtitles_and_returns_them_when_it_hides() {
+        let mut app = playing_card(3, 0);
+        let _ = app.set_subtitle_lift(83);
+
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![Command::SubtitlePosition(83)]
+        );
+        assert_eq!(
+            app.set_subtitle_lift(70),
+            vec![Command::SubtitlePosition(70)]
+        );
+        assert_eq!(app.tick(Duration::from_secs(3)), vec![usual_subtitles()]);
+
+        assert_eq!(
+            app.handle(Action::Left),
+            vec![Command::Seek(-10), Command::SubtitlePosition(70)]
+        );
+        assert_eq!(app.handle(Action::Back), vec![usual_subtitles()]);
+    }
+
+    #[test]
+    fn playing_osd_gives_way_to_the_paused_osd_on_a_double_tap() {
+        let mut app = showing_the_playing_osd();
+        let _ = tap_video_at(&mut app, 2_000);
+
+        assert_eq!(tap_video_at(&mut app, 2_100), vec![Command::Pause(true)]);
+        assert!(app.paused());
+        assert!(app.paused_osd_visible());
+        assert!(!app.info_visible());
+    }
+
+    #[test]
+    fn playing_osd_times_out_beside_the_info_panel_which_stays() {
+        let mut app = showing_the_playing_osd();
+        let _ = app.handle(Action::ToggleInfo);
+
+        tick_at(&mut app, 4_000);
+        assert!(!app.osd_visible());
+        assert!(app.info_visible());
+        assert!(!app.paused());
+        assert_eq!(app.screen(), Screen::Playing);
+    }
+
+    #[test]
     fn the_first_input_after_the_idle_hide_only_wakes_the_osd() {
         for info_visible in [false, true] {
             for action in PLAYBACK_INPUTS {
@@ -1761,12 +1939,14 @@ mod tests {
 
     /// No input resumes while the OSD is hidden today; `toggle_pause` stands in for a later way.
     #[test]
-    fn a_resume_while_the_osd_is_hidden_shows_it_at_the_next_pause() {
+    fn a_resume_while_the_osd_is_hidden_shows_the_playing_osd_and_the_next_pause_its_osd() {
         let mut app = idle_hidden(false);
         assert_eq!(app.toggle_pause(), vec![Command::Pause(false)]);
-
-        assert_eq!(press_pause(&mut app), osd_then_pause_lifting_to(100));
         assert!(app.osd_visible());
+        assert!(!app.paused_osd_visible());
+
+        assert_eq!(app.handle(Action::Confirm), vec![Command::Pause(true)]);
+        assert!(app.paused_osd_visible());
     }
 
     #[test]
@@ -1785,8 +1965,10 @@ mod tests {
         assert_eq!(press_pause(&mut app), osd_then_pause_lifting_to(83));
 
         let _ = app.handle(Action::Confirm);
-        let _ = tap_video_at(&mut app, 1_000);
-        assert_eq!(tap_video_at(&mut app, 1_100), pause_lifting_to(83));
+        tick_at(&mut app, 3_000);
+        assert!(!app.osd_visible());
+        let _ = tap_video_at(&mut app, 4_000);
+        assert_eq!(tap_video_at(&mut app, 4_100), pause_lifting_to(83));
     }
 
     #[test]
@@ -1805,6 +1987,7 @@ mod tests {
 
         let _ = app.set_subtitle_lift(70);
         assert_eq!(app.handle(Action::Confirm), resume());
+        assert_eq!(app.tick(Duration::from_secs(3)), vec![usual_subtitles()]);
         assert_eq!(press_pause(&mut app), osd_then_pause_lifting_to(70));
     }
 
@@ -1864,30 +2047,6 @@ mod tests {
             app.handle(Action::Left),
             vec![Command::SubtitlePosition(83)]
         );
-    }
-
-    #[test]
-    fn resuming_returns_the_subtitles_to_their_usual_place() {
-        let resumes: [&[Action]; 3] = [
-            &[Action::Confirm],
-            &[Action::TapPausedGlyph(Duration::from_millis(1_000))],
-            &[
-                Action::TapVideo(Duration::from_millis(1_000)),
-                Action::TapVideo(Duration::from_millis(1_100)),
-            ],
-        ];
-        for actions in resumes {
-            let mut app = playing_card(3, 0);
-            let _ = app.set_subtitle_lift(83);
-            let _ = press_pause(&mut app);
-
-            let commands: Vec<Command> = actions
-                .iter()
-                .flat_map(|action| app.handle(*action))
-                .collect();
-
-            assert_eq!(commands, resume(), "{actions:?}");
-        }
     }
 
     #[test]
@@ -2001,7 +2160,9 @@ mod tests {
         seen.push(("idle-hidden with info", app.overlay_places()));
         let _ = app.handle(Action::Left);
         let _ = app.handle(Action::Confirm);
-        assert!(!app.paused() && app.info_visible());
+        seen.push(("resumed with info", app.overlay_places()));
+        tick_at(&mut app, 303_000);
+        assert!(!app.paused() && !app.osd_visible() && app.info_visible());
         seen.push(("info alone", app.overlay_places()));
 
         for (state, places) in seen {
