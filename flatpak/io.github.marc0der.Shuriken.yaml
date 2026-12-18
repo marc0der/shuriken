@@ -118,6 +118,7 @@ modules:
       - cargo --offline build --release --locked
       - install -Dm755 target/release/shuriken -t /app/bin
       - install -Dm644 flatpak/io.github.marc0der.Shuriken.desktop -t /app/share/applications
+      - bash flatpak/devel-entry.sh flatpak/io.github.marc0der.Shuriken.metainfo.xml
       - install -Dm644 flatpak/io.github.marc0der.Shuriken.metainfo.xml -t /app/share/metainfo
       - install -Dm644 flatpak/io.github.marc0der.Shuriken.svg -t /app/share/icons/hicolor/scalable/apps
     sources:
