@@ -378,11 +378,11 @@ fn pad_button(button: Button) -> Option<PadButton> {
         Button::Select => Some(PadButton::View),
         Button::LeftTrigger => Some(PadButton::LeftBumper),
         Button::RightTrigger => Some(PadButton::RightBumper),
-        Button::Start => Some(PadButton::Start),
         Button::C
         | Button::Z
         | Button::LeftTrigger2
         | Button::RightTrigger2
+        | Button::Start
         | Button::Mode
         | Button::LeftThumb
         | Button::RightThumb
@@ -876,8 +876,15 @@ mod tests {
     }
 
     #[test]
-    fn start_maps_to_start() {
-        assert_eq!(pad_button(Button::Start), Some(PadButton::Start));
+    fn start_maps_to_nothing() {
+        assert_eq!(pad_button(Button::Start), None);
+    }
+
+    #[test]
+    fn a_start_press_gives_no_action() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad".to_owned(), false, DeviceKind::Gamepad);
+        assert_eq!(input_action(&mut roster, 0, Some(Button::Start)), None);
     }
 
     #[test]

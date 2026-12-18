@@ -63,7 +63,6 @@ pub enum PadButton {
     View,
     LeftBumper,
     RightBumper,
-    Start,
 }
 
 /// Maps a gamepad button to its action, per the gamepad column of `rules/ui.md`.
@@ -81,7 +80,6 @@ pub fn map_pad(button: PadButton) -> Action {
         PadButton::View => Action::Snapshot,
         PadButton::LeftBumper => Action::PageUp,
         PadButton::RightBumper => Action::PageDown,
-        PadButton::Start => Action::Quit,
     }
 }
 
@@ -939,10 +937,5 @@ mod tests {
     #[test]
     fn right_bumper_maps_to_page_down() {
         assert_eq!(map_pad(PadButton::RightBumper), Action::PageDown);
-    }
-
-    #[test]
-    fn start_maps_to_quit() {
-        assert_eq!(map_pad(PadButton::Start), Action::Quit);
     }
 }
