@@ -30,4 +30,17 @@ jobs:
     steps:
       - name: Check the commit is the tip of main
         id: tip
-        run: echo "$COMMIT"
+        run: |
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [ "$tip" = "$COMMIT" ]; then
+            echo "newest=true" >> "$GITHUB_OUTPUT"
+            echo "$COMMIT is the tip of main."
+            exit 0
+          fi
+          echo "newest=false" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Devel not published"
+            echo
+            echo "main has moved on from $COMMIT to $tip, so this run changes nothing. The run for the newer commit publishes \`devel\` instead (FR-3)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "main has moved on from $COMMIT to $tip."
