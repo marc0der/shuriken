@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use gilrs::{Axis, Button, Event, EventType, Gamepad, GamepadId, Gilrs};
 
-use crate::app::Action;
+use crate::app::{Action, Screen};
 use crate::diag::Report;
 use crate::input::{PadButton, StickRepeat, ignored_pad, map_pad};
 
@@ -139,12 +139,12 @@ impl Pads {
         }
     }
 
-    /// Takes every pending gamepad event at `now`, a time since a fixed start, and returns the
-    /// actions they give, followed by a left-stick move of the last active gamepad when one is due.
+    /// Takes every pending gamepad event at `now`, a time since a fixed start, on `screen`, and
+    /// returns the actions they give, followed by a left-stick move of the last active gamepad when one is due.
     /// Input events of an ignored pad or a device of kind `other` give no action and leave the
     /// active gamepad unchanged.
     #[must_use]
-    pub fn poll(&mut self, now: Duration) -> Vec<Action> {
+    pub fn poll(&mut self, now: Duration, screen: Screen) -> Vec<Action> {
         let Some(gilrs) = self.gilrs.as_mut() else {
             return Vec::new();
         };
@@ -165,13 +165,13 @@ impl Pads {
                     self.report.line("gamepad", &self.roster.removed(id));
                 }
                 EventType::ButtonPressed(button, _) => {
-                    actions.extend(input_action(&mut self.roster, id, Some(button)));
+                    actions.extend(input_action(&mut self.roster, id, Some(button), screen));
                 }
                 EventType::ButtonRepeated(..)
                 | EventType::ButtonReleased(..)
                 | EventType::ButtonChanged(..)
                 | EventType::AxisChanged(..) => {
-                    actions.extend(input_action(&mut self.roster, id, None));
+                    actions.extend(input_action(&mut self.roster, id, None, screen));
                 }
                 _ => {}
             }
@@ -335,18 +335,21 @@ impl<Id: Copy + PartialEq> Roster<Id> {
     }
 }
 
-/// Takes an input event of device `id`, with the button it pressed if any, and returns the action
-/// it gives. A device that takes no input gives none and leaves the roster unchanged.
+/// Takes an input event of device `id` on `screen`, with the button it pressed if any, and returns
+/// the action it gives. A device that takes no input gives none and leaves the roster unchanged.
 fn input_action<Id: Copy + PartialEq>(
     roster: &mut Roster<Id>,
     id: Id,
     pressed: Option<Button>,
+    screen: Screen,
 ) -> Option<Action> {
     if !roster.takes_input(id) {
         return None;
     }
     roster.used(id);
-    pressed.and_then(pad_button).map(map_pad)
+    pressed
+        .and_then(pad_button)
+        .map(|button| map_pad(button, screen))
 }
 
 /// The name of a device, whether `ignore_list` names it, and its kind.
@@ -612,7 +615,10 @@ mod tests {
         let _ = roster.present(0, "Pad".to_owned(), false, DeviceKind::Gamepad);
         let _ = roster.connected_undescribed(1);
         assert_eq!(roster.active(), Some(0));
-        assert_eq!(input_action(&mut roster, 1, Some(Button::DPadUp)), None);
+        assert_eq!(
+            input_action(&mut roster, 1, Some(Button::DPadUp), Screen::Browse),
+            None
+        );
         assert_eq!(roster.active(), Some(0));
         assert_eq!(roster.active_pad_name(), "Pad");
     }
@@ -807,7 +813,10 @@ mod tests {
         let mut roster = Roster::default();
         let _ = roster.present(0, "Pad".to_owned(), false, DeviceKind::Gamepad);
         let _ = roster.connected(1, "Touchscreen".to_owned(), false, DeviceKind::Other);
-        assert_eq!(input_action(&mut roster, 1, Some(Button::DPadUp)), None);
+        assert_eq!(
+            input_action(&mut roster, 1, Some(Button::DPadUp), Screen::Browse),
+            None
+        );
         assert_eq!(roster.active(), Some(0));
     }
 
@@ -816,7 +825,10 @@ mod tests {
         let mut roster = Roster::default();
         let _ = roster.present(0, "Pad".to_owned(), false, DeviceKind::Gamepad);
         let _ = roster.connected(1, "Legion Go".to_owned(), true, DeviceKind::Gamepad);
-        assert_eq!(input_action(&mut roster, 1, Some(Button::DPadUp)), None);
+        assert_eq!(
+            input_action(&mut roster, 1, Some(Button::DPadUp), Screen::Browse),
+            None
+        );
         assert_eq!(roster.active(), Some(0));
     }
 
@@ -826,10 +838,25 @@ mod tests {
         let _ = roster.present(0, "Pad A".to_owned(), false, DeviceKind::Gamepad);
         let _ = roster.connected(1, "Pad B".to_owned(), false, DeviceKind::Gamepad);
         assert_eq!(
-            input_action(&mut roster, 0, Some(Button::DPadUp)),
+            input_action(&mut roster, 0, Some(Button::DPadUp), Screen::Browse),
             Some(Action::Up)
         );
         assert_eq!(roster.active(), Some(0));
+    }
+
+    #[test]
+    fn a_bumper_press_gives_the_action_of_its_screen() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad".to_owned(), false, DeviceKind::Gamepad);
+        let pressed = Some(Button::RightTrigger);
+        assert_eq!(
+            input_action(&mut roster, 0, pressed, Screen::Browse),
+            Some(Action::PageDown)
+        );
+        assert_eq!(
+            input_action(&mut roster, 0, pressed, Screen::Playing),
+            Some(Action::VolumeUp)
+        );
     }
 
     #[test]
@@ -837,7 +864,7 @@ mod tests {
         let mut roster = Roster::default();
         let _ = roster.present(0, "Pad A".to_owned(), false, DeviceKind::Gamepad);
         let _ = roster.connected(1, "Pad B".to_owned(), false, DeviceKind::Gamepad);
-        assert_eq!(input_action(&mut roster, 0, None), None);
+        assert_eq!(input_action(&mut roster, 0, None, Screen::Browse), None);
         assert_eq!(roster.active(), Some(0));
     }
 
@@ -884,7 +911,10 @@ mod tests {
     fn a_start_press_gives_no_action() {
         let mut roster = Roster::default();
         let _ = roster.present(0, "Pad".to_owned(), false, DeviceKind::Gamepad);
-        assert_eq!(input_action(&mut roster, 0, Some(Button::Start)), None);
+        assert_eq!(
+            input_action(&mut roster, 0, Some(Button::Start), Screen::Browse),
+            None
+        );
     }
 
     #[test]
@@ -968,7 +998,7 @@ mod tests {
                 .any(|line| line.ends_with("gamepads: count=0 discovery=dev-input")),
             "{lines:?}"
         );
-        assert!(pads.poll(Duration::ZERO).is_empty());
+        assert!(pads.poll(Duration::ZERO, Screen::Browse).is_empty());
         assert_eq!(pads.active_name(), "none");
     }
 }
