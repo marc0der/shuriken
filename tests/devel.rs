@@ -1,4 +1,4 @@
-//! The devel channel of `specs/014-devel-channel.md` (FR-2 to FR-6, FR-10 and Acceptance
+//! The devel channel of `specs/014-devel-channel.md` (FR-2 to FR-6, FR-9, FR-10 and Acceptance
 //! criteria).
 
 use std::fs;
@@ -299,6 +299,19 @@ fn the_devel_workflow_uploads_the_bundle_the_repository_downloads() {
         REPOSITORY_WORKFLOW,
         "DEVEL_BUNDLE: io.github.marc0der.Shuriken-devel.flatpak"
     ));
+}
+
+const APP_MAIN: &str = include_str!("../src/main.rs");
+
+#[test]
+fn the_app_reads_the_variable_the_devel_build_sets() {
+    assert!(APP_MAIN.contains("option_env!(\"SHURIKEN_DEVEL_VERSION\")"));
+    for env_line in [
+        "SHURIKEN_DEVEL_VERSION: '${devel_version}'",
+        "SHURIKEN_DEVEL_DATE: '${devel_date}'",
+    ] {
+        assert!(BUILD_WORKFLOW.contains(env_line), "{env_line}");
+    }
 }
 
 /// The script of the named step of a workflow: the lines of its `run: |` block, without their

@@ -7,6 +7,9 @@ const REPOSITORY_FILE: &str = include_str!("../flatpak/shuriken.flatpakrepo");
 const INSTALL_FILE: &str = include_str!("../flatpak/io.github.marc0der.Shuriken.flatpakref");
 const DEVEL_INSTALL_FILE: &str =
     include_str!("../flatpak/io.github.marc0der.Shuriken-devel.flatpakref");
+const BUILD_SCRIPT: &str = include_str!("../flatpak/build-repository.sh");
+const DEVEL_WORKFLOW: &str = include_str!("../.github/workflows/devel.yml");
+const REPOSITORY_WORKFLOW: &str = include_str!("../.github/workflows/repository.yml");
 
 const REPOSITORY_URL: &str = "https://marc0der.github.io/shuriken/flatpak/repo/";
 const HOMEPAGE: &str = "https://github.com/marc0der/shuriken";
@@ -192,5 +195,19 @@ fn the_devel_install_file_differs_from_the_install_file_only_by_its_branch() {
     assert_eq!(
         DEVEL_INSTALL_FILE.replace("Branch=devel", "Branch=stable"),
         INSTALL_FILE
+    );
+}
+
+#[test]
+fn the_site_serves_the_devel_install_file() {
+    assert!(BUILD_SCRIPT.contains("\"$folder/$app_id-devel.flatpakref\""));
+    let url =
+        "https://marc0der.github.io/shuriken/flatpak/io.github.marc0der.Shuriken-devel.flatpakref";
+    let devel_line = format!("\n  FLATPAKREF: {url}\n");
+    assert!(DEVEL_WORKFLOW.contains(&devel_line), "{devel_line}");
+    let repository_line = format!("\n  DEVEL_FLATPAKREF: {url}\n");
+    assert!(
+        REPOSITORY_WORKFLOW.contains(&repository_line),
+        "{repository_line}"
     );
 }
