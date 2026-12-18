@@ -26,6 +26,7 @@ How Shuriken records what happened in each session, so that every claim about pe
 - *RULE-006:* Diagnostics never block or stop the app. Writing the report must not run on a path that delays a frame; a failure to write is reported once on stderr and then ignored.
 - *RULE-007:* When a file's tracks are known, the report records one `tracks` line: the rule that chose them (`japanese` or `defaults`) and the audio and subtitle tracks playing, with every key present on every line (`specs/002-track-selection.md`, FR-9 and FR-10).
 - *RULE-008:* The report records a `progress` line once the progress store is read (`entries`, `load_ms`, `status` of `ok`, `missing` or `unreadable`), when an episode stops (`watched`, `unfinished`, `position`, `duration`) and when a card is marked (`mark` of `watched` or `unwatched`), with every key present on every line of its kind and `unknown` for a position or duration mpv never reported (`specs/007-watch-progress.md`, FR-19 to FR-21).
+- *RULE-009:* The report records a second `player` line once `player.json` is read, after the line of mpv's options: `volume` (the kept level, 0 to 100) and `status` of `ok`, `missing` or `unreadable` (`specs/012-natural-controls.md`, FR-18).
 
 ### Should Have (Important)
 

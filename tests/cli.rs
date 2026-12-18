@@ -177,6 +177,68 @@ fn startup_reports_player_options_and_writes_mpv_log() {
     assert!(mpv_log.len() > 0, "mpv wrote nothing to mpv.log");
 }
 
+fn assert_player_volume_line(data_home: &Path, expected: &str) {
+    let report = read_report(data_home);
+    let lines: Vec<&str> = report.lines().collect();
+    let options = lines
+        .iter()
+        .position(|line| line.contains("  player: vo="))
+        .expect("a player options line");
+    let volume = lines
+        .iter()
+        .position(|line| line.ends_with(expected))
+        .unwrap_or_else(|| panic!("no `{expected}` line in report:\n{report}"));
+    assert!(
+        options < volume,
+        "the volume line comes before the options line:\n{report}"
+    );
+}
+
+#[test]
+fn startup_reports_the_kept_volume() {
+    let data_home = TempDir::new().unwrap();
+    let media_folder = TempDir::new().unwrap();
+    fs::create_dir_all(data_home.path().join("shuriken")).unwrap();
+    fs::write(
+        data_home.path().join("shuriken/player.json"),
+        r#"{"volume": 70}"#,
+    )
+    .unwrap();
+
+    let _ = run_without_display(data_home.path(), &[media_folder.path()]);
+
+    assert_player_volume_line(data_home.path(), "  player: volume=70 status=ok");
+}
+
+#[test]
+fn startup_reports_a_missing_volume_file() {
+    let data_home = TempDir::new().unwrap();
+    let media_folder = TempDir::new().unwrap();
+
+    let _ = run_without_display(data_home.path(), &[media_folder.path()]);
+
+    assert_player_volume_line(data_home.path(), "  player: volume=100 status=missing");
+}
+
+#[test]
+fn startup_reports_an_unreadable_volume_file_and_its_error() {
+    let data_home = TempDir::new().unwrap();
+    let media_folder = TempDir::new().unwrap();
+    fs::create_dir_all(data_home.path().join("shuriken")).unwrap();
+    fs::write(data_home.path().join("shuriken/player.json"), "loud").unwrap();
+
+    let output = run_without_display(data_home.path(), &[media_folder.path()]);
+
+    assert_player_volume_line(data_home.path(), "  player: volume=100 status=unreadable");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr
+            .lines()
+            .any(|line| line.starts_with("Error: cannot parse the player file ")),
+        "unexpected stderr: {stderr}"
+    );
+}
+
 #[test]
 fn player_start_failure_reports_mpvs_fatal_message() {
     let data_home = TempDir::new().unwrap();
