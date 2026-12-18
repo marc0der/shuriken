@@ -395,9 +395,11 @@ fn each_state_draws_its_picture_at_the_aspect_the_spec_table_gives() {
 /// scrubber times and every info label.
 fn must_fit_of(app: &App) -> Vec<String> {
     let mut texts = Vec::new();
+    if app.paused_osd_visible() {
+        texts.push("Back".to_owned());
+    }
     if app.osd_visible() {
         let scrubber = app.scrubber();
-        texts.push("Back".to_owned());
         texts.push(scrubber.position);
         texts.extend(scrubber.remaining);
     }
@@ -1029,14 +1031,20 @@ fn the_back_button_paused_glyph_and_bottom_panel_show_only_with_the_paused_osd()
         let (window, app) = draw(state, &library, tv_1080);
         let tree = ElementTree::read(&window);
 
-        for name in OSD_TOUCH_AREAS.into_iter().chain([BOTTOM_PANEL_TOUCH_AREA]) {
+        for name in OSD_TOUCH_AREAS {
             assert_eq!(
                 visible_named(&tree, name).len(),
-                usize::from(app.osd_visible()),
+                usize::from(app.paused_osd_visible()),
                 "{name} in the {} state at tv-1080",
                 state.name()
             );
         }
+        assert_eq!(
+            visible_named(&tree, BOTTOM_PANEL_TOUCH_AREA).len(),
+            usize::from(app.osd_visible()),
+            "{BOTTOM_PANEL_TOUCH_AREA} in the {} state at tv-1080",
+            state.name()
+        );
     }
 }
 

@@ -249,6 +249,7 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_playing(app.screen() == Screen::Playing);
     window.set_info_visible(app.info_visible());
     window.set_osd_visible(app.osd_visible());
+    window.set_paused_osd_visible(app.paused_osd_visible());
     let heading = app.heading();
     window.set_heading_series(SharedString::from(heading.series.unwrap_or_default()));
     window.set_heading_title(SharedString::from(heading.title.unwrap_or_default()));
