@@ -1,6 +1,7 @@
 //! Reading and writing `progress.json`: the file survives a crash mid-write, a bad file never stops
-//! startup, and saves run on their own thread.
+//! startup, and saves run on their own thread. `volume` writes `player.json` the same way.
 
+use std::fmt::Display;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -8,6 +9,7 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
 use thiserror::Error;
 
 use super::Store;
@@ -115,59 +117,91 @@ pub fn load_store(folder: &Path) -> Loaded {
 /// Writes `store` to `progress.json` in `folder`, creating the folder. The old file stays whole
 /// until the new one is on disk, so a crash mid-write loses nothing.
 pub fn write_store(folder: &Path, store: &Store) -> Result<(), ProgressError> {
-    let temp = folder.join(TEMP_FILE);
-    let written = write_through_temp(folder, &temp, store);
+    write_through_temp(folder, STORE_FILE, TEMP_FILE, store)
+        .map_err(|(path, source)| ProgressError::Write { path, source })
+}
+
+/// Writes `value` as pretty JSON to `file_name` in `folder`, creating the folder. The JSON goes to
+/// `temp_name` first and replaces the old file only after it is on disk, so a crash mid-write
+/// loses nothing. A failed write removes its temp file and gives the path that failed, with why.
+pub(crate) fn write_through_temp(
+    folder: &Path,
+    file_name: &str,
+    temp_name: &str,
+    value: &impl Serialize,
+) -> Result<(), (PathBuf, io::Error)> {
+    let temp = folder.join(temp_name);
+    let written = write_temp_then_rename(folder, &temp, &folder.join(file_name), value);
     if written.is_err() {
         let _ = fs::remove_file(&temp);
     }
     written
 }
 
-fn write_through_temp(folder: &Path, temp: &Path, store: &Store) -> Result<(), ProgressError> {
-    let write_error = |path: &Path| {
+fn write_temp_then_rename(
+    folder: &Path,
+    temp: &Path,
+    path: &Path,
+    value: &impl Serialize,
+) -> Result<(), (PathBuf, io::Error)> {
+    let failed_at = |path: &Path| {
         let path = path.to_path_buf();
-        move |source: io::Error| ProgressError::Write { path, source }
+        move |source: io::Error| (path, source)
     };
-    fs::create_dir_all(folder).map_err(write_error(folder))?;
-    let json = serde_json::to_string_pretty(store)
+    fs::create_dir_all(folder).map_err(failed_at(folder))?;
+    let json = serde_json::to_string_pretty(value)
         .map_err(io::Error::from)
-        .map_err(write_error(temp))?;
-    let mut file = File::create(temp).map_err(write_error(temp))?;
-    file.write_all(json.as_bytes()).map_err(write_error(temp))?;
-    file.sync_all().map_err(write_error(temp))?;
-    let path = folder.join(STORE_FILE);
-    fs::rename(temp, &path).map_err(write_error(&path))?;
+        .map_err(failed_at(temp))?;
+    let mut file = File::create(temp).map_err(failed_at(temp))?;
+    file.write_all(json.as_bytes()).map_err(failed_at(temp))?;
+    file.sync_all().map_err(failed_at(temp))?;
+    fs::rename(temp, path).map_err(failed_at(path))?;
     File::open(folder)
         .and_then(|directory| directory.sync_all())
-        .map_err(write_error(folder))
+        .map_err(failed_at(folder))
 }
 
-/// Writes progress snapshots on the `progress` thread, so a save never waits on the disk.
+/// Starts the `progress` thread, which writes each snapshot to `progress.json` in `folder`, in
+/// order.
+///
+/// Only the run's first failed write goes to `report`. Later snapshots are still tried.
+pub fn spawn_saver(folder: PathBuf, report: Report) -> io::Result<Saver<Arc<Store>>> {
+    Saver::spawn("progress", folder, report, |folder, snapshot| {
+        write_store(folder, snapshot)
+    })
+}
+
+/// Writes each saved value on a thread of its own, so a save never waits on the disk.
 #[derive(Debug)]
-pub struct Saver {
-    sender: mpsc::Sender<SaverMessage>,
+pub struct Saver<T> {
+    sender: mpsc::Sender<SaverMessage<T>>,
 }
 
 #[derive(Debug)]
-enum SaverMessage {
-    Save(Arc<Store>),
+enum SaverMessage<T> {
+    Save(T),
     Flush(mpsc::Sender<()>),
 }
 
-impl Saver {
-    /// Starts the `progress` thread, which writes each snapshot to `folder` in order.
+impl<T: Send + 'static> Saver<T> {
+    /// Starts the thread `thread_name`, which writes each value to `folder` with `write`, in order.
     ///
-    /// Only the run's first failed write goes to `report`. Later snapshots are still tried.
-    pub fn spawn(folder: PathBuf, report: Report) -> io::Result<Self> {
+    /// Only the run's first failed write goes to `report`. Later values are still tried.
+    pub(crate) fn spawn<E: Display + 'static>(
+        thread_name: &str,
+        folder: PathBuf,
+        report: Report,
+        write: fn(&Path, &T) -> Result<(), E>,
+    ) -> io::Result<Self> {
         let (sender, receiver) = mpsc::channel();
         thread::Builder::new()
-            .name("progress".to_owned())
+            .name(thread_name.to_owned())
             .spawn(move || {
                 let mut failure_reported = false;
                 for message in receiver {
                     match message {
-                        SaverMessage::Save(snapshot) => {
-                            if let Err(error) = write_store(&folder, &snapshot)
+                        SaverMessage::Save(value) => {
+                            if let Err(error) = write(&folder, &value)
                                 && !failure_reported
                             {
                                 failure_reported = true;
@@ -183,12 +217,12 @@ impl Saver {
         Ok(Self { sender })
     }
 
-    /// Queues `snapshot` for writing and returns at once.
-    pub fn save(&self, snapshot: Arc<Store>) {
-        let _ = self.sender.send(SaverMessage::Save(snapshot));
+    /// Queues `value` for writing and returns at once.
+    pub fn save(&self, value: T) {
+        let _ = self.sender.send(SaverMessage::Save(value));
     }
 
-    /// Waits up to 2 s for the writer to handle every snapshot queued before this call.
+    /// Waits up to 2 s for the writer to handle every value queued before this call.
     pub fn flush(&self) {
         let (done, finished) = mpsc::channel();
         if self.sender.send(SaverMessage::Flush(done)).is_ok() {
@@ -465,7 +499,7 @@ mod tests {
     fn a_flushed_snapshot_is_on_disk() {
         let folder = tempfile::tempdir().expect("a temp folder");
         let report_folder = tempfile::tempdir().expect("a temp folder");
-        let saver = Saver::spawn(
+        let saver = spawn_saver(
             folder.path().to_path_buf(),
             Report::create(Some(report_folder.path())),
         )
@@ -482,7 +516,7 @@ mod tests {
     fn snapshots_are_written_in_the_order_they_were_saved() {
         let folder = tempfile::tempdir().expect("a temp folder");
         let report_folder = tempfile::tempdir().expect("a temp folder");
-        let saver = Saver::spawn(
+        let saver = spawn_saver(
             folder.path().to_path_buf(),
             Report::create(Some(report_folder.path())),
         )
@@ -501,7 +535,7 @@ mod tests {
         let parent = tempfile::tempdir().expect("a temp folder");
         let folder = parent.path().join("share").join("shuriken");
         let report_folder = tempfile::tempdir().expect("a temp folder");
-        let saver = Saver::spawn(folder.clone(), Report::create(Some(report_folder.path())))
+        let saver = spawn_saver(folder.clone(), Report::create(Some(report_folder.path())))
             .expect("the saver starts");
 
         saver.save(store_with_position(5));
@@ -517,7 +551,7 @@ mod tests {
         let report = Report::create(Some(report_folder.path()));
         fs::create_dir(folder.path().join("progress.json")).expect("a folder in the way");
         let saver =
-            Saver::spawn(folder.path().to_path_buf(), report.clone()).expect("the saver starts");
+            spawn_saver(folder.path().to_path_buf(), report.clone()).expect("the saver starts");
 
         saver.save(store_with_position(10));
         saver.save(store_with_position(20));
@@ -536,7 +570,7 @@ mod tests {
         let blocked = folder.path().join("progress.json");
         fs::create_dir(&blocked).expect("a folder in the way");
         let saver =
-            Saver::spawn(folder.path().to_path_buf(), report.clone()).expect("the saver starts");
+            spawn_saver(folder.path().to_path_buf(), report.clone()).expect("the saver starts");
         saver.save(store_with_position(10));
         saver.flush();
         fs::remove_dir(&blocked).expect("the way clears");
@@ -557,7 +591,7 @@ mod tests {
         let blocked = folder.path().join("progress.json");
         fs::create_dir(&blocked).expect("a folder in the way");
         let saver =
-            Saver::spawn(folder.path().to_path_buf(), report.clone()).expect("the saver starts");
+            spawn_saver(folder.path().to_path_buf(), report.clone()).expect("the saver starts");
         saver.save(store_with_position(10));
         saver.flush();
         fs::remove_dir(&blocked).expect("the way clears");
@@ -577,7 +611,7 @@ mod tests {
     fn flush_with_nothing_queued_returns() {
         let folder = tempfile::tempdir().expect("a temp folder");
         let report_folder = tempfile::tempdir().expect("a temp folder");
-        let saver = Saver::spawn(
+        let saver = spawn_saver(
             folder.path().to_path_buf(),
             Report::create(Some(report_folder.path())),
         )
@@ -586,5 +620,32 @@ mod tests {
         saver.flush();
 
         assert!(names_in(folder.path()).is_empty());
+    }
+
+    #[test]
+    fn a_saver_writes_with_its_function_on_the_thread_it_names() {
+        let folder = tempfile::tempdir().expect("a temp folder");
+        let report_folder = tempfile::tempdir().expect("a temp folder");
+        let saver = Saver::spawn(
+            "named",
+            folder.path().to_path_buf(),
+            Report::create(Some(report_folder.path())),
+            |folder, text: &&str| {
+                let thread = thread::current();
+                fs::write(
+                    folder.join(text),
+                    thread.name().expect("the thread has a name"),
+                )
+            },
+        )
+        .expect("the saver starts");
+
+        saver.save("written");
+        saver.flush();
+
+        assert_eq!(
+            fs::read_to_string(folder.path().join("written")).expect("the file reads"),
+            "named"
+        );
     }
 }

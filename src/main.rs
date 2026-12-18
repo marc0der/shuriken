@@ -5,6 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -83,7 +84,7 @@ struct Shell {
     browse_models: ui::BrowseModels,
     scan_result: Receiver<Scanned>,
     /// Writes the progress store; `None` without a data folder or when its thread did not start.
-    saver: Option<Saver>,
+    saver: Option<Saver<Arc<Store>>>,
     /// Writes the volume level; `None` without a data folder or when its thread did not start.
     volume_saver: Option<volume::Saver>,
     pads: Pads,
@@ -570,9 +571,9 @@ fn spawn_scan(
 
 /// Starts the progress saver for `data_dir`, and reports why it could not start. Without a data
 /// folder there is none, and progress stays in memory.
-fn spawn_saver(data_dir: Option<&Path>, report: &Report) -> Option<Saver> {
+fn spawn_saver(data_dir: Option<&Path>, report: &Report) -> Option<Saver<Arc<Store>>> {
     let folder = data_dir?;
-    match Saver::spawn(folder.to_owned(), report.clone()) {
+    match progress::spawn_saver(folder.to_owned(), report.clone()) {
         Ok(saver) => Some(saver),
         Err(error) => {
             report.error(&format!("progress saver: {error}"));
@@ -585,7 +586,7 @@ fn spawn_saver(data_dir: Option<&Path>, report: &Report) -> Option<Saver> {
 /// folder there is none, and the level stays in memory.
 fn spawn_volume_saver(data_dir: Option<&Path>, report: &Report) -> Option<volume::Saver> {
     let folder = data_dir?;
-    match volume::Saver::spawn(folder.to_owned(), report.clone()) {
+    match volume::spawn_saver(folder.to_owned(), report.clone()) {
         Ok(volume_saver) => Some(volume_saver),
         Err(error) => {
             report.error(&format!("volume saver: {error}"));
@@ -869,7 +870,6 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::sync::Arc;
 
     use super::*;
 
