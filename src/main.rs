@@ -610,7 +610,13 @@ fn main() -> ExitCode {
     let process_start = Instant::now();
     let data_dir = diag::data_dir();
     let report = Report::create(data_dir.as_deref());
-    report.line("app", &[("version", env!("CARGO_PKG_VERSION"))]);
+    report.line(
+        "app",
+        &diag::app_fields(
+            env!("CARGO_PKG_VERSION"),
+            option_env!("SHURIKEN_DEVEL_VERSION"),
+        ),
+    );
     report.line("env", &diag::env_fields(|name| env::var_os(name)));
     report.line("platform", &wayland_switch.report_fields());
     let media_folder = match library::media_folder(env::args_os(), || {
