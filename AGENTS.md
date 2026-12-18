@@ -52,6 +52,12 @@ Pages, through the `Repository` workflow (`specs/011-flatpak-repository.md`). Ag
 the site by hand and never handle the signing key: only the owner creates or replaces it, and its
 private half exists only as the secret `FLATPAK_GPG_KEY`.
 
+Every green push to `main` publishes a development build on the Flatpak branch `devel`, through
+the `Devel` workflow (`specs/014-devel-channel.md`). Agents never start `Devel`: it starts itself
+once CI passes on `main`. The `devel` tag and the `devel` prerelease belong to that workflow
+alone. `devel` moves with every green push, so a clone fetches tags with
+`git fetch --tags --force`, and nobody pushes a `devel` tag.
+
 ## UI changes
 
 A change to `ui/`, or to what the core hands the UI, is not done until you have looked at it.
