@@ -108,6 +108,31 @@ jobs:
           fi
           echo "The built repository holds $expected and no other app/ ref."
 
+      # On devel the built metainfo starts with the entry of the checked-out commit's devel version,
+      # and on any other branch it has no development entry (specs/014-devel-channel.md, FR-10).
+      - name: Check the devel version
+        env:
+          BRANCH: ${{ inputs.branch }}
+          DEVEL_VERSION: ${{ steps.fill.outputs.devel_version }}
+          DEVEL_DATE: ${{ steps.fill.outputs.devel_date }}
+        run: |
+          metainfo_path=/files/share/metainfo/io.github.marc0der.Shuriken.metainfo.xml
+          metainfo="$(ostree cat --repo=repo "app/io.github.marc0der.Shuriken/x86_64/$BRANCH" "$metainfo_path")"
+          if [ "$BRANCH" = devel ]; then
+            expected="<release version=\"$DEVEL_VERSION\" date=\"$DEVEL_DATE\" type=\"development\"/>"
+            first="$(printf '%s\n' "$metainfo" | sed -n -E 's/^[[:space:]]*(<release .*)$/\1/p' | sed -n 1p)"
+            if [ "$first" != "$expected" ]; then
+              echo "::error::The built metainfo's first release is '$first'; on devel it needs $expected (specs/014, FR-10)"
+              exit 1
+            fi
+            echo "The built metainfo starts with $expected."
+          elif printf '%s\n' "$metainfo" | grep -Fq 'type="development"'; then
+            echo "::error::The built metainfo on $BRANCH holds a type=\"development\" release; only devel may (specs/014, FR-10)"
+            exit 1
+          else
+            echo "The built metainfo on $BRANCH holds no development release."
+          fi
+
       # The committed manifest, not the filled-in copy: the linter wants the file named after the
       # app ID, and the copy differs only by its commit line and, on devel, its two devel variables
       # (specs/009-flatpak-package.md, FR-9, and specs/014-devel-channel.md, Decisions).
