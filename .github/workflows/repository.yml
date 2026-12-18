@@ -27,6 +27,7 @@ env:
   APP_ID: io.github.marc0der.Shuriken
   FLATPAKREF: https://marc0der.github.io/shuriken/flatpak/io.github.marc0der.Shuriken.flatpakref
   DEVEL_BUNDLE: io.github.marc0der.Shuriken-devel.flatpak
+  DEVEL_FLATPAKREF: https://marc0der.github.io/shuriken/flatpak/io.github.marc0der.Shuriken-devel.flatpakref
 
 jobs:
   build:
@@ -283,6 +284,8 @@ jobs:
       BUILD_FAILED: ${{ needs.build.outputs.failed }}
       DEPLOY_FAILED: ${{ needs.deploy.outputs.failed }}
       COMMITS: ${{ needs.build.outputs.commits }}
+      DEVEL: ${{ needs.build.outputs.devel }}
+      DEVEL_FAILURE: ${{ needs.build.outputs.devel_failure }}
     steps:
       - name: Write the run summary
         run: |
@@ -297,6 +300,15 @@ jobs:
               while read -r version commit; do
                 echo "| $version | \`$commit\` |"
               done <<< "$COMMITS"
+              echo
+              if [ -n "$DEVEL" ]; then
+                read -r devel_version devel_commit <<< "$DEVEL"
+                echo "It also holds \`devel\` at $devel_version, app commit \`$devel_commit\`, which \`flatpak install --user $DEVEL_FLATPAKREF\` installs."
+              elif [ -n "$DEVEL_FAILURE" ]; then
+                echo "The run published no \`devel\`. $DEVEL_FAILURE"
+              else
+                echo "The run published no \`devel\`: there is no devel prerelease with the bundle $DEVEL_BUNDLE."
+              fi
               echo
               echo "Install Shuriken with \`flatpak install --user $FLATPAKREF\`."
               echo "Go back to a version with \`flatpak update --user --commit=<commit> $APP_ID\`."
