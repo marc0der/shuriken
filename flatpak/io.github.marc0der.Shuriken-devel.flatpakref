@@ -1,0 +1,10 @@
+[Flatpak Ref]
+Name=io.github.marc0der.Shuriken
+Branch=devel
+Title=Shuriken
+Url=https://marc0der.github.io/shuriken/flatpak/repo/
+SuggestRemoteName=shuriken
+Homepage=https://github.com/marc0der/shuriken
+IsRuntime=false
+RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+GPGKey=mDMEayPiaRYJKwYBBAHaRw8BAQdAq6aKvTl/jH2JNymdGrCBiCXdHDv4CgUwQjI60hE08Fy0G1NodXJpa2VuIEZsYXRwYWsgcmVwb3NpdG9yeYiQBBMWCgA4FiEEOHVqus5/OekWog4/iPNtlKiWPf4FAmsj4mkCGwMFCwkIBwIGFQoJCAsCBBYCAwECHgECF4AACgkQiPNtlKiWPf7YugEAv1w39W7iw5TkzwMZCyryudCzPC0bwWqutpokMir5ngcBAMOpwnugj2XydpEFYCnngi8Tzh92Y5+tXHMp1lqH+U8M

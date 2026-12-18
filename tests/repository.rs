@@ -1,9 +1,12 @@
 //! The files that add Shuriken's Flatpak repository and install the app
-//! (`specs/011-flatpak-repository.md`, FR-3 to FR-5 and Acceptance criteria).
+//! (`specs/011-flatpak-repository.md`, FR-3 to FR-5 and Acceptance criteria), and the file that
+//! installs its `devel` branch (`specs/014-devel-channel.md`, FR-7).
 
 const PUBLIC_KEY: &str = include_str!("../flatpak/repository-key.asc");
 const REPOSITORY_FILE: &str = include_str!("../flatpak/shuriken.flatpakrepo");
 const INSTALL_FILE: &str = include_str!("../flatpak/io.github.marc0der.Shuriken.flatpakref");
+const DEVEL_INSTALL_FILE: &str =
+    include_str!("../flatpak/io.github.marc0der.Shuriken-devel.flatpakref");
 
 const REPOSITORY_URL: &str = "https://marc0der.github.io/shuriken/flatpak/repo/";
 const HOMEPAGE: &str = "https://github.com/marc0der/shuriken";
@@ -181,4 +184,13 @@ fn the_install_file_installs_shuriken_on_stable_from_the_repository() {
 #[test]
 fn the_install_file_takes_the_runtime_from_flathub() {
     assert_eq!(value(INSTALL_FILE, "RuntimeRepo"), Some(FLATHUB));
+}
+
+#[test]
+fn the_devel_install_file_differs_from_the_install_file_only_by_its_branch() {
+    assert_eq!(value(DEVEL_INSTALL_FILE, "Branch"), Some("devel"));
+    assert_eq!(
+        DEVEL_INSTALL_FILE.replace("Branch=devel", "Branch=stable"),
+        INSTALL_FILE
+    );
 }

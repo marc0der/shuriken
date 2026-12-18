@@ -6,8 +6,9 @@
 # usage: flatpak/build-repository.sh <bundles> <site>
 #
 # <bundles> holds one io.github.marc0der.Shuriken-<version>.flatpak per kept release. <site> is
-# made into what the site serves under /flatpak/: the signed repository and the two files that
-# add it. SIGNING_KEY names the key that signs, from the keyring in GNUPGHOME.
+# made into what the site serves under /flatpak/: the signed repository, the file that adds it
+# and the files that install the app on stable and on devel. SIGNING_KEY names the key that
+# signs, from the keyring in GNUPGHOME.
 set -euo pipefail
 
 app_id=io.github.marc0der.Shuriken
@@ -79,4 +80,5 @@ flatpak build-update-repo --no-update-appstream "${sign[@]}" "$repo"
 
 # The files that add the repository and install the app are served as they are committed.
 folder="$(dirname "${BASH_SOURCE[0]}")"
-cp "$folder/shuriken.flatpakrepo" "$folder/$app_id.flatpakref" "$site/flatpak/"
+cp "$folder/shuriken.flatpakrepo" "$folder/$app_id.flatpakref" "$folder/$app_id-devel.flatpakref" \
+  "$site/flatpak/"
