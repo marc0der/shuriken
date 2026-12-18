@@ -138,16 +138,18 @@ impl OsdState {
         }
         match self {
             Self::Paused | Self::PausedNoDuration | Self::PausedLong | Self::PausedLetterbox => {
-                press(app, &[Action::Confirm]);
+                press(app, &[Action::Confirm, Action::Confirm]);
             }
             Self::PausedInfo
             | Self::PausedInfoLetterbox
             | Self::PausedInfoFlat
             | Self::PausedInfoScope
-            | Self::PausedInfoPillarbox => press(app, &[Action::Confirm, Action::ToggleInfo]),
+            | Self::PausedInfoPillarbox => {
+                press(app, &[Action::Confirm, Action::Confirm, Action::ToggleInfo]);
+            }
             Self::Info | Self::InfoLetterbox => press(app, &[Action::ToggleInfo]),
             Self::PausedIdle => {
-                press(app, &[Action::Confirm, Action::ToggleInfo]);
+                press(app, &[Action::Confirm, Action::Confirm, Action::ToggleInfo]);
                 let _ = app.tick(IDLE_HIDE);
             }
         }
@@ -1409,7 +1411,15 @@ fn the_bottom_panel_leaves_out_an_empty_series_line() {
     let window = screens::browse(&mut app, profile("tv-1080").unwrap(), |app| {
         let movie = library.folder.join("Movie.mkv");
         app.finish_scan(vec![Video::new(&library.folder, movie, 1_400_000_000)]);
-        press(app, &[Action::Down, Action::Confirm, Action::Confirm]);
+        press(
+            app,
+            &[
+                Action::Down,
+                Action::Confirm,
+                Action::Confirm,
+                Action::Confirm,
+            ],
+        );
     });
     assert_eq!(
         app.heading(),

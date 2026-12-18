@@ -275,6 +275,7 @@ mod tests {
 
     use super::*;
     use crate::app::browse::{Layout, Zone};
+    use crate::app::tests::press_pause;
     use crate::app::{Action, Screen};
     use crate::library::Video;
 
@@ -1017,7 +1018,7 @@ mod tests {
     #[test]
     fn back_while_paused_records_the_stop_before_the_subtitles_return() {
         let mut app = started_at(600.0);
-        let _ = app.handle(Action::Confirm);
+        let _ = press_pause(&mut app);
 
         assert_eq!(
             app.handle(Action::Back),
@@ -1140,7 +1141,7 @@ mod tests {
     #[test]
     fn a_tick_does_not_save_a_paused_playback() {
         let mut app = started_at(600.0);
-        let _ = app.handle(Action::Confirm);
+        let _ = press_pause(&mut app);
 
         assert_eq!(tick_at(&mut app, 60_000), Vec::new());
     }
@@ -1150,11 +1151,11 @@ mod tests {
         let mut app = started_at(600.0);
 
         assert_eq!(
-            app.handle(Action::Confirm),
+            press_pause(&mut app),
             vec![
+                lowered_subtitles(),
                 Command::Pause(true),
                 Command::SaveProgress,
-                lowered_subtitles()
             ]
         );
 
@@ -1182,7 +1183,7 @@ mod tests {
     #[test]
     fn resuming_saves_nothing() {
         let mut app = started_at(600.0);
-        let _ = app.handle(Action::Confirm);
+        let _ = press_pause(&mut app);
 
         assert_eq!(
             app.handle(Action::Confirm),
@@ -1196,21 +1197,21 @@ mod tests {
         app.set_position(Some(600.0));
         app.set_duration(Some(DURATION));
 
-        let commands = app.handle(Action::Confirm);
+        let commands = press_pause(&mut app);
 
-        assert_eq!(commands, vec![Command::Pause(true), lowered_subtitles()]);
+        assert_eq!(commands, vec![lowered_subtitles(), Command::Pause(true)]);
         assert!(app.progress_snapshot().is_empty());
     }
 
     #[test]
     fn pausing_applies_the_thresholds_at_the_position() {
         let mut near_the_start = started_with(unfinished_entry(), Some(40.0), Some(DURATION));
-        let _ = near_the_start.handle(Action::Confirm);
+        let _ = press_pause(&mut near_the_start);
         assert_eq!(first_entry(&near_the_start).position, None);
         assert!(!first_entry(&near_the_start).watched);
 
         let mut near_the_end = started_with(unfinished_entry(), Some(1_281.0), Some(DURATION));
-        let _ = near_the_end.handle(Action::Confirm);
+        let _ = press_pause(&mut near_the_end);
         assert_eq!(first_entry(&near_the_end).position, None);
         assert!(first_entry(&near_the_end).watched);
     }
@@ -1219,7 +1220,7 @@ mod tests {
     fn pausing_asks_for_no_stop_line() {
         let mut app = started_at(600.0);
 
-        let commands = app.handle(Action::Confirm);
+        let commands = press_pause(&mut app);
 
         assert!(
             commands
@@ -1233,7 +1234,7 @@ mod tests {
     fn a_pause_save_starts_the_ten_seconds_again() {
         let mut app = started_at(600.0);
         let _ = tick_at(&mut app, 5_000);
-        let _ = app.handle(Action::Confirm);
+        let _ = press_pause(&mut app);
         let _ = app.handle(Action::Confirm);
 
         assert_eq!(tick_at(&mut app, 14_999), Vec::new());
@@ -1298,7 +1299,7 @@ mod tests {
     #[test]
     fn a_pause_at_the_watched_point_leaves_no_second_save_for_it() {
         let mut app = started_at(1_281.0);
-        let _ = app.handle(Action::Confirm);
+        let _ = press_pause(&mut app);
         assert!(first_entry(&app).watched);
         let _ = app.handle(Action::Confirm);
 
@@ -1308,7 +1309,7 @@ mod tests {
     #[test]
     fn a_seek_to_the_watched_point_while_paused_saves_at_the_next_tick() {
         let mut app = started_at(600.0);
-        let _ = app.handle(Action::Confirm);
+        let _ = press_pause(&mut app);
         app.set_position(Some(1_281.0));
 
         assert_eq!(tick_at(&mut app, 1_000), vec![Command::SaveProgress]);
@@ -1319,7 +1320,7 @@ mod tests {
     #[test]
     fn a_tick_that_saves_and_hides_the_osd_returns_the_save_first() {
         let mut app = started_at(600.0);
-        let _ = app.handle(Action::Confirm);
+        let _ = press_pause(&mut app);
         app.set_position(Some(1_281.0));
 
         assert_eq!(
@@ -1700,11 +1701,11 @@ mod tests {
         let mut app = replaced_file(1_000, 600.0);
 
         assert_eq!(
-            app.handle(Action::Confirm),
+            press_pause(&mut app),
             vec![
+                lowered_subtitles(),
                 Command::Pause(true),
                 Command::SaveProgress,
-                lowered_subtitles()
             ]
         );
 
@@ -2385,7 +2386,7 @@ mod tests {
             let mut app = playing_first(3);
             let _ = app.playback_started();
             if paused {
-                let _ = app.handle(Action::Confirm);
+                let _ = press_pause(&mut app);
             }
             let before = app.progress_snapshot();
 

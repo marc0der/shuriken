@@ -130,7 +130,7 @@ mod tests {
                 step("page-down", &["Page_Down"]),
                 step("to-last-page", &["Escape", "Page_Down", "Page_Down"]),
                 step("play", &["Down", "Return"]),
-                step("pause", &["space"]),
+                step("pause", &["space", "space"]),
                 step("pause-info", &["y", "Down"]),
                 step("seek", &["Right"]),
                 step("resume", &["space"]),

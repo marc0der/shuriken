@@ -8,7 +8,7 @@ to-long-season Page_Down Page_Down Right Return
 page-down Page_Down
 to-last-page Escape Page_Down Page_Down
 play Down Return
-pause space
+pause space space
 pause-info y Down
 seek Right
 resume space

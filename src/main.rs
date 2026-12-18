@@ -384,7 +384,7 @@ impl Shell {
         }
     }
 
-    /// Syncs only while the paused OSD shows, as `time-pos` changes every frame while playing.
+    /// Syncs only while the bottom panel shows, as `time-pos` changes every frame while playing.
     fn sync_while_osd_visible(&mut self) {
         if self.app.osd_visible() {
             self.sync();
