@@ -49,6 +49,7 @@ jobs:
         id: fill
         env:
           BRANCH: ${{ inputs.branch }}
+        shell: bash
         run: |
           commit="$(git rev-parse HEAD)"
           filled=flatpak/io.github.marc0der.Shuriken.filled.yaml
