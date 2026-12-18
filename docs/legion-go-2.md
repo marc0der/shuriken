@@ -96,8 +96,8 @@ Your watch progress and reports are kept across reinstalls: they belong to the a
 branch or the remote. So both branches share them, in
 `~/.var/app/io.github.marc0der.Shuriken/data/shuriken/`. When a devel build writes a
 `progress.json` the release cannot read, the release moves it aside as `progress.json.bad` and
-starts with no watch progress. Before you install a devel bundle that changes a data file, copy
-the folder away:
+starts with no watch progress. Before a `flatpak update` that brings a change to a data file,
+copy the folder away:
 
 ```console
 $ cp -aT ~/.var/app/io.github.marc0der.Shuriken/data/shuriken ~/shuriken-data
@@ -110,6 +110,10 @@ report](#4-read-the-session-report)):
 ```console
 $ cp -aT ~/shuriken-data ~/.var/app/io.github.marc0der.Shuriken/data/shuriken
 ```
+
+To see which commit `devel` runs, read the `Version:` line of
+`flatpak info io.github.marc0der.Shuriken//devel`, such as `0.1.0+devel.873c1ae`. The `app:` line
+of the session report names it too ([Read the session report](#4-read-the-session-report)).
 
 To move an install from a bundle to the repository, install from the `.flatpakref` as above,
 uninstall the bundle's branch `master` (the bundles of 0.1.0 and older builds are on it), and
