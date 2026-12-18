@@ -688,6 +688,18 @@ fn main() -> ExitCode {
             .borrow_mut()
             .dispatch(Action::TapBottomPanel, Source::Touch);
     });
+    let cancel_quit_shell = Rc::clone(&shell);
+    window.on_tap_cancel_quit(move || {
+        cancel_quit_shell
+            .borrow_mut()
+            .dispatch(Action::TapCancelQuit, Source::Touch);
+    });
+    let quit_shell = Rc::clone(&shell);
+    window.on_tap_quit(move || {
+        quit_shell
+            .borrow_mut()
+            .dispatch(Action::TapQuit, Source::Touch);
+    });
     let back_shell = Rc::clone(&shell);
     window.on_back_clicked(move || {
         back_shell

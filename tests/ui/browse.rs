@@ -585,3 +585,56 @@ fn states_match_the_spec_table() {
         assert_eq!(shown, expected, "the {name} state at tv-1080");
     }
 }
+
+/// The largest scale of the items named `suffix` in `tree`: the focus scale while that element
+/// has the focus look (`rules/design.md`, RULE-003), else 1.
+fn largest_scale(tree: &ElementTree, suffix: &str) -> f32 {
+    tree.named(suffix)
+        .map(|node| node.scale)
+        .fold(1.0, f32::max)
+}
+
+#[test]
+fn the_window_draws_the_quit_dialog_only_while_open_with_the_focus_of_the_core() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let library = screens::test_library();
+    let cases: [(&[Action], Option<&str>); 3] = [
+        (&[], None),
+        (&[Action::Back], Some("::cancel-button")),
+        (&[Action::Back, Action::Right], Some("::quit-button")),
+    ];
+
+    for (actions, focused) in cases {
+        let mut app = App::new(&library.folder, Some(library.home.path()));
+        let window = screens::browse(&mut app, tv_1080, |app| {
+            app.finish_scan(library.videos.clone());
+            screens::press(app, actions);
+        });
+        let focus_scale = window.global::<Theme>().get_focus_scale();
+        let tree = ElementTree::read(&window);
+        let title_shown = tree
+            .nodes
+            .iter()
+            .any(|node| node.visible && node.text.as_deref() == Some("Quit Shuriken?"));
+
+        assert_eq!(window.get_quit_visible(), focused.is_some(), "{actions:?}");
+        assert_eq!(title_shown, focused.is_some(), "{actions:?}");
+        assert_eq!(
+            window.get_quit_focused(),
+            focused == Some("::quit-button"),
+            "{actions:?}"
+        );
+        for button in ["::cancel-button", "::quit-button"] {
+            let expected = if focused == Some(button) {
+                focus_scale
+            } else {
+                1.0
+            };
+            assert_eq!(
+                largest_scale(&tree, button),
+                expected,
+                "{button} after {actions:?}"
+            );
+        }
+    }
+}
