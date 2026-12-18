@@ -1,4 +1,4 @@
-//! The devel channel of `specs/014-devel-channel.md` (FR-2, FR-4 to FR-6, FR-10 and Acceptance
+//! The devel channel of `specs/014-devel-channel.md` (FR-2 to FR-6, FR-10 and Acceptance
 //! criteria).
 
 use std::fs;
@@ -176,6 +176,70 @@ fn the_devel_workflow_queues_and_never_cancels() {
     assert!(!has_line(DEVEL_WORKFLOW, "cancel-in-progress: true"));
 }
 
+/// The steps of a workflow's job: the parts of its text that each start at a line of six spaces
+/// and `-`, then a space or the line end, without the text above the first.
+fn steps(workflow: &str) -> Vec<&str> {
+    let mut starts = Vec::new();
+    let mut offset = 0;
+    for line in workflow.split_inclusive('\n') {
+        let entry = line
+            .strip_prefix("      -")
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace));
+        if entry {
+            starts.push(offset);
+        }
+        offset += line.len();
+    }
+    let ends = starts.iter().skip(1).copied().chain([workflow.len()]);
+    starts
+        .iter()
+        .zip(ends)
+        .map(|(&start, end)| &workflow[start..end])
+        .collect()
+}
+
+#[test]
+fn steps_splits_at_each_step_and_leaves_out_the_text_above() {
+    let workflow = "jobs:
+  check:
+    steps:
+      - name: A
+        run: |
+          echo a
+
+      - if: always()
+        uses: b@v1
+      -
+        uses: c@v1
+";
+    assert_eq!(
+        steps(workflow),
+        [
+            "      - name: A\n        run: |\n          echo a\n\n",
+            "      - if: always()\n        uses: b@v1\n",
+            "      -\n        uses: c@v1\n",
+        ]
+    );
+}
+
+#[test]
+fn every_step_after_the_tip_check_runs_only_for_the_tip() {
+    let steps = steps(DEVEL_WORKFLOW);
+    let (tip_check, others) = steps.split_first().expect("the devel workflow has steps");
+    assert!(has_line(tip_check, "id: tip"), "{tip_check}");
+    assert!(tip_check.contains("echo \"newest=true\""), "{tip_check}");
+    assert!(!others.is_empty());
+    let guarded = |step: &str| {
+        step.lines().any(|line| {
+            let key = line.trim().trim_start_matches("- ");
+            key.starts_with("if:") && key.contains("steps.tip.outputs.newest == 'true'")
+        })
+    };
+    for step in others {
+        assert!(guarded(step), "{step}");
+    }
+}
+
 const REPOSITORY_WORKFLOW: &str = include_str!("../.github/workflows/repository.yml");
 const BUILD_WORKFLOW: &str = include_str!("../.github/workflows/flatpak.yml");
 
@@ -186,6 +250,17 @@ fn the_devel_workflow_reads_a_step_of_the_repository_workflow() {
         "- name: Confirm devel is published"
     ));
     assert!(DEVEL_WORKFLOW.contains(".name == \"Confirm devel is published\""));
+}
+
+#[test]
+fn the_devel_run_counts_only_a_successful_marker_step() {
+    assert!(DEVEL_WORKFLOW.contains("and .conclusion == \"success\""));
+    let below_marker = REPOSITORY_WORKFLOW
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| *line != "- name: Confirm devel is published")
+        .nth(1);
+    assert_eq!(below_marker, Some("if: steps.check.outputs.devel != ''"));
 }
 
 #[test]
