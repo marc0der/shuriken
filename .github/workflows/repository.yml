@@ -185,6 +185,14 @@ jobs:
           fi
           echo "text=$text" >> "$GITHUB_OUTPUT"
 
+      # The Devel workflow reads this step's conclusion to tell a rebuild that published devel
+      # from one that published stable only (specs/014-devel-channel.md, FR-5).
+      - name: Confirm devel is published
+        if: steps.check.outputs.devel != ''
+        env:
+          DEVEL: ${{ steps.check.outputs.devel }}
+        run: echo "$DEVEL"
+
       # A plain artifact, which the Deploy job turns into the Pages one: upload-pages-artifact
       # uploads its archive from the runner.temp path, which a container job resolves to the
       # host's folder, not the container's.
