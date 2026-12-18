@@ -1,17 +1,20 @@
 //! The browse screen of `specs/005-browse-screen.md`, drawn from the test library.
 
+use std::cell::Cell;
 use std::path::Path;
+use std::rc::Rc;
 use std::time::Duration;
 
-use shuriken::app::browse::Zone;
+use shuriken::app::browse::{QuitChoice, Zone};
 use shuriken::app::{Action, App};
 use shuriken::library::Video;
 use shuriken::ui::{AppWindow, Theme};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, LogicalPosition};
 use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
 use crate::layout::{Check, FocusGrowth, REFERENCE_HEIGHT, TOLERANCE, assert_layout, check_layout};
+use crate::playback::{centre, same_point};
 use crate::reference::assert_matches_reference;
 use crate::screens::{self, State};
 use crate::tree::{ElementTree, Node};
@@ -147,6 +150,34 @@ fn ut1_empty() {
 #[test]
 fn ut1_failed() {
     check_state(State::Failed);
+}
+
+/// The texts of the quit dialog that must fit whole (`specs/012-natural-controls.md`, Fit rules).
+fn quit_dialog_texts() -> Vec<String> {
+    ["Quit Shuriken?", "Cancel", "Quit"]
+        .map(String::from)
+        .into()
+}
+
+/// Draws `state`, which shows the quit dialog, at every profile, runs every layout check with the
+/// fit rules of `specs/005-browse-screen.md` and `specs/012-natural-controls.md`, and compares the
+/// render with its reference image (UT-15).
+fn check_quit_state(state: State) {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, app) = screens::draw(state, &library, profile);
+        check_drawn(state.name(), &window, &app, profile, &quit_dialog_texts());
+    }
+}
+
+#[test]
+fn ut15_quit() {
+    check_quit_state(State::Quit);
+}
+
+#[test]
+fn ut15_quit_empty() {
+    check_quit_state(State::QuitEmpty);
 }
 
 #[test]
@@ -437,6 +468,7 @@ struct Shown<'a> {
     position: Option<&'a str>,
     message: Option<&'a str>,
     error: Option<&'a str>,
+    quit_dialog: Option<QuitChoice>,
 }
 
 /// The name of the selected season, while a series is selected.
@@ -461,6 +493,7 @@ fn states_match_the_spec_table() {
                 position: None,
                 message: None,
                 error: None,
+                quit_dialog: None,
             },
         ),
         (
@@ -473,6 +506,7 @@ fn states_match_the_spec_table() {
                 position: None,
                 message: None,
                 error: None,
+                quit_dialog: None,
             },
         ),
         (
@@ -485,6 +519,7 @@ fn states_match_the_spec_table() {
                 position: Some("1 of 2"),
                 message: None,
                 error: None,
+                quit_dialog: None,
             },
         ),
         (
@@ -497,6 +532,7 @@ fn states_match_the_spec_table() {
                 position: None,
                 message: None,
                 error: None,
+                quit_dialog: None,
             },
         ),
         (
@@ -509,6 +545,7 @@ fn states_match_the_spec_table() {
                 position: Some("13 of 52"),
                 message: None,
                 error: None,
+                quit_dialog: None,
             },
         ),
         (
@@ -521,6 +558,7 @@ fn states_match_the_spec_table() {
                 position: None,
                 message: None,
                 error: None,
+                quit_dialog: None,
             },
         ),
         (
@@ -533,6 +571,7 @@ fn states_match_the_spec_table() {
                 position: None,
                 message: Some("Scanning ~/Videos/Anime…"),
                 error: None,
+                quit_dialog: None,
             },
         ),
         (
@@ -545,6 +584,7 @@ fn states_match_the_spec_table() {
                 position: None,
                 message: Some("No videos were found in ~/Videos/Anime"),
                 error: None,
+                quit_dialog: None,
             },
         ),
         (
@@ -560,6 +600,33 @@ fn states_match_the_spec_table() {
                     "Could not play Attack on Titan - S01E01 - To You, in 2000 Years.mkv: \
                      loading failed",
                 ),
+                quit_dialog: None,
+            },
+        ),
+        (
+            "quit",
+            Shown {
+                zone: Some(Zone::Series),
+                series: "86 Eighty-Six",
+                season: Some("Episodes"),
+                first_tile: Some("86 Eighty-Six"),
+                position: None,
+                message: None,
+                error: None,
+                quit_dialog: Some(QuitChoice::Cancel),
+            },
+        ),
+        (
+            "quit-empty",
+            Shown {
+                zone: None,
+                series: "",
+                season: None,
+                first_tile: None,
+                position: None,
+                message: Some("No videos were found in ~/Videos/Anime"),
+                error: None,
+                quit_dialog: Some(QuitChoice::Quit),
             },
         ),
     ];
@@ -581,6 +648,7 @@ fn states_match_the_spec_table() {
             position: position.as_deref(),
             message: message.as_deref(),
             error: app.error(),
+            quit_dialog: app.quit_dialog(),
         };
         assert_eq!(shown, expected, "the {name} state at tv-1080");
     }
@@ -635,6 +703,163 @@ fn the_window_draws_the_quit_dialog_only_while_open_with_the_focus_of_the_core()
                 expected,
                 "{button} after {actions:?}"
             );
+        }
+    }
+}
+
+/// The buttons of the quit dialog (`specs/012-natural-controls.md`, FR-12).
+const QUIT_BUTTONS: [&str; 2] = ["::cancel-button", "::quit-button"];
+
+/// The one visible tap area of `tree` inside the element named `button`; `at` names the render.
+fn tap_area_of<'a>(tree: &'a ElementTree, button: &str, at: &str) -> &'a Node {
+    let areas: Vec<_> = tree
+        .nodes
+        .iter()
+        .filter(|node| node.visible && node.taps)
+        .filter(|node| {
+            tree.ancestors(node)
+                .any(|ancestor| ancestor.name.ends_with(button))
+        })
+        .collect();
+    assert_eq!(
+        areas.len(),
+        1,
+        "{at}: {button} holds one tap area: {areas:#?}"
+    );
+    areas[0]
+}
+
+#[test]
+fn ut17_the_quit_buttons_are_touch_targets() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, _) = screens::draw(State::Quit, &library, profile);
+        let tree = ElementTree::read(&window);
+        let at = format!("the quit state at {}", profile.name);
+
+        for button in QUIT_BUTTONS {
+            let touch = tap_area_of(&tree, button, &at);
+            let drawn = &tree.nodes[touch.parent.expect("a tap area has a parent")];
+            assert!(
+                same_point(centre(touch.rect), centre(drawn.rect)),
+                "{at}: the tap area of {button} is not centred on what it covers, {drawn:?}: \
+                 {touch:?}"
+            );
+        }
+        let small: Vec<_> = check_layout(&tree, &[], &[], focus_growth(&window))
+            .into_iter()
+            .filter(|violation| violation.check == Check::TouchTarget)
+            .collect();
+        assert!(small.is_empty(), "{at}: {small:#?}");
+    }
+}
+
+/// How often each of the quit dialog's tap callbacks, and the browse screen's, ran.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct QuitTaps {
+    cancel: u32,
+    quit: u32,
+    /// Taps, presses and releases that reached the series row, the pills or the grid.
+    browse: u32,
+}
+
+/// Taps `window` at `position`, in logical pixels, and counts the tap callbacks the tap runs.
+fn quit_taps_at(window: &AppWindow, position: LogicalPosition) -> QuitTaps {
+    let taps = Rc::new(Cell::new(QuitTaps::default()));
+    let counted = |count: fn(&mut QuitTaps)| {
+        let taps = Rc::clone(&taps);
+        move || {
+            let mut counts = taps.get();
+            count(&mut counts);
+            taps.set(counts);
+        }
+    };
+    window.on_tap_cancel_quit(counted(|counts| counts.cancel += 1));
+    window.on_tap_quit(counted(|counts| counts.quit += 1));
+    let browse = counted(|counts| counts.browse += 1);
+    window.on_tap_series_name(browse.clone());
+    let tap_season = browse.clone();
+    window.on_tap_season(move |_| tap_season());
+    let tiles_press = browse.clone();
+    window.on_tiles_press(move |_, _| tiles_press());
+    window.on_tiles_release(browse.clone());
+    let grid_press = browse.clone();
+    window.on_grid_press(move |_, _| grid_press());
+    window.on_grid_release(browse);
+
+    harness::tap(window, position);
+    taps.get()
+}
+
+/// The centre of the first visible node of `tree` that takes no taps and whose name ends with
+/// `suffix`, as a position to dispatch a pointer event at; `at` names the render.
+fn quit_dialog_point(tree: &ElementTree, suffix: &str, at: &str) -> LogicalPosition {
+    let nodes: Vec<_> = tree
+        .named(suffix)
+        .filter(|node| node.visible && !node.taps)
+        .collect();
+    assert!(!nodes.is_empty(), "{at} shows no {suffix}");
+    let (x, y) = centre(nodes[0].rect);
+    LogicalPosition::new(x, y)
+}
+
+/// Each profile the tap tests draw the quit dialog at, with the dialog drawn there.
+fn quit_dialogs() -> impl Iterator<Item = (AppWindow, ElementTree, String)> {
+    let library = screens::test_library();
+    ["deck-lcd", "tv-1080"]
+        .into_iter()
+        .map(move |profile_name| {
+            let (window, _) = screens::draw(State::Quit, &library, profile(profile_name).unwrap());
+            let tree = ElementTree::read(&window);
+            (window, tree, format!("the quit state at {profile_name}"))
+        })
+}
+
+#[test]
+fn a_tap_on_the_quit_dialog_cancel_button_cancels() {
+    for (window, tree, at) in quit_dialogs() {
+        let position = quit_dialog_point(&tree, "::cancel-button", &at);
+        let expected = QuitTaps {
+            cancel: 1,
+            ..QuitTaps::default()
+        };
+        assert_eq!(quit_taps_at(&window, position), expected, "{at}");
+    }
+}
+
+#[test]
+fn a_tap_on_the_quit_dialog_quit_button_quits() {
+    for (window, tree, at) in quit_dialogs() {
+        let position = quit_dialog_point(&tree, "::quit-button", &at);
+        let expected = QuitTaps {
+            quit: 1,
+            ..QuitTaps::default()
+        };
+        assert_eq!(quit_taps_at(&window, position), expected, "{at}");
+    }
+}
+
+#[test]
+fn a_tap_on_the_quit_dialog_beside_its_buttons_cancels_and_reaches_nothing_behind() {
+    for (window, tree, at) in quit_dialogs() {
+        let tile = tree
+            .named("::series-tile")
+            .find(|node| node.visible)
+            .unwrap_or_else(|| panic!("{at} shows no series tile"));
+        let (tile_x, tile_y) = (tile.rect.x + 1.0, tile.rect.y + 1.0);
+        for (position, place) in [
+            (
+                quit_dialog_point(&tree, "QuitDialog::title", &at),
+                "the title",
+            ),
+            (LogicalPosition::new(1.0, 1.0), "the window's corner"),
+            (LogicalPosition::new(tile_x, tile_y), "a series tile"),
+        ] {
+            let expected = QuitTaps {
+                cancel: 1,
+                ..QuitTaps::default()
+            };
+            assert_eq!(quit_taps_at(&window, position), expected, "{at}: {place}");
         }
     }
 }
