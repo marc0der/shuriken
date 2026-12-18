@@ -30,20 +30,14 @@ const HIDE_INFO: Hint = Hint {
     glyph: "Y",
     label: "Hide",
 };
-const SNAPSHOT: Hint = Hint {
-    glyph: "View",
-    label: "Snapshot",
-};
 
 /// The bottom panel's hints of FR-9 while the info panel is hidden.
 pub const PAUSED_HINTS: &[Hint] = &[RESUME, SEEK_SHORT, SEEK_LONG, SHOW_INFO, browse::BACK];
 /// The bottom panel's hints of FR-9 while the info panel shows.
 pub const PAUSED_HINTS_WITH_INFO: &[Hint] =
     &[RESUME, SEEK_SHORT, SEEK_LONG, HIDE_INFO, browse::BACK];
-/// The rows of the info panel, FR-11.
-pub const INFO_ROW_COUNT: usize = 10;
-/// The hints below the info panel, FR-12.
-pub(super) const INFO_HINTS: &[Hint] = &[HIDE_INFO, SNAPSHOT];
+/// The rows of the info panel, `specs/012-natural-controls.md` FR-9.
+pub const INFO_ROW_COUNT: usize = 9;
 
 /// The heading of FR-5: a line naming the series and season over the episode's title.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -215,14 +215,7 @@ fn info_rows(app: &App) -> Vec<(&'static str, String)> {
         ..PlaybackStats::default()
     };
     let file_name = app.playing().map_or("", |video| video.name.as_str());
-    diag::info_rows(
-        file_name,
-        "wayland",
-        &stats,
-        Some(6.0),
-        "gamepad:ToggleInfo",
-        app.tracks(),
-    )
+    diag::info_rows(file_name, "wayland", &stats, Some(6.0), app.tracks())
 }
 
 /// `state` drawn from `library` at `profile`, and the `App` that drove it.
@@ -408,9 +401,9 @@ fn must_fit_of(app: &App) -> Vec<String> {
         texts.push(scrubber.position);
         texts.extend(scrubber.remaining);
     }
-    let hints = app.osd_hints().iter().chain(app.info_hints());
     texts.extend(
-        hints
+        app.osd_hints()
+            .iter()
             .flat_map(|hint| [hint.glyph, hint.label])
             .map(String::from),
     );
@@ -514,10 +507,7 @@ fn the_must_fit_texts_are_those_each_state_shows() {
     let osd = |times: &[&'static str], hints: &[&'static str]| -> Vec<&'static str> {
         ["Back"].iter().chain(times).chain(hints).copied().collect()
     };
-    let info: Vec<_> = INFO_HINT_TEXTS
-        .into_iter()
-        .chain(INFO_ROWS.map(|(label, _)| label))
-        .collect();
+    let info: Vec<_> = INFO_ROWS.map(|(label, _)| label).to_vec();
     let times = ["0:30", "−23:30"];
     let paused_info = [osd(&times, &OSD_HINT_TEXTS_WITH_INFO), info.clone()].concat();
     let expected = [
@@ -656,14 +646,12 @@ fn square_window_margins(top: i64, bottom: i64, left: i64, right: i64) -> frame:
 }
 
 /// The overlays of the frame as `tree` lays them out for the overlays `app` shows. The Back button
-/// and the bottom panel are laid out while hidden; the info panel and its hints exist only while
-/// they show.
+/// and the bottom panel are laid out while hidden; the info panel exists only while it shows.
 #[derive(Debug)]
 struct LaidOutOverlays {
     back: Rect,
     bottom_panel: Rect,
     info_panel: Option<Rect>,
-    info_hints: Vec<Rect>,
 }
 
 impl LaidOutOverlays {
@@ -674,20 +662,13 @@ impl LaidOutOverlays {
             assert_eq!(nodes.len(), 1, "{at} lays out one {suffix}: {nodes:#?}");
             nodes[0].rect
         };
-        let (info_panel, info_hints) = if app.info_visible() {
-            let hints = info_hint_pills(tree, at);
-            (
-                Some(only_visible(tree, "::info-panel", at).rect),
-                hints.iter().map(|pill| pill.rect).collect(),
-            )
-        } else {
-            (None, Vec::new())
-        };
+        let info_panel = app
+            .info_visible()
+            .then(|| only_visible(tree, "::info-panel", at).rect);
         Self {
             back: only_laid_out("::back-button"),
             bottom_panel: only_laid_out("::bottom-panel"),
             info_panel,
-            info_hints,
         }
     }
 
@@ -698,7 +679,6 @@ impl LaidOutOverlays {
             ("the bottom panel", self.bottom_panel),
         ];
         overlays.extend(self.info_panel.map(|rect| ("the info panel", rect)));
-        overlays.extend(self.info_hints.iter().map(|&rect| ("an info hint", rect)));
         overlays
     }
 }
@@ -729,7 +709,7 @@ fn assert_overlays_at_places(overlays: &LaidOutOverlays, places: &frame::Places,
 #[test]
 fn the_overlays_sit_where_the_core_places_them_for_the_picture() {
     let library = screens::test_library();
-    let letterbox = square_window_margins(100, 100, 0, 0);
+    let letterbox = square_window_margins(100, 250, 0, 0);
     let pillarbox = square_window_margins(0, 0, 150, 150);
     for profile in PROFILES {
         for (name, margins) in [("letterbox", letterbox), ("pillarbox", pillarbox)] {
@@ -1012,11 +992,20 @@ fn ut10_the_overlays_sit_on_the_overlay_frame() {
                     );
                 }
                 OsdState::PausedInfoScope => {
-                    let gap = bottom(screen) - bottom(overlays.bottom_panel);
+                    let info = overlays.info_panel.expect("the state shows the info panel");
+                    let stacks =
+                        info.height + theme.get_info_hints_gap() + overlays.bottom_panel.height;
+                    let fit = stacks <= picture.height - 2.0 * picture_inset;
+                    let frame_bottom = if fit {
+                        bottom(picture) - picture_inset
+                    } else {
+                        bottom(screen) - overlay_inset
+                    };
+                    let panel_bottom = bottom(overlays.bottom_panel);
                     assert!(
-                        near(gap, overlay_inset),
-                        "{at}: the bottom panel's bottom is {gap} px above the window's, not \
-                         {overlay_inset}"
+                        near(panel_bottom, frame_bottom),
+                        "{at}: the bottom panel's bottom is at {panel_bottom}, not at the frame's \
+                         bottom, {frame_bottom}, for stacks {stacks} px tall"
                     );
                 }
                 OsdState::PausedInfoPillarbox => {
@@ -1857,8 +1846,9 @@ fn the_window_reports_a_new_subtitle_position_by_the_next_frame() {
     assert_eq!(reported.get(), Some(without_series_line));
 }
 
-/// The info rows `draw` writes for 葬送のフリーレン's first episode, in FR-11's order.
-const INFO_ROWS: [(&str, &str); 10] = [
+/// The info rows `draw` writes for 葬送のフリーレン's first episode, in the order of
+/// `specs/012-natural-controls.md` FR-9.
+const INFO_ROWS: [(&str, &str); 9] = [
     ("Hardware decoding", "vaapi"),
     ("Video format", "hevc 1920x1080 p010"),
     ("Frame rate", "23.98 fps"),
@@ -1867,7 +1857,6 @@ const INFO_ROWS: [(&str, &str); 10] = [
     ("Dropped frames", "0 (vo) 0 (decoder)"),
     ("CPU", "6.0%"),
     ("Display", "wayland"),
-    ("Last input", "gamepad:ToggleInfo"),
     ("File", "葬送のフリーレン 第01話 冒険の終わり.mkv"),
 ];
 
@@ -1880,7 +1869,7 @@ fn info_row_texts(tree: &ElementTree) -> Vec<(&Node, &Node)> {
 }
 
 #[test]
-fn the_info_panel_shows_ten_rows_in_order() {
+fn the_info_panel_shows_nine_rows_in_order() {
     let library = screens::test_library();
     for profile in PROFILES {
         let (window, _) = draw(OsdState::Info, &library, profile);
@@ -2005,13 +1994,11 @@ fn the_paused_info_panel_leaves_out_its_heading() {
             "{at}: the panel {rect:?} is not its rows, {rows_height} px, and its padding tall"
         );
 
-        let hints = info_hint_pills(&paused_tree, &at)[0].rect;
-        let stack_height = bottom(hints) - rect.y;
         let measured = paused.get_overlay_sizes().info_stack_height;
         assert!(
-            near(stack_height, measured),
-            "{at}: the info panel and its hints are {stack_height} tall, not the {measured} that \
-             FR-19's fit counts"
+            near(rect.height, measured),
+            "{at}: the info panel is {} tall, not the {measured} that FR-19's fit counts",
+            rect.height
         );
     }
 }
@@ -2047,36 +2034,24 @@ fn the_info_panel_elides_a_long_value_and_never_its_label() {
 }
 
 #[test]
-fn the_info_panel_and_its_hints_show_only_while_app_shows_them() {
+fn the_info_panel_shows_only_while_app_shows_it() {
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();
     for state in OsdState::ALL {
         let (window, app) = draw(state, &library, tv_1080);
         let tree = ElementTree::read(&window);
 
-        for name in ["::info-panel", "::info-hints"] {
-            assert_eq!(
-                visible_named(&tree, name).len(),
-                usize::from(app.info_visible()),
-                "{name} in the {} state at tv-1080",
-                state.name()
-            );
-        }
+        assert_eq!(
+            visible_named(&tree, "::info-panel").len(),
+            usize::from(app.info_visible()),
+            "the info panel in the {} state at tv-1080",
+            state.name()
+        );
     }
 }
 
-/// The info hints of FR-12, each glyph before its label.
-const INFO_HINT_TEXTS: [&str; 4] = ["Y", "Hide", "View", "Snapshot"];
-
-/// The visible pills of the info hints of `tree`; `at` names the render, which shows both.
-fn info_hint_pills<'a>(tree: &'a ElementTree, at: &str) -> Vec<&'a Node> {
-    let pills = visible_named(tree, "InfoHints::pill");
-    assert_eq!(pills.len(), 2, "{at} shows two info hints: {pills:#?}");
-    pills
-}
-
 #[test]
-fn ut7_the_info_panel_and_its_hints_clear_the_bottom_panel() {
+fn ut16_the_info_panel_clears_the_bottom_panel() {
     let library = screens::test_library();
     for profile in PROFILES {
         let mut checked = Vec::new();
@@ -2095,19 +2070,17 @@ fn ut7_the_info_panel_and_its_hints_clear_the_bottom_panel() {
 
             let gap = window.global::<Theme>().get_info_hints_gap();
             let bottom_panel = only_visible(&tree, "::bottom-panel", &at).rect;
-            let info_panel = only_visible(&tree, "::info-panel", &at);
+            let info_panel = only_visible(&tree, "::info-panel", &at).rect;
             assert!(
-                !intersect(info_panel.rect, bottom_panel),
+                !intersect(info_panel, bottom_panel),
                 "{at}: {info_panel:?} overlaps the bottom panel at {bottom_panel:?}"
             );
-            for pill in info_hint_pills(&tree, &at) {
-                let clearance = bottom_panel.y - bottom(pill.rect);
-                assert!(
-                    clearance >= gap - TOLERANCE,
-                    "{at}: {pill:?} lies {clearance} px above the bottom panel at \
-                     {bottom_panel:?}, less than {gap}"
-                );
-            }
+            let clearance = bottom_panel.y - bottom(info_panel);
+            assert!(
+                clearance >= gap - TOLERANCE,
+                "{at}: the info panel at {info_panel:?} lies {clearance} px above the bottom \
+                 panel at {bottom_panel:?}, less than {gap}"
+            );
         }
         assert_eq!(
             checked,
@@ -2121,104 +2094,6 @@ fn ut7_the_info_panel_and_its_hints_clear_the_bottom_panel() {
             "{}: the paused-info states",
             profile.name
         );
-    }
-}
-
-#[test]
-fn the_info_hints_sit_on_pills_below_the_info_panel_aligned_to_its_right() {
-    let library = screens::test_library();
-    for profile in PROFILES {
-        let (window, _) = draw(OsdState::PausedInfo, &library, profile);
-        let tree = ElementTree::read(&window);
-        let theme = window.global::<Theme>();
-        let at = format!("the paused-info state at {}", profile.name);
-        let padding = theme.get_info_hint_padding();
-
-        let panel = only_visible(&tree, "::info-panel", &at).rect;
-        let texts = texts_within(&tree, only_visible(&tree, "::info-hints", &at));
-        assert_eq!(
-            texts.iter().map(|node| text_of(node)).collect::<Vec<_>>(),
-            INFO_HINT_TEXTS,
-            "{at}"
-        );
-        let pills = info_hint_pills(&tree, &at);
-        for (pill, hint) in pills.iter().map(|pill| pill.rect).zip(texts.chunks(2)) {
-            let &[glyph, label] = hint else {
-                panic!("{at}: an info hint is a glyph and a label: {hint:#?}");
-            };
-            assert!(
-                near(pill.y, bottom(panel) + theme.get_info_hints_gap())
-                    && near(pill.height, theme.get_glyph_size() + 2.0 * padding)
-                    && near(glyph.rect.x, pill.x + padding)
-                    && near(glyph.rect.y, pill.y + padding)
-                    && near(right(label.rect) + theme.get_chip_padding_x(), right(pill))
-                    && contains(pill, label.rect),
-                "{at}: the pill {pill:?} does not hold {glyph:?} and {label:?} with its padding, \
-                 below the info panel {panel:?}"
-            );
-        }
-        let (first, last) = (pills[0].rect, pills[1].rect);
-        assert!(
-            near(right(first) + theme.get_info_hint_gap(), last.x)
-                && near(right(last), right(panel)),
-            "{at}: the pills {first:?} and {last:?} are not a gap apart, ending at the right of \
-             {panel:?}"
-        );
-        let violations = check_layout(&tree, &INFO_HINT_TEXTS, &[], FocusGrowth::NO_SHADOW);
-        assert!(violations.is_empty(), "{at}: {violations:#?}");
-    }
-}
-
-/// The pixel of `image`, drawn at `scale`, at `(x, y)`, in logical pixels.
-fn pixel_at(image: &reference::Image, scale: f32, (x, y): (f32, f32)) -> Rgba8Pixel {
-    let (column, row) = ((x * scale) as usize, (y * scale) as usize);
-    image.as_slice()[row * image.width() as usize + column]
-}
-
-#[test]
-fn the_info_hints_pills_are_overlay_and_their_labels_text_on_overlay() {
-    let library = screens::test_library();
-    let tv_1080 = profile("tv-1080").unwrap();
-    let (window, _) = draw(OsdState::Info, &library, tv_1080);
-    let tree = ElementTree::read(&window);
-    let image = harness::snapshot(&window);
-    let scale = tv_1080.scale();
-    let theme = window.global::<Theme>();
-    let at = "the info state at tv-1080";
-
-    let panel = only_visible(&tree, "::info-panel", at).rect;
-    let overlay = pixel_at(
-        &image,
-        scale,
-        (panel.x + theme.get_panel_padding_x() / 2.0, centre(panel).1),
-    );
-    let background = theme.get_background().to_argb_u8();
-    assert_ne!(
-        (overlay.r, overlay.g, overlay.b),
-        (background.red, background.green, background.blue),
-        "{at}: the info panel's padding shows the overlay over the video"
-    );
-    for pill in info_hint_pills(&tree, at) {
-        let rect = pill.rect;
-        let padding = (
-            right(rect) - theme.get_chip_padding_x() / 2.0,
-            centre(rect).1,
-        );
-        let fill = pixel_at(&image, scale, padding);
-        assert!(
-            [
-                (fill.r, overlay.r),
-                (fill.g, overlay.g),
-                (fill.b, overlay.b)
-            ]
-            .iter()
-            .all(|&(actual, wanted)| actual.abs_diff(wanted) <= 2),
-            "{at}: the pill {rect:?} is {fill:?} at {padding:?}, not the info panel's {overlay:?}"
-        );
-    }
-    let labels = texts_within(&tree, only_visible(&tree, "::info-hints", at));
-    for label in labels.into_iter().skip(1).step_by(2) {
-        assert_drawn_in(&image, scale, label, theme.get_text_on_overlay(), at);
     }
 }
 
@@ -2354,11 +2229,7 @@ fn the_overlay_sizes_are_those_of_the_overlays_drawn() {
         let rows = visible_named(&tree, "InfoRowLine");
         assert_eq!(rows.len(), osd::INFO_ROW_COUNT, "{at}: the info rows");
         let rows_height: f32 = rows.iter().map(|row| row.rect.height).sum();
-        let hints_height = info_hint_pills(&tree, &at)[0].rect.height;
-        let stack = rows_height
-            + 2.0 * theme.get_panel_padding_y()
-            + theme.get_info_hints_gap()
-            + hints_height;
+        let stack = rows_height + 2.0 * theme.get_panel_padding_y();
         assert!(
             near(sizes.info_stack_height, stack),
             "{at}: the info stack, without its heading, is {stack} tall, not {}",

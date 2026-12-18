@@ -422,7 +422,6 @@ impl Shell {
                 self.video.display.get().as_str(),
                 self.player.stats(),
                 diag::cpu_percent(),
-                &self.last_input,
                 self.app.tracks(),
             );
             ui::show_info_rows(&window, &rows);
