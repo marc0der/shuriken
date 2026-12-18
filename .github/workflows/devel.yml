@@ -44,3 +44,30 @@ jobs:
             echo "main has moved on from $COMMIT to $tip, so this run changes nothing. The run for the newer commit publishes \`devel\` instead (FR-3)."
           } >> "$GITHUB_STEP_SUMMARY"
           echo "main has moved on from $COMMIT to $tip."
+
+      - if: steps.tip.outputs.newest == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Name the devel version
+        id: version
+        if: steps.tip.outputs.newest == 'true'
+        run: |
+          line="$(bash flatpak/devel-version.sh)"
+          version="${line%% *}"
+          if [ -z "$version" ]; then
+            echo "::error::flatpak/devel-version.sh printed '$line', not a devel version, for $COMMIT"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Devel version: $version"
+
+      # The bundle CI's Flatpak job built and checked for this commit (FR-4), under the name the
+      # devel prerelease and the Repository workflow give it.
+      - name: Download the bundle of the CI run
+        if: steps.tip.outputs.newest == 'true'
+        run: |
+          gh run download "$CI_RUN" --repo "$GITHUB_REPOSITORY" --name io.github.marc0der.Shuriken.flatpak --dir dist
+          mv dist/io.github.marc0der.Shuriken.flatpak dist/io.github.marc0der.Shuriken-devel.flatpak
