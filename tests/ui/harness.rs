@@ -6,8 +6,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-use slint::platform::{Platform, WindowAdapter, WindowEvent};
-use slint::{ComponentHandle, PhysicalSize, Rgba8Pixel, SharedPixelBuffer};
+use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
+use slint::{ComponentHandle, LogicalPosition, PhysicalSize, Rgba8Pixel, SharedPixelBuffer};
 use xtask::profiles::Profile;
 
 /// Longer than any animation of the UI, so one step of the clock finishes them all.
@@ -69,4 +69,17 @@ pub fn snapshot(component: &impl ComponentHandle) -> SharedPixelBuffer<Rgba8Pixe
         .window()
         .take_snapshot()
         .expect("the software renderer draws a shown window")
+}
+
+/// Taps `component`'s window at `position`, in logical pixels: a left press, its release, and the
+/// pointer leaving the window.
+pub fn tap(component: &impl ComponentHandle, position: LogicalPosition) {
+    let button = PointerEventButton::Left;
+    for event in [
+        WindowEvent::PointerPressed { position, button },
+        WindowEvent::PointerReleased { position, button },
+        WindowEvent::PointerExited,
+    ] {
+        component.window().dispatch_event(event);
+    }
 }
