@@ -1,4 +1,4 @@
-//! What the paused OSD and the info panel show: the heading, the scrubber's times, the track
+//! What the bottom panel and the info panel show: the heading, the scrubber's times, the track
 //! chips and the hints (`specs/006-playback-overlays.md`).
 
 use super::browse::{self, Hint};
@@ -13,6 +13,10 @@ const UNDETERMINED_LANGUAGE: &str = "und";
 const RESUME: Hint = Hint {
     glyph: "A",
     label: "Resume",
+};
+const PAUSE: Hint = Hint {
+    glyph: "A",
+    label: "Pause",
 };
 const SEEK_SHORT: Hint = Hint {
     glyph: "◀ ▶",
@@ -30,12 +34,20 @@ const HIDE_INFO: Hint = Hint {
     glyph: "Y",
     label: "Hide",
 };
+const HIDE_OSD: Hint = Hint {
+    glyph: "B",
+    label: "Hide",
+};
 
 /// The bottom panel's hints of FR-9 while the info panel is hidden.
 pub const PAUSED_HINTS: &[Hint] = &[RESUME, SEEK_SHORT, SEEK_LONG, SHOW_INFO, browse::BACK];
 /// The bottom panel's hints of FR-9 while the info panel shows.
 pub const PAUSED_HINTS_WITH_INFO: &[Hint] =
     &[RESUME, SEEK_SHORT, SEEK_LONG, HIDE_INFO, browse::BACK];
+/// The playing OSD's hints, `specs/012-natural-controls.md` FR-5, while the info panel is hidden.
+pub const PLAYING_HINTS: &[Hint] = &[PAUSE, SEEK_SHORT, SEEK_LONG, SHOW_INFO, HIDE_OSD];
+/// The playing OSD's hints, `specs/012-natural-controls.md` FR-5, while the info panel shows.
+pub const PLAYING_HINTS_WITH_INFO: &[Hint] = &[PAUSE, SEEK_SHORT, SEEK_LONG, HIDE_INFO, HIDE_OSD];
 /// The rows of the info panel, `specs/012-natural-controls.md` FR-9.
 pub const INFO_ROW_COUNT: usize = 9;
 

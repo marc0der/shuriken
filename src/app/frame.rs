@@ -47,7 +47,7 @@ pub struct Sizes {
     /// The info panel, with its heading.
     pub info_stack_height: f32,
     pub bottom_panel_height: f32,
-    /// The wider of the bottom panel's two hint rows.
+    /// The widest of the bottom panel's four hint rows, paused and playing.
     pub hints_width: f32,
 }
 

@@ -233,12 +233,24 @@ fn draw_with_picture(
     profile: &Profile,
     picture: Option<frame::Margins>,
 ) -> (AppWindow, App) {
-    let mut app = App::new(&library.folder, Some(library.home.path()));
-    let window = screens::browse(&mut app, profile, |app| {
-        state.drive(app, library, profile);
+    draw_then(state, library, profile, |app| {
         if let Some(picture) = picture {
             app.set_picture(Some(picture));
         }
+    })
+}
+
+/// `state` drawn as `draw` does, once `then` has acted on its `App`.
+fn draw_then(
+    state: OsdState,
+    library: &TestLibrary,
+    profile: &Profile,
+    then: impl FnOnce(&mut App),
+) -> (AppWindow, App) {
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let window = screens::browse(&mut app, profile, |app| {
+        state.drive(app, library, profile);
+        then(app);
     });
     window.set_video_stand_in(true);
     ui::show_info_rows(&window, &info_rows(&app));
@@ -2230,11 +2242,22 @@ fn the_overlay_sizes_are_those_of_the_overlays_drawn() {
             sizes.info_stack_height
         );
 
-        let paused_tree = ElementTree::read(&paused);
-        let wider_hints = hints_extent(&paused_tree, &at).max(hints_extent(&tree, &at));
+        let resume = |app: &mut App| press(app, &[Action::Confirm]);
+        let (playing, playing_app) = draw_then(OsdState::Paused, &library, profile, resume);
+        let (playing_info, playing_info_app) =
+            draw_then(OsdState::PausedInfo, &library, profile, resume);
+        assert_eq!(
+            (playing_app.osd_hints(), playing_info_app.osd_hints()),
+            (osd::PLAYING_HINTS, osd::PLAYING_HINTS_WITH_INFO),
+            "{at}: the playing OSD's two rows of hints"
+        );
+        let widest_hints = [&paused, &window, &playing, &playing_info]
+            .into_iter()
+            .map(|drawn| hints_extent(&ElementTree::read(drawn), &at))
+            .fold(0.0, f32::max);
         assert!(
-            near(sizes.hints_width, wider_hints),
-            "{at}: the wider row of hints is {wider_hints} wide, not {}",
+            near(sizes.hints_width, widest_hints),
+            "{at}: the widest of the four rows of hints is {widest_hints} wide, not {}",
             sizes.hints_width
         );
     }
