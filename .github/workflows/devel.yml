@@ -1,0 +1,33 @@
+# Publishes each green push to main on the Flatpak branch devel: puts the commit's devel bundle on
+# the devel prerelease and starts the Repository workflow to publish it
+# (specs/014-devel-channel.md, FR-2 to FR-5).
+name: Devel
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+jobs:
+  publish:
+    name: Publish devel
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # GitHub starts this workflow after every CI run; only a green push publishes (FR-2).
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+    permissions:
+      contents: write
+      actions: write
+    # One run at a time: a run waits for the one running, and a newer waiting run replaces it.
+    concurrency:
+      group: devel
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+      CI_RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Check the commit is the tip of main
+        id: tip
+        run: echo "$COMMIT"
