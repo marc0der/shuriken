@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { BrowseScreen, CardData, PillData, TileData } from "browse.slint";
 import { HintBar, HintData } from "hints.slint";
-import { BackButton, BottomPanel, Heading, InfoPanel, InfoRow, InfoRowLine, PausedGlyph } from "playback.slint";
+import { BackButton, BottomPanel, Heading, InfoPanel, InfoRow, InfoRowLine, PausedGlyph, VolumePill } from "playback.slint";
 import { QuitDialog } from "quit.slint";
 
 export { Theme, TileData, PillData, CardData, HintData, InfoRow }
@@ -81,6 +81,10 @@ export component AppWindow inherits Window {
     in property <length> panel-left;
     in property <length> panel-right;
     in property <length> panel-bottom;
+    // The volume pill's level, empty while the pill does not show, and the middle of the overlay
+    // frame's left and right, which the pill is centred on (specs/012-natural-controls.md, FR-17).
+    in property <string> volume-level;
+    in property <length> volume-centre;
     // Layer A's stand-in for the video, which mpv draws in the app: black bars with the picture
     // on them, at the place the core gives the picture (specs/006-playback-overlays.md, FR-17).
     in property <bool> video-stand-in;
@@ -315,5 +319,12 @@ export component AppWindow inherits Window {
         tapped => {
             root.back-clicked();
         }
+    }
+
+    // Declared last, so it draws over every other overlay. Its top is the Back button's.
+    if root.playing && root.volume-level != "": volume-pill := VolumePill {
+        x: root.volume-centre - self.width / 2;
+        y: root.back-y;
+        level: root.volume-level;
     }
 }

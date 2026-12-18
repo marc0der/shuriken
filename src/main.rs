@@ -130,9 +130,10 @@ impl Shell {
 
     fn tick_app(&mut self) {
         let osd_was_visible = self.app.osd_visible();
+        let volume_pill_was = self.app.volume_pill();
         let commands = self.app.tick(self.process_start.elapsed());
         self.apply(&commands);
-        if self.app.osd_visible() != osd_was_visible {
+        if self.app.osd_visible() != osd_was_visible || self.app.volume_pill() != volume_pill_was {
             self.sync();
         }
     }

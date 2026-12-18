@@ -60,6 +60,53 @@ export component BackButton inherits Rectangle {
     }
 }
 
+// The volume pill's level, in body (specs/012-natural-controls.md, FR-17).
+component VolumeLevel inherits Text {
+    color: Theme.text;
+    font-size: Theme.body-size;
+    font-weight: Theme.body-weight;
+    vertical-alignment: center;
+}
+
+// The volume pill: the speaker icon and the level on an overlay pill, which takes no taps
+// (specs/012-natural-controls.md, FR-17).
+export component VolumePill inherits Rectangle {
+    in property <string> level;
+
+    width: content.preferred-width;
+    height: Theme.back-height;
+    background: Theme.overlay;
+    border-radius: self.height / 2;
+
+    // Never drawn; the level takes its width, so the pill keeps its width at every level
+    // (rules/design.md, RULE-103).
+    widest-level := VolumeLevel {
+        visible: false;
+        text: "100 %";
+    }
+
+    content := HorizontalLayout {
+        padding-left: Theme.back-padding-x;
+        padding-right: Theme.back-padding-x;
+        spacing: Theme.icon-gap;
+
+        VerticalLayout {
+            alignment: center;
+
+            SpeakerIcon {
+                width: Theme.chip-icon-size;
+                height: Theme.chip-icon-size;
+            }
+        }
+
+        level-text := VolumeLevel {
+            width: widest-level.preferred-width;
+            text: root.level;
+            horizontal-alignment: center;
+        }
+    }
+}
+
 // The paused glyph: a play icon on an overlay circle, which resumes when tapped
 // (specs/006-playback-overlays.md, FR-3).
 export component PausedGlyph inherits Rectangle {
