@@ -84,3 +84,26 @@ jobs:
               -f ref=refs/tags/devel -f sha="$COMMIT" > /dev/null
             echo "Created the tag devel at $COMMIT."
           fi
+
+      # The Repository workflow reads the devel version it checks from the 'Version: ' line (FR-6).
+      - name: Update the devel prerelease
+        if: steps.tip.outputs.newest == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          notes="$(printf '%s\n\n%s\n%s' \
+            "The newest green push to main, as a devel build for the Flatpak branch devel." \
+            "Commit: $COMMIT" \
+            "Version: $VERSION")"
+          if gh release view devel --repo "$GITHUB_REPOSITORY" > /dev/null; then
+            gh release edit devel --repo "$GITHUB_REPOSITORY" \
+              --title "Shuriken devel" --notes "$notes" \
+              --prerelease --latest=false --draft=false
+            gh release upload devel dist/io.github.marc0der.Shuriken-devel.flatpak --repo "$GITHUB_REPOSITORY" --clobber
+            echo "Updated the devel prerelease to $VERSION."
+          else
+            gh release create devel dist/io.github.marc0der.Shuriken-devel.flatpak --repo "$GITHUB_REPOSITORY" \
+              --title "Shuriken devel" --notes "$notes" \
+              --prerelease --latest=false --draft=false --verify-tag
+            echo "Created the devel prerelease for $VERSION."
+          fi
