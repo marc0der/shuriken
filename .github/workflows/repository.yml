@@ -25,6 +25,7 @@ permissions:
 env:
   APP_ID: io.github.marc0der.Shuriken
   FLATPAKREF: https://marc0der.github.io/shuriken/flatpak/io.github.marc0der.Shuriken.flatpakref
+  DEVEL_BUNDLE: io.github.marc0der.Shuriken-devel.flatpak
 
 jobs:
   build:
@@ -80,6 +81,37 @@ jobs:
           done
           echo "Kept releases: ${tags[*]}"
 
+      # The devel prerelease's bundle, when it has one (specs/014-devel-channel.md, FR-6). It
+      # never fails the run: without a usable bundle, the run publishes stable only.
+      - name: Download the devel bundle
+        id: devel
+        run: |
+          if ! assets="$(gh release view devel --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')" \
+            || ! grep -xF "$DEVEL_BUNDLE" <<< "$assets" > /dev/null; then
+            echo "No devel prerelease with the bundle $DEVEL_BUNDLE: the repository holds stable only."
+            echo "state=none" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          version=""
+          if body="$(gh release view devel --repo "$GITHUB_REPOSITORY" --json body --jq '.body')"; then
+            version="$(tr -d '\r' <<< "$body" | sed -n 's/^Version: //p' | sed -n '1s/[[:space:]]*$//p')"
+          fi
+          if [ -z "$version" ]; then
+            echo "::warning::No devel version could be read from a 'Version: ' line of the devel prerelease, so its bundle cannot be checked: the run publishes stable only."
+            echo "state=failed" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! gh release download devel --repo "$GITHUB_REPOSITORY" --pattern "$DEVEL_BUNDLE" --dir devel; then
+            echo "::warning::The bundle $DEVEL_BUNDLE of the devel prerelease could not be downloaded: the run publishes stable only."
+            echo "state=failed" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Devel bundle: $version"
+          {
+            echo "state=bundle"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Import the signing key
         id: import
         env:
@@ -134,6 +166,7 @@ jobs:
             Check the signing key=${{ steps.key.outcome }}
             Check out=${{ steps.checkout.outcome }}
             Download the kept releases=${{ steps.releases.outcome }}
+            Download the devel bundle=${{ steps.devel.outcome }}
             Import the signing key=${{ steps.import.outcome }}
             Build the repository=${{ steps.build.outcome }}
             Check the repository=${{ steps.check.outcome }}
