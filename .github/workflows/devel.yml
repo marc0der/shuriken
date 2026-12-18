@@ -123,14 +123,54 @@ jobs:
           runs="repos/$GITHUB_REPOSITORY/actions/workflows/repository.yml/runs?event=workflow_dispatch&per_page=1"
           before="$(gh api "$runs" --jq '.workflow_runs[0].id // empty')"
           gh workflow run repository.yml --repo "$GITHUB_REPOSITORY" --ref main
+          id=""
           for attempt in $(seq 1 30); do
             sleep 10
-            id="$(gh api "$runs" --jq '.workflow_runs[0].id // empty')"
-            if [ -n "$id" ] && [ "$id" != "$before" ]; then
+            newest="$(gh api "$runs" --jq '.workflow_runs[0].id // empty')"
+            if [ -n "$newest" ] && [ "$newest" != "$before" ]; then
+              id="$newest"
               echo "id=$id" >> "$GITHUB_OUTPUT"
               echo "Started the Repository run $id after $attempt checks."
-              exit 0
+              break
             fi
           done
-          echo "::error::The Repository run started for $COMMIT is not listed after five minutes."
-          exit 1
+          if [ -z "$id" ]; then
+            echo "::error::The Repository run started for $COMMIT is not listed after five minutes."
+            exit 1
+          fi
+
+          status=""
+          conclusion=""
+          url=""
+          for attempt in $(seq 1 60); do
+            run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" \
+              --jq '[.status, (.conclusion // "none"), .html_url] | @tsv')"
+            IFS=$'\t' read -r status conclusion run_url <<< "$run"
+            if [ -z "$url" ] && [ -n "$run_url" ]; then
+              url="$run_url"
+              echo "url=$url" >> "$GITHUB_OUTPUT"
+            fi
+            if [ "$status" = completed ]; then
+              break
+            fi
+            sleep 30
+          done
+          if [ "$status" != completed ]; then
+            echo "conclusion=unfinished" >> "$GITHUB_OUTPUT"
+            echo "::error::The Repository run $url did not finish in thirty minutes."
+            exit 1
+          fi
+          echo "conclusion=$conclusion" >> "$GITHUB_OUTPUT"
+
+          devel_published="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" \
+            --jq '[.jobs[].steps[]? | select(.name == "Confirm devel is published" and .conclusion == "success")] | length')"
+          echo "devel_published=$devel_published" >> "$GITHUB_OUTPUT"
+          if [ "$conclusion" != success ]; then
+            echo "::error::The Repository run $url ended with $conclusion, so devel is not published."
+            exit 1
+          fi
+          if [ "$devel_published" != 1 ]; then
+            echo "::error::The Repository run $url published stable only, not devel."
+            exit 1
+          fi
+          echo "The Repository run $url published devel."
