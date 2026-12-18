@@ -61,6 +61,10 @@ It amends `specs/013-devel-builds.md`:
 It amends FR-5 of `specs/009-flatpak-package.md`: a devel bundle's metainfo starts with its devel
 version's entry (FR-10 here); the committed metainfo still starts with the version in `Cargo.toml`.
 
+It also amends 009's Decision 'The filled-in manifest', as 011 and 013 amended it: the copy of a
+devel build also carries the devel version and the commit's date (Decisions here, 'The filled-in
+manifest carries the devel version'). A release's copy still differs only by its `commit` line.
+
 ## Scope
 
 **In scope**
@@ -231,3 +235,29 @@ Made in the same change as the implementation:
   is always exactly its commit (owner, 18 Dec 2026).
 - **Flathub's `beta` stays for later.** Nothing here depends on Flathub, which is a later
   milestone (owner, 18 Dec 2026).
+- **The filled-in manifest carries the devel version.** A build inside the Flatpak sandbox cannot
+  tell which Flatpak branch it is for. So `cargo xtask flatpak`, and CI's Flatpak job on `devel`,
+  add two environment variables to Shuriken's module in the filled-in manifest:
+  `SHURIKEN_DEVEL_VERSION`, the devel version, and `SHURIKEN_DEVEL_DATE`, the commit's date as
+  `YYYY-MM-DD`. Shuriken compiled with the first reports it as its app version (FR-9), and a
+  build command of the committed manifest adds FR-10's entry to the build's copy of the metainfo
+  before it is installed. Without the variables, as in a release build, neither does anything.
+  The manifest lint of 009 FR-9 still reads the committed manifest (plan, 18 Dec 2026).
+- **The commit's day is its committer date.** FR-10's date is the day the commit was made, its
+  committer date in UTC, which for a merged pull request is the day of the merge. Assumption: the
+  owner wants the day the build reached `main`, not the day its change was first written (plan,
+  18 Dec 2026).
+- **The prerelease's body names the version on a line of its own.** The body of FR-4 holds the
+  lines `Commit: <hash>` and `Version: <devel version>`. The `Repository` run reads the devel
+  version it checks (FR-6) from the `Version:` line; a devel prerelease whose body has no such
+  line counts as a devel bundle that cannot be checked (plan, 18 Dec 2026).
+- **A run for anything but a green push is skipped.** GitHub starts a workflow that follows
+  another for every completed run of it, whatever its outcome. So 'does not run' (FR-2) means
+  that the run's only job is skipped: it changes nothing, and it neither waits in the queue of
+  FR-2 nor replaces a run that waits there. Assumption: GitHub decides whether a job is skipped
+  before it queues the job (plan, 18 Dec 2026).
+- **A `Devel` run fails unless `devel` was published.** The run fails when the `Repository` run
+  it started fails, is cancelled, or publishes `stable` only (FR-6), and its summary says which
+  (FR-5). A cancelled rebuild does not count as published, because the run cannot see the
+  `Repository` run that replaced it. The devel prerelease stays as it is in each case (plan,
+  18 Dec 2026).
