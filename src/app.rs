@@ -37,6 +37,9 @@ const SAVE_INTERVAL: Duration = Duration::from_secs(10);
 /// How far one volume press moves the level, in percent.
 const VOLUME_STEP: u32 = 5;
 
+/// How long the volume pill shows after the last volume press.
+const VOLUME_PILL_TIME: Duration = Duration::from_millis(1500);
+
 /// The `sub-pos` that leaves subtitles in their usual place. mpv's `sub-pos` places them at a
 /// percentage of the window's height from its top.
 pub const USUAL_SUBTITLE_POSITION: u32 = 100;
@@ -210,6 +213,8 @@ struct Playback {
     idle_hidden: bool,
     /// Whether the bottom panel shows while the video plays, until `OSD_TIMEOUT` without input.
     playing_osd: bool,
+    /// When the last volume press came, while the volume pill shows.
+    volume_shown_at: Option<Duration>,
 }
 
 /// The single owner of application state.
@@ -287,8 +292,9 @@ impl App {
     }
 
     /// Takes the time since the process started and hides the paused OSD once it has shown for
-    /// `IDLE_HIDE` without input, and the playing OSD once it has shown for `OSD_TIMEOUT`
-    /// without input, returning the subtitles to their usual place. The progress saves that
+    /// `IDLE_HIDE` without input, the playing OSD once it has shown for `OSD_TIMEOUT`
+    /// without input, returning the subtitles to their usual place, and the volume pill once it
+    /// has shown for `VOLUME_PILL_TIME`. The progress saves that
     /// `SAVE_INTERVAL` and the watched point call for come before that move.
     #[must_use]
     pub fn tick(&mut self, now: Duration) -> Vec<Command> {
@@ -301,6 +307,12 @@ impl App {
             }
             if !playback.paused && without_input >= OSD_TIMEOUT {
                 playback.playing_osd = false;
+            }
+            if playback
+                .volume_shown_at
+                .is_some_and(|shown_at| now.saturating_sub(shown_at) >= VOLUME_PILL_TIME)
+            {
+                playback.volume_shown_at = None;
             }
         }
         let mut commands: Vec<Command> = self.timed_save().into_iter().collect();
@@ -422,6 +434,15 @@ impl App {
                 .playback
                 .as_ref()
                 .is_some_and(|playback| !playback.paused && playback.playing_osd)
+    }
+
+    /// The volume pill's text, such as `70 %`, while it shows after a volume press.
+    #[must_use]
+    pub fn volume_pill(&self) -> Option<String> {
+        self.playback
+            .as_ref()
+            .and_then(|playback| playback.volume_shown_at)
+            .map(|_| format!("{} %", self.volume))
     }
 
     /// The bottom panel's hints: the paused rows with the paused OSD, the playing rows with the
@@ -626,6 +647,7 @@ impl App {
             last_input: self.now,
             idle_hidden: false,
             playing_osd: false,
+            volume_shown_at: None,
         });
         vec![Command::Play(path, start)]
     }
@@ -643,8 +665,12 @@ impl App {
         }
     }
 
-    /// Sets the volume to `level`, telling the player only when it changed.
+    /// Shows the volume pill and sets the volume to `level`, telling the player only when it
+    /// changed.
     fn change_volume(&mut self, level: u32) -> Vec<Command> {
+        if let Some(playback) = &mut self.playback {
+            playback.volume_shown_at = Some(self.now);
+        }
         if level == self.volume {
             return Vec::new();
         }
@@ -2932,6 +2958,114 @@ mod tests {
         app.set_volume(70);
         let _ = app.handle(Action::VolumeUp);
         assert_eq!(app.handle(Action::VolumeUp), vec![Command::Volume(75)]);
+    }
+
+    #[test]
+    fn volume_pill_shows_the_level_for_1_5_s_from_the_last_press() {
+        let mut playing = playing_card(3, 0);
+        let mut paused = paused_with_info(false);
+        for app in [&mut playing, &mut paused] {
+            assert_eq!(app.volume_pill(), None);
+            tick_at(app, 1_000);
+            let _ = app.handle(Action::VolumeDown);
+            assert_eq!(app.volume_pill().as_deref(), Some("95 %"));
+
+            tick_at(app, 2_000);
+            let _ = app.handle(Action::VolumeDown);
+            assert_eq!(app.volume_pill().as_deref(), Some("90 %"));
+
+            tick_at(app, 3_499);
+            assert_eq!(app.volume_pill().as_deref(), Some("90 %"));
+
+            tick_at(app, 3_500);
+            assert_eq!(app.volume_pill(), None);
+        }
+        assert!(paused.paused_osd_visible());
+    }
+
+    #[test]
+    fn volume_pill_shows_at_0_and_at_100_where_the_press_changes_nothing() {
+        for (level, action, text) in [
+            (0, Action::VolumeDown, "0 %"),
+            (100, Action::VolumeUp, "100 %"),
+        ] {
+            let mut app = playing_card(3, 0);
+            app.set_volume(level);
+
+            assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+            assert_eq!(app.volume_pill().as_deref(), Some(text), "{action:?}");
+        }
+    }
+
+    #[test]
+    fn volume_pill_never_shows_on_the_browse_screen() {
+        let mut app = browsing(3);
+        let _ = app.handle(Action::Down);
+        for action in [Action::VolumeDown, Action::VolumeUp] {
+            let _ = app.handle(action);
+            assert_eq!(app.volume_pill(), None, "{action:?}");
+        }
+
+        let mut app = playing_card(3, 0);
+        let _ = app.handle(Action::VolumeDown);
+        let _ = app.handle(Action::Back);
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.volume_pill(), None);
+
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(app.screen(), Screen::Playing);
+        assert_eq!(app.volume_pill(), None);
+    }
+
+    #[test]
+    fn volume_pill_does_not_show_at_a_wake() {
+        for action in [Action::VolumeDown, Action::VolumeUp] {
+            let mut app = idle_hidden(false);
+            app.set_volume(70);
+
+            let _ = app.handle(action);
+            assert_eq!(app.volume_pill(), None, "{action:?}");
+
+            let _ = app.handle(action);
+            assert!(app.volume_pill().is_some(), "{action:?}");
+        }
+    }
+
+    #[test]
+    fn volume_pill_shows_alone_when_no_osd_shows() {
+        for (action, level) in [(Action::VolumeDown, 65), (Action::VolumeUp, 75)] {
+            let mut app = playing_card(3, 0);
+            app.set_volume(70);
+
+            assert_eq!(
+                app.handle(action),
+                vec![Command::Volume(level)],
+                "{action:?}"
+            );
+            assert!(app.volume_pill().is_some(), "{action:?}");
+            assert!(!app.osd_visible(), "{action:?}");
+            assert!(!app.paused_osd_visible(), "{action:?}");
+            assert_eq!(app.osd_hints(), &[], "{action:?}");
+        }
+    }
+
+    #[test]
+    fn volume_pill_press_restarts_the_playing_osds_3_s() {
+        let mut app = showing_the_playing_osd();
+        tick_at(&mut app, 3_000);
+        let _ = app.handle(Action::VolumeDown);
+        assert_eq!(app.volume_pill().as_deref(), Some("95 %"));
+        assert!(app.osd_visible());
+
+        tick_at(&mut app, 4_500);
+        assert_eq!(app.volume_pill(), None);
+        assert!(app.osd_visible());
+
+        tick_at(&mut app, 5_999);
+        assert!(app.osd_visible());
+
+        tick_at(&mut app, 6_000);
+        assert!(!app.osd_visible());
     }
 
     #[test]
