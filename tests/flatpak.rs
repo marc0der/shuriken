@@ -223,6 +223,18 @@ fn the_flatpak_workflow_builds_the_branch_its_caller_passes() {
 }
 
 #[test]
+fn the_manifest_fill_step_runs_in_bash() {
+    let step = BUILD_WORKFLOW
+        .split("- name: ")
+        .find(|step| step.starts_with("Fill in the checked-out commit\n"))
+        .expect("the step that fills in the manifest");
+    assert!(
+        step.lines().any(|line| line == "        shell: bash"),
+        "{step}"
+    );
+}
+
+#[test]
 fn ci_builds_the_bundle_on_the_devel_branch() {
     let inputs = with_inputs(CI_WORKFLOW, CALLED_BUILD_WORKFLOW);
     assert!(inputs.contains(&"branch: devel"), "{inputs:?}");
