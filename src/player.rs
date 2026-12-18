@@ -49,6 +49,7 @@ static REGISTER_EXIT_GUARD: Once = Once::new();
 /// thread's locals before any `atexit` handler, so this one reports the exit before the handlers
 /// that libraries register while mpv starts, such as OpenSSL's on mpv's `curl` thread, free what
 /// mpv's threads still use. The `atexit` handler catches an exit from any other thread.
+#[derive(Debug)]
 struct GuardedThread(Cell<bool>);
 
 impl Drop for GuardedThread {
