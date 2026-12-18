@@ -49,7 +49,7 @@ const LONG_SUBTITLE_TITLE: &str = "Full Subtitles with Signs, Songs, Honorifics 
                                    Notes for Every Cultural Reference";
 
 /// A state of the playback overlays that Layer A draws (`specs/006-playback-overlays.md`, "States
-/// and steps").
+/// and steps", and the playing OSD states of `specs/012-natural-controls.md`, States).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OsdState {
     Paused,
@@ -64,11 +64,13 @@ pub enum OsdState {
     PausedInfoFlat,
     PausedInfoScope,
     PausedInfoPillarbox,
+    PlayingOsd,
+    PlayingOsdInfo,
 }
 
 impl OsdState {
-    /// Every state, in the order of the spec's table.
-    pub const ALL: [Self; 12] = [
+    /// Every state, in the order of the specs' tables.
+    pub const ALL: [Self; 14] = [
         Self::Paused,
         Self::PausedInfo,
         Self::Info,
@@ -81,6 +83,8 @@ impl OsdState {
         Self::PausedInfoFlat,
         Self::PausedInfoScope,
         Self::PausedInfoPillarbox,
+        Self::PlayingOsd,
+        Self::PlayingOsdInfo,
     ];
 
     /// The state's name in the spec's table, such as `paused-no-duration`.
@@ -98,6 +102,8 @@ impl OsdState {
             Self::PausedInfoFlat => "paused-info-flat",
             Self::PausedInfoScope => "paused-info-scope",
             Self::PausedInfoPillarbox => "paused-info-pillarbox",
+            Self::PlayingOsd => "playing-osd",
+            Self::PlayingOsdInfo => "playing-osd-info",
         }
     }
 
@@ -152,6 +158,8 @@ impl OsdState {
                 press(app, &[Action::Confirm, Action::Confirm, Action::ToggleInfo]);
                 let _ = app.tick(IDLE_HIDE);
             }
+            Self::PlayingOsd => press(app, &[Action::Confirm]),
+            Self::PlayingOsdInfo => press(app, &[Action::Confirm, Action::ToggleInfo]),
         }
         if let Some(aspect) = self.aspect() {
             app.set_picture(Some(picture_margins(profile, aspect)));
@@ -261,6 +269,7 @@ fn draw_then(
 #[derive(Debug, Clone, PartialEq)]
 struct Shown {
     paused: bool,
+    paused_osd_visible: bool,
     osd_visible: bool,
     info_visible: bool,
     heading: Heading,
@@ -273,6 +282,7 @@ fn shown(app: &App) -> Shown {
     let scrubber = app.scrubber();
     Shown {
         paused: app.paused(),
+        paused_osd_visible: app.paused_osd_visible(),
         osd_visible: app.osd_visible(),
         info_visible: app.info_visible(),
         heading: app.heading(),
@@ -302,6 +312,7 @@ fn osd_states_match_the_spec_table() {
     let library = screens::test_library();
     let paused = Shown {
         paused: true,
+        paused_osd_visible: true,
         osd_visible: true,
         info_visible: false,
         heading: heading(FRIEREN, FRIEREN_FIRST_EPISODE),
@@ -315,8 +326,14 @@ fn osd_states_match_the_spec_table() {
     };
     let info = Shown {
         paused: false,
+        paused_osd_visible: false,
         osd_visible: false,
         info_visible: true,
+        ..paused.clone()
+    };
+    let playing_osd = Shown {
+        paused: false,
+        paused_osd_visible: false,
         ..paused.clone()
     };
     let spec_table = [
@@ -347,6 +364,7 @@ fn osd_states_match_the_spec_table() {
         (
             "paused-idle",
             Shown {
+                paused_osd_visible: false,
                 osd_visible: false,
                 info_visible: true,
                 ..paused.clone()
@@ -358,6 +376,14 @@ fn osd_states_match_the_spec_table() {
         ("paused-info-flat", paused_info.clone()),
         ("paused-info-scope", paused_info.clone()),
         ("paused-info-pillarbox", paused_info.clone()),
+        ("playing-osd", playing_osd.clone()),
+        (
+            "playing-osd-info",
+            Shown {
+                info_visible: true,
+                ..playing_osd
+            },
+        ),
     ];
     assert_eq!(
         OsdState::ALL.map(OsdState::name),
@@ -388,6 +414,8 @@ fn each_state_draws_its_picture_at_the_aspect_the_spec_table_gives() {
         (OsdState::PausedInfoFlat, 1.85),
         (OsdState::PausedInfoScope, 2.39),
         (OsdState::PausedInfoPillarbox, 4.0 / 3.0),
+        (OsdState::PlayingOsd, window),
+        (OsdState::PlayingOsdInfo, window),
     ];
     assert_eq!(aspects.map(|(state, _)| state), OsdState::ALL);
 
@@ -405,8 +433,8 @@ fn each_state_draws_its_picture_at_the_aspect_the_spec_table_gives() {
 }
 
 /// The texts `app` hands the playback overlays that must fit whole where they show
-/// (`specs/006-playback-overlays.md`, Fit rules): "Back", the hint glyphs and labels, both
-/// scrubber times and every info label.
+/// (`specs/006-playback-overlays.md` and `specs/012-natural-controls.md`, Fit rules): "Back", the
+/// hint glyphs and labels, both scrubber times and every info label.
 fn must_fit_of(app: &App) -> Vec<String> {
     let mut texts = Vec::new();
     if app.paused_osd_visible() {
@@ -517,11 +545,24 @@ fn ut6_paused_info_pillarbox() {
 }
 
 #[test]
+fn ut15_playing_osd() {
+    check_state(OsdState::PlayingOsd);
+}
+
+#[test]
+fn ut15_playing_osd_info() {
+    check_state(OsdState::PlayingOsdInfo);
+}
+
+#[test]
 fn the_must_fit_texts_are_those_each_state_shows() {
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();
     let osd = |times: &[&'static str], hints: &[&'static str]| -> Vec<&'static str> {
         ["Back"].iter().chain(times).chain(hints).copied().collect()
+    };
+    let playing_osd = |hints: &[&'static str]| -> Vec<&'static str> {
+        ["0:30", "−23:30"].iter().chain(hints).copied().collect()
     };
     let info: Vec<_> = INFO_ROWS.map(|(label, _)| label).to_vec();
     let times = ["0:30", "−23:30"];
@@ -538,10 +579,15 @@ fn the_must_fit_texts_are_those_each_state_shows() {
         (OsdState::PausedIdle, info.clone()),
         (OsdState::PausedLetterbox, osd(&times, &OSD_HINT_TEXTS)),
         (OsdState::PausedInfoLetterbox, paused_info.clone()),
-        (OsdState::InfoLetterbox, info),
+        (OsdState::InfoLetterbox, info.clone()),
         (OsdState::PausedInfoFlat, paused_info.clone()),
         (OsdState::PausedInfoScope, paused_info.clone()),
         (OsdState::PausedInfoPillarbox, paused_info),
+        (OsdState::PlayingOsd, playing_osd(&PLAYING_HINT_TEXTS)),
+        (
+            OsdState::PlayingOsdInfo,
+            [playing_osd(&PLAYING_HINT_TEXTS_WITH_INFO), info].concat(),
+        ),
     ];
 
     for (state, texts) in expected {
@@ -1537,6 +1583,16 @@ const OSD_HINT_TEXTS_WITH_INFO: [&str; 10] = [
     "A", "Resume", "◀ ▶", "10 s", "▲ ▼", "60 s", "Y", "Hide", "B", "Back",
 ];
 
+/// The playing OSD's hints, `specs/012-natural-controls.md` FR-5, while the info panel is hidden.
+const PLAYING_HINT_TEXTS: [&str; 10] = [
+    "A", "Pause", "◀ ▶", "10 s", "▲ ▼", "60 s", "Y", "Info", "B", "Hide",
+];
+
+/// The playing OSD's hints, `specs/012-natural-controls.md` FR-5, while the info panel shows.
+const PLAYING_HINT_TEXTS_WITH_INFO: [&str; 10] = [
+    "A", "Pause", "◀ ▶", "10 s", "▲ ▼", "60 s", "Y", "Hide", "B", "Hide",
+];
+
 /// The visible texts drawn inside `container`, in the order of the tree.
 fn texts_within<'a>(tree: &'a ElementTree, container: &Node) -> Vec<&'a Node> {
     tree.nodes
@@ -1660,6 +1716,34 @@ fn the_bottom_panels_hints_label_y_hide_while_the_info_panel_shows() {
     let hints = texts_within(&tree, only_visible(&tree, "BottomPanel::hint-bar", at));
     let texts: Vec<_> = hints.iter().map(|node| text_of(node)).collect();
     assert_eq!(texts, OSD_HINT_TEXTS_WITH_INFO, "{at}");
+}
+
+#[test]
+fn the_playing_osd_draws_its_hints_without_back_or_glyph() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    for (state, hints) in [
+        (OsdState::PlayingOsd, osd::PLAYING_HINTS),
+        (OsdState::PlayingOsdInfo, osd::PLAYING_HINTS_WITH_INFO),
+    ] {
+        let (window, _) = draw(state, &library, tv_1080);
+        let tree = ElementTree::read(&window);
+        let at = format!("the {} state at tv-1080", state.name());
+
+        let hint_bar = only_visible(&tree, "BottomPanel::hint-bar", &at);
+        let texts: Vec<_> = texts_within(&tree, hint_bar)
+            .into_iter()
+            .map(text_of)
+            .collect();
+        let expected: Vec<_> = hints
+            .iter()
+            .flat_map(|hint| [hint.glyph, hint.label])
+            .collect();
+        assert_eq!(texts, expected, "{at}");
+        for name in ["::back-button", "::paused-glyph"] {
+            assert!(visible_named(&tree, name).is_empty(), "{at} shows {name}");
+        }
+    }
 }
 
 #[test]
@@ -2063,7 +2147,7 @@ fn ut16_the_info_panel_clears_the_bottom_panel() {
     for profile in PROFILES {
         let mut checked = Vec::new();
         for state in OsdState::ALL {
-            if !state.name().starts_with("paused-info") {
+            if !state.name().contains("-info") {
                 continue;
             }
             checked.push(state.name());
@@ -2096,9 +2180,10 @@ fn ut16_the_info_panel_clears_the_bottom_panel() {
                 "paused-info-letterbox",
                 "paused-info-flat",
                 "paused-info-scope",
-                "paused-info-pillarbox"
+                "paused-info-pillarbox",
+                "playing-osd-info"
             ],
-            "{}: the paused-info states",
+            "{}: the states with both panels",
             profile.name
         );
     }
