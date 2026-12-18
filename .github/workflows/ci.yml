@@ -45,8 +45,8 @@ jobs:
       - name: Lint the workflows
         run: nix-shell --run "actionlint"
 
-      # The Repository workflow's scripts, which actionlint does not reach
-      # (specs/011-flatpak-repository.md).
+      # The scripts under flatpak/, which actionlint does not reach
+      # (specs/011-flatpak-repository.md, specs/014-devel-channel.md).
       - name: Lint the scripts
         run: nix-shell --run "shellcheck flatpak/*.sh"
 

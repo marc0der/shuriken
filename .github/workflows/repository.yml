@@ -2,7 +2,9 @@
 # devel prerelease when it has one (specs/014-devel-channel.md, FR-6), and deploys it to this
 # repository's GitHub Pages (specs/011-flatpak-repository.md). The Release workflow
 # calls it once its GitHub release is published (FR-7), and the owner starts it by hand to rebuild
-# without a release, such as after replacing the signing key (FR-6).
+# without a release, such as after replacing the signing key (FR-6). The Devel workflow also
+# starts it, after each green push to main, to publish that push's devel bundle
+# (specs/014-devel-channel.md, FR-5).
 name: Repository
 
 on:
@@ -13,9 +15,11 @@ on:
       FLATPAK_GPG_KEY:
         required: false
 
-# One run at a time, whether the Release workflow or the owner started it: a second run waits,
-# then rebuilds from the releases as they are by then (FR-6). The Release workflow's own group
-# differs, so calling this workflow from it cannot deadlock.
+# One run at a time, whether the Release workflow, the Devel workflow or the owner started it.
+# GitHub keeps one waiting run and cancels it when another queues; a waiting run rebuilds from the
+# releases and the devel prerelease as they are when it starts (specs/014-devel-channel.md, FR-6,
+# and Errors and edge cases). The Release workflow's own group differs, so calling this workflow
+# from it cannot deadlock.
 concurrency:
   group: flatpak-repository
   cancel-in-progress: false
