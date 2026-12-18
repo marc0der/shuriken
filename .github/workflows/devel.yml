@@ -9,6 +9,9 @@ on:
     types: [completed]
     branches: [main]
 
+env:
+  FLATPAKREF: https://marc0der.github.io/shuriken/flatpak/io.github.marc0der.Shuriken-devel.flatpakref
+
 jobs:
   publish:
     name: Publish devel
@@ -174,3 +177,33 @@ jobs:
             exit 1
           fi
           echo "The Repository run $url published devel."
+
+      - name: Write the run summary
+        if: always() && steps.tip.outputs.newest == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          URL: ${{ steps.repository.outputs.url }}
+          CONCLUSION: ${{ steps.repository.outputs.conclusion }}
+          DEVEL_PUBLISHED: ${{ steps.repository.outputs.devel_published }}
+        run: |
+          published=false
+          if [ "$CONCLUSION" = success ] && [ "$DEVEL_PUBLISHED" = 1 ]; then
+            published=true
+          fi
+          {
+            if [ "$published" = true ]; then
+              echo "## Published devel"
+            else
+              echo "## Devel not published"
+            fi
+            echo
+            echo "- Commit: \`$COMMIT\`"
+            echo "- Devel version: ${VERSION:-not named}"
+            if [ -n "$URL" ]; then
+              echo "- Repository run: $URL"
+            fi
+            if [ "$published" = true ]; then
+              echo
+              echo "The Repository run published \`devel\` at $VERSION. Install it with \`flatpak install --user $FLATPAKREF\`."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
