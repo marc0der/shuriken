@@ -114,3 +114,23 @@ jobs:
               --prerelease --latest=false --draft=false --verify-tag
             echo "Created the devel prerelease for $VERSION."
           fi
+
+      # A run of the Repository workflow publishes the devel prerelease's bundle on devel (FR-5).
+      - name: Publish the repository
+        id: repository
+        if: steps.tip.outputs.newest == 'true'
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/repository.yml/runs?event=workflow_dispatch&per_page=1"
+          before="$(gh api "$runs" --jq '.workflow_runs[0].id // empty')"
+          gh workflow run repository.yml --repo "$GITHUB_REPOSITORY" --ref main
+          for attempt in $(seq 1 30); do
+            sleep 10
+            id="$(gh api "$runs" --jq '.workflow_runs[0].id // empty')"
+            if [ -n "$id" ] && [ "$id" != "$before" ]; then
+              echo "id=$id" >> "$GITHUB_OUTPUT"
+              echo "Started the Repository run $id after $attempt checks."
+              exit 0
+            fi
+          done
+          echo "::error::The Repository run started for $COMMIT is not listed after five minutes."
+          exit 1
