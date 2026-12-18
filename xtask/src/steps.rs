@@ -133,7 +133,7 @@ mod tests {
                 step("pause", &["space", "space"]),
                 step("pause-info", &["y", "Down"]),
                 step("seek", &["Right"]),
-                step("resume", &["space"]),
+                step("resume", &["space", "Escape"]),
                 step("stop", &["Escape"]),
                 step("mark", &["w"]),
                 step("unmark", &["w"]),

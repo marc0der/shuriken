@@ -11,7 +11,7 @@ play Down Return
 pause space space
 pause-info y Down
 seek Right
-resume space
+resume space Escape
 stop Escape
 mark w
 unmark w
