@@ -86,13 +86,26 @@ jobs:
           echo "Kept releases: ${tags[*]}"
 
       # The devel prerelease's bundle, when it has one (specs/014-devel-channel.md, FR-6). It
-      # never fails the run: without a usable bundle, the run publishes stable only.
+      # never fails the run: without a usable bundle, the run publishes stable only. gh exits 1
+      # for a missing release and for a failed read alike: only its message tells them apart.
       - name: Download the devel bundle
         id: devel
         run: |
-          if ! assets="$(gh release view devel --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')" \
-            || ! grep -xF "$DEVEL_BUNDLE" <<< "$assets" > /dev/null; then
-            echo "No devel prerelease with the bundle $DEVEL_BUNDLE: the repository holds stable only."
+          errors="$(mktemp)"
+          if ! assets="$(gh release view devel --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2> "$errors")"; then
+            if grep -qF 'release not found' "$errors"; then
+              echo "No devel prerelease: the repository holds stable only."
+              echo "state=none" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            reason="$(tr '\n' ' ' < "$errors")"
+            reason="${reason% }"
+            echo "::warning::The devel prerelease could not be read, so the run publishes stable only. gh said: ${reason:-nothing}"
+            echo "state=failed" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! grep -xF "$DEVEL_BUNDLE" <<< "$assets" > /dev/null; then
+            echo "The devel prerelease has no bundle $DEVEL_BUNDLE: the repository holds stable only."
             echo "state=none" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -180,7 +193,7 @@ jobs:
           DEVEL_STATE: ${{ steps.devel.outputs.state }}
         run: |
           if [ "$DEVEL_STATE" = failed ]; then
-            text="The devel bundle could not be downloaded from the devel prerelease, or its devel version could not be read there."
+            text="The devel prerelease could not be read, its devel version could not be read there, or its bundle could not be downloaded."
           else
             text="The devel bundle could not be imported, or the repository built with it failed its checks."
           fi
