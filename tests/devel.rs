@@ -95,6 +95,99 @@ fn the_entry_script_fails_unless_the_metainfo_has_one_releases_line() {
     }
 }
 
+const DEVEL_VERSION_SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/flatpak/devel-version.sh");
+
+/// A command that runs in the given Git repository. It drops the variables a Git hook sets, so a
+/// test run from a hook cannot reach the repository of the hook.
+fn in_repository(program: &str, repository: &Path) -> Command {
+    let mut command = Command::new(program);
+    command
+        .current_dir(repository)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE");
+    command
+}
+
+/// The standard output of a Git command in the given repository, which must pass.
+fn git(repository: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
+    let output = in_repository("git", repository)
+        .args(args)
+        .envs(env.iter().copied())
+        .output()
+        .expect("git runs");
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8(output.stdout).expect("git prints UTF-8")
+}
+
+/// A temporary Git repository with one commit, of a `Cargo.toml` with the given text. Its
+/// committer date is 23:30 on 2026-12-18 at UTC-5, which is 04:30 on 2026-12-19 in UTC.
+fn commit_with(cargo_toml: &str) -> TempDir {
+    let repository = TempDir::new().expect("a temporary folder");
+    let path = repository.path();
+    fs::write(path.join("Cargo.toml"), cargo_toml).expect("the Cargo.toml is written");
+    git(path, &["init", "--quiet"], &[]);
+    git(path, &["add", "Cargo.toml"], &[]);
+    git(
+        path,
+        &[
+            "-c",
+            "user.name=Shuriken Tests",
+            "-c",
+            "user.email=tests@shuriken.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "--message",
+            "One commit",
+        ],
+        &[("GIT_COMMITTER_DATE", "2026-12-18T23:30:00-05:00")],
+    );
+    repository
+}
+
+/// Runs the devel version script in the given Git repository, in a local zone five hours behind
+/// UTC, so a date the script does not turn into UTC shows.
+fn run_devel_version(repository: &Path) -> Output {
+    in_repository("bash", repository)
+        .arg(DEVEL_VERSION_SCRIPT)
+        .env("TZ", "EST5")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .expect("bash runs the devel version script")
+}
+
+#[test]
+fn the_version_script_prints_the_package_version_the_commit_and_its_utc_day() {
+    let repository = commit_with(
+        "[workspace.package]\nversion = \"9.9.9\"\n\n[package]\nname = \"fixture\"\nversion = \"1.2.3\"\n",
+    );
+    let commit = git(repository.path(), &["rev-parse", "HEAD"], &[]);
+
+    let output = run_devel_version(repository.path());
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("1.2.3+devel.{} 2026-12-19\n", &commit[..7])
+    );
+}
+
+#[test]
+fn the_version_script_fails_without_a_quoted_package_version() {
+    let repository = commit_with(
+        "[workspace.package]\nversion = \"9.9.9\"\n\n[package]\nname = \"fixture\"\nversion.workspace = true\n",
+    );
+
+    let output = run_devel_version(repository.path());
+
+    assert!(!output.status.success(), "{output:?}");
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("has no quoted version"), "{error}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+}
+
 const DEVEL_WORKFLOW: &str = include_str!("../.github/workflows/devel.yml");
 const CI_WORKFLOW: &str = include_str!("../.github/workflows/ci.yml");
 
