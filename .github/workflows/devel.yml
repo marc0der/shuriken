@@ -182,6 +182,7 @@ jobs:
         if: always() && steps.tip.outputs.newest == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          RUN_ID: ${{ steps.repository.outputs.id }}
           URL: ${{ steps.repository.outputs.url }}
           CONCLUSION: ${{ steps.repository.outputs.conclusion }}
           DEVEL_PUBLISHED: ${{ steps.repository.outputs.devel_published }}
@@ -205,5 +206,22 @@ jobs:
             if [ "$published" = true ]; then
               echo
               echo "The Repository run published \`devel\` at $VERSION. Install it with \`flatpak install --user $FLATPAKREF\`."
+            elif [ -z "$RUN_ID" ]; then
+              echo
+              echo "This run stopped before it started a Repository run, or before it found the one it started, so it did not publish \`devel\`."
+            else
+              echo
+              if [ "$CONCLUSION" = cancelled ]; then
+                echo "The rebuild was cancelled, so it did not publish \`devel\`."
+              elif [ "$CONCLUSION" = success ] && [ "$DEVEL_PUBLISHED" = 0 ]; then
+                echo "The rebuild published \`stable\` only, not \`devel\`."
+              elif [ "$CONCLUSION" = success ]; then
+                echo "The rebuild succeeded, but this run could not confirm that it published \`devel\`."
+              elif [ -z "$CONCLUSION" ] || [ "$CONCLUSION" = unfinished ]; then
+                echo "The rebuild did not finish while this run waited, so this run did not see it publish \`devel\`."
+              else
+                echo "The rebuild failed ($CONCLUSION), so it did not publish \`devel\`."
+              fi
+              echo "Re-running that Repository run ($RUN_ID), or starting Repository by hand, publishes \`devel\`."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
