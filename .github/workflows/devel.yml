@@ -71,3 +71,16 @@ jobs:
         run: |
           gh run download "$CI_RUN" --repo "$GITHUB_REPOSITORY" --name io.github.marc0der.Shuriken.flatpak --dir dist
           mv dist/io.github.marc0der.Shuriken.flatpak dist/io.github.marc0der.Shuriken-devel.flatpak
+
+      - name: Move the devel tag
+        if: steps.tip.outputs.newest == 'true'
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/devel" > /dev/null; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/devel" \
+              -f sha="$COMMIT" -F force=true > /dev/null
+            echo "Moved the tag devel to $COMMIT."
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref=refs/tags/devel -f sha="$COMMIT" > /dev/null
+            echo "Created the tag devel at $COMMIT."
+          fi
