@@ -1,5 +1,6 @@
-# Rebuilds Shuriken's signed Flatpak repository from the bundles of the kept releases and deploys
-# it to this repository's GitHub Pages (specs/011-flatpak-repository.md). The Release workflow
+# Rebuilds Shuriken's signed Flatpak repository from the bundles of the kept releases, and of the
+# devel prerelease when it has one (specs/014-devel-channel.md, FR-6), and deploys it to this
+# repository's GitHub Pages (specs/011-flatpak-repository.md). The Release workflow
 # calls it once its GitHub release is published (FR-7), and the owner starts it by hand to rebuild
 # without a release, such as after replacing the signing key (FR-6).
 name: Repository
@@ -130,9 +131,26 @@ jobs:
             echo "SIGNING_KEY=$fingerprint"
           } >> "$GITHUB_ENV"
 
+      # A devel bundle that fails to import or to pass the checks leaves a stable-only build, not
+      # a failed run (specs/014-devel-channel.md, FR-6). GITHUB_ACTIONS is emptied for that try
+      # so that its failure is a warning, not an error annotation.
       - name: Build the repository
         id: build
-        run: flatpak/build-repository.sh bundles _site
+        env:
+          DEVEL_STATE: ${{ steps.devel.outputs.state }}
+          DEVEL_VERSION: ${{ steps.devel.outputs.version }}
+        run: |
+          if [ "$DEVEL_STATE" = bundle ]; then
+            if GITHUB_ACTIONS='' flatpak/build-repository.sh bundles _site "devel/$DEVEL_BUNDLE" \
+              && GITHUB_ACTIONS='' flatpak/check-repository.sh bundles _site/flatpak/repo flatpak/repository-key.asc "$DEVEL_VERSION"; then
+              echo "devel=published" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::The devel bundle $DEVEL_BUNDLE could not be imported, or the repository built with it failed its checks: the run publishes stable only."
+            echo "devel=failed" >> "$GITHUB_OUTPUT"
+            rm -rf _site
+          fi
+          flatpak/build-repository.sh bundles _site
 
       # FR-9: nothing is deployed unless the rebuilt repository passes.
       - name: Check the repository
