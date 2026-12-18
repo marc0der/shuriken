@@ -17,17 +17,18 @@ runs on the development machine.
 
 ## 1. Get the bundle
 
-Installing a release from the repository needs no bundle: go on to [Install it](#2-install-it). A
-bundle is for testing a build the repository does not have, or a release without the repository.
-Take it in one of three ways:
+Installing a release or `devel` from the repository needs no bundle: go on to [Install
+it](#2-install-it). The repository publishes each green push to `main` on the branch `devel`, the
+push whose CI run passed every job. A bundle is for testing a build the repository does not have,
+such as a pull request, or a release without the repository. Take it in one of three ways:
 
 - **From a release.** Each GitHub release has the bundle of that version attached, as
   `io.github.marc0der.Shuriken-<version>.flatpak`: download it from the
   [latest release](https://github.com/marc0der/shuriken/releases/latest). It is on the branch
   `stable`, except 0.1.0's, which is on `master`.
-- **From CI.** The Flatpak job of every pull request and push to `main` keeps the bundle as an
-  artifact of its workflow run: download it from the run's page on GitHub and unzip it. It is on
-  the branch `devel`.
+- **From CI.** The Flatpak job of every pull request keeps the bundle as an artifact of its
+  workflow run: download it from the run's page on GitHub and unzip it. It is on the branch
+  `devel`.
 - **Build it on the development machine.** The build needs a `flathub` remote in your user
   installation, from which it takes the runtime, the SDK and its Rust extension. It builds the
   checked-out commit on the branch `devel`, so commit a change before you build it:
@@ -52,6 +53,24 @@ $ flatpak install --user https://marc0der.github.io/shuriken/flatpak/io.github.m
 When the Go lacks them, Flatpak also adds the remotes `shuriken` and `flathub` and installs the
 freedesktop runtime 26.08 from Flathub, with its codecs-extra extension, which holds the H.264
 and HEVC decoders. Shuriken is on the branch `stable`.
+
+To follow `main`, install `devel` from the repository too:
+
+```console
+$ flatpak install --user https://marc0der.github.io/shuriken/flatpak/io.github.marc0der.Shuriken-devel.flatpakref
+```
+
+This installs `io.github.marc0der.Shuriken//devel` next to the release, which stays installed and
+keeps its updates. From then on, `flatpak update --user` brings every green merge to `main` to
+`devel`, usually within 30 minutes of its CI run.
+
+A `devel` installed from a bundle, of a pull request or from before the repository published
+`devel`, gets no updates from the repository. Install it from the devel `.flatpakref` once, with
+`--reinstall`, and the updates start again. This reinstall keeps your data:
+
+```console
+$ flatpak install --user --reinstall https://marc0der.github.io/shuriken/flatpak/io.github.marc0der.Shuriken-devel.flatpakref
+```
 
 To install a bundle instead, copy it to the Go, then install it there for your user. `<bundle>` is
 the file's name without `.flatpak`, such as `io.github.marc0der.Shuriken-0.1.0`:
