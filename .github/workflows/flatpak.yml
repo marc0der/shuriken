@@ -1,6 +1,7 @@
 # Builds, lints and checks the Flatpak bundle (specs/009-flatpak-package.md, FR-9). CI runs it
-# for every pull request and push to main, and the Release workflow for each release tag
-# (specs/010-versioned-releases.md, FR-4).
+# for every pull request and push to main on the Flatpak branch devel, and the Release workflow
+# for each release tag on stable (specs/010-versioned-releases.md, FR-4, and
+# specs/013-devel-builds.md, FR-1 and FR-2).
 name: Flatpak
 
 on:
@@ -14,6 +15,10 @@ on:
         description: The bundle's file name, which is also the name of the artifact that holds it.
         type: string
         default: io.github.marc0der.Shuriken.flatpak
+      branch:
+        description: The Flatpak branch to build and bundle, stable for a release and devel for any other build.
+        type: string
+        required: true
 
 jobs:
   build:
@@ -53,9 +58,10 @@ jobs:
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           manifest-path: flatpak/io.github.marc0der.Shuriken.filled.yaml
-          # Without it the action passes --default-branch=master, which overrides the manifest's
-          # default-branch (specs/011-flatpak-repository.md, FR-2).
-          branch: stable
+          # The action passes it as --default-branch, which overrides the manifest's
+          # default-branch, and builds the bundle from it (specs/013-devel-builds.md, FR-1 and
+          # FR-2). Without it the action would pass master.
+          branch: ${{ inputs.branch }}
           bundle: ${{ inputs.bundle }}
           upload-artifact: true
           artifact-name: ${{ inputs.bundle }}
@@ -63,6 +69,21 @@ jobs:
           # The action appends the arch, and on a miss restores the newest key that starts with
           # flatpak-builder-x86_64, so a changed manifest still starts from the last cache.
           cache-key: flatpak-builder-x86_64-${{ hashFiles('flatpak/io.github.marc0der.Shuriken.yaml') }}
+
+      # repo is the folder the builder action exports to. It must hold the app on the caller's
+      # branch and on no other (specs/013-devel-builds.md, Acceptance criteria).
+      - name: Check the built branch
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          expected="app/io.github.marc0der.Shuriken/x86_64/$BRANCH"
+          refs="$(ostree refs --repo=repo)"
+          apps="$(printf '%s\n' "$refs" | sed -n '/^app\//p' | sort | paste -sd ' ' -)"
+          if [ "$apps" != "$expected" ]; then
+            echo "::error::The built repository holds the app refs '$apps'; it needs $expected and no other app/ ref (specs/013, FR-1 and FR-2)"
+            exit 1
+          fi
+          echo "The built repository holds $expected and no other app/ ref."
 
       # The committed manifest, not the filled-in copy: the linter wants the file named after the
       # app ID, and the copy differs only by its commit line (specs/009-flatpak-package.md, FR-9).

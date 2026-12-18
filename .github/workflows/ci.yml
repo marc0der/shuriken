@@ -74,7 +74,10 @@ jobs:
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   # The steps live in flatpak.yml, which the Release workflow builds its bundle with too
-  # (specs/010-versioned-releases.md, FR-4).
+  # (specs/010-versioned-releases.md, FR-4). Only a release is on stable; this bundle is on devel,
+  # so it installs next to a release instead of over it (specs/013-devel-builds.md, FR-2).
   flatpak:
     name: Flatpak
     uses: ./.github/workflows/flatpak.yml
+    with:
+      branch: devel

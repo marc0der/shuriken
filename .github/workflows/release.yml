@@ -150,6 +150,8 @@ jobs:
     with:
       ref: ${{ needs.prepare.outputs.tag }}
       bundle: io.github.marc0der.Shuriken-${{ needs.prepare.outputs.version }}.flatpak
+      # Only a release bundle is on stable (specs/013-devel-builds.md, FR-1).
+      branch: stable
 
   ci:
     name: CI of the release commit
