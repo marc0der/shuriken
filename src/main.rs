@@ -21,7 +21,7 @@ use shuriken::player::{Player, PlayerEvent};
 use shuriken::progress::{self, LoadStatus, Loaded, Mark, Saver, Stopped, Store};
 use shuriken::ui::{self, AppWindow};
 use shuriken::video::{self, VideoState};
-use shuriken::{library, platform};
+use shuriken::{library, platform, volume};
 
 const TICK_INTERVAL: Duration = Duration::from_millis(8);
 const WINDOW_REPORT_DELAY: Duration = Duration::from_millis(500);
@@ -505,6 +505,18 @@ fn load_progress(data_dir: Option<&Path>) -> Loaded {
     )
 }
 
+/// Reads the kept volume from `data_dir`. Without a data folder, it is `MAX_LEVEL` and `Missing`.
+fn load_volume(data_dir: Option<&Path>) -> volume::Loaded {
+    data_dir.map_or_else(
+        || volume::Loaded {
+            level: volume::MAX_LEVEL,
+            status: LoadStatus::Missing,
+            errors: Vec::new(),
+        },
+        volume::load,
+    )
+}
+
 /// Writes the load's errors and its `progress` line, and gives its store.
 fn report_progress_load(loaded: Loaded, report: &Report) -> Store {
     for error in &loaded.errors {
@@ -592,6 +604,14 @@ fn main() -> ExitCode {
         }
     };
     report.line("player", &player.report_fields());
+    let kept_volume = load_volume(data_dir.as_deref());
+    for error in &kept_volume.errors {
+        report.error(&error.to_string());
+    }
+    report.line(
+        "player",
+        &diag::player_volume_fields(kept_volume.level, kept_volume.status.as_str()),
+    );
     if let Err(error) = ui::install_fonts() {
         report.error(&format!("fonts: {error}"));
     }
@@ -637,6 +657,7 @@ fn main() -> ExitCode {
         &media_folder,
         env::var_os("HOME").map(PathBuf::from).as_deref(),
     );
+    app.set_volume(kept_volume.level);
     app.set_wall_clock(unix_millis_at_start(
         SystemTime::now(),
         process_start.elapsed(),
@@ -795,6 +816,10 @@ fn main() -> ExitCode {
         let _ = shell
             .app
             .set_subtitle_lift(ui::subtitle_lift(window.get_subtitle_position()));
+        let set_kept_volume = Command::Volume(shell.app.volume());
+        if let Err(error) = shell.player.apply(&set_kept_volume) {
+            shell.report.error(&error.to_string());
+        }
         shell.sync();
     }
     let event_loop = window.show().and_then(|()| slint::run_event_loop());
@@ -926,6 +951,26 @@ mod tests {
         let loaded = load_progress(Some(folder.path()));
 
         assert_eq!(loaded.store, store_of_one_watched_episode());
+        assert_eq!(loaded.status, LoadStatus::Ok);
+    }
+
+    #[test]
+    fn without_a_data_folder_the_volume_is_the_loudest_and_missing() {
+        let loaded = load_volume(None);
+
+        assert_eq!(loaded.level, volume::MAX_LEVEL);
+        assert_eq!(loaded.status, LoadStatus::Missing);
+        assert!(loaded.errors.is_empty());
+    }
+
+    #[test]
+    fn the_volume_is_read_from_the_data_folder() {
+        let folder = tempfile::tempdir().expect("a temp folder");
+        volume::write(folder.path(), 35).expect("the volume writes");
+
+        let loaded = load_volume(Some(folder.path()));
+
+        assert_eq!(loaded.level, 35);
         assert_eq!(loaded.status, LoadStatus::Ok);
     }
 

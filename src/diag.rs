@@ -629,6 +629,16 @@ pub fn progress_mark_fields(watched: bool) -> Vec<(&'static str, String)> {
     vec![("mark", mark.to_owned())]
 }
 
+/// The `player` keys of the line written once `player.json` is read
+/// (`specs/012-natural-controls.md`, FR-18): the level, then how the file read.
+#[must_use]
+pub fn player_volume_fields(volume: u32, status: &str) -> Vec<(&'static str, String)> {
+    vec![
+        ("volume", volume.to_string()),
+        ("status", status.to_owned()),
+    ]
+}
+
 /// The info panel's label and value rows (`specs/012-natural-controls.md`, FR-9), in order,
 /// from the same values as the report, with the file name last; `tracks` is `None` before the
 /// file's tracks are known.
@@ -1515,6 +1525,18 @@ mod tests {
         assert_eq!(
             progress_line_after_the_time(&progress_load_fields(0, 0, "unreadable")),
             "progress: entries=0 load_ms=0 status=unreadable"
+        );
+    }
+
+    #[test]
+    fn player_volume_fields_give_volume_then_status() {
+        assert_eq!(
+            line_after_the_time("player", &player_volume_fields(70, "ok")),
+            "player: volume=70 status=ok"
+        );
+        assert_eq!(
+            line_after_the_time("player", &player_volume_fields(100, "unreadable")),
+            "player: volume=100 status=unreadable"
         );
     }
 
