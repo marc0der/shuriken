@@ -629,7 +629,7 @@ pub fn progress_mark_fields(watched: bool) -> Vec<(&'static str, String)> {
     vec![("mark", mark.to_owned())]
 }
 
-/// The info panel's label and value rows (`specs/006-playback-overlays.md`, FR-11), in order,
+/// The info panel's label and value rows (`specs/012-natural-controls.md`, FR-9), in order,
 /// from the same values as the report, with the file name last; `tracks` is `None` before the
 /// file's tracks are known.
 #[must_use]
@@ -638,7 +638,6 @@ pub fn info_rows(
     display: &str,
     stats: &PlaybackStats,
     cpu_percent: Option<f64>,
-    last_input: &str,
     tracks: Option<&TracksPlaying>,
 ) -> Vec<(&'static str, String)> {
     vec![
@@ -665,7 +664,6 @@ pub fn info_rows(
         ),
         ("CPU", with_unit(cpu_percent, 1, "%")),
         ("Display", display.to_owned()),
-        ("Last input", last_input.to_owned()),
         ("File", file_name.to_owned()),
     ]
 }
@@ -1255,13 +1253,12 @@ mod tests {
     }
 
     #[test]
-    fn info_rows_are_the_fr11_rows_in_order_with_the_file_last() {
+    fn info_rows_are_the_fr9_rows_in_order_with_the_file_last() {
         let rows = info_rows(
             "Frieren - 10.mkv",
             "wayland",
             &measured_stats(),
             Some(12.34),
-            "touch:toggle_info",
             Some(&japanese_example()),
         );
         assert_eq!(
@@ -1275,7 +1272,6 @@ mod tests {
                 ("Dropped frames", "0 (vo) 2 (decoder)"),
                 ("CPU", "12.3%"),
                 ("Display", "wayland"),
-                ("Last input", "touch:toggle_info"),
                 ("File", "Frieren - 10.mkv"),
             ])
         );
@@ -1283,14 +1279,7 @@ mod tests {
 
     #[test]
     fn info_rows_write_unknown_for_missing_values() {
-        let rows = info_rows(
-            "clip.mp4",
-            "x11",
-            &PlaybackStats::default(),
-            None,
-            "keyboard:play",
-            None,
-        );
+        let rows = info_rows("clip.mp4", "x11", &PlaybackStats::default(), None, None);
         assert_eq!(
             rows,
             owned_rows(&[
@@ -1302,7 +1291,6 @@ mod tests {
                 ("Dropped frames", "unknown (vo) unknown (decoder)"),
                 ("CPU", "unknown"),
                 ("Display", "x11"),
-                ("Last input", "keyboard:play"),
                 ("File", "clip.mp4"),
             ])
         );
@@ -1310,17 +1298,8 @@ mod tests {
 
     #[test]
     fn info_rows_give_info_row_count_rows() {
-        let rows_with = |tracks| {
-            info_rows(
-                "clip.mp4",
-                "x11",
-                &PlaybackStats::default(),
-                None,
-                "keyboard:play",
-                tracks,
-            )
-            .len()
-        };
+        let rows_with =
+            |tracks| info_rows("clip.mp4", "x11", &PlaybackStats::default(), None, tracks).len();
 
         assert_eq!(rows_with(None), crate::app::osd::INFO_ROW_COUNT);
         assert_eq!(
@@ -1586,7 +1565,6 @@ mod tests {
             "x11",
             &PlaybackStats::default(),
             None,
-            "keyboard:play",
             Some(tracks),
         )
         .into_iter()

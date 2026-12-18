@@ -44,7 +44,7 @@ pub struct Sizes {
     pub back_width: f32,
     pub back_height: f32,
     pub info_width: f32,
-    /// The info panel without its heading, its hints and the gap between them.
+    /// The info panel without its heading.
     pub info_stack_height: f32,
     pub bottom_panel_height: f32,
     /// The wider of the bottom panel's two hint rows.

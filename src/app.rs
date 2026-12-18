@@ -392,16 +392,6 @@ impl App {
         }
     }
 
-    /// The hints below the info panel; none while it is hidden.
-    #[must_use]
-    pub fn info_hints(&self) -> &'static [Hint] {
-        if self.info_visible() {
-            osd::INFO_HINTS
-        } else {
-            &[]
-        }
-    }
-
     /// Whether the info panel shows its heading and divider: only while the bottom panel, which
     /// shows the same heading, does not.
     #[must_use]
@@ -1124,28 +1114,6 @@ mod tests {
     }
 
     #[test]
-    fn the_info_hints_are_hide_and_snapshot_while_the_info_panel_shows() {
-        let mut app = playing_card(3, 0);
-        assert_eq!(app.info_hints(), &[]);
-
-        let _ = app.handle(Action::ToggleInfo);
-        assert_eq!(
-            glyphs_and_labels(app.info_hints()),
-            [("Y", "Hide"), ("View", "Snapshot")]
-        );
-
-        let _ = app.handle(Action::Confirm);
-        assert!(app.osd_visible());
-        assert_eq!(
-            glyphs_and_labels(app.info_hints()),
-            [("Y", "Hide"), ("View", "Snapshot")]
-        );
-
-        let _ = app.handle(Action::ToggleInfo);
-        assert_eq!(app.info_hints(), &[]);
-    }
-
-    #[test]
     fn the_info_heading_hides_with_the_bottom_panel() {
         let mut app = browsing(3);
         let _ = app.handle(Action::Down);
@@ -1666,10 +1634,6 @@ mod tests {
         let app = idle_hidden(true);
 
         assert!(app.info_visible());
-        assert_eq!(
-            glyphs_and_labels(app.info_hints()),
-            [("Y", "Hide"), ("View", "Snapshot")]
-        );
         assert_eq!(app.osd_hints(), &[]);
     }
 

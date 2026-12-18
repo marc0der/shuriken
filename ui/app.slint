@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { BrowseScreen, CardData, PillData, TileData } from "browse.slint";
 import { HintBar, HintData } from "hints.slint";
-import { BackButton, BottomPanel, InfoHints, InfoPanel, InfoRow, InfoRowLine, PausedGlyph } from "playback.slint";
+import { BackButton, BottomPanel, InfoPanel, InfoRow, InfoRowLine, PausedGlyph } from "playback.slint";
 import { QuitDialog } from "quit.slint";
 
 export { Theme, TileData, PillData, CardData, HintData, InfoRow }
@@ -18,7 +18,7 @@ export struct OverlaySizes {
     back-width: length,
     back-height: length,
     info-width: length,
-    // The info panel without its heading, its hints and the gap between them.
+    // The info panel without its heading.
     info-stack-height: length,
     bottom-panel-height: length,
     // The wider of the bottom panel's two hint rows.
@@ -48,7 +48,6 @@ export component AppWindow inherits Window {
     in property <bool> playing;
     in property <bool> info-visible;
     in property <[InfoRow]> info-rows;
-    in property <[HintData]> info-hints;
     // Whether the info panel draws its heading and divider; not while the bottom panel, which shows
     // the same heading, does (specs/006-playback-overlays.md, FR-23).
     in property <bool> info-heading-visible;
@@ -103,8 +102,7 @@ export component AppWindow inherits Window {
         back-height: back-button.height,
         info-width: root.width * Theme.info-panel-width,
         info-stack-height: root.info-row-count * info-row-measure.preferred-height
-            + 2 * Theme.panel-padding-y + Theme.info-hints-gap
-            + Theme.glyph-size + 2 * Theme.info-hint-padding,
+            + 2 * Theme.panel-padding-y,
         bottom-panel-height: bottom-panel.height,
         hints-width: max(paused-hints-measure.preferred-width, paused-hints-with-info-measure.preferred-width),
     };
@@ -270,23 +268,14 @@ export component AppWindow inherits Window {
         hints: root.paused-hints-with-info;
     }
 
-    if root.playing && root.info-visible: VerticalLayout {
+    if root.playing && root.info-visible: info-panel := InfoPanel {
         x: root.info-right - self.width;
         y: root.info-top;
         width: root.width * Theme.info-panel-width;
-        height: self.preferred-height;
-        spacing: Theme.info-hints-gap;
-
-        info-panel := InfoPanel {
-            heading-visible: root.info-heading-visible;
-            heading-series: root.heading-series;
-            heading-title: root.heading-title;
-            rows: root.info-rows;
-        }
-
-        info-hints := InfoHints {
-            hints: root.info-hints;
-        }
+        heading-visible: root.info-heading-visible;
+        heading-series: root.heading-series;
+        heading-title: root.heading-title;
+        rows: root.info-rows;
     }
 
     // Declared after the video's touch area, so a tap on either never reaches the video.
