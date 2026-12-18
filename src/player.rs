@@ -1,5 +1,6 @@
 //! The mpv player: its options, commands, observed properties and events.
 
+use std::cell::Cell;
 use std::ffi::{CStr, CString, OsStr, OsString, c_char, c_int};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -43,6 +44,24 @@ static STARTING: AtomicPtr<libmpv2_sys::mpv_handle> = AtomicPtr::new(std::ptr::n
 /// The report of the exit guard; its lock also keeps `STARTING` from changing under the handler.
 static START_REPORT: Mutex<Option<Report>> = Mutex::new(None);
 static REGISTER_EXIT_GUARD: Once = Once::new();
+
+/// Whether this thread runs a guarded start. glibc's `exit` runs the destructors of the exiting
+/// thread's locals before any `atexit` handler, so this one reports the exit before the handlers
+/// that libraries register while mpv starts, such as OpenSSL's on mpv's `curl` thread, free what
+/// mpv's threads still use. The `atexit` handler catches an exit from any other thread.
+struct GuardedThread(Cell<bool>);
+
+impl Drop for GuardedThread {
+    fn drop(&mut self) {
+        if self.0.get() {
+            report_exit_while_starting();
+        }
+    }
+}
+
+thread_local! {
+    static GUARDED_THREAD: GuardedThread = const { GuardedThread(Cell::new(false)) };
+}
 
 // SAFETY: both declarations match their C library signatures, in atexit(3) and _exit(2).
 unsafe extern "C" {
@@ -552,8 +571,8 @@ fn refused_start(messages: Vec<String>, without_message: impl FnOnce() -> String
     }
 }
 
-/// Turns on the exit guard for `probe`, registering `report_exit_while_starting` with `atexit`
-/// on the first call.
+/// Turns on the exit guard for `probe` on this thread, registering `report_exit_while_starting`
+/// with `atexit` on the first call.
 ///
 /// # Safety
 ///
@@ -569,17 +588,19 @@ unsafe fn guard_start(probe: *mut libmpv2_sys::mpv_handle, report: &Report) {
     let mut guarded_report = START_REPORT.lock().unwrap_or_else(PoisonError::into_inner);
     *guarded_report = Some(report.clone());
     STARTING.store(probe, Ordering::SeqCst);
+    GUARDED_THREAD.with(|guarded| guarded.0.set(true));
 }
 
 /// Turns off the exit guard, waiting for a handler that is reporting an exit.
 fn end_guard() {
+    GUARDED_THREAD.with(|guarded| guarded.0.set(false));
     let mut guarded_report = START_REPORT.lock().unwrap_or_else(PoisonError::into_inner);
     STARTING.store(std::ptr::null_mut(), Ordering::SeqCst);
     *guarded_report = None;
 }
 
-/// The `atexit` handler: during a guarded start, reports `player:` with mpv's fatal messages,
-/// or `EXIT_WITHOUT_MESSAGE`, waits for the report and ends the process with status 1 before
+/// The exit handler of `GuardedThread` and `atexit`: during a guarded start, reports `player:`
+/// with mpv's fatal messages, or `EXIT_WITHOUT_MESSAGE`, waits for the report and ends the process with status 1 before
 /// any other exit handler runs. It must never panic, as it runs inside `exit`.
 extern "C" fn report_exit_while_starting() {
     if STARTING.load(Ordering::SeqCst).is_null() {
@@ -989,6 +1010,13 @@ mod tests {
     /// does nothing.
     const TEST_EXIT_GUARD_VARIABLE: &str = "SHURIKEN_TEST_EXIT_GUARD";
 
+    /// Stands in for an exit handler a library registers while mpv starts, such as OpenSSL's
+    /// on mpv's `curl` thread, which frees what mpv's threads still use.
+    extern "C" fn end_with_status_4() {
+        // SAFETY: `_exit` ends the process at once.
+        unsafe { _exit(4) }
+    }
+
     #[test]
     #[ignore = "child process of a_process_exit_while_mpv_starts_is_reported_with_status_1"]
     fn exit_guard_child() {
@@ -1001,6 +1029,11 @@ mod tests {
         let outcome = check_start_with(&options, &report, |probe| {
             // SAFETY: `check_start_with` passes a valid handle that is not initialised yet.
             unsafe { libmpv2_sys::mpv_initialize(probe) };
+            // SAFETY: the handler is an `extern "C"` function that lives for the whole process.
+            if unsafe { atexit(end_with_status_4) } != 0 {
+                // SAFETY: `_exit` ends the process at once.
+                unsafe { _exit(5) }
+            }
             std::process::exit(3)
         });
         panic!("the start check returned without starting mpv: {outcome:?}");
@@ -1017,7 +1050,8 @@ mod tests {
         assert_eq!(
             child.status.code(),
             Some(1),
-            "stderr: {}",
+            "signal: {:?}, stderr: {}",
+            std::os::unix::process::ExitStatusExt::signal(&child.status),
             String::from_utf8_lossy(&child.stderr)
         );
         let report = std::fs::read_to_string(folder.path().join("session-report.txt")).unwrap();
