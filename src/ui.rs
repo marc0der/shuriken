@@ -263,6 +263,8 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_osd_hints(hint_model(app.osd_hints()));
     window.set_paused_hints(hint_model(osd::PAUSED_HINTS));
     window.set_paused_hints_with_info(hint_model(osd::PAUSED_HINTS_WITH_INFO));
+    window.set_playing_hints(hint_model(osd::PLAYING_HINTS));
+    window.set_playing_hints_with_info(hint_model(osd::PLAYING_HINTS_WITH_INFO));
     window.set_info_row_count(slint_index(osd::INFO_ROW_COUNT));
     let places = app.overlay_places();
     window.set_back_x(places.back_x);

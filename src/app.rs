@@ -400,15 +400,21 @@ impl App {
                 .is_some_and(|playback| !playback.paused && playback.playing_osd)
     }
 
-    /// The bottom panel's hints; none while the paused OSD is hidden.
+    /// The bottom panel's hints: the paused rows with the paused OSD, the playing rows with the
+    /// playing OSD, and none while the bottom panel is hidden.
     #[must_use]
     pub fn osd_hints(&self) -> &'static [Hint] {
-        if !self.paused_osd_visible() {
-            &[]
-        } else if self.info_visible() {
-            osd::PAUSED_HINTS_WITH_INFO
+        let (hints, hints_with_info) = if self.paused_osd_visible() {
+            (osd::PAUSED_HINTS, osd::PAUSED_HINTS_WITH_INFO)
+        } else if self.osd_visible() {
+            (osd::PLAYING_HINTS, osd::PLAYING_HINTS_WITH_INFO)
         } else {
-            osd::PAUSED_HINTS
+            return &[];
+        };
+        if self.info_visible() {
+            hints_with_info
+        } else {
+            hints
         }
     }
 
@@ -1174,13 +1180,86 @@ mod tests {
     }
 
     #[test]
-    fn no_osd_hints_show_while_playing_or_browsing() {
+    fn no_osd_hints_show_while_browsing_or_playing_without_an_osd() {
         let mut app = browsing(3);
         let _ = app.handle(Action::Down);
         assert_eq!(app.osd_hints(), &[]);
 
         let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::ToggleInfo);
+        assert_eq!(app.screen(), Screen::Playing);
+        assert!(!app.osd_visible());
+        assert_eq!(app.osd_hints(), &[]);
+    }
+
+    #[test]
+    fn the_playing_osd_hints_are_pause_both_seeks_info_and_hide() {
+        let mut app = playing_card(3, 0);
+        let _ = app.handle(Action::Confirm);
+
+        assert!(!app.paused());
+        assert_eq!(
+            glyphs_and_labels(app.osd_hints()),
+            [
+                ("A", "Pause"),
+                ("◀ ▶", "10 s"),
+                ("▲ ▼", "60 s"),
+                ("Y", "Info"),
+                ("B", "Hide"),
+            ]
+        );
+        assert_eq!(app.osd_hints(), osd::PLAYING_HINTS);
+    }
+
+    #[test]
+    fn the_playing_osd_hints_label_y_hide_while_the_info_panel_shows() {
+        let mut app = playing_card(3, 0);
+        let _ = app.handle(Action::Confirm);
+
+        let _ = app.handle(Action::ToggleInfo);
+        assert_eq!(
+            glyphs_and_labels(app.osd_hints()),
+            [
+                ("A", "Pause"),
+                ("◀ ▶", "10 s"),
+                ("▲ ▼", "60 s"),
+                ("Y", "Hide"),
+                ("B", "Hide"),
+            ]
+        );
+        assert_eq!(app.osd_hints(), osd::PLAYING_HINTS_WITH_INFO);
+
+        let _ = app.handle(Action::ToggleInfo);
+        assert_eq!(app.osd_hints(), osd::PLAYING_HINTS);
+    }
+
+    #[test]
+    fn the_playing_osd_hints_show_after_a_seek_and_a_resume() {
+        let mut app = playing_card(3, 0);
+        let _ = app.handle(Action::Right);
+        assert_eq!(app.osd_hints(), osd::PLAYING_HINTS);
+
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(app.osd_hints(), osd::PAUSED_HINTS);
+
+        let _ = app.handle(Action::ToggleInfo);
+        let _ = app.handle(Action::Confirm);
+        assert!(!app.paused());
+        assert_eq!(app.osd_hints(), osd::PLAYING_HINTS_WITH_INFO);
+    }
+
+    #[test]
+    fn the_playing_osd_hints_go_when_it_hides_by_timeout_or_b() {
+        let mut app = playing_card(3, 0);
+        tick_at(&mut app, 1_000);
+        let _ = app.handle(Action::Confirm);
+        tick_at(&mut app, 4_000);
+        assert!(!app.osd_visible());
+        assert_eq!(app.osd_hints(), &[]);
+
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(app.osd_hints(), osd::PLAYING_HINTS);
+        let _ = app.handle(Action::Back);
         assert_eq!(app.screen(), Screen::Playing);
         assert_eq!(app.osd_hints(), &[]);
     }

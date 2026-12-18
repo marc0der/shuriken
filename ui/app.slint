@@ -21,7 +21,7 @@ export struct OverlaySizes {
     // The info panel, with its heading.
     info-stack-height: length,
     bottom-panel-height: length,
-    // The wider of the bottom panel's two hint rows.
+    // The widest of the bottom panel's four hint rows.
     hints-width: length,
 }
 
@@ -64,10 +64,12 @@ export component AppWindow inherits Window {
     in property <float> scrubber-progress;
     in property <string> scrubber-remaining;
     in property <[HintData]> osd-hints;
-    // What the hidden measures below are fed: both rows the bottom panel's hints take
-    // (specs/006-playback-overlays.md, FR-9) and how many rows the info panel holds (FR-11).
+    // What the hidden measures below are fed: the four rows the bottom panel's hints take, paused
+    // and playing (specs/012-natural-controls.md, FR-5), and how many rows the info panel holds.
     in property <[HintData]> paused-hints;
     in property <[HintData]> paused-hints-with-info;
+    in property <[HintData]> playing-hints;
+    in property <[HintData]> playing-hints-with-info;
     in property <int> info-row-count;
     // Where the core puts the overlays, in the window's lengths: the Back button by its left and
     // top, the info panel by its right and top, the bottom panel by its left, right and bottom
@@ -104,7 +106,8 @@ export component AppWindow inherits Window {
         info-stack-height: info-heading-measure.preferred-height + 1px + 2 * Theme.info-divider-gap
             + root.info-row-count * info-row-measure.preferred-height + 2 * Theme.panel-padding-y,
         bottom-panel-height: bottom-panel.height,
-        hints-width: max(paused-hints-measure.preferred-width, paused-hints-with-info-measure.preferred-width),
+        hints-width: max(paused-hints-measure.preferred-width, paused-hints-with-info-measure.preferred-width,
+            playing-hints-measure.preferred-width, playing-hints-with-info-measure.preferred-width),
     };
     // The counts the core pages and scrolls by (specs/005-browse-screen.md, FR-6).
     out property <int> tiles-visible: Theme.tiles-per-row;
@@ -272,6 +275,16 @@ export component AppWindow inherits Window {
     paused-hints-with-info-measure := HintBar {
         visible: false;
         hints: root.paused-hints-with-info;
+    }
+
+    playing-hints-measure := HintBar {
+        visible: false;
+        hints: root.playing-hints;
+    }
+
+    playing-hints-with-info-measure := HintBar {
+        visible: false;
+        hints: root.playing-hints-with-info;
     }
 
     if root.playing && root.info-visible: info-panel := InfoPanel {
