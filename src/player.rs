@@ -2389,12 +2389,18 @@ mod tests {
         );
     }
 
+    /// Reads property `name` of the file the next `on_preloaded` hook holds, then continues the
+    /// hook.
+    fn property_of_the_next_loaded_file<T: libmpv2::GetData>(player: &Player, name: &str) -> T {
+        let hook = next_event_of(player, libmpv2_sys::mpv_event_id_MPV_EVENT_HOOK);
+        let value = player.mpv.get_property::<T>(name).unwrap();
+        player.send_track_job(track_job(&Event::Deprecated(hook), player.load).unwrap());
+        value
+    }
+
     /// Reads the `start` of the file the next `on_preloaded` hook holds, then continues the hook.
     fn start_of_the_next_loaded_file(player: &Player) -> String {
-        let hook = next_event_of(player, libmpv2_sys::mpv_event_id_MPV_EVENT_HOOK);
-        let start = player.mpv.get_property::<String>("start").unwrap();
-        player.send_track_job(track_job(&Event::Deprecated(hook), player.load).unwrap());
-        start
+        property_of_the_next_loaded_file(player, "start")
     }
 
     #[test]
@@ -2411,6 +2417,20 @@ mod tests {
             })
             .collect();
         assert_eq!(starts, ["749", "none"]);
+    }
+
+    #[test]
+    fn a_volume_holds_for_each_file_played() {
+        let mut player = test_player();
+        player.mpv.set_property("ao", "null").unwrap();
+        let play = Command::Play("av://lavfi:anullsrc".into(), None);
+        player.apply(&Command::Volume(70)).unwrap();
+        player.apply(&play).unwrap();
+        let first = property_of_the_next_loaded_file::<f64>(&player, "volume");
+        player.apply(&Command::Stop).unwrap();
+        player.apply(&play).unwrap();
+        let second = property_of_the_next_loaded_file::<f64>(&player, "volume");
+        assert_eq!([first, second], [70.0, 70.0]);
     }
 
     /// A second mpv client, on which a test waits for mpv while `player`'s own events stay
