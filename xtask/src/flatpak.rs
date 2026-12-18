@@ -16,9 +16,10 @@ const MANIFEST: &str = "flatpak/io.github.marc0der.Shuriken.yaml";
 const FILLED_MANIFEST: &str = "flatpak/io.github.marc0der.Shuriken.filled.yaml";
 const OUTPUT_FOLDER: &str = "target/flatpak";
 const BUNDLE: &str = "target/flatpak/io.github.marc0der.Shuriken.flatpak";
-/// The Flatpak branch of every bundle, which the manifest's `default-branch` builds
-/// (`specs/011-flatpak-repository.md`, FR-2).
-const BRANCH: &str = "stable";
+/// The Flatpak branch of the local build, which installs next to a release on `stable`
+/// (`specs/013-devel-builds.md`, FR-2). The manifest's `default-branch` stays `stable`, so the
+/// builder is given this one.
+const BRANCH: &str = "devel";
 /// The line that makes Shuriken's own source the checked-out repository.
 const SOURCE_PATH_LINE: &str = "path: ..";
 
@@ -64,14 +65,16 @@ fn commit_command() -> Command {
     in_repository_root("git", &["rev-parse", "HEAD"])
 }
 
-/// The command that builds the filled-in manifest into the build folder and the repository of
-/// `target/flatpak` (FR-8).
+/// The command that builds the filled-in manifest on the branch `devel` into the build folder and
+/// the repository of `target/flatpak` (FR-8).
 fn builder_command() -> Command {
+    let default_branch = format!("--default-branch={BRANCH}");
     in_repository_root(
         "flatpak-builder",
         &[
             "--user",
             "--arch=x86_64",
+            &default_branch,
             "--sandbox",
             "--force-clean",
             "--disable-rofiles-fuse",
@@ -86,7 +89,7 @@ fn builder_command() -> Command {
     )
 }
 
-/// The command that writes the bundle of the branch `stable` from the repository
+/// The command that writes the bundle of the branch `devel` from the repository
 /// `builder_command` fills (FR-8).
 fn bundle_command() -> Command {
     in_repository_root(
@@ -257,7 +260,7 @@ mod tests {
     }
 
     #[test]
-    fn the_builder_builds_the_filled_manifest_offline_into_target_flatpak() {
+    fn the_builder_builds_the_filled_manifest_on_devel_into_target_flatpak() {
         let command = builder_command();
 
         assert_eq!(command.get_program(), "flatpak-builder");
@@ -266,6 +269,7 @@ mod tests {
             [
                 "--user",
                 "--arch=x86_64",
+                "--default-branch=devel",
                 "--sandbox",
                 "--force-clean",
                 "--disable-rofiles-fuse",
@@ -282,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn the_bundle_is_written_from_the_stable_branch_of_the_built_repository() {
+    fn the_bundle_is_written_from_the_devel_branch_of_the_built_repository() {
         let command = bundle_command();
 
         assert_eq!(command.get_program(), "flatpak");
@@ -295,7 +299,7 @@ mod tests {
                 "target/flatpak/repo",
                 "target/flatpak/io.github.marc0der.Shuriken.flatpak",
                 "io.github.marc0der.Shuriken",
-                "stable",
+                "devel",
             ]
         );
         assert_runs_in_the_repository_root(&command);
