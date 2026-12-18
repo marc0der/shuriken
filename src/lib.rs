@@ -11,3 +11,4 @@ pub mod shows;
 pub mod tracks;
 pub mod ui;
 pub mod video;
+pub mod volume;
