@@ -35,7 +35,8 @@ pub fn test_library() -> TestLibrary {
 const ATTACK_ON_TITAN: &str = "Attack on Titan";
 
 /// A state of the browse screen that Layer A draws from the test library
-/// (`specs/005-browse-screen.md`, "Steel-thread states and steps").
+/// (`specs/005-browse-screen.md`, "Steel-thread states and steps", and the quit states of
+/// `specs/012-natural-controls.md`, States).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     Series,
@@ -47,11 +48,13 @@ pub enum State {
     Scanning,
     Empty,
     Failed,
+    Quit,
+    QuitEmpty,
 }
 
 impl State {
-    /// Every state, in the order of the spec's table.
-    pub const ALL: [Self; 9] = [
+    /// Every state, in the order of the specs' tables.
+    pub const ALL: [Self; 11] = [
         Self::Series,
         Self::Seasons,
         Self::SeasonsGrid,
@@ -61,6 +64,8 @@ impl State {
         Self::Scanning,
         Self::Empty,
         Self::Failed,
+        Self::Quit,
+        Self::QuitEmpty,
     ];
 
     /// The state's name in the spec's table, such as `seasons-grid`.
@@ -75,6 +80,8 @@ impl State {
             Self::Scanning => "scanning",
             Self::Empty => "empty",
             Self::Failed => "failed",
+            Self::Quit => "quit",
+            Self::QuitEmpty => "quit-empty",
         }
     }
 
@@ -82,7 +89,7 @@ impl State {
     fn drive(self, app: &mut App, videos: &[Video]) {
         let scanned = match self {
             Self::Scanning => return,
-            Self::Empty => Vec::new(),
+            Self::Empty | Self::QuitEmpty => Vec::new(),
             _ => videos.to_vec(),
         };
         app.finish_scan(scanned);
@@ -113,6 +120,8 @@ impl State {
                 let _ = app.playback_failed("loading failed");
                 press(app, &[Action::Back]);
             }
+            Self::Quit => press(app, &[Action::Back]),
+            Self::QuitEmpty => press(app, &[Action::Back, Action::Right]),
             Self::Series | Self::Scanning | Self::Empty => {}
         }
     }
