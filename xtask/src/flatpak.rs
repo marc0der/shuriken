@@ -227,6 +227,29 @@ fn fill_devel_env(manifest: &str, devel_version: &str, date: &str) -> Option<Str
     fill_env(&with_date, "SHURIKEN_DEVEL_VERSION", devel_version)
 }
 
+/// The committed manifest `text`, read from `manifest`, with `commit`, its devel version built
+/// from the package version of `cargo_toml`, and its `date` filled in. `commit` and `date` may end
+/// with the line end of `git`'s output.
+fn filled_manifest(
+    manifest: &Path,
+    text: &str,
+    commit: &str,
+    date: &str,
+    cargo_toml: &str,
+) -> Result<String, FlatpakError> {
+    let commit = commit.trim();
+    let version = package_version(cargo_toml).ok_or(FlatpakError::NoPackageVersion)?;
+    let with_commit =
+        fill_commit(text, commit).ok_or_else(|| FlatpakError::NoSingleSourcePath {
+            manifest: manifest.to_owned(),
+        })?;
+    fill_devel_env(&with_commit, &devel_version(version, commit), date.trim()).ok_or_else(|| {
+        FlatpakError::NoSingleEnvLine {
+            manifest: manifest.to_owned(),
+        }
+    })
+}
+
 /// Builds the bundle of the checked-out commit and returns its path (FR-8).
 pub fn build() -> Result<PathBuf, FlatpakError> {
     let root = Path::new(REPOSITORY_ROOT);
@@ -239,26 +262,16 @@ pub fn build() -> Result<PathBuf, FlatpakError> {
     let commit = tool::run(commit_command())?;
     let date = tool::run(date_command())?;
     let cargo_toml = tool::run(package_command())?;
-    let version = package_version(&cargo_toml).ok_or(FlatpakError::NoPackageVersion)?;
     let manifest = root.join(MANIFEST);
     let text =
         fs::read_to_string(&manifest).map_err(|source| FlatpakError::UnreadableManifest {
             manifest: manifest.clone(),
             source,
         })?;
-    let with_commit =
-        fill_commit(&text, commit.trim()).ok_or_else(|| FlatpakError::NoSingleSourcePath {
-            manifest: manifest.clone(),
-        })?;
-    let filled = fill_devel_env(
-        &with_commit,
-        &devel_version(version, commit.trim()),
-        date.trim(),
-    )
-    .ok_or(FlatpakError::NoSingleEnvLine { manifest })?;
-    let filled_manifest = root.join(FILLED_MANIFEST);
-    fs::write(&filled_manifest, filled).map_err(|source| FlatpakError::UnwritableManifest {
-        manifest: filled_manifest,
+    let filled = filled_manifest(&manifest, &text, &commit, &date, &cargo_toml)?;
+    let filled_path = root.join(FILLED_MANIFEST);
+    fs::write(&filled_path, filled).map_err(|source| FlatpakError::UnwritableManifest {
+        manifest: filled_path,
         source,
     })?;
     let output = root.join(OUTPUT_FOLDER);
@@ -486,6 +499,42 @@ mod tests {
             ),
             "{filled}"
         );
+    }
+
+    #[test]
+    fn the_filled_manifest_carries_the_commit_and_the_devel_variables() {
+        let manifest = Path::new(REPOSITORY_ROOT).join(MANIFEST);
+        let text = fs::read_to_string(&manifest).unwrap();
+        let added = [
+            "commit: 873c1ae0d4f1",
+            "SHURIKEN_DEVEL_VERSION: '0.1.0+devel.873c1ae'",
+            "SHURIKEN_DEVEL_DATE: '2026-12-18'",
+        ];
+
+        let filled = filled_manifest(
+            &manifest,
+            &text,
+            "873c1ae0d4f1\n",
+            "2026-12-18\n",
+            "[package]\nname = \"shuriken\"\nversion = \"0.1.0\"\n",
+        )
+        .unwrap();
+
+        for line in added {
+            assert_eq!(
+                filled
+                    .lines()
+                    .filter(|filled_line| filled_line.trim() == line)
+                    .count(),
+                1,
+                "{line} in {filled}"
+            );
+        }
+        let without_added: String = filled
+            .split_inclusive('\n')
+            .filter(|filled_line| !added.contains(&filled_line.trim()))
+            .collect();
+        assert_eq!(without_added, text);
     }
 
     #[test]
