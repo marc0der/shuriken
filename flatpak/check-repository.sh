@@ -9,7 +9,8 @@
 # the key every signature must verify with. <devel version>, when given and not empty, is the
 # version the devel bundle's commit must hold (specs/014-devel-channel.md, FR-6); without it the
 # repository must hold no devel commit. Prints one "<version> <commit>" line per kept
-# release, newest first, for the run's summary (FR-1); everything else goes to stderr.
+# release, newest first, for the run's summary (FR-1), then, when a devel version is given, one
+# "devel <devel version> <commit>" line for the devel commit; everything else goes to stderr.
 set -euo pipefail
 
 app_id=io.github.marc0der.Shuriken
@@ -96,6 +97,12 @@ newest="${app_commits["$highest"]}"
 head="$(ostree rev-parse --repo="$repo" "$ref")"
 [ "$head" = "$newest" ] ||
   fail "$ref points at $head, not at $newest, the commit of the highest version $highest"
+if [ -n "$devel_version" ]; then
+  [ -n "$devel_commit" ] || fail "the repository holds no commit bound to $devel_ref"
+  devel_head="$(ostree rev-parse --repo="$repo" "$devel_ref")" || fail "the repository has no $devel_ref"
+  [ "$devel_head" = "$devel_commit" ] ||
+    fail "$devel_ref points at $devel_head, not at $devel_commit, the commit bound to it"
+fi
 
 # Every signature must verify with the committed public key, as a user's Flatpak checks it.
 client="$(mktemp -d)"
@@ -113,6 +120,10 @@ done
 FLATPAK_USER_DIR="$client/flatpak" flatpak remote-add --user --gpg-import="$key" check "$location" >&2
 FLATPAK_USER_DIR="$client/flatpak" flatpak remote-info --user check "$ref" >&2 ||
   fail "Flatpak cannot read $ref from the repository with $key"
+if [ -n "$devel_version" ]; then
+  FLATPAK_USER_DIR="$client/flatpak" flatpak remote-info --user check "$devel_ref" >&2 ||
+    fail "Flatpak cannot read $devel_ref from the repository with $key"
+fi
 
 deltas="$(ostree static-delta list --repo="$repo")"
 for version in "${versions[@]}"; do
@@ -123,7 +134,14 @@ for version in "${versions[@]}"; do
   fi
   grep -xF "$delta" <<< "$deltas" > /dev/null || fail "the repository has no static delta from $version to $highest"
 done
+if [ -n "$devel_version" ]; then
+  grep -xF "$devel_commit" <<< "$deltas" > /dev/null ||
+    fail "the repository has no static delta from nothing to the devel commit $devel_commit"
+fi
 
 for ((i = ${#versions[@]} - 1; i >= 0; i--)); do
   echo "${versions[i]} ${app_commits["${versions[i]}"]}"
 done
+if [ -n "$devel_version" ]; then
+  echo "devel $devel_version $devel_commit"
+fi
