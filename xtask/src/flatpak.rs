@@ -576,6 +576,23 @@ name = \"shuriken\"
     }
 
     #[test]
+    fn the_devel_version_script_agrees_with_the_local_build() {
+        let cargo_toml = tool::run(package_command()).unwrap();
+        let commit = tool::run(commit_command()).unwrap();
+        let date = tool::run(date_command()).unwrap();
+        let local_build_line = format!(
+            "{} {}\n",
+            devel_version(package_version(&cargo_toml).unwrap(), commit.trim()),
+            date.trim()
+        );
+
+        let script_line =
+            tool::run(in_repository_root("bash", &["flatpak/devel-version.sh"])).unwrap();
+
+        assert_eq!(script_line, local_build_line);
+    }
+
+    #[test]
     fn the_package_is_read_from_git_in_the_repository_root() {
         let command = package_command();
 
