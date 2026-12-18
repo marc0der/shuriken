@@ -7,23 +7,30 @@ launch script: it installs from Shuriken's Flatpak repository
 ([the repository spec](../specs/011-flatpak-repository.md)), or from a bundle built elsewhere, a
 single file.
 
+Releases install on the Flatpak branch `stable`. Devel bundles, the ones CI and the local build
+make, install on the branch `devel`, next to a release instead of over it, so you can test a pull
+request from its own Steam shortcut while the release keeps its updates
+([the devel builds spec](../specs/013-devel-builds.md)).
+
 A `$` prompt means a terminal on the Go (Konsole in Desktop Mode, or SSH), unless a step says it
 runs on the development machine.
 
 ## 1. Get the bundle
 
-Installing from the repository needs no bundle: go on to [Install it](#2-install-it). A bundle is
-for testing a build the repository does not have, or a release without the repository. Take it
-in one of three ways:
+Installing a release from the repository needs no bundle: go on to [Install it](#2-install-it). A
+bundle is for testing a build the repository does not have, or a release without the repository.
+Take it in one of three ways:
 
 - **From a release.** Each GitHub release has the bundle of that version attached, as
   `io.github.marc0der.Shuriken-<version>.flatpak`: download it from the
-  [latest release](https://github.com/marc0der/shuriken/releases/latest).
+  [latest release](https://github.com/marc0der/shuriken/releases/latest). It is on the branch
+  `stable`, except 0.1.0's, which is on `master`.
 - **From CI.** The Flatpak job of every pull request and push to `main` keeps the bundle as an
-  artifact of its workflow run: download it from the run's page on GitHub and unzip it.
+  artifact of its workflow run: download it from the run's page on GitHub and unzip it. It is on
+  the branch `devel`.
 - **Build it on the development machine.** The build needs a `flathub` remote in your user
   installation, from which it takes the runtime, the SDK and its Rust extension. It builds the
-  checked-out commit, so commit a change before you build it:
+  checked-out commit on the branch `devel`, so commit a change before you build it:
 
   ```console
   $ flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
@@ -54,16 +61,36 @@ $ scp <bundle>.flatpak <user>@<go>:
 $ flatpak install --user <bundle>.flatpak
 ```
 
-To install a newer bundle over the old one, add `--reinstall`. Installing a bundle over a
-repository install, as when testing a CI bundle, stops the updates from the repository until you
-install from it again:
+To install a newer bundle over an older one of the same branch, add `--reinstall`.
+
+A devel bundle installs `io.github.marc0der.Shuriken//devel` next to a repository install on
+`stable` and leaves that alone: the release stays installed and keeps its updates from the
+repository, and `flatpak list --user --app` lists both branches. A release bundle installs on
+`stable`, over a repository install, and stops its updates until you install from the repository
+again:
 
 ```console
 $ flatpak install --user --reinstall https://marc0der.github.io/shuriken/flatpak/io.github.marc0der.Shuriken.flatpakref
 ```
 
 Your watch progress and reports are kept across reinstalls: they belong to the app, not to the
-branch or the remote.
+branch or the remote. So both branches share them, in
+`~/.var/app/io.github.marc0der.Shuriken/data/shuriken/`. When a devel build writes a
+`progress.json` the release cannot read, the release moves it aside as `progress.json.bad` and
+starts with no watch progress. Before you install a devel bundle that changes a data file, copy
+the folder away:
+
+```console
+$ cp -aT ~/.var/app/io.github.marc0der.Shuriken/data/shuriken ~/shuriken-data
+```
+
+Put it back before you start the release again. This also replaces the devel run's session
+report, so copy that away first if you want to keep it ([Read the session
+report](#4-read-the-session-report)):
+
+```console
+$ cp -aT ~/shuriken-data ~/.var/app/io.github.marc0der.Shuriken/data/shuriken
+```
 
 To move an install from a bundle to the repository, install from the `.flatpakref` as above,
 uninstall the bundle's branch `master` (the bundles of 0.1.0 and older builds are on it), and
@@ -81,8 +108,29 @@ In Desktop Mode:
 
 1. In Steam, choose **Games › Add a Non-Steam Game to My Library**. The installed app is in the
    list as **Shuriken**: tick it and add it. Steam fills in `flatpak` as the target and the
-   Flatpak's own `run` command as the launch options.
-2. Switch to Gaming Mode and start Shuriken from the library. Start on the controller quits.
+   Flatpak's own `run` command as the launch options, with the branch Flatpak marks current: the
+   one installed last.
+2. Open the shortcut's **Properties** and check that its **Launch Options** say
+   `--branch=stable`, the release's branch. If they say `--branch=devel`, change it to
+   `--branch=stable`.
+3. Switch to Gaming Mode and start Shuriken from the library. Start on the controller quits.
+
+To start a devel install, add a second shortcut for Shuriken the same way. In its
+**Properties**, rename it `Shuriken Devel` and make its **Launch Options** say `--branch=devel`:
+
+```text
+run --branch=devel --arch=x86_64 --command=shuriken io.github.marc0der.Shuriken
+```
+
+Both shortcuts share one data folder: the watch progress and the session report are those of
+whichever ran last ([Install it](#2-install-it) says how to keep the release's data safe).
+
+The desktop menu starts the current branch, the one installed last, and so does
+`flatpak run io.github.marc0der.Shuriken` without `--branch`. To make the release current again:
+
+```console
+$ flatpak make-current --user io.github.marc0der.Shuriken stable
+```
 
 Without a folder, Shuriken opens your Videos folder (`XDG_VIDEOS_DIR` in
 `~/.config/user-dirs.dirs`, usually `~/Videos`), the only folder the sandbox can read. To open a
@@ -138,11 +186,12 @@ working.
 
 ## 5. Run the first-frame probe
 
-For NFR-7 of the steel thread, add the probe's variable to the shortcut's **Launch Options**,
-before the app ID:
+For NFR-7 of the steel thread, add the probe's variable to the **Launch Options** of the shortcut
+for the build under test, before the app ID. Use that build's branch: `stable` for a release,
+`devel` for a bundle from CI or the local build:
 
 ```text
-run --branch=stable --arch=x86_64 --command=shuriken --env=SHURIKEN_PROBE=1 io.github.marc0der.Shuriken
+run --branch=<branch> --arch=x86_64 --command=shuriken --env=SHURIKEN_PROBE=1 io.github.marc0der.Shuriken
 ```
 
 Each playback then writes a `first_frame: black=yes` or `black=no` line. The probe reads back a
