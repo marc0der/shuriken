@@ -1,25 +1,21 @@
 //! The player's volume level, kept across runs in `player.json`: a bad file never stops startup,
 //! the file survives a crash mid-write, and saves run on their own thread.
 
-use std::fs::{self, File};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
-use std::thread;
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::diag::Report;
-use crate::progress::LoadStatus;
+use crate::progress::{self, LoadStatus};
 
 /// The loudest level, in percent, and the level of a run with no kept level.
 pub const MAX_LEVEL: u32 = 100;
 
 const PLAYER_FILE: &str = "player.json";
 const TEMP_FILE: &str = "player.json.tmp";
-const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Error)]
 pub enum VolumeError {
@@ -85,89 +81,23 @@ fn clamp_level(volume: i64) -> u32 {
 /// Writes `level` to `player.json` in `folder`, creating the folder. The old file stays whole
 /// until the new one is on disk, so a crash mid-write loses nothing.
 pub fn write(folder: &Path, level: u32) -> Result<(), VolumeError> {
-    let temp = folder.join(TEMP_FILE);
-    let written = write_through_temp(folder, &temp, level);
-    if written.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    written
-}
-
-fn write_through_temp(folder: &Path, temp: &Path, level: u32) -> Result<(), VolumeError> {
-    let write_error = |path: &Path| {
-        let path = path.to_path_buf();
-        move |source: io::Error| VolumeError::Write { path, source }
-    };
-    fs::create_dir_all(folder).map_err(write_error(folder))?;
     let stored = PlayerFile {
         volume: i64::from(level),
     };
-    let json = serde_json::to_string_pretty(&stored)
-        .map_err(io::Error::from)
-        .map_err(write_error(temp))?;
-    let mut file = File::create(temp).map_err(write_error(temp))?;
-    file.write_all(json.as_bytes()).map_err(write_error(temp))?;
-    file.sync_all().map_err(write_error(temp))?;
-    let path = folder.join(PLAYER_FILE);
-    fs::rename(temp, &path).map_err(write_error(&path))?;
-    File::open(folder)
-        .and_then(|directory| directory.sync_all())
-        .map_err(write_error(folder))
+    progress::write_through_temp(folder, PLAYER_FILE, TEMP_FILE, &stored)
+        .map_err(|(path, source)| VolumeError::Write { path, source })
 }
 
-/// Writes levels on the `volume` thread, so a save never waits on the disk.
-#[derive(Debug)]
-pub struct Saver {
-    sender: mpsc::Sender<SaverMessage>,
-}
+/// Writes levels on a thread of its own, which `spawn_saver` starts as the `volume` thread.
+pub type Saver = progress::Saver<u32>;
 
-#[derive(Debug)]
-enum SaverMessage {
-    Save(u32),
-    Flush(mpsc::Sender<()>),
-}
-
-impl Saver {
-    /// Starts the `volume` thread, which writes each level to `folder` in order.
-    ///
-    /// Only the run's first failed write goes to `report`. Later levels are still tried.
-    pub fn spawn(folder: PathBuf, report: Report) -> io::Result<Self> {
-        let (sender, receiver) = mpsc::channel();
-        thread::Builder::new()
-            .name("volume".to_owned())
-            .spawn(move || {
-                let mut failure_reported = false;
-                for message in receiver {
-                    match message {
-                        SaverMessage::Save(level) => {
-                            if let Err(error) = write(&folder, level)
-                                && !failure_reported
-                            {
-                                failure_reported = true;
-                                report.error(&error.to_string());
-                            }
-                        }
-                        SaverMessage::Flush(done) => {
-                            let _ = done.send(());
-                        }
-                    }
-                }
-            })?;
-        Ok(Self { sender })
-    }
-
-    /// Queues `level` for writing and returns at once.
-    pub fn save(&self, level: u32) {
-        let _ = self.sender.send(SaverMessage::Save(level));
-    }
-
-    /// Waits up to 2 s for the writer to handle every level queued before this call.
-    pub fn flush(&self) {
-        let (done, finished) = mpsc::channel();
-        if self.sender.send(SaverMessage::Flush(done)).is_ok() {
-            let _ = finished.recv_timeout(FLUSH_TIMEOUT);
-        }
-    }
+/// Starts the `volume` thread, which writes each level to `player.json` in `folder`, in order.
+///
+/// Only the run's first failed write goes to `report`. Later levels are still tried.
+pub fn spawn_saver(folder: PathBuf, report: Report) -> io::Result<Saver> {
+    Saver::spawn("volume", folder, report, |folder, level| {
+        write(folder, *level)
+    })
 }
 
 #[cfg(test)]
@@ -196,8 +126,8 @@ mod tests {
         load(folder.path())
     }
 
-    fn spawn_saver(folder: &Path, report: Report) -> Saver {
-        Saver::spawn(folder.to_path_buf(), report).expect("the saver starts")
+    fn saver_writing_to(folder: &Path, report: Report) -> Saver {
+        spawn_saver(folder.to_path_buf(), report).expect("the saver starts")
     }
 
     fn error_lines_after_flush(report: &Report, report_folder: &Path) -> Vec<String> {
@@ -378,7 +308,7 @@ mod tests {
     fn a_flushed_level_is_on_disk_and_the_last_saved_wins() {
         let folder = tempfile::tempdir().expect("a temp folder");
         let report_folder = tempfile::tempdir().expect("a temp folder");
-        let saver = spawn_saver(folder.path(), Report::create(Some(report_folder.path())));
+        let saver = saver_writing_to(folder.path(), Report::create(Some(report_folder.path())));
 
         for level in [90, 85, 80] {
             saver.save(level);
@@ -394,7 +324,7 @@ mod tests {
         let report_folder = tempfile::tempdir().expect("a temp folder");
         let report = Report::create(Some(report_folder.path()));
         fs::create_dir(folder.path().join("player.json")).expect("a folder in the way");
-        let saver = spawn_saver(folder.path(), report.clone());
+        let saver = saver_writing_to(folder.path(), report.clone());
 
         saver.save(95);
         saver.save(90);
@@ -412,7 +342,7 @@ mod tests {
         let report = Report::create(Some(report_folder.path()));
         let blocked = folder.path().join("player.json");
         fs::create_dir(&blocked).expect("a folder in the way");
-        let saver = spawn_saver(folder.path(), report.clone());
+        let saver = saver_writing_to(folder.path(), report.clone());
         saver.save(95);
         saver.flush();
         fs::remove_dir(&blocked).expect("the way clears");

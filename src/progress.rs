@@ -8,7 +8,8 @@ use crate::library::Video;
 
 mod file;
 
-pub use file::{LoadStatus, Loaded, ProgressError, Saver, load_store, write_store};
+pub(crate) use file::write_through_temp;
+pub use file::{LoadStatus, Loaded, ProgressError, Saver, load_store, spawn_saver, write_store};
 
 /// A stop under this share of the duration clears the saved position, and a playback counts as
 /// played from it.
