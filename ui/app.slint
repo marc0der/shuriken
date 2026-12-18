@@ -48,8 +48,10 @@ export component AppWindow inherits Window {
     in property <bool> playing;
     in property <bool> info-visible;
     in property <[InfoRow]> info-rows;
-    // Whether the paused OSD shows: the Back button, the paused glyph and the bottom panel.
+    // Whether the bottom panel shows, and whether the paused OSD's Back button and paused glyph
+    // show beside it.
     in property <bool> osd-visible;
+    in property <bool> paused-osd-visible;
     // The heading of the bottom panel and the info panel, and the bottom panel's track chips; an
     // empty string leaves its line or chip out.
     in property <string> heading-series;
@@ -282,7 +284,7 @@ export component AppWindow inherits Window {
     }
 
     // Declared after the video's touch area, so a tap on either never reaches the video.
-    if root.osd-visible: paused-glyph := PausedGlyph {
+    if root.paused-osd-visible: paused-glyph := PausedGlyph {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
 
@@ -293,7 +295,7 @@ export component AppWindow inherits Window {
 
     // Present while hidden, so its size is known before it shows.
     back-button := BackButton {
-        visible: root.osd-visible;
+        visible: root.paused-osd-visible;
         x: root.back-x;
         y: root.back-y;
 

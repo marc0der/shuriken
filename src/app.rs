@@ -374,16 +374,22 @@ impl App {
 
     /// Whether the paused OSD shows: the Back button, the paused glyph and the bottom panel.
     #[must_use]
-    pub fn osd_visible(&self) -> bool {
+    pub fn paused_osd_visible(&self) -> bool {
         self.playback
             .as_ref()
             .is_some_and(|playback| playback.paused && !playback.idle_hidden)
     }
 
+    /// Whether the bottom panel shows.
+    #[must_use]
+    pub fn osd_visible(&self) -> bool {
+        self.paused_osd_visible()
+    }
+
     /// The bottom panel's hints; none while the paused OSD is hidden.
     #[must_use]
     pub fn osd_hints(&self) -> &'static [Hint] {
-        if !self.osd_visible() {
+        if !self.paused_osd_visible() {
             &[]
         } else if self.info_visible() {
             osd::PAUSED_HINTS_WITH_INFO
@@ -1404,6 +1410,19 @@ mod tests {
         tick_at(&mut app, 300_000);
         assert!(!app.osd_visible());
         app
+    }
+
+    #[test]
+    fn the_paused_osd_shows_while_paused_until_the_idle_hide() {
+        let mut app = browsing(3);
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        assert!(!app.paused_osd_visible());
+
+        let _ = app.handle(Action::Confirm);
+        assert!(app.paused_osd_visible());
+
+        assert!(!idle_hidden(false).paused_osd_visible());
     }
 
     /// Every action that can reach playback, each a press, a stick move past the dead zone or a
