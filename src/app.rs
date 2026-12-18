@@ -1131,6 +1131,19 @@ mod tests {
     }
 
     #[test]
+    fn quit_dialog_closes_on_back_while_quit_has_the_focus() {
+        let mut app = asking_to_quit_on_b();
+        let _ = app.handle(Action::Right);
+        assert_eq!(app.quit_dialog(), Some(QuitChoice::Quit));
+
+        assert_eq!(app.handle(Action::Back), Vec::new());
+        assert_eq!(app.quit_dialog(), None);
+        assert_eq!(app.zone(), Some(Zone::Series));
+        assert_eq!(app.selected_series(), Some(1));
+        assert_eq!(focused_tiles(&app), [false, true]);
+    }
+
+    #[test]
     fn quit_dialog_quits_on_confirm_on_quit() {
         let mut app = asking_to_quit_on_b();
         let _ = app.handle(Action::Right);
