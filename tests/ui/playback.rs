@@ -2303,6 +2303,49 @@ fn the_volume_pill_sits_on_the_frame_top_and_moves_no_overlay() {
     }
 }
 
+/// The indexes in `tree.nodes` of the one visible node whose name ends with `suffix` and of the
+/// last node below it; `at` names the render.
+fn drawn_from_to(tree: &ElementTree, suffix: &str, at: &str) -> (usize, usize) {
+    let node = only_visible(tree, suffix, at);
+    let first = tree
+        .nodes
+        .iter()
+        .position(|other| std::ptr::eq(other, node))
+        .expect("the node is in the tree");
+    let last = std::iter::successors(Some(first), |&index| {
+        tree.nodes[index].children.last().copied()
+    })
+    .last()
+    .expect("the walk starts at the node");
+    (first, last)
+}
+
+#[test]
+fn the_volume_pill_draws_over_every_other_overlay() {
+    let library = screens::test_library();
+    let legion_go_2 = profile("legion-go-2").unwrap();
+    let (window, app) = draw_then(OsdState::PausedInfo, &library, legion_go_2, |app| {
+        press(app, &[Action::VolumeDown]);
+    });
+    assert!(app.volume_pill().is_some(), "the volume pill shows");
+    let tree = ElementTree::read(&window);
+    let at = "the paused-info state with the volume pill at legion-go-2";
+
+    let (pill, _) = drawn_from_to(&tree, "::volume-pill", at);
+    for overlay in [
+        "::info-panel",
+        "::bottom-panel",
+        "::back-button",
+        "::paused-glyph",
+    ] {
+        let (_, last) = drawn_from_to(&tree, overlay, at);
+        assert!(
+            pill > last,
+            "{at}: the volume pill, node {pill}, comes before the end of {overlay}, node {last}"
+        );
+    }
+}
+
 /// The first and last columns of `image`, drawn at `scale`, inside `rect`, which is in logical
 /// pixels, that hold a pixel of text drawn on an overlay: one brighter than half white. The
 /// columns are in the image's pixels.
