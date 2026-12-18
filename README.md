@@ -53,6 +53,14 @@ To add the repository without installing anything:
 $ flatpak remote-add --user shuriken https://marc0der.github.io/shuriken/flatpak/shuriken.flatpakrepo
 ```
 
+The remote then installs Shuriken by its branch:
+
+```console
+$ flatpak install --user shuriken io.github.marc0der.Shuriken//stable
+```
+
+The branch `devel` holds development builds for the developer.
+
 Each [GitHub release](https://github.com/marc0der/shuriken/releases/latest) also has a Flatpak
 bundle attached, a single `.flatpak` file, which installs without the repository but gets no
 updates:
