@@ -35,6 +35,10 @@ const POSITION_SECONDS: f64 = 30.0;
 /// How long the paused OSD shows without input before it hides (FR-15).
 const IDLE_HIDE: Duration = Duration::from_secs(300);
 
+/// The levels the volume states start at, one `Action::VolumeDown` above the level they show.
+const VOLUME_BEFORE_PLAYING_PRESS: u32 = 75;
+const VOLUME_BEFORE_PAUSED_PRESS: u32 = 5;
+
 /// `paused-long`'s series and episode, long enough to elide at every profile.
 const LONG_SERIES: &str =
     "Beyond the Journey's End, the Long Road North Where the Hero Once Walked";
@@ -49,7 +53,7 @@ const LONG_SUBTITLE_TITLE: &str = "Full Subtitles with Signs, Songs, Honorifics 
                                    Notes for Every Cultural Reference";
 
 /// A state of the playback overlays that Layer A draws (`specs/006-playback-overlays.md`, "States
-/// and steps", and the playing OSD states of `specs/012-natural-controls.md`, States).
+/// and steps", and the playing OSD and volume states of `specs/012-natural-controls.md`, States).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OsdState {
     Paused,
@@ -66,11 +70,14 @@ pub enum OsdState {
     PausedInfoPillarbox,
     PlayingOsd,
     PlayingOsdInfo,
+    Volume,
+    VolumePaused,
+    VolumeScope,
 }
 
 impl OsdState {
     /// Every state, in the order of the specs' tables.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 17] = [
         Self::Paused,
         Self::PausedInfo,
         Self::Info,
@@ -85,6 +92,9 @@ impl OsdState {
         Self::PausedInfoPillarbox,
         Self::PlayingOsd,
         Self::PlayingOsdInfo,
+        Self::Volume,
+        Self::VolumePaused,
+        Self::VolumeScope,
     ];
 
     /// The state's name in the spec's table, such as `paused-no-duration`.
@@ -104,6 +114,9 @@ impl OsdState {
             Self::PausedInfoPillarbox => "paused-info-pillarbox",
             Self::PlayingOsd => "playing-osd",
             Self::PlayingOsdInfo => "playing-osd-info",
+            Self::Volume => "volume",
+            Self::VolumePaused => "volume-paused",
+            Self::VolumeScope => "volume-scope",
         }
     }
 
@@ -114,7 +127,7 @@ impl OsdState {
                 Some(16.0 / 9.0)
             }
             Self::PausedInfoFlat => Some(1.85),
-            Self::PausedInfoScope => Some(2.39),
+            Self::PausedInfoScope | Self::VolumeScope => Some(2.39),
             Self::PausedInfoPillarbox => Some(4.0 / 3.0),
             _ => None,
         }
@@ -160,6 +173,14 @@ impl OsdState {
             }
             Self::PlayingOsd => press(app, &[Action::Confirm]),
             Self::PlayingOsdInfo => press(app, &[Action::Confirm, Action::ToggleInfo]),
+            Self::Volume => {
+                app.set_volume(VOLUME_BEFORE_PLAYING_PRESS);
+                press(app, &[Action::VolumeDown]);
+            }
+            Self::VolumePaused | Self::VolumeScope => {
+                app.set_volume(VOLUME_BEFORE_PAUSED_PRESS);
+                press(app, &[Action::Confirm, Action::Confirm, Action::VolumeDown]);
+            }
         }
         if let Some(aspect) = self.aspect() {
             app.set_picture(Some(picture_margins(profile, aspect)));
@@ -276,6 +297,7 @@ struct Shown {
     chips: Chips,
     position: String,
     remaining: Option<String>,
+    volume_pill: Option<String>,
 }
 
 fn shown(app: &App) -> Shown {
@@ -289,6 +311,7 @@ fn shown(app: &App) -> Shown {
         chips: app.chips(),
         position: scrubber.position,
         remaining: scrubber.remaining,
+        volume_pill: app.volume_pill(),
     }
 }
 
@@ -319,6 +342,7 @@ fn osd_states_match_the_spec_table() {
         chips: chips("Japanese", "English · Full Subtitles"),
         position: "0:30".to_owned(),
         remaining: Some("−23:30".to_owned()),
+        volume_pill: None,
     };
     let paused_info = Shown {
         info_visible: true,
@@ -334,6 +358,10 @@ fn osd_states_match_the_spec_table() {
     let playing_osd = Shown {
         paused: false,
         paused_osd_visible: false,
+        ..paused.clone()
+    };
+    let volume_paused = Shown {
+        volume_pill: Some("0 %".to_owned()),
         ..paused.clone()
     };
     let spec_table = [
@@ -384,6 +412,16 @@ fn osd_states_match_the_spec_table() {
                 ..playing_osd
             },
         ),
+        (
+            "volume",
+            Shown {
+                info_visible: false,
+                volume_pill: Some("70 %".to_owned()),
+                ..info
+            },
+        ),
+        ("volume-paused", volume_paused.clone()),
+        ("volume-scope", volume_paused),
     ];
     assert_eq!(
         OsdState::ALL.map(OsdState::name),
@@ -416,6 +454,9 @@ fn each_state_draws_its_picture_at_the_aspect_the_spec_table_gives() {
         (OsdState::PausedInfoPillarbox, 4.0 / 3.0),
         (OsdState::PlayingOsd, window),
         (OsdState::PlayingOsdInfo, window),
+        (OsdState::Volume, window),
+        (OsdState::VolumePaused, window),
+        (OsdState::VolumeScope, 2.39),
     ];
     assert_eq!(aspects.map(|(state, _)| state), OsdState::ALL);
 
@@ -434,7 +475,7 @@ fn each_state_draws_its_picture_at_the_aspect_the_spec_table_gives() {
 
 /// The texts `app` hands the playback overlays that must fit whole where they show
 /// (`specs/006-playback-overlays.md` and `specs/012-natural-controls.md`, Fit rules): "Back", the
-/// hint glyphs and labels, both scrubber times and every info label.
+/// hint glyphs and labels, both scrubber times, every info label and the volume pill's level.
 fn must_fit_of(app: &App) -> Vec<String> {
     let mut texts = Vec::new();
     if app.paused_osd_visible() {
@@ -458,6 +499,7 @@ fn must_fit_of(app: &App) -> Vec<String> {
                 .map(|(label, _)| label.to_owned()),
         );
     }
+    texts.extend(app.volume_pill());
     texts
 }
 
@@ -555,6 +597,21 @@ fn ut15_playing_osd_info() {
 }
 
 #[test]
+fn ut15_volume() {
+    check_state(OsdState::Volume);
+}
+
+#[test]
+fn ut15_volume_paused() {
+    check_state(OsdState::VolumePaused);
+}
+
+#[test]
+fn ut15_volume_scope() {
+    check_state(OsdState::VolumeScope);
+}
+
+#[test]
 fn the_must_fit_texts_are_those_each_state_shows() {
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();
@@ -567,6 +624,7 @@ fn the_must_fit_texts_are_those_each_state_shows() {
     let info: Vec<_> = INFO_ROWS.map(|(label, _)| label).to_vec();
     let times = ["0:30", "−23:30"];
     let paused_info = [osd(&times, &OSD_HINT_TEXTS_WITH_INFO), info.clone()].concat();
+    let volume_paused = [osd(&times, &OSD_HINT_TEXTS), vec!["0 %"]].concat();
     let expected = [
         (OsdState::Paused, osd(&times, &OSD_HINT_TEXTS)),
         (OsdState::PausedInfo, paused_info.clone()),
@@ -588,6 +646,9 @@ fn the_must_fit_texts_are_those_each_state_shows() {
             OsdState::PlayingOsdInfo,
             [playing_osd(&PLAYING_HINT_TEXTS_WITH_INFO), info].concat(),
         ),
+        (OsdState::Volume, vec!["70 %"]),
+        (OsdState::VolumePaused, volume_paused.clone()),
+        (OsdState::VolumeScope, volume_paused),
     ];
 
     for (state, texts) in expected {
@@ -2186,6 +2247,59 @@ fn ut16_the_info_panel_clears_the_bottom_panel() {
             "{}: the states with both panels",
             profile.name
         );
+    }
+}
+
+#[test]
+fn the_volume_pill_sits_on_the_frame_top_and_moves_no_overlay() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        for state in [
+            OsdState::Volume,
+            OsdState::VolumePaused,
+            OsdState::VolumeScope,
+        ] {
+            let (window, app) = draw(state, &library, profile);
+            let picture = state
+                .aspect()
+                .map(|aspect| picture_margins(profile, aspect));
+            let (paused_window, paused_app) =
+                draw_with_picture(OsdState::Paused, &library, profile, picture);
+            let tree = ElementTree::read(&window);
+            let at = format!("the {} state at {}", state.name(), profile.name);
+            let places = app.overlay_places();
+
+            let pill = only_visible(&tree, "::volume-pill", &at).rect;
+            let back_height = window.global::<Theme>().get_back_height();
+            assert!(
+                near(pill.y, places.back_y)
+                    && near(centre(pill).0, places.volume_centre)
+                    && near(pill.height, back_height),
+                "{at}: the volume pill is at {pill:?}, not {back_height} px tall with its top at \
+                 {} and its centre at {}",
+                places.back_y,
+                places.volume_centre
+            );
+
+            assert_eq!(
+                places,
+                paused_app.overlay_places(),
+                "{at}: the overlays' places are not those of the paused state"
+            );
+            let overlays = LaidOutOverlays::read(&tree, &app, &at);
+            let paused_at = format!("the paused state at {}", profile.name);
+            let paused_tree = ElementTree::read(&paused_window);
+            let paused_overlays = LaidOutOverlays::read(&paused_tree, &paused_app, &paused_at);
+            for ((name, rect), (_, paused_rect)) in
+                overlays.all().into_iter().zip(paused_overlays.all())
+            {
+                assert!(
+                    same_rect(rect, paused_rect),
+                    "{at}: {name} is at {rect:?}, not where the paused state lays it out, \
+                     {paused_rect:?}"
+                );
+            }
+        }
     }
 }
 
