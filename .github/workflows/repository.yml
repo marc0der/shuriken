@@ -41,6 +41,8 @@ jobs:
         shell: bash
     outputs:
       commits: ${{ steps.check.outputs.commits }}
+      devel: ${{ steps.check.outputs.devel }}
+      devel_failure: ${{ steps.devel_failure.outputs.text }}
       failed: ${{ steps.failed.outputs.step }}
     env:
       GH_TOKEN: ${{ github.token }}
@@ -152,17 +154,36 @@ jobs:
           fi
           flatpak/build-repository.sh bundles _site
 
-      # FR-9: nothing is deployed unless the rebuilt repository passes.
+      # FR-9: nothing is deployed unless the rebuilt repository passes. The site holds devel only
+      # when the build step published it, so only then is there a devel version to check.
       - name: Check the repository
         id: check
+        env:
+          DEVEL_VERSION: ${{ steps.build.outputs.devel == 'published' && steps.devel.outputs.version || '' }}
         run: |
-          commits="$(flatpak/check-repository.sh bundles _site/flatpak/repo flatpak/repository-key.asc)"
-          echo "$commits"
+          lines="$(flatpak/check-repository.sh bundles _site/flatpak/repo flatpak/repository-key.asc "$DEVEL_VERSION")"
+          echo "$lines"
+          commits="$(sed '/^devel /d' <<< "$lines")"
+          devel="$(sed -n 's/^devel //p' <<< "$lines")"
           {
             echo "commits<<EOF"
             echo "$commits"
             echo "EOF"
+            echo "devel=$devel"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Report the devel failure
+        id: devel_failure
+        if: steps.devel.outputs.state == 'failed' || steps.build.outputs.devel == 'failed'
+        env:
+          DEVEL_STATE: ${{ steps.devel.outputs.state }}
+        run: |
+          if [ "$DEVEL_STATE" = failed ]; then
+            text="The devel bundle could not be downloaded from the devel prerelease, or its devel version could not be read there."
+          else
+            text="The devel bundle could not be imported, or the repository built with it failed its checks."
+          fi
+          echo "text=$text" >> "$GITHUB_OUTPUT"
 
       # A plain artifact, which the Deploy job turns into the Pages one: upload-pages-artifact
       # uploads its archive from the runner.temp path, which a container job resolves to the
