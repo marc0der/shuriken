@@ -367,7 +367,9 @@ mod tests {
     #[test]
     fn uncommitted_names_the_file_of_the_first_status_line() {
         assert_eq!(
-            uncommitted(" M flatpak/cargo-sources.json\n"),
+            uncommitted(
+                " M flatpak/cargo-sources.json\n?? flatpak/io.github.marc0der.Shuriken.yaml\n"
+            ),
             Some("flatpak/cargo-sources.json")
         );
     }

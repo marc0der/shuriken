@@ -164,16 +164,9 @@ fn the_devel_workflow_is_not_started_by_hand() {
 
 #[test]
 fn the_devel_workflow_publishes_only_a_green_push() {
-    let guards = DEVEL_WORKFLOW
-        .lines()
-        .map(str::trim)
-        .filter(|line| line.starts_with("if:"))
-        .filter(|line| {
-            line.contains("github.event.workflow_run.event == 'push'")
-                && line.contains("github.event.workflow_run.conclusion == 'success'")
-        })
-        .count();
-    assert_eq!(guards, 1);
+    let job_guard = "    if: github.event.workflow_run.event == 'push' \
+                     && github.event.workflow_run.conclusion == 'success'";
+    assert!(DEVEL_WORKFLOW.lines().any(|line| line == job_guard));
 }
 
 #[test]
@@ -208,6 +201,16 @@ fn the_devel_workflow_takes_the_bundle_that_ci_keeps() {
         BUILD_WORKFLOW,
         "default: io.github.marc0der.Shuriken.flatpak"
     ));
+    assert!(has_line(BUILD_WORKFLOW, "upload-artifact: true"));
+    assert!(has_line(
+        BUILD_WORKFLOW,
+        "artifact-name: ${{ inputs.bundle }}"
+    ));
+    assert!(
+        !CI_WORKFLOW
+            .lines()
+            .any(|line| line.trim_start().starts_with("bundle:"))
+    );
 }
 
 #[test]
