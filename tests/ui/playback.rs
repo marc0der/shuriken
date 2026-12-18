@@ -1145,7 +1145,8 @@ fn ut10_the_overlays_sit_on_the_overlay_frame() {
 }
 
 #[test]
-fn the_back_button_paused_glyph_and_bottom_panel_show_only_with_the_paused_osd() {
+fn the_back_button_and_paused_glyph_show_with_the_paused_osd_and_the_bottom_panel_with_either_osd()
+{
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();
     for state in OsdState::ALL {

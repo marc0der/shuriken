@@ -600,8 +600,10 @@ fn end_guard() {
 }
 
 /// The exit handler of `GuardedThread` and `atexit`: during a guarded start, reports `player:`
-/// with mpv's fatal messages, or `EXIT_WITHOUT_MESSAGE`, waits for the report and ends the process with status 1 before
-/// any other exit handler runs. It must never panic, as it runs inside `exit`.
+/// with mpv's fatal messages, or `EXIT_WITHOUT_MESSAGE`, waits for the report and ends the
+/// process with status 1. Only its call from `GuardedThread` runs before every `atexit` handler;
+/// from `atexit`, the handlers registered after it have already run. It must never panic, as it
+/// runs inside `exit`.
 extern "C" fn report_exit_while_starting() {
     if STARTING.load(Ordering::SeqCst).is_null() {
         return;

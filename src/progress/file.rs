@@ -39,7 +39,8 @@ pub enum ProgressError {
     Write { path: PathBuf, source: io::Error },
 }
 
-/// How the progress file read at startup, as the `progress` report line names it.
+/// How `progress.json` or `player.json` read at startup, as the `status` of the `progress` or
+/// `player` report line names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoadStatus {
     Ok,
