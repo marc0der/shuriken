@@ -843,7 +843,7 @@ fn card_bar(entry: &Entry) -> Option<f32> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::path::{Path, PathBuf};
     use std::time::Duration;
 
@@ -1017,7 +1017,7 @@ mod tests {
     }
 
     /// The zone, selected series and season, focused card, first tile and first row.
-    type Focus = (
+    pub(in crate::app) type Focus = (
         Option<Zone>,
         Option<usize>,
         Option<usize>,
@@ -1026,7 +1026,7 @@ mod tests {
         usize,
     );
 
-    fn focus(app: &App) -> Focus {
+    pub(in crate::app) fn focus(app: &App) -> Focus {
         (
             app.zone(),
             app.selected_series(),

@@ -803,6 +803,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::browse::Zone;
+    use crate::app::browse::tests::focus;
 
     fn video(name: &str) -> Video {
         Video::new(Path::new("/media"), Path::new("/media").join(name), 0)
@@ -1028,33 +1029,62 @@ mod tests {
         assert_eq!(app.selected_series(), Some(1));
     }
 
+    /// Five series, `A` to `E`, on three tiles across, focused on the tile of `C`, which has two
+    /// seasons of six episodes on two cards across and one row.
+    fn in_the_middle() -> App {
+        let mut app = App::new(Path::new("/media"), None);
+        app.set_layout(Layout {
+            tiles: 3,
+            columns: 2,
+            rows: 1,
+        });
+        let seasons_of_c = (1..=2).flat_map(|season| {
+            (1..=6).map(move |number| video(&format!("C/Season {season}/C - {number:02}.mkv")))
+        });
+        app.finish_scan(
+            [video("A.mkv"), video("B.mkv")]
+                .into_iter()
+                .chain(seasons_of_c)
+                .chain([video("D.mkv"), video("E.mkv")])
+                .collect(),
+        );
+        let _ = app.handle(Action::Right);
+        let _ = app.handle(Action::Right);
+        assert_eq!(app.selected_series(), Some(2));
+        app
+    }
+
+    /// `in_the_middle` with the quit dialog open.
+    fn asking_to_quit_in_the_middle() -> App {
+        let mut app = in_the_middle();
+        let _ = app.handle(Action::Back);
+        assert_eq!(app.quit_dialog(), Some(QuitChoice::Cancel));
+        app
+    }
+
     #[test]
     fn quit_dialog_ignores_every_other_browse_action() {
-        let mut app = browsing(3);
-        let _ = app.handle(Action::Back);
-
         for action in [
-            Action::Up,
             Action::Down,
             Action::MoveDown,
             Action::PageUp,
             Action::PageDown,
-            Action::ToggleInfo,
-            Action::ToggleWatched,
             Action::TapTile(0),
             Action::TapSeason(0),
             Action::TapCard(0, 0),
             Action::LongPressCard(0, 0),
-            Action::TapSeriesName,
             Action::ScrollTiles(1),
             Action::ScrollGrid(1),
-            Action::TilesDragEnded,
-            Action::GridDragEnded,
         ] {
+            let mut without_the_dialog = in_the_middle();
+            let before = focus(&without_the_dialog);
+            let _ = without_the_dialog.handle(action);
+            assert_ne!(focus(&without_the_dialog), before, "{action:?}");
+
+            let mut app = asking_to_quit_in_the_middle();
             assert_eq!(app.handle(action), Vec::new(), "{action:?}");
             assert_eq!(app.quit_dialog(), Some(QuitChoice::Cancel), "{action:?}");
-            assert_eq!(app.zone(), Some(Zone::Series), "{action:?}");
-            assert_eq!(app.card(), None, "{action:?}");
+            assert_eq!(focus(&app), before, "{action:?}");
             assert_eq!(app.screen(), Screen::Browse, "{action:?}");
         }
     }
@@ -1090,7 +1120,8 @@ mod tests {
 
     #[test]
     fn quit_dialog_moves_between_its_buttons_on_left_and_right_and_nothing_else_moves() {
-        let mut app = asking_to_quit_on_b();
+        let before = focus(&in_the_middle());
+        let mut app = asking_to_quit_in_the_middle();
 
         for (action, choice) in [
             (Action::Right, QuitChoice::Quit),
@@ -1102,9 +1133,7 @@ mod tests {
         ] {
             assert_eq!(app.handle(action), Vec::new(), "{action:?}");
             assert_eq!(app.quit_dialog(), Some(choice), "{action:?}");
-            assert_eq!(app.zone(), Some(Zone::Series), "{action:?}");
-            assert_eq!(app.selected_series(), Some(1), "{action:?}");
-            assert_eq!(app.first_tile(), 0, "{action:?}");
+            assert_eq!(focus(&app), before, "{action:?}");
         }
     }
 
