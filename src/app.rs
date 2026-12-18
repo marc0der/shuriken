@@ -8,6 +8,7 @@ use crate::library::Video;
 use crate::progress::{self, Mark, Stopped, Store};
 use crate::shows::{self, EpisodeAt, Shows};
 use crate::tracks::TracksPlaying;
+use crate::volume;
 
 pub mod browse;
 pub mod frame;
@@ -32,6 +33,9 @@ const OSD_TIMEOUT: Duration = Duration::from_secs(3);
 /// How long a started, unpaused playback goes between saves of its progress, so that a crash
 /// loses at most this much.
 const SAVE_INTERVAL: Duration = Duration::from_secs(10);
+
+/// How far one volume press moves the level, in percent.
+const VOLUME_STEP: u32 = 5;
 
 /// The `sub-pos` that leaves subtitles in their usual place. mpv's `sub-pos` places them at a
 /// percentage of the window's height from its top.
@@ -97,6 +101,8 @@ pub enum Action {
     TapCancelQuit,
     /// A tap on the quit dialog's Quit button.
     TapQuit,
+    VolumeDown,
+    VolumeUp,
 }
 
 impl Action {
@@ -133,6 +139,8 @@ impl Action {
             Self::TapBottomPanel => "TapBottomPanel",
             Self::TapCancelQuit => "TapCancelQuit",
             Self::TapQuit => "TapQuit",
+            Self::VolumeDown => "VolumeDown",
+            Self::VolumeUp => "VolumeUp",
         }
     }
 }
@@ -148,6 +156,8 @@ pub enum Command {
     Stop,
     /// Places the subtitles mpv draws at the bottom of the picture at this `sub-pos`.
     SubtitlePosition(u32),
+    /// Sets the player's volume to this level, in percent.
+    Volume(u32),
     Snapshot,
     /// The progress store changed: write `App::progress_snapshot` to disk.
     SaveProgress,
@@ -237,6 +247,8 @@ pub struct App {
     keys: Vec<String>,
     /// The Unix time in milliseconds at which the process started.
     epoch_ms: u64,
+    /// The player's volume, in percent; kept through playbacks.
+    volume: u32,
 }
 
 impl App {
@@ -259,7 +271,19 @@ impl App {
             progress: Arc::default(),
             keys: Vec::new(),
             epoch_ms: 0,
+            volume: volume::MAX_LEVEL,
         }
+    }
+
+    /// Takes the player's volume, as kept from the last run, capped at `volume::MAX_LEVEL`.
+    pub fn set_volume(&mut self, level: u32) {
+        self.volume = level.min(volume::MAX_LEVEL);
+    }
+
+    /// The player's volume, in percent.
+    #[must_use]
+    pub fn volume(&self) -> u32 {
+        self.volume
     }
 
     /// Takes the time since the process started and hides the paused OSD once it has shown for
@@ -559,6 +583,14 @@ impl App {
             (Screen::Playing, Action::Back) => self.back_from_playback(),
             (Screen::Playing, Action::TapVideo(at)) => self.tap_video(at),
             (Screen::Playing, Action::TapPausedGlyph(at)) => self.tap_paused_glyph(at),
+            (Screen::Playing, Action::VolumeDown) => {
+                self.change_volume(self.volume.saturating_sub(VOLUME_STEP))
+            }
+            (Screen::Playing, Action::VolumeUp) => self.change_volume(
+                self.volume
+                    .saturating_add(VOLUME_STEP)
+                    .min(volume::MAX_LEVEL),
+            ),
             (Screen::Playing, _) => Vec::new(),
         }
     }
@@ -609,6 +641,15 @@ impl App {
             playback.playing_osd = true;
             Vec::new()
         }
+    }
+
+    /// Sets the volume to `level`, telling the player only when it changed.
+    fn change_volume(&mut self, level: u32) -> Vec<Command> {
+        if level == self.volume {
+            return Vec::new();
+        }
+        self.volume = level;
+        vec![Command::Volume(level)]
     }
 
     /// Seeks by `seconds`, and shows the playing OSD while the video plays.
@@ -1586,7 +1627,7 @@ mod tests {
 
     /// Every action that can reach playback, each a press, a stick move past the dead zone or a
     /// tap.
-    const PLAYBACK_INPUTS: [Action; 19] = [
+    const PLAYBACK_INPUTS: [Action; 21] = [
         Action::Up,
         Action::Down,
         Action::Left,
@@ -1606,6 +1647,8 @@ mod tests {
         Action::TapVideo(Duration::from_secs(300)),
         Action::TapPausedGlyph(Duration::from_secs(300)),
         Action::TapBottomPanel,
+        Action::VolumeDown,
+        Action::VolumeUp,
     ];
 
     #[test]
@@ -2794,6 +2837,104 @@ mod tests {
     }
 
     #[test]
+    fn volume_starts_at_100_and_takes_the_kept_level_capped_at_100() {
+        let mut app = browsing(3);
+        assert_eq!(app.volume(), 100);
+
+        app.set_volume(70);
+        assert_eq!(app.volume(), 70);
+
+        app.set_volume(250);
+        assert_eq!(app.volume(), 100);
+    }
+
+    #[test]
+    fn volume_steps_by_5_while_playing_or_paused_and_shows_no_osd() {
+        let mut playing = playing_card(3, 0);
+        let mut paused = paused_with_info(false);
+        for app in [&mut playing, &mut paused] {
+            let osd_visible = app.osd_visible();
+            app.set_volume(70);
+
+            assert_eq!(app.handle(Action::VolumeDown), vec![Command::Volume(65)]);
+            assert_eq!(app.volume(), 65);
+            assert_eq!(app.handle(Action::VolumeUp), vec![Command::Volume(70)]);
+            assert_eq!(app.handle(Action::VolumeUp), vec![Command::Volume(75)]);
+            assert_eq!(app.volume(), 75);
+            assert_eq!(app.osd_visible(), osd_visible);
+            assert_eq!(app.screen(), Screen::Playing);
+        }
+        assert!(!playing.paused());
+        assert!(paused.paused());
+    }
+
+    #[test]
+    fn volume_stops_at_0_and_at_100_without_a_command() {
+        let mut app = playing_card(3, 0);
+
+        assert_eq!(app.handle(Action::VolumeUp), Vec::new());
+        assert_eq!(app.volume(), 100);
+
+        app.set_volume(3);
+        assert_eq!(app.handle(Action::VolumeDown), vec![Command::Volume(0)]);
+        assert_eq!(app.handle(Action::VolumeDown), Vec::new());
+        assert_eq!(app.volume(), 0);
+
+        app.set_volume(98);
+        assert_eq!(app.handle(Action::VolumeUp), vec![Command::Volume(100)]);
+        assert_eq!(app.volume(), 100);
+    }
+
+    #[test]
+    fn volume_has_no_effect_while_browsing() {
+        let mut app = browsing(3);
+        let _ = app.handle(Action::Down);
+        app.set_volume(70);
+
+        for action in [Action::VolumeDown, Action::VolumeUp] {
+            assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+            assert_eq!(app.volume(), 70, "{action:?}");
+            assert_eq!(app.zone(), Some(Zone::Grid), "{action:?}");
+            assert_eq!(app.card(), Some(0), "{action:?}");
+            assert_eq!(app.screen(), Screen::Browse, "{action:?}");
+        }
+    }
+
+    #[test]
+    fn volume_is_kept_through_playbacks() {
+        let mut app = playing_card(3, 0);
+        let _ = app.handle(Action::VolumeDown);
+        let _ = app.handle(Action::Back);
+        let _ = app.handle(Action::Confirm);
+
+        assert_eq!(app.screen(), Screen::Playing);
+        assert_eq!(app.volume(), 95);
+        assert_eq!(app.handle(Action::VolumeDown), vec![Command::Volume(90)]);
+    }
+
+    #[test]
+    fn volume_press_after_the_idle_hide_only_wakes_the_osd() {
+        for action in [Action::VolumeDown, Action::VolumeUp] {
+            let mut app = idle_hidden(false);
+            app.set_volume(70);
+            let _ = app.set_subtitle_lift(83);
+
+            assert_eq!(
+                app.handle(action),
+                vec![Command::SubtitlePosition(83)],
+                "{action:?}"
+            );
+            assert_eq!(app.volume(), 70, "{action:?}");
+            assert!(app.osd_visible(), "{action:?}");
+        }
+
+        let mut app = idle_hidden(false);
+        app.set_volume(70);
+        let _ = app.handle(Action::VolumeUp);
+        assert_eq!(app.handle(Action::VolumeUp), vec![Command::Volume(75)]);
+    }
+
+    #[test]
     fn action_name_is_the_variant_name() {
         let actions = [
             Action::Up,
@@ -2826,6 +2967,8 @@ mod tests {
             Action::TapBottomPanel,
             Action::TapCancelQuit,
             Action::TapQuit,
+            Action::VolumeDown,
+            Action::VolumeUp,
         ];
 
         for action in actions {

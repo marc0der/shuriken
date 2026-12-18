@@ -833,6 +833,11 @@ fn mpv_commands(command: &Command) -> Vec<Vec<OsString>> {
         ])],
         Command::Stop => vec![args(&["stop".as_ref()])],
         Command::SubtitlePosition(position) => vec![sub_pos(*position)],
+        Command::Volume(level) => vec![args(&[
+            "set".as_ref(),
+            "volume".as_ref(),
+            level.to_string().as_ref(),
+        ])],
         Command::Snapshot
         | Command::SaveProgress
         | Command::ProgressStopped(_)
@@ -1166,6 +1171,14 @@ mod tests {
     }
 
     #[test]
+    fn volume_sets_mpvs_volume() {
+        assert_eq!(
+            strings(mpv_commands(&Command::Volume(70))),
+            vec![vec!["set", "volume", "70"]]
+        );
+    }
+
+    #[test]
     fn snapshot_sends_nothing_to_mpv() {
         assert!(mpv_commands(&Command::Snapshot).is_empty());
     }
@@ -1248,6 +1261,14 @@ mod tests {
         player.apply(&Command::SubtitlePosition(83)).unwrap();
         assert_eq!(next_command_reply(&player), Some(0));
         assert_eq!(player.mpv.get_property::<f64>("sub-pos").unwrap(), 83.0);
+    }
+
+    #[test]
+    fn mpv_takes_a_volume() {
+        let mut player = test_player();
+        player.apply(&Command::Volume(70)).unwrap();
+        assert_eq!(next_command_reply(&player), Some(0));
+        assert_eq!(player.mpv.get_property::<f64>("volume").unwrap(), 70.0);
     }
 
     #[test]
