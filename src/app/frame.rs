@@ -39,7 +39,7 @@ pub struct Sizes {
     pub window_height: f32,
     pub overlay_inset: f32,
     pub picture_inset: f32,
-    pub info_hints_gap: f32,
+    pub info_gap: f32,
     pub panel_padding_x: f32,
     pub back_width: f32,
     pub back_height: f32,
@@ -125,7 +125,7 @@ pub fn frame(picture: Rect, sizes: &Sizes) -> Frame {
         right: window.right.min(picture.right - sizes.picture_inset),
         bottom: window.bottom.min(picture.bottom - sizes.picture_inset),
     };
-    let stacks_height = sizes.info_stack_height + sizes.info_hints_gap + sizes.bottom_panel_height;
+    let stacks_height = sizes.info_stack_height + sizes.info_gap + sizes.bottom_panel_height;
     let window_top_bottom = stacks_height > by_picture.height();
     let hints_room = by_picture.width() - 2.0 * sizes.panel_padding_x;
     let window_left_right = sizes.hints_width > hints_room;
@@ -268,7 +268,7 @@ pub(super) mod tests {
             window_height: height,
             overlay_inset: 40.0 * scale,
             picture_inset: 20.0 * scale,
-            info_hints_gap: 15.0 * scale,
+            info_gap: 15.0 * scale,
             panel_padding_x: 32.0 * scale,
             back_width: 110.0 * scale,
             back_height: 48.0 * scale,
@@ -523,8 +523,7 @@ pub(super) mod tests {
     #[test]
     fn the_stacks_fit_when_they_just_fill_the_height_between_the_frame_edges() {
         let sizes = sizes_1280_by_800();
-        let stacks_height =
-            sizes.info_stack_height + sizes.info_hints_gap + sizes.bottom_panel_height;
+        let stacks_height = sizes.info_stack_height + sizes.info_gap + sizes.bottom_panel_height;
         let bar = (sizes.window_height - 2.0 * sizes.picture_inset - stacks_height) / 2.0;
         let with_bars = |bar: f32| Margins {
             top: bar as i64,

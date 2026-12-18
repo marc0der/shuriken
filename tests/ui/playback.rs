@@ -993,8 +993,7 @@ fn ut10_the_overlays_sit_on_the_overlay_frame() {
                 }
                 OsdState::PausedInfoScope => {
                     let info = overlays.info_panel.expect("the state shows the info panel");
-                    let stacks =
-                        info.height + theme.get_info_hints_gap() + overlays.bottom_panel.height;
+                    let stacks = info.height + theme.get_info_gap() + overlays.bottom_panel.height;
                     let fit = stacks <= picture.height - 2.0 * picture_inset;
                     let frame_bottom = if fit {
                         bottom(picture) - picture_inset
@@ -2068,7 +2067,7 @@ fn ut16_the_info_panel_clears_the_bottom_panel() {
                 "{at} shows the bottom panel and the info panel"
             );
 
-            let gap = window.global::<Theme>().get_info_hints_gap();
+            let gap = window.global::<Theme>().get_info_gap();
             let bottom_panel = only_visible(&tree, "::bottom-panel", &at).rect;
             let info_panel = only_visible(&tree, "::info-panel", &at).rect;
             assert!(
@@ -2201,7 +2200,7 @@ fn the_overlay_sizes_are_those_of_the_overlays_drawn() {
             near(sizes.overlay_inset, theme.get_overlay_inset())
                 && near(sizes.picture_inset, theme.get_picture_inset())
                 && near(2.0 * sizes.picture_inset, sizes.overlay_inset)
-                && near(sizes.info_hints_gap, theme.get_info_hints_gap())
+                && near(sizes.info_gap, theme.get_info_gap())
                 && near(sizes.panel_padding_x, theme.get_panel_padding_x()),
             "{at}: {sizes:?} does not carry the insets, gap and padding of Theme"
         );
