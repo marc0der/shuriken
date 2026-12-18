@@ -1,7 +1,7 @@
 ---
 id: "012"
 title: "Natural Controls"
-status: draft
+status: implemented
 created: 2026-12-17
 amends: ["001", "005", "006", "007"]
 ---
