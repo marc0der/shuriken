@@ -1,4 +1,4 @@
-//! The devel channel of `specs/014-devel-channel.md` (FR-10 and Acceptance criteria).
+//! The devel channel of `specs/014-devel-channel.md` (FR-2, FR-10 and Acceptance criteria).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -92,4 +92,92 @@ fn the_entry_script_fails_unless_the_metainfo_has_one_releases_line() {
         assert!(error.contains("<releases> lines, not one"), "{error}");
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
     }
+}
+
+const DEVEL_WORKFLOW: &str = include_str!("../.github/workflows/devel.yml");
+const CI_WORKFLOW: &str = include_str!("../.github/workflows/ci.yml");
+
+/// The keys directly below the top-level `on:` line of a workflow: the events that start it.
+fn triggers(workflow: &str) -> Vec<&str> {
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let mut lines = workflow
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+        .skip_while(|line| line.trim_end() != "on:")
+        .skip(1)
+        .take_while(|line| indent(line) > 0)
+        .peekable();
+    let Some(key_indent) = lines.peek().map(|line| indent(line)) else {
+        return Vec::new();
+    };
+    lines
+        .filter(|line| indent(line) == key_indent)
+        .filter_map(|line| line.trim().split(':').next())
+        .collect()
+}
+
+/// Whether the text has a line that, without its indent, is the given line.
+fn has_line(text: &str, line: &str) -> bool {
+    text.lines().any(|candidate| candidate.trim() == line)
+}
+
+#[test]
+fn triggers_reads_only_the_keys_directly_below_on() {
+    let workflow = "name: X
+
+on:
+  # Started by hand too.
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+  pull_request:
+jobs:
+  on:
+    steps: []
+";
+    assert_eq!(
+        triggers(workflow),
+        ["workflow_dispatch", "push", "pull_request"]
+    );
+}
+
+#[test]
+fn triggers_of_a_text_without_on_is_empty() {
+    assert!(triggers("name: X\njobs:\n  check:\n").is_empty());
+}
+
+#[test]
+fn the_devel_workflow_starts_only_after_a_ci_run_of_main() {
+    assert_eq!(triggers(DEVEL_WORKFLOW), ["workflow_run"]);
+    for line in ["workflows: [CI]", "types: [completed]", "branches: [main]"] {
+        assert!(has_line(DEVEL_WORKFLOW, line), "{line}");
+    }
+    assert!(CI_WORKFLOW.starts_with("name: CI\n"));
+}
+
+#[test]
+fn the_devel_workflow_is_not_started_by_hand() {
+    assert!(!triggers(DEVEL_WORKFLOW).contains(&"workflow_dispatch"));
+}
+
+#[test]
+fn the_devel_workflow_publishes_only_a_green_push() {
+    let guards = DEVEL_WORKFLOW
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("if:"))
+        .filter(|line| {
+            line.contains("github.event.workflow_run.event == 'push'")
+                && line.contains("github.event.workflow_run.conclusion == 'success'")
+        })
+        .count();
+    assert_eq!(guards, 1);
+}
+
+#[test]
+fn the_devel_workflow_queues_and_never_cancels() {
+    assert!(has_line(DEVEL_WORKFLOW, "group: devel"));
+    assert!(has_line(DEVEL_WORKFLOW, "cancel-in-progress: false"));
+    assert!(!has_line(DEVEL_WORKFLOW, "cancel-in-progress: true"));
 }
