@@ -9,10 +9,10 @@ page-down Page_Down
 to-last-page Escape Page_Down Page_Down
 play Down Return
 pause space
-pause-info y
-rewind Down
+pause-info y Down
 seek Right
 resume space
 stop Escape
 mark w
 unmark w
+ask-quit Escape Escape

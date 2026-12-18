@@ -217,7 +217,7 @@ mod tests {
 
         assert_eq!(
             ui_check_texts(folder.path()),
-            ["`17-unmark.png` has the pixels of `01-start.png`"]
+            ["`17-ask-quit.png` has the pixels of `01-start.png`"]
         );
     }
 
