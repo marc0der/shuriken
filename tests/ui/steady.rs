@@ -11,7 +11,7 @@ use slint::ComponentHandle;
 use xtask::profiles::{PROFILES, profile};
 
 use crate::harness;
-use crate::layout::{TOLERANCE, intersect, near, same_rect};
+use crate::layout::{intersect, near, same_rect};
 use crate::progress::Seed;
 use crate::screens::{
     self, State, TestLibrary, focus_duration, press, select_series, series_index,
@@ -530,14 +530,14 @@ fn the_grid_area_spans_the_top_row_to_the_hint_bar_or_banner() {
             let bottom = banner.unwrap_or(hint_row).rect.y;
 
             assert!(
-                (area.y - (top_card.rect.y - headroom)).abs() <= TOLERANCE,
+                near(area.y, top_card.rect.y - headroom),
                 "{at}: the grid area starts at {}, not half a tile gap ({headroom}) above the \
                  top row at {}",
                 area.y,
                 top_card.rect.y
             );
             assert!(
-                (area.y + area.height - bottom).abs() <= TOLERANCE,
+                near(area.y + area.height, bottom),
                 "{at}: the grid area ends at {}, not at the top of the banner or hint row at \
                  {bottom}",
                 area.y + area.height
