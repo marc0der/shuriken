@@ -12,9 +12,10 @@ use slint::ComponentHandle;
 use xtask::profiles::{PROFILES, profile};
 
 use crate::harness;
+use crate::layout::{TOLERANCE, intersect};
 use crate::progress::Seed;
-use crate::screens::{self, press, select_series, series_index};
-use crate::tree::ElementTree;
+use crate::screens::{self, State, press, select_series, series_index};
+use crate::tree::{ElementTree, Node};
 
 const ONE_PIECE: &str = "One Piece";
 const NEON_GENESIS_EVANGELION: &str = "Neon Genesis Evangelion";
@@ -35,12 +36,63 @@ const SHOWN_AT_ONCE: [&str; 5] = [
     "::pill-line",
 ];
 
+/// The parts of the browse screen that the grid area never overlaps (`specs/015-steady-grid.md`,
+/// FR-4).
+const OUTSIDE_THE_GRID_AREA: [&str; 6] = [
+    "::series-tile",
+    "::name",
+    "::series-meta",
+    "::season-pill",
+    "::error-banner",
+    "::hint-row",
+];
+
+/// Whether `node` is the grid area's item that cuts the cards it holds.
+fn is_grid_area_clip(node: &Node) -> bool {
+    node.name.ends_with("::grid-area") && node.clips
+}
+
+/// The grid area of `tree`.
+fn grid_area(tree: &ElementTree) -> &Node {
+    tree.nodes
+        .iter()
+        .find(|node| is_grid_area_clip(node))
+        .expect("a grid area cuts the cards")
+}
+
+/// Asserts that every episode card of `tree` lies in the grid area, which cuts it, and that the
+/// grid area overlaps no visible part of `OUTSIDE_THE_GRID_AREA`.
+fn assert_cards_in_grid_area(tree: &ElementTree, at: &str) {
+    for card in tree.named("::episode-card") {
+        assert!(
+            tree.ancestors(card).any(is_grid_area_clip),
+            "{at}: {} at {:?} lies in no grid area that cuts it",
+            card.name,
+            card.rect
+        );
+    }
+    let area = grid_area(tree);
+    for name in OUTSIDE_THE_GRID_AREA {
+        for node in tree.named(name).filter(|node| node.visible) {
+            assert!(
+                !intersect(area.rect, node.rect),
+                "{at}: the grid area at {:?} overlaps {} at {:?}",
+                area.rect,
+                node.name,
+                node.rect
+            );
+        }
+    }
+}
+
 /// The element trees of `window` halfway through `Theme.focus-duration` after `change` acts on
-/// `app` and `ui::sync` shows it, and once every animation has finished.
+/// `app` and `ui::sync` shows it, and once every animation has finished. Asserts that midway every
+/// card lies in the grid area, which overlaps nothing outside it.
 fn midway_and_settled(
     window: &AppWindow,
     app: &mut App,
     models: &BrowseModels,
+    at: &str,
     change: impl FnOnce(&mut App),
 ) -> (ElementTree, ElementTree) {
     // Reading the tree evaluates every animated property, so the change animates from it.
@@ -50,6 +102,7 @@ fn midway_and_settled(
     let focus_duration = window.global::<Theme>().get_focus_duration();
     harness::advance_animations(Duration::from_millis(focus_duration.unsigned_abs() / 2));
     let midway = ElementTree::read(window);
+    assert_cards_in_grid_area(&midway, &format!("{at}, midway"));
     harness::finish_animations();
     let settled = ElementTree::read(window);
     (midway, settled)
@@ -64,7 +117,7 @@ fn assert_shows_at_once(
     at: &str,
     change: impl FnOnce(&mut App),
 ) {
-    let (midway, settled) = midway_and_settled(window, app, models, change);
+    let (midway, settled) = midway_and_settled(window, app, models, at, change);
     assert!(
         settled.named("::episode-card").next().is_some(),
         "{at}: no card shows"
@@ -158,7 +211,7 @@ fn ut20_a_scroll_within_a_season_slides_the_cards() {
             let at = format!("{action:?} at {}", profile.name);
             let row_before = app.first_row();
             let (midway, settled) =
-                midway_and_settled(&window, &mut app, &models, |app| press(app, &[action]));
+                midway_and_settled(&window, &mut app, &models, &at, |app| press(app, &[action]));
             let rows_scrolled = app.first_row() as f32 - row_before as f32;
             assert_ne!(rows_scrolled, 0.0, "{at}: the grid does not scroll");
             let distance = rows_scrolled * row_pitch;
@@ -304,4 +357,47 @@ fn ut21_a_new_series_shows_its_pill_line_at_once() {
         back_x < page_x,
         "{at}: {POKEMON}'s pill line starts at {back_x}, not scrolled left of {page_x}"
     );
+}
+
+#[test]
+fn the_grid_area_spans_the_top_row_to_the_hint_bar_or_banner() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        for state in [State::Series, State::LongSeason, State::Failed] {
+            let at = format!("the {} state at {}", state.name(), profile.name);
+            let (window, _) = screens::draw(state, &library, profile);
+            let tree = ElementTree::read(&window);
+            let area = grid_area(&tree).rect;
+            let top_card = tree
+                .named("::episode-card")
+                .next()
+                .unwrap_or_else(|| panic!("{at}: no card shows"));
+            let headroom = window.global::<Theme>().get_tile_gap() / 2.0;
+            let banner = tree.named("::error-banner").find(|node| node.visible);
+            assert_eq!(
+                banner.is_some(),
+                state == State::Failed,
+                "{at}: the error banner shows only after a failure"
+            );
+            let hint_row = tree
+                .named("::hint-row")
+                .next()
+                .unwrap_or_else(|| panic!("{at}: no hint row shows"));
+            let bottom = banner.unwrap_or(hint_row).rect.y;
+
+            assert!(
+                (area.y - (top_card.rect.y - headroom)).abs() <= TOLERANCE,
+                "{at}: the grid area starts at {}, not half a tile gap ({headroom}) above the \
+                 top row at {}",
+                area.y,
+                top_card.rect.y
+            );
+            assert!(
+                (area.y + area.height - bottom).abs() <= TOLERANCE,
+                "{at}: the grid area ends at {}, not at the top of the banner or hint row at \
+                 {bottom}",
+                area.y + area.height
+            );
+        }
+    }
 }

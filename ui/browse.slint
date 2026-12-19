@@ -582,7 +582,7 @@ export component BrowseScreen inherits Rectangle {
         }
     }
 
-    if root.message == "" && root.error-text != "": Rectangle {
+    if root.message == "" && root.error-text != "": error-banner := Rectangle {
         x: Theme.page-x;
         y: root.hint-bar-y - self.height;
         width: root.content-width;
@@ -602,7 +602,7 @@ export component BrowseScreen inherits Rectangle {
         }
     }
 
-    HorizontalLayout {
+    hint-row := HorizontalLayout {
         x: Theme.page-x;
         y: root.hint-bar-y;
         width: root.content-width;
