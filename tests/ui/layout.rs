@@ -23,19 +23,29 @@ pub const REFERENCE_HEIGHT: f32 = 800.0;
 pub struct FocusGrowth {
     pub blur: f32,
     pub y: f32,
+    /// The id suffix of the clipping ancestors, such as `::grid-area`, that may cut a focused
+    /// element's shadow, and its scaled edge at their bottom (`specs/015-steady-grid.md`, UI
+    /// tests). The window never may.
+    pub shadow_cut_by: Option<&'static str>,
 }
 
 impl FocusGrowth {
     /// For a window whose scaled elements draw no shadow.
-    pub const NO_SHADOW: Self = Self { blur: 0.0, y: 0.0 };
+    pub const NO_SHADOW: Self = Self {
+        blur: 0.0,
+        y: 0.0,
+        shadow_cut_by: None,
+    };
 }
 
 /// A layout check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Check {
     /// An element extends outside its parent or the window, or a focused element, as drawn at its
-    /// scale with its shadow, extends outside the window or an ancestor that clips. Layouts and
-    /// tap areas draw nothing, so the check skips them, but they still bound the elements in them.
+    /// scale with its shadow, extends outside the window or an ancestor that clips. An ancestor
+    /// named by `FocusGrowth::shadow_cut_by` bounds only the top and sides of the scaled element.
+    /// Layouts and tap areas draw nothing, so the check skips them, but they still bound the
+    /// elements in them.
     Clipped,
     /// Two siblings in a layout cover each other.
     Overlap,
@@ -88,7 +98,8 @@ impl fmt::Display for Violation {
 /// element. An element whose id ends with one of `allowed_cut`, such as `::list-row`, may extend
 /// outside its parent and the window when that parent clips. Its children may extend outside the
 /// window with it, but must fit their parents. A focused element, one scaled above 1, grows by
-/// its scale and by `focus_growth` and is never cut, even when it is allowed to be.
+/// its scale and by `focus_growth` and is never cut, even when it is allowed to be, except by
+/// the ancestors `focus_growth` lets cut its shadow and its bottom.
 pub fn check_layout(
     tree: &ElementTree,
     must_fit: &[&str],
@@ -181,12 +192,24 @@ fn cut_focus(tree: &ElementTree, focus_growth: FocusGrowth) -> Vec<Violation> {
         .iter()
         .filter(|node| node.visible && node.scale > 1.0)
         .filter_map(|node| {
+            let scaled = scaled_about_centre(node.rect, node.scale);
             let drawn = drawn_with_focus(node.rect, node.scale, focus_growth);
+            let cuts_shadow = |clip: &Node| {
+                focus_growth
+                    .shadow_cut_by
+                    .is_some_and(|suffix| clip.name.ends_with(suffix))
+            };
             let bound = tree
                 .ancestors(node)
                 .filter(|ancestor| ancestor.clips)
-                .chain([window])
-                .find(|bound| !contains(bound.rect, drawn))?;
+                .find(|clip| {
+                    if cuts_shadow(clip) {
+                        !within_top_and_sides(clip.rect, scaled)
+                    } else {
+                        !contains(clip.rect, drawn)
+                    }
+                })
+                .or_else(|| (!contains(window.rect, drawn)).then_some(window))?;
             Some(Violation {
                 check: Check::Clipped,
                 elements: vec![node.name.clone(), bound.name.clone()],
@@ -196,16 +219,11 @@ fn cut_focus(tree: &ElementTree, focus_growth: FocusGrowth) -> Vec<Violation> {
         .collect()
 }
 
-/// The rect a focused element draws in: `rect` scaled about its centre, Slint's default
-/// `transform-origin`, united with its drop shadow.
+/// The rect a focused element draws in: `rect` scaled about its centre, united with its drop
+/// shadow.
 fn drawn_with_focus(rect: Rect, scale: f32, focus_growth: FocusGrowth) -> Rect {
-    let scaled = Rect {
-        x: rect.x - rect.width * (scale - 1.0) / 2.0,
-        y: rect.y - rect.height * (scale - 1.0) / 2.0,
-        width: rect.width * scale,
-        height: rect.height * scale,
-    };
-    let FocusGrowth { blur, y } = focus_growth;
+    let scaled = scaled_about_centre(rect, scale);
+    let FocusGrowth { blur, y, .. } = focus_growth;
     let shadow = Rect {
         x: scaled.x - blur,
         y: scaled.y + y - blur,
@@ -213,6 +231,16 @@ fn drawn_with_focus(rect: Rect, scale: f32, focus_growth: FocusGrowth) -> Rect {
         height: scaled.height + 2.0 * blur,
     };
     union(scaled, shadow)
+}
+
+/// `rect` scaled about its centre, Slint's default `transform-origin`.
+fn scaled_about_centre(rect: Rect, scale: f32) -> Rect {
+    Rect {
+        x: rect.x - rect.width * (scale - 1.0) / 2.0,
+        y: rect.y - rect.height * (scale - 1.0) / 2.0,
+        width: rect.width * scale,
+        height: rect.height * scale,
+    }
 }
 
 fn union(first: Rect, second: Rect) -> Rect {
@@ -366,10 +394,15 @@ fn lies_in_allowed_cut(tree: &ElementTree, node: &Node, allowed_cut: &[&str]) ->
 
 /// Whether `inner` lies within `outer`, give or take `TOLERANCE`.
 pub fn contains(outer: Rect, inner: Rect) -> bool {
+    within_top_and_sides(outer, inner)
+        && inner.y + inner.height <= outer.y + outer.height + TOLERANCE
+}
+
+/// Whether `inner` lies below the top of `outer` and between its sides, give or take `TOLERANCE`.
+fn within_top_and_sides(outer: Rect, inner: Rect) -> bool {
     inner.x >= outer.x - TOLERANCE
         && inner.y >= outer.y - TOLERANCE
         && inner.x + inner.width <= outer.x + outer.width + TOLERANCE
-        && inner.y + inner.height <= outer.y + outer.height + TOLERANCE
 }
 
 /// Whether `first` and `second` cover each other by more than `TOLERANCE` both ways.
@@ -742,7 +775,11 @@ mod tests {
         let bottom = [40.0, 75.0, 20.0, 20.0];
         let left = [5.0, 40.0, 20.0, 20.0];
         let right = [75.0, 40.0, 20.0, 20.0];
-        let shadow = |blur, y| FocusGrowth { blur, y };
+        let shadow = |blur, y| FocusGrowth {
+            blur,
+            y,
+            shadow_cut_by: None,
+        };
         let cases = [
             (top, shadow(4.0, 0.0), false),
             (top, shadow(4.5, 0.0), true),
@@ -829,6 +866,118 @@ mod tests {
 
         tree.nodes[1].visible = false;
         assert_eq!(checked(&tree, &[]), []);
+    }
+
+    /// A shadow of blur 4 moved down by 2, which `Test::grid-area` may cut.
+    const CUT_BY_GRID_AREA: FocusGrowth = FocusGrowth {
+        blur: 4.0,
+        y: 2.0,
+        shadow_cut_by: Some("::grid-area"),
+    };
+
+    /// A window holding the clipping `Test::grid-area` at `area`, which holds a `Test::card` at
+    /// each of `cards`, scaled by 1.1.
+    fn cards_in_grid_area(area: [f32; 4], cards: &[[f32; 4]]) -> ElementTree {
+        let mut tree = window();
+        let grid_area = add(&mut tree, "Test::grid-area", Some(0), area);
+        tree.nodes[grid_area].clips = true;
+        for &rect in cards {
+            let card = add(&mut tree, "Test::card", Some(grid_area), rect);
+            tree.nodes[card].scale = 1.1;
+        }
+        tree
+    }
+
+    fn cut_by_the_grid_area() -> Vec<(Check, Vec<String>)> {
+        vec![(Check::Clipped, names(&["Test::card", "Test::grid-area"]))]
+    }
+
+    #[test]
+    fn shadow_cut_by_passes_a_cut_shadow() {
+        // Scaled, each card lies 1 px inside the area; its shadow passes the top or the bottom.
+        let tree = cards_in_grid_area(
+            [0.0, 20.0, 100.0, 60.0],
+            &[[40.0, 22.0, 20.0, 20.0], [40.0, 58.0, 20.0, 20.0]],
+        );
+
+        assert_eq!(checked_with_shadow(&tree, &[], CUT_BY_GRID_AREA), []);
+
+        let uncut = FocusGrowth {
+            shadow_cut_by: None,
+            ..CUT_BY_GRID_AREA
+        };
+        assert_eq!(
+            checked_with_shadow(&tree, &[], uncut),
+            [cut_by_the_grid_area(), cut_by_the_grid_area()].concat(),
+            "without a named clip"
+        );
+    }
+
+    #[test]
+    fn shadow_cut_by_flags_a_scaled_rect_past_the_top() {
+        let area = [0.0, 20.0, 100.0, 60.0];
+        let on_the_top = cards_in_grid_area(area, &[[40.0, 21.0, 20.0, 20.0]]);
+        assert_eq!(
+            checked_with_shadow(&on_the_top, &[], CUT_BY_GRID_AREA),
+            [],
+            "scaled onto the area's top"
+        );
+
+        let past_the_top = cards_in_grid_area(area, &[[40.0, 20.5, 20.0, 20.0]]);
+        assert_eq!(
+            checked_with_shadow(&past_the_top, &[], CUT_BY_GRID_AREA),
+            cut_by_the_grid_area()
+        );
+    }
+
+    #[test]
+    fn shadow_cut_by_passes_a_grown_bottom_edge() {
+        // Unscaled, the card ends 0.5 px above the area's bottom; scaled, 0.5 px below it.
+        let tree = cards_in_grid_area([0.0, 20.0, 100.0, 60.0], &[[40.0, 59.5, 20.0, 20.0]]);
+
+        assert_eq!(checked_with_shadow(&tree, &[], CUT_BY_GRID_AREA), []);
+
+        let unnamed = FocusGrowth {
+            shadow_cut_by: Some("::other-area"),
+            ..CUT_BY_GRID_AREA
+        };
+        assert_eq!(
+            checked_with_shadow(&tree, &[], unnamed),
+            cut_by_the_grid_area(),
+            "with another clip named"
+        );
+    }
+
+    #[test]
+    fn shadow_cut_by_still_bounds_the_shadow_by_the_window() {
+        // The area ends at the window's bottom. Scaled, the card ends 4 px above it, and its
+        // shadow 2 px below it.
+        let tree = cards_in_grid_area([0.0, 20.0, 100.0, 80.0], &[[40.0, 75.0, 20.0, 20.0]]);
+
+        assert_eq!(
+            checked_with_shadow(&tree, &[], CUT_BY_GRID_AREA),
+            [(Check::Clipped, names(&["Test::card", "Test::root"]))]
+        );
+    }
+
+    #[test]
+    fn clipped_bounds_a_focused_item_by_the_sides_of_the_clip_that_may_cut_its_shadow() {
+        let area = [10.0, 20.0, 80.0, 60.0];
+        let inside =
+            cards_in_grid_area(area, &[[11.0, 40.0, 20.0, 20.0], [69.0, 40.0, 20.0, 20.0]]);
+        assert_eq!(
+            checked_with_shadow(&inside, &[], CUT_BY_GRID_AREA),
+            [],
+            "scaled onto the area's sides"
+        );
+
+        for card in [[10.5, 40.0, 20.0, 20.0], [69.5, 40.0, 20.0, 20.0]] {
+            assert_eq!(
+                checked_with_shadow(&cards_in_grid_area(area, &[card]), &[], CUT_BY_GRID_AREA),
+                cut_by_the_grid_area(),
+                "{card:?}"
+            );
+        }
     }
 
     #[test]

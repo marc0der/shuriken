@@ -19,12 +19,14 @@ use crate::reference::assert_matches_reference;
 use crate::screens::{self, State};
 use crate::tree::{ElementTree, Node};
 
-/// How far the focused item's shadow reaches on `window`, from its `Theme`.
+/// How far the focused item's shadow reaches on `window`, from its `Theme`, and the grid area
+/// that may cut it (`specs/015-steady-grid.md`, UI tests).
 fn focus_growth(window: &AppWindow) -> FocusGrowth {
     let theme = window.global::<Theme>();
     FocusGrowth {
         blur: theme.get_focus_shadow_blur(),
         y: theme.get_focus_shadow_y(),
+        shadow_cut_by: Some("::grid-area"),
     }
 }
 
