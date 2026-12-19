@@ -243,6 +243,31 @@ fn ut19_a_move_between_pills_and_no_pills_shows_the_grid_at_once() {
 }
 
 #[test]
+fn ut19_a_pill_move_shows_the_grid_at_once() {
+    let library = screens::test_library();
+    let mut videos = library.videos.clone();
+    videos.extend(horizons(&library.folder));
+    for profile in PROFILES {
+        let mut app = App::new(&library.folder, Some(library.home.path()));
+        let (window, models) = screens::browse_with_models(&mut app, profile, |app| {
+            app.set_progress(horizons_seed(&videos).store);
+            app.finish_scan(videos.clone());
+        });
+        assert_eq!(app.selected_name(), POKEMON_HORIZONS, "at {}", profile.name);
+        assert_eq!(app.first_row(), 2, "at {}", profile.name);
+
+        press(&mut app, &[Action::Down]);
+        ui::sync(&window, &app, &models);
+        harness::finish_animations();
+        let at = format!("Right in {POKEMON_HORIZONS}' pills at {}", profile.name);
+        assert_shows_at_once(&window, &mut app, &models, &at, |app| {
+            press(app, &[Action::Right])
+        });
+        assert_eq!(app.first_row(), 0, "{at}");
+    }
+}
+
+#[test]
 fn ut21_a_new_series_shows_its_pill_line_at_once() {
     let library = screens::test_library();
     let tv_1080 = profile("tv-1080").unwrap();
