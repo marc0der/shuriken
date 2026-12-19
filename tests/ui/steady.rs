@@ -12,10 +12,10 @@ use slint::ComponentHandle;
 use xtask::profiles::{PROFILES, profile};
 
 use crate::harness;
-use crate::layout::{TOLERANCE, intersect};
+use crate::layout::{TOLERANCE, intersect, near, same_rect};
 use crate::progress::Seed;
 use crate::screens::{self, State, press, select_series, series_index};
-use crate::tree::{ElementTree, Node};
+use crate::tree::{ElementTree, Node, Rect};
 
 const ONE_PIECE: &str = "One Piece";
 const NEON_GENESIS_EVANGELION: &str = "Neon Genesis Evangelion";
@@ -596,4 +596,155 @@ fn the_selected_series_tapped_again_keeps_its_grid() {
     );
     assert_eq!(app.selected_name(), ONE_PIECE, "{at}");
     assert_eq!(app.first_row(), 3, "{at}");
+}
+
+/// How far, in rows, a drag scrolls One Piece's grid in the tests of a season change during a
+/// slide.
+const DRAGGED_ROWS: i32 = 3;
+
+/// Drags the shown grid by `rows`, shows the drag in `window` and advances a quarter of
+/// `Theme.focus-duration`. Asserts that the grid's top row is still sliding then.
+fn drag_grid_partway(
+    window: &AppWindow,
+    app: &mut App,
+    models: &BrowseModels,
+    rows: i32,
+    at: &str,
+) {
+    let row_before = app.first_row();
+    let _ = ElementTree::read(window);
+    press(app, &[Action::ScrollGrid(rows)]);
+    assert_ne!(
+        app.first_row(),
+        row_before,
+        "{at}: the drag scrolls nothing"
+    );
+    ui::sync(window, app, models);
+    let focus_duration = window.global::<Theme>().get_focus_duration();
+    harness::advance_animations(Duration::from_millis(focus_duration.unsigned_abs() / 4));
+    let tree = ElementTree::read(window);
+    let top_card = tree
+        .named("::episode-card")
+        .next()
+        .unwrap_or_else(|| panic!("{at}: no card shows"));
+    let headroom = window.global::<Theme>().get_tile_gap() / 2.0;
+    let offset = top_card.rect.y - grid_area(&tree).rect.y;
+    assert!(
+        !near(offset, headroom),
+        "{at}: the grid has stopped sliding a quarter of the way through"
+    );
+}
+
+/// The rect of each episode card of `tree`, in tree order, relative to the grid area's top left.
+fn cards_in_grid_area(tree: &ElementTree) -> Vec<Rect> {
+    let area = grid_area(tree).rect;
+    tree.named("::episode-card")
+        .map(|node| Rect {
+            x: node.rect.x - area.x,
+            y: node.rect.y - area.y,
+            ..node.rect
+        })
+        .collect()
+}
+
+#[test]
+fn a_season_change_stops_a_slide_to_another_row() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
+        app.finish_scan(library.videos.clone());
+        select_series(app, ONE_PIECE);
+    });
+    let at = format!("Right during a slide down {ONE_PIECE}'s grid at tv-1080");
+    drag_grid_partway(&window, &mut app, &models, DRAGGED_ROWS, &at);
+    let slide_row = app.first_row();
+
+    assert_shows_at_once(&window, &mut app, &models, &at, |app| {
+        press(app, &[Action::Right])
+    });
+    assert_ne!(app.selected_name(), ONE_PIECE, "{at}");
+    assert_ne!(
+        app.first_row(),
+        slide_row,
+        "{at}: the new season opens on the row the slide went to"
+    );
+}
+
+#[test]
+fn a_season_change_stops_a_slide_to_the_same_row() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
+        app.finish_scan(library.videos.clone());
+        select_series(app, ONE_PIECE);
+    });
+    press(&mut app, &[Action::ScrollGrid(DRAGGED_ROWS)]);
+    ui::sync(&window, &app, &models);
+    harness::finish_animations();
+    let at = format!("Right during a slide up {ONE_PIECE}'s grid at tv-1080");
+    drag_grid_partway(&window, &mut app, &models, -DRAGGED_ROWS, &at);
+    let slide_row = app.first_row();
+
+    assert_shows_at_once(&window, &mut app, &models, &at, |app| {
+        press(app, &[Action::Right])
+    });
+    assert_ne!(app.selected_name(), ONE_PIECE, "{at}");
+    assert_eq!(
+        app.first_row(),
+        slide_row,
+        "{at}: the new season opens on another row than the slide went to"
+    );
+}
+
+#[test]
+fn a_season_change_during_the_page_scroll_keeps_the_cards_in_place() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
+        app.set_progress(one_piece_seed(&library.videos));
+        app.finish_scan(library.videos.clone());
+        press(app, &[Action::Confirm]);
+    });
+    assert_eq!(app.selected_name(), ONE_PIECE);
+    // Reading the tree evaluates the page scroll, so Back animates it from the grid's layout.
+    let _ = ElementTree::read(&window);
+    press(&mut app, &[Action::Back]);
+    ui::sync(&window, &app, &models);
+    let focus_duration = window.global::<Theme>().get_focus_duration();
+    harness::advance_animations(Duration::from_millis(focus_duration.unsigned_abs() / 4));
+
+    let at = format!("Right from {ONE_PIECE} during the page scroll at tv-1080");
+    let row_before = app.first_row();
+    let (midway, settled) = midway_and_settled(&window, &mut app, &models, &at, |app| {
+        press(app, &[Action::Right])
+    });
+    assert_ne!(app.selected_name(), ONE_PIECE, "{at}");
+    assert_ne!(
+        app.first_row(),
+        row_before,
+        "{at}: the grid opens on the row it showed"
+    );
+    assert!(
+        settled.named("::episode-card").next().is_some(),
+        "{at}: no card shows"
+    );
+    let midway_cards = cards_in_grid_area(&midway);
+    let settled_cards = cards_in_grid_area(&settled);
+    assert_eq!(midway_cards.len(), settled_cards.len(), "{at}");
+    for (card, (midway_rect, settled_rect)) in midway_cards.iter().zip(&settled_cards).enumerate() {
+        assert!(
+            same_rect(*midway_rect, *settled_rect),
+            "{at}: card {card} is at {midway_rect:?} in the grid area midway, not at \
+             {settled_rect:?}"
+        );
+    }
+    let (midway_top, settled_top) = (grid_area(&midway).rect.y, grid_area(&settled).rect.y);
+    assert!(
+        !near(midway_top, settled_top),
+        "{at}: the grid area is at its final top {settled_top} midway, so the page scroll \
+         has stopped"
+    );
 }
