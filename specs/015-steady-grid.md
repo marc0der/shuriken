@@ -1,7 +1,7 @@
 ---
 id: "015"
 title: "Steady Grid"
-status: draft
+status: implemented
 created: 2026-12-18
 amends: ["005", "007"]
 ---
