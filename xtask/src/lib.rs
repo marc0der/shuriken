@@ -1,7 +1,8 @@
 //! Shuriken's UI test harness: the display profiles and test library both test layers share, and
-//! the steps Layer B plays and the tools it needs, kept out of the binary that ships
-//! (`specs/003-ui-test-harness.md`).
+//! the steps Layer B plays and the tools it needs, and the media of the demo library, kept out of
+//! the binary that ships (`specs/003-ui-test-harness.md`, `specs/016-demo-library.md`).
 
+pub mod demo_media;
 pub mod library;
 pub mod preflight;
 pub mod profiles;
