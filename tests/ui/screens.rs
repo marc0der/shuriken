@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use shuriken::app::{Action, App};
 use shuriken::library::{self, Video};
 use shuriken::ui::{self, AppWindow, BrowseModels};
+use slint::Model;
 use tempfile::TempDir;
 use xtask::profiles::Profile;
 
@@ -164,10 +165,20 @@ pub fn draw(state: State, library: &TestLibrary, profile: &Profile) -> (AppWindo
     (window, app)
 }
 
+/// The window of `app` at `profile`, drawn as `browse_with_models` draws it.
+pub fn browse(app: &mut App, profile: &Profile, drive: impl FnOnce(&mut App)) -> AppWindow {
+    browse_with_models(app, profile, drive).0
+}
+
 /// The window of `app` at `profile`, after `drive` has acted on `app` with the browse layout the
 /// window measures, then with the overlay sizes it measures once `app` has written what they are
-/// measured from, every animation finished.
-pub fn browse(app: &mut App, profile: &Profile, drive: impl FnOnce(&mut App)) -> AppWindow {
+/// measured from, every animation finished, and the models it shows, so that a test can sync the
+/// window again.
+pub fn browse_with_models(
+    app: &mut App,
+    profile: &Profile,
+    drive: impl FnOnce(&mut App),
+) -> (AppWindow, BrowseModels) {
     harness::init();
     let window = AppWindow::new().expect("an off-screen AppWindow is created");
     let models = BrowseModels::default();
@@ -186,7 +197,7 @@ pub fn browse(app: &mut App, profile: &Profile, drive: impl FnOnce(&mut App)) ->
     app.set_overlay_sizes(window.get_overlay_sizes().into());
     ui::sync(&window, app, &models);
     harness::finish_animations();
-    window
+    (window, models)
 }
 
 #[test]
@@ -203,4 +214,27 @@ fn select_series_moves_left_to_a_series_before_the_selection() {
     });
 
     assert_eq!(app.selected_name(), "Mushoku Tensei");
+}
+
+#[test]
+fn browse_with_models_returns_the_models_the_window_shows() {
+    let tv_1080 = xtask::profiles::profile("tv-1080").unwrap();
+    let library = test_library();
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let (window, models) = browse_with_models(&mut app, tv_1080, |app| {
+        app.finish_scan(library.videos.clone());
+        select_series(app, "Chainsaw Man");
+    });
+
+    select_series(&mut app, "Blue Lock");
+    ui::sync(&window, &app, &models);
+
+    let shown: Vec<String> = window
+        .get_cards()
+        .iter()
+        .map(|card| card.title.to_string())
+        .collect();
+    let expected: Vec<String> = app.cards().into_iter().map(|card| card.title).collect();
+    assert_eq!(expected.len(), 2);
+    assert_eq!(shown, expected);
 }
