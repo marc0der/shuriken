@@ -1,15 +1,28 @@
 //! The media of the demo library: the lengths of its files, the fonts they attach, the subtitles
-//! each one carries and the `ffmpeg` arguments that encode them (`specs/016-demo-library.md`,
-//! FR-2 to FR-6).
+//! each one carries, the `ffmpeg` arguments that encode them and the record of which files the
+//! build made (`specs/016-demo-library.md`, FR-2 to FR-7).
 
-use std::ffi::OsString;
-use std::path::Path;
+use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 
 /// The font that draws the time played in each picture.
 pub const INTER_FILE: &str = "Inter-Regular.ttf";
 /// The font attached to each file, so mpv draws its subtitles in Japanese without a system font.
 pub const NOTO_SANS_JP_FILE: &str = "NotoSansJP-Regular.otf";
 pub const SUBTITLES_FILE: &str = "subtitles.ass";
+
+/// The folder at the top of the demo library where the build keeps what it needs between runs,
+/// out of Shuriken's sight because it starts with a dot.
+pub const STATE_FOLDER: &str = ".shuriken-demo";
+/// The file of [`STATE_FOLDER`] that lists the demo files the build made, one path a line.
+pub const MADE_FILE: &str = "made.txt";
+/// The folder of [`STATE_FOLDER`] where the build encodes, until it moves a finished file to its
+/// listed path.
+pub const PARTIAL_FOLDER: &str = "partial";
 
 const FILM_SECONDS: u32 = 300;
 const EPISODE_SECONDS: u32 = 180;
@@ -136,10 +149,99 @@ pub fn mux_arguments(seconds: u32, output: &Path) -> Vec<OsString> {
     .concat()
 }
 
+fn made_file(folder: &Path) -> PathBuf {
+    folder.join(STATE_FOLDER).join(MADE_FILE)
+}
+
+/// The paths, relative to `folder`, that earlier runs recorded with [`record_made`]; none when
+/// the demo library holds no record.
+///
+/// # Errors
+///
+/// Returns the error of reading the record when it exists and cannot be read.
+pub fn made(folder: &Path) -> io::Result<HashSet<PathBuf>> {
+    let record = match fs::read(made_file(folder)) {
+        Ok(record) => record,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(HashSet::new()),
+        Err(error) => return Err(error),
+    };
+    Ok(record
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| PathBuf::from(OsStr::from_bytes(line)))
+        .collect())
+}
+
+/// Records `path`, relative to `folder`, as a demo file the build made, and syncs the record to
+/// disk before it returns, so the record outlives a crash that follows.
+///
+/// # Errors
+///
+/// Returns the error of creating [`STATE_FOLDER`] or of writing the record.
+pub fn record_made(folder: &Path, path: &Path) -> io::Result<()> {
+    fs::create_dir_all(folder.join(STATE_FOLDER))?;
+    let mut line = path.as_os_str().as_bytes().to_vec();
+    line.push(b'\n');
+    let mut record = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(made_file(folder))?;
+    record.write_all(&line)?;
+    record.sync_data()
+}
+
+/// The first file below `folder` that is not in `made`, as a path relative to `folder`; none when
+/// `folder` does not exist or holds no such file. A folder is no file, but a symbolic link is, and
+/// the walk never follows one. It skips the [`STATE_FOLDER`] at the top and takes each folder's
+/// entries in name order.
+///
+/// # Errors
+///
+/// Returns the error of reading a folder or an entry of the walk, except that `folder` itself
+/// missing is no error.
+pub fn foreign_file(folder: &Path, made: &HashSet<PathBuf>) -> io::Result<Option<PathBuf>> {
+    foreign_file_below(folder, Path::new(""), made)
+}
+
+fn foreign_file_below(
+    folder: &Path,
+    relative: &Path,
+    made: &HashSet<PathBuf>,
+) -> io::Result<Option<PathBuf>> {
+    let mut names = match fs::read_dir(folder.join(relative)) {
+        Ok(entries) => entries
+            .map(|entry| entry.map(|entry| entry.file_name()))
+            .collect::<io::Result<Vec<_>>>()?,
+        Err(error)
+            if relative.as_os_str().is_empty() && error.kind() == io::ErrorKind::NotFound =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
+    names.sort();
+    for name in names {
+        let path = relative.join(name);
+        if path == Path::new(STATE_FOLDER) {
+            continue;
+        }
+        if fs::symlink_metadata(folder.join(&path))?.is_dir() {
+            if let Some(foreign) = foreign_file_below(folder, &path, made)? {
+                return Ok(Some(foreign));
+            }
+        } else if !made.contains(&path) {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::library;
+    use std::os::unix::fs::symlink;
+    use tempfile::TempDir;
 
     const LISTED_FILMS: usize = 6;
 
@@ -346,5 +448,168 @@ mod tests {
             arguments[5..7],
             ["-i", "master-300.mkv"].map(OsString::from)
         );
+    }
+
+    fn touch(file: &Path) {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "").unwrap();
+    }
+
+    fn paths(list: &[&str]) -> HashSet<PathBuf> {
+        list.iter().map(PathBuf::from).collect()
+    }
+
+    #[test]
+    fn made_is_empty_for_a_folder_without_a_record_and_for_a_missing_folder() {
+        let folder = TempDir::new().unwrap();
+
+        assert_eq!(made(folder.path()).unwrap(), HashSet::new());
+        assert_eq!(
+            made(&folder.path().join("missing")).unwrap(),
+            HashSet::new()
+        );
+    }
+
+    #[test]
+    fn made_lists_every_path_that_record_made_appended() {
+        let folder = TempDir::new().unwrap();
+        for path in ["Akira (1988).mkv", "Cowboy Bebop/葬送 - S01E01.mkv"] {
+            record_made(folder.path(), Path::new(path)).unwrap();
+        }
+
+        assert_eq!(
+            made(folder.path()).unwrap(),
+            paths(&["Akira (1988).mkv", "Cowboy Bebop/葬送 - S01E01.mkv"])
+        );
+    }
+
+    #[test]
+    fn made_fails_when_the_record_exists_and_cannot_be_read() {
+        let folder = TempDir::new().unwrap();
+        fs::create_dir_all(made_file(folder.path())).unwrap();
+
+        assert!(made(folder.path()).is_err());
+    }
+
+    #[test]
+    fn record_made_appends_one_line_per_path_to_the_record_in_the_state_folder() {
+        let folder = TempDir::new().unwrap();
+
+        record_made(folder.path(), Path::new("a.mkv")).unwrap();
+        record_made(folder.path(), Path::new("Show/b.mkv")).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(folder.path().join(".shuriken-demo/made.txt")).unwrap(),
+            "a.mkv\nShow/b.mkv\n"
+        );
+    }
+
+    #[test]
+    fn record_made_creates_the_folder_and_its_parents() {
+        let folder = TempDir::new().unwrap();
+        let library = folder.path().join("Videos/Test");
+
+        record_made(&library, Path::new("a.mkv")).unwrap();
+
+        assert_eq!(made(&library).unwrap(), paths(&["a.mkv"]));
+    }
+
+    #[test]
+    fn foreign_file_is_none_for_a_missing_folder() {
+        let folder = TempDir::new().unwrap();
+
+        assert_eq!(
+            foreign_file(&folder.path().join("missing"), &HashSet::new()).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn foreign_file_is_none_for_a_folder_that_holds_only_folders() {
+        let folder = TempDir::new().unwrap();
+        fs::create_dir_all(folder.path().join("Show/Season 1")).unwrap();
+
+        assert_eq!(foreign_file(folder.path(), &HashSet::new()).unwrap(), None);
+    }
+
+    #[test]
+    fn foreign_file_is_none_when_every_file_is_made() {
+        let folder = TempDir::new().unwrap();
+        touch(&folder.path().join("a.mkv"));
+        touch(&folder.path().join("Show/b.mkv"));
+
+        let foreign = foreign_file(folder.path(), &paths(&["a.mkv", "Show/b.mkv"])).unwrap();
+
+        assert_eq!(foreign, None);
+    }
+
+    #[test]
+    fn foreign_file_names_a_stranger_beside_made_files_relative_to_the_folder() {
+        let folder = TempDir::new().unwrap();
+        touch(&folder.path().join("a.mkv"));
+        touch(&folder.path().join("Show/Season 1/b.mkv"));
+        touch(&folder.path().join("Show/Season 1/notes.txt"));
+
+        let foreign = foreign_file(folder.path(), &paths(&["a.mkv", "Show/Season 1/b.mkv"]));
+
+        assert_eq!(
+            foreign.unwrap(),
+            Some(PathBuf::from("Show/Season 1/notes.txt"))
+        );
+    }
+
+    #[test]
+    fn foreign_file_takes_the_entries_of_each_folder_in_name_order() {
+        let folder = TempDir::new().unwrap();
+        touch(&folder.path().join("b.mkv"));
+        touch(&folder.path().join("a/z.mkv"));
+        touch(&folder.path().join("a/y.mkv"));
+
+        let foreign = foreign_file(folder.path(), &HashSet::new()).unwrap();
+
+        assert_eq!(foreign, Some(PathBuf::from("a/y.mkv")));
+    }
+
+    #[test]
+    fn foreign_file_skips_the_state_folder_at_the_top_only() {
+        let folder = TempDir::new().unwrap();
+        record_made(folder.path(), Path::new("a.mkv")).unwrap();
+        touch(&folder.path().join("a.mkv"));
+        touch(&folder.path().join(".shuriken-demo/partial/master-180.mkv"));
+        assert_eq!(
+            foreign_file(folder.path(), &made(folder.path()).unwrap()).unwrap(),
+            None
+        );
+
+        touch(&folder.path().join("Show/.shuriken-demo/made.txt"));
+
+        assert_eq!(
+            foreign_file(folder.path(), &made(folder.path()).unwrap()).unwrap(),
+            Some(PathBuf::from("Show/.shuriken-demo/made.txt"))
+        );
+    }
+
+    #[test]
+    fn foreign_file_counts_a_symbolic_link_as_a_file_and_never_follows_it() {
+        let folder = TempDir::new().unwrap();
+        let elsewhere = TempDir::new().unwrap();
+        touch(&elsewhere.path().join("stranger.mkv"));
+        let library = folder.path().join("library");
+        fs::create_dir(&library).unwrap();
+        symlink(elsewhere.path(), library.join("link")).unwrap();
+
+        assert_eq!(
+            foreign_file(&library, &HashSet::new()).unwrap(),
+            Some(PathBuf::from("link"))
+        );
+        assert_eq!(foreign_file(&library, &paths(&["link"])).unwrap(), None);
+    }
+
+    #[test]
+    fn foreign_file_fails_when_the_folder_is_a_file() {
+        let folder = TempDir::new().unwrap();
+        touch(&folder.path().join("a.mkv"));
+
+        assert!(foreign_file(&folder.path().join("a.mkv"), &HashSet::new()).is_err());
     }
 }
