@@ -502,3 +502,56 @@ fn the_grid_area_spans_the_top_row_to_the_hint_bar_or_banner() {
         }
     }
 }
+
+#[test]
+fn a_finished_scan_shows_its_grid_at_once() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let (window, models) = screens::browse_with_models(&mut app, tv_1080, |_| {});
+    assert!(
+        app.shows().is_none(),
+        "the scan has finished before the check"
+    );
+
+    let at = "a finished scan at tv-1080";
+    assert_shows_at_once(&window, &mut app, &models, at, |app| {
+        app.set_progress(one_piece_seed(&library.videos));
+        app.finish_scan(library.videos.clone());
+    });
+    assert_eq!(app.selected_name(), ONE_PIECE, "{at}");
+    assert_eq!(app.first_row(), 2, "{at}");
+}
+
+#[test]
+fn the_selected_series_tapped_again_keeps_its_grid() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
+        app.set_progress(one_piece_seed(&library.videos));
+        app.finish_scan(library.videos.clone());
+    });
+    assert_eq!(app.selected_name(), ONE_PIECE);
+    press(&mut app, &[Action::ScrollGrid(1)]);
+    ui::sync(&window, &app, &models);
+    harness::finish_animations();
+    let card_rects = |tree: &ElementTree| {
+        tree.named("::episode-card")
+            .map(|node| node.rect)
+            .collect::<Vec<_>>()
+    };
+    let rects_before = card_rects(&ElementTree::read(&window));
+
+    let at = format!("a tap on the {ONE_PIECE} tile at tv-1080");
+    assert_shows_at_once(&window, &mut app, &models, &at, |app| {
+        tap_tile_of(app, ONE_PIECE)
+    });
+    assert_eq!(
+        card_rects(&ElementTree::read(&window)),
+        rects_before,
+        "{at}: the cards move"
+    );
+    assert_eq!(app.selected_name(), ONE_PIECE, "{at}");
+    assert_eq!(app.first_row(), 3, "{at}");
+}
