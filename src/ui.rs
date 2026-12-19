@@ -128,6 +128,12 @@ fn grid_focused(zone: Option<Zone>) -> bool {
     zone == Some(Zone::Grid)
 }
 
+/// The key of the pill line for the selected series' index `series`: 0 without one, else the
+/// index plus 1.
+fn pill_line_key(series: Option<usize>) -> i32 {
+    series.map_or(0, |index| slint_index(index).saturating_add(1))
+}
+
 /// `index` as a Slint `int`, saturating at `i32::MAX`.
 fn slint_index(index: usize) -> i32 {
     i32::try_from(index).unwrap_or(i32::MAX)
@@ -254,6 +260,7 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_selected_meta(SharedString::from(app.selected_meta()));
     let pills: Vec<PillData> = app.pills().into_iter().map(PillData::from).collect();
     window.set_selected_pill(selected_pill(&pills));
+    window.set_pill_line_key(pill_line_key(app.selected_series()));
     update_rows(&models.pills, pills);
     update_rows(
         &models.cards,
@@ -657,6 +664,13 @@ mod tests {
         assert_eq!(slint_index(0), 0);
         assert_eq!(slint_index(7), 7);
         assert_eq!(slint_index(usize::MAX), i32::MAX);
+    }
+
+    #[test]
+    fn pill_line_key_is_zero_without_a_series_and_the_index_plus_one_with_one() {
+        assert_eq!(pill_line_key(None), 0);
+        assert_eq!(pill_line_key(Some(0)), 1);
+        assert_eq!(pill_line_key(Some(4)), 5);
     }
 
     fn shown(series: usize, season: usize, first_row: usize) -> GridShown {

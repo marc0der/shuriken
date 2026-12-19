@@ -34,6 +34,7 @@ export component AppWindow inherits Window {
     in property <string> selected-meta;
     in property <[PillData]> pills;
     in property <int> selected-pill;
+    in property <int> pill-line-key;
     in property <[CardData]> cards;
     in property <[HintData]> hints;
     in property <string> position;
@@ -197,6 +198,7 @@ export component AppWindow inherits Window {
         selected-meta: root.selected-meta;
         pills: root.pills;
         selected-pill: root.selected-pill;
+        pill-line-key: root.pill-line-key;
         cards: root.cards;
         hints: root.hints;
         position: root.position;
