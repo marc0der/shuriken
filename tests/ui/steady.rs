@@ -207,6 +207,11 @@ fn show_series(window: &AppWindow, app: &mut App, models: &BrowseModels, name: &
     harness::finish_animations();
 }
 
+/// The rect of each episode card of `tree`, in tree order.
+fn card_rects(tree: &ElementTree) -> Vec<Rect> {
+    tree.named("::episode-card").map(|node| node.rect).collect()
+}
+
 /// The `y` of each episode card of `tree`, in tree order.
 fn card_tops(tree: &ElementTree) -> Vec<f32> {
     tree.named("::episode-card")
@@ -611,11 +616,6 @@ fn the_selected_series_tapped_again_keeps_its_grid() {
     press(&mut app, &[Action::ScrollGrid(1)]);
     ui::sync(&window, &app, &models);
     harness::finish_animations();
-    let card_rects = |tree: &ElementTree| {
-        tree.named("::episode-card")
-            .map(|node| node.rect)
-            .collect::<Vec<_>>()
-    };
     let rects_before = card_rects(&ElementTree::read(&window));
 
     let at = format!("a tap on the {ONE_PIECE} tile at tv-1080");
