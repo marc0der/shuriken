@@ -41,6 +41,14 @@ export component AppWindow inherits Window {
     in property <bool> grid-focused;
     in property <int> first-tile;
     in property <int> first-row;
+    // The card row the grid scrolls to, and whether the scroll to it slides (specs/015-steady-grid.md, FR-2).
+    in property <bool> grid-slides;
+    in-out property <float> grid-scroll;
+    animate grid-scroll {
+        enabled: root.grid-slides;
+        duration: Theme.focus-duration;
+        easing: ease-out;
+    }
     // Whether the quit dialog shows, and whether Quit rather than Cancel has its focus
     // (specs/012-natural-controls.md, FR-12).
     in property <bool> quit-visible;
@@ -196,6 +204,7 @@ export component AppWindow inherits Window {
         grid-focused: root.grid-focused;
         first-tile: root.first-tile;
         first-row: root.first-row;
+        grid-scroll: root.grid-scroll;
     }
 
     // Declared after the browse screen, so it draws over it and takes every tap meant for it.
