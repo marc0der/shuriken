@@ -405,6 +405,19 @@ fn within_top_and_sides(outer: Rect, inner: Rect) -> bool {
         && inner.x + inner.width <= outer.x + outer.width + TOLERANCE
 }
 
+/// Whether `length` and `other` differ by less than `TOLERANCE`.
+pub fn near(length: f32, other: f32) -> bool {
+    (length - other).abs() < TOLERANCE
+}
+
+/// Whether each edge of `rect` is `near` the same edge of `other`.
+pub fn same_rect(rect: Rect, other: Rect) -> bool {
+    near(rect.x, other.x)
+        && near(rect.y, other.y)
+        && near(rect.width, other.width)
+        && near(rect.height, other.height)
+}
+
 /// Whether `first` and `second` cover each other by more than `TOLERANCE` both ways.
 pub fn intersect(first: Rect, second: Rect) -> bool {
     let width = (first.x + first.width).min(second.x + second.width) - first.x.max(second.x);

@@ -19,7 +19,8 @@ use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
 use crate::layout::{
-    Check, FocusGrowth, TOLERANCE, assert_layout, check_layout, contains, intersect,
+    Check, FocusGrowth, TOLERANCE, assert_layout, check_layout, contains, intersect, near,
+    same_rect,
 };
 use crate::reference::{self, assert_matches_reference};
 use crate::screens::{self, TestLibrary, press, select_series};
@@ -687,10 +688,6 @@ fn bottom(rect: Rect) -> f32 {
     rect.y + rect.height
 }
 
-fn near(length: f32, other: f32) -> bool {
-    (length - other).abs() < TOLERANCE
-}
-
 pub fn same_point((x, y): (f32, f32), (other_x, other_y): (f32, f32)) -> bool {
     near(x, other_x) && near(y, other_y)
 }
@@ -1032,13 +1029,6 @@ fn logical_picture(margins: frame::Margins, profile: &Profile, window: Rect) -> 
         width: window.width - logical(margins.left + margins.right),
         height: window.height - logical(margins.top + margins.bottom),
     }
-}
-
-fn same_rect(rect: Rect, other: Rect) -> bool {
-    near(rect.x, other.x)
-        && near(rect.y, other.y)
-        && near(rect.width, other.width)
-        && near(rect.height, other.height)
 }
 
 /// Asserts that no top or bottom edge of an overlay lies less than `picture_inset` from the
