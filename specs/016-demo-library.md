@@ -52,7 +52,7 @@ and both test layers, as they are.
   in while `cargo xtask demo` runs it, below the repository's `target/` folder.
 - **Film:** for this spec's lengths only, a file of the list at the top of the folder, or in a
   folder whose name ends in a year in brackets, such as `Spirited Away (2001)`. Every other file
-  is an **episode**. Shuriken itself tells no films apart (`specs/007-watch-progress.md`).
+  is an **episode**. Shuriken itself treats only a folder named `Movies` as films (`specs/007-watch-progress.md`, FR-14), and the list holds none.
 
 ## Functional requirements
 
@@ -64,7 +64,7 @@ and both test layers, as they are.
 | FR-4 | Sound | The audio track is tagged Japanese. It is silent but for a short beep at every whole ten seconds of the time played, so sound and its sync with the picture can be checked. |
 | FR-5 | Subtitles | The subtitle track is tagged English, titled `Full Subtitles` and the default. One cue shows the file's name, without its extension, for the whole file, in a font that draws Japanese. |
 | FR-6 | Length and size | An episode lasts 3 minutes and a film 5 minutes. Each file has the size the list gives it, while taking little more disk than its video needs, so Shuriken shows the same sizes as for the test library. |
-| FR-7 | Build again | Run again on the same folder, the command keeps each file that already has its listed size and makes only the others: files missing after a change to the list or an interrupted run, and files of the wrong size. It never changes, moves or deletes a file it did not make. |
+| FR-7 | Build again | Run again on the same folder, the command keeps each file that already has its listed size and makes only the others: files missing after a change to the list or an interrupted run, and files of the wrong size. It never changes, moves or deletes a file it did not make. A file counts as made by it when any earlier run wrote it into this folder, whether or not the list still names it. The command keeps that knowledge inside the demo library folder, out of Shuriken's sight, so it survives `cargo clean`, a change to the list and a move of the folder. Its own unfinished files from an interrupted run also count as made by it, and the next run removes them before it builds. |
 | FR-8 | Start | `cargo xtask demo [<folder>]` builds Shuriken from the checked-out commit and starts it on the demo library, `~/Videos/Test` unless the command names another folder, as Shuriken starts on any desktop. The command ends when Shuriken quits, with Shuriken's exit status. |
 | FR-9 | Own data | While `cargo xtask demo` runs it, Shuriken keeps its watch progress, session report and mpv log in the demo data folder, never in the owner's own data folder. Watch progress made in one demo shows in the next, until the owner deletes the demo data folder or runs `cargo clean`. |
 | FR-10 | Library missing | When the demo library does not exist, `cargo xtask demo` starts nothing and says to run `cargo xtask demo-library` first. |
