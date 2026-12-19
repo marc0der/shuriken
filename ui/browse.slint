@@ -130,6 +130,8 @@ export component BrowseScreen inherits Rectangle {
     // The library indexes of the first tile in tiles and the first card row in cards.
     in property <int> first-tile;
     in property <int> first-row;
+    // The card row at the grid's top, in rows: trails first-row while the window animates it.
+    in property <float> grid-scroll;
 
     // Touch positions are in item pitches from the first shown tile or card (crate::input::DragGesture).
     callback tiles-press(along: float, across: float);
@@ -178,11 +180,11 @@ export component BrowseScreen inherits Rectangle {
     property <length> pill-fit-slack: 1px;
     // How far a pill's touch area reaches above and below the pill.
     property <length> pill-touch-inset: max(0px, (Theme.touch-target - Theme.pill-height) / 2);
-    // Trails first-tile and first-row while animating, so tiles and cards slide to their new places.
+    // Trails first-tile while animating, so tiles slide to their new places.
     property <length> tile-scroll: root.first-tile * root.tile-pitch;
-    property <length> card-scroll: root.first-row * root.card-pitch-y;
+    property <length> card-scroll: root.grid-scroll * root.card-pitch-y;
 
-    animate page-scroll, grid-y, tile-scroll, card-scroll {
+    animate page-scroll, grid-y, tile-scroll {
         duration: Theme.focus-duration;
         easing: ease-out;
     }
