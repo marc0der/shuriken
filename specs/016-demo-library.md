@@ -1,7 +1,7 @@
 ---
 id: "016"
 title: "Demo Library"
-status: draft
+status: implemented
 created: 2026-12-19
 ---
 
