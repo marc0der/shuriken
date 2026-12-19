@@ -1,4 +1,5 @@
 mod clip;
+mod demo;
 mod demo_library;
 mod flatpak;
 mod release;
@@ -12,6 +13,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use demo::DemoError;
 use flatpak::FlatpakError;
 use run::RunError;
 use steel_thread::CheckFailure;
@@ -24,6 +26,7 @@ const FLATPAK_SOURCES: &str = "flatpak-sources";
 const FLATPAK: &str = "flatpak";
 const RELEASE_ENTRY: &str = "release-entry";
 const DEMO_LIBRARY: &str = "demo-library";
+const DEMO: &str = "demo";
 
 const USAGE: &str = "\
 usage: cargo xtask <command>
@@ -36,7 +39,9 @@ commands:
   release-entry <version> <date>
                              make <version> on <date> (YYYY-MM-DD) the metainfo's newest release
   demo-library [<folder>]    make the test library's files in <folder>, or in ~/Videos/Test,
-                             as short videos that play";
+                             as short videos that play
+  demo [<folder>]            build Shuriken and start it on the demo library in <folder>, or in
+                             ~/Videos/Test, with a data folder of its own";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
@@ -58,10 +63,7 @@ fn main() -> ExitCode {
     }
     // No handler here, so SIGINT and SIGTERM end xtask at once while `ffmpeg` or a Flatpak tool runs.
     if command == DEMO_LIBRARY {
-        let folder = match profiles {
-            [folder] => Ok(PathBuf::from(folder)),
-            _ => demo_library::default_folder(env::var_os("HOME")),
-        };
+        let folder = demo_library::folder_named(profiles, env::var_os("HOME"));
         let on_made = |path: &Path| println!("made {}", path.display());
         return match folder.and_then(|folder| demo_library::build(&folder, on_made)) {
             Ok(()) => ExitCode::SUCCESS,
@@ -91,6 +93,25 @@ fn main() -> ExitCode {
         eprintln!("{command}: cannot handle SIGINT and SIGTERM: {error}");
         return ExitCode::FAILURE;
     }
+    // Ctrl-C reaches Shuriken too; the handler keeps xtask alive to end with Shuriken's status.
+    if command == DEMO {
+        let started = demo_library::folder_named(profiles, env::var_os("HOME"))
+            .map_err(DemoError::from)
+            .and_then(|library| {
+                demo::start(
+                    &library,
+                    run::build_shuriken_of_running_xtask,
+                    |mut shuriken| shuriken.status(),
+                )
+            });
+        return match started {
+            Ok(status) => ExitCode::from(demo::exit_code(status)),
+            Err(error) => {
+                eprintln!("{command}: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let outcome = if command == UI_CHECK {
         ui_check(|names| run::evidence(names, &interrupted))
     } else {
@@ -108,9 +129,9 @@ fn main() -> ExitCode {
 }
 
 /// The command `arguments` name and the profiles they pass it (for `release-entry`, its version
-/// and date, for `demo-library`, its folder), or `None` when they name no command, pass
-/// `ui-check`, `flatpak-sources` or `flatpak` anything, pass `release-entry` other than two
-/// values, or pass `demo-library` more than one folder.
+/// and date, for `demo-library` and `demo`, their folder), or `None` when they name no command,
+/// pass `ui-check`, `flatpak-sources` or `flatpak` anything, pass `release-entry` other than two
+/// values, or pass `demo-library` or `demo` more than one folder.
 fn parse_command(arguments: &[String]) -> Option<(&'static str, &[String])> {
     match arguments.split_first()? {
         (command, []) if command == UI_CHECK => Some((UI_CHECK, &[])),
@@ -123,6 +144,7 @@ fn parse_command(arguments: &[String]) -> Option<(&'static str, &[String])> {
         (command, arguments @ ([] | [_])) if command == DEMO_LIBRARY => {
             Some((DEMO_LIBRARY, arguments))
         }
+        (command, arguments @ ([] | [_])) if command == DEMO => Some((DEMO, arguments)),
         _ => None,
     }
 }
@@ -362,6 +384,22 @@ mod tests {
     }
 
     #[test]
+    fn demo_parses_with_no_folder_or_one() {
+        let no_folder = arguments(&["demo"]);
+        assert_eq!(parse_command(&no_folder), Some((DEMO, &[][..])));
+        let one_folder = arguments(&["demo", "/tmp/demo"]);
+        assert_eq!(parse_command(&one_folder), Some((DEMO, &one_folder[1..])));
+    }
+
+    #[test]
+    fn demo_parses_to_nothing_with_two_folders() {
+        assert_eq!(
+            parse_command(&arguments(&["demo", "/tmp/demo", "/tmp/more"])),
+            None
+        );
+    }
+
+    #[test]
     fn usage_names_ui_check_and_ui_evidence() {
         assert!(USAGE.contains("ui-check"));
         assert!(USAGE.contains("ui-evidence"));
@@ -380,5 +418,10 @@ mod tests {
     #[test]
     fn usage_names_demo_library() {
         assert!(USAGE.contains("\n  demo-library "));
+    }
+
+    #[test]
+    fn usage_names_demo() {
+        assert!(USAGE.contains("\n  demo [<folder>] "));
     }
 }
