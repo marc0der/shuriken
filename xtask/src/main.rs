@@ -1,4 +1,5 @@
 mod clip;
+mod demo_library;
 mod flatpak;
 mod release;
 mod run;
@@ -6,7 +7,7 @@ mod steel_thread;
 mod tool;
 
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,6 +23,7 @@ const UI_EVIDENCE: &str = "ui-evidence";
 const FLATPAK_SOURCES: &str = "flatpak-sources";
 const FLATPAK: &str = "flatpak";
 const RELEASE_ENTRY: &str = "release-entry";
+const DEMO_LIBRARY: &str = "demo-library";
 
 const USAGE: &str = "\
 usage: cargo xtask <command>
@@ -32,7 +34,8 @@ commands:
   flatpak-sources            write the Flatpak crate list flatpak/cargo-sources.json from Cargo.lock
   flatpak                    build the Flatpak bundle of the checked-out commit and print its path
   release-entry <version> <date>
-                             make <version> on <date> (YYYY-MM-DD) the metainfo's newest release";
+                             make <version> on <date> (YYYY-MM-DD) the metainfo's newest release
+  demo-library <folder>      make the test library's files in <folder> as short videos that play";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
@@ -52,7 +55,17 @@ fn main() -> ExitCode {
             }
         };
     }
-    // No handler here, so SIGINT and SIGTERM end xtask at once while a Flatpak tool runs.
+    // No handler here, so SIGINT and SIGTERM end xtask at once while `ffmpeg` or a Flatpak tool runs.
+    if let (DEMO_LIBRARY, [folder]) = (command, profiles) {
+        let on_made = |path: &Path| println!("made {}", path.display());
+        return match demo_library::build(Path::new(folder), on_made) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{command}: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if command == FLATPAK_SOURCES || command == FLATPAK {
         let outcome = if command == FLATPAK {
             flatpak::build().map(|bundle| println!("{}", bundle.display()))
@@ -90,8 +103,9 @@ fn main() -> ExitCode {
 }
 
 /// The command `arguments` name and the profiles they pass it (for `release-entry`, its version
-/// and date), or `None` when they name no command, pass `ui-check`, `flatpak-sources` or
-/// `flatpak` anything, or pass `release-entry` other than two values.
+/// and date, for `demo-library`, its folder), or `None` when they name no command, pass
+/// `ui-check`, `flatpak-sources` or `flatpak` anything, pass `release-entry` other than two
+/// values, or pass `demo-library` other than one.
 fn parse_command(arguments: &[String]) -> Option<(&'static str, &[String])> {
     match arguments.split_first()? {
         (command, []) if command == UI_CHECK => Some((UI_CHECK, &[])),
@@ -101,6 +115,7 @@ fn parse_command(arguments: &[String]) -> Option<(&'static str, &[String])> {
         (command, arguments @ [_, _]) if command == RELEASE_ENTRY => {
             Some((RELEASE_ENTRY, arguments))
         }
+        (command, arguments @ [_]) if command == DEMO_LIBRARY => Some((DEMO_LIBRARY, arguments)),
         _ => None,
     }
 }
@@ -321,6 +336,17 @@ mod tests {
     }
 
     #[test]
+    fn demo_library_parses_with_its_folder_only() {
+        let words = arguments(&["demo-library", "/tmp/demo"]);
+        assert_eq!(parse_command(&words), Some((DEMO_LIBRARY, &words[1..])));
+        assert_eq!(parse_command(&arguments(&["demo-library"])), None);
+        assert_eq!(
+            parse_command(&arguments(&["demo-library", "/tmp/demo", "/tmp/more"])),
+            None
+        );
+    }
+
+    #[test]
     fn usage_names_ui_check_and_ui_evidence() {
         assert!(USAGE.contains("ui-check"));
         assert!(USAGE.contains("ui-evidence"));
@@ -334,5 +360,10 @@ mod tests {
     #[test]
     fn usage_names_flatpak() {
         assert!(USAGE.contains("\n  flatpak "));
+    }
+
+    #[test]
+    fn usage_names_demo_library() {
+        assert!(USAGE.contains("\n  demo-library "));
     }
 }
