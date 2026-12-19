@@ -1,6 +1,7 @@
 //! The steady grid of `specs/015-steady-grid.md`: halfway through `focus-duration` after a change,
 //! read from the element tree.
 
+use std::path::Path;
 use std::time::Duration;
 
 use shuriken::app::{Action, App};
@@ -8,7 +9,7 @@ use shuriken::library::Video;
 use shuriken::progress::Store;
 use shuriken::ui::{self, AppWindow, BrowseModels, Theme};
 use slint::ComponentHandle;
-use xtask::profiles::PROFILES;
+use xtask::profiles::{PROFILES, profile};
 
 use crate::harness;
 use crate::progress::Seed;
@@ -17,6 +18,12 @@ use crate::tree::ElementTree;
 
 const ONE_PIECE: &str = "One Piece";
 const NEON_GENESIS_EVANGELION: &str = "Neon Genesis Evangelion";
+const POKEMON: &str = "Pokémon";
+/// A series that exists in this module only, sorted just after `POKEMON`
+/// (`specs/015-steady-grid.md`, UI tests).
+const POKEMON_HORIZONS: &str = "Pokémon Horizons";
+/// The number of episodes of each of `POKEMON_HORIZONS`' seasons, the first season first.
+const HORIZONS_SEASONS: [u32; 3] = [9, 2, 2];
 
 /// The parts of the browse screen that a season change shows in their places at once
 /// (`specs/015-steady-grid.md`, UT-19).
@@ -80,6 +87,39 @@ fn one_piece_seed(videos: &[Video]) -> Store {
             seed.watched(&format!("{ONE_PIECE} - S01E{episode:02}"))
         })
         .store
+}
+
+/// `POKEMON_HORIZONS`' episodes, which exist only as scan results.
+fn horizons(root: &Path) -> Vec<Video> {
+    let mut size = 600_000_000;
+    let mut videos = Vec::new();
+    for (season, episodes) in (1..).zip(HORIZONS_SEASONS) {
+        for episode in 1..=episodes {
+            let path = root.join(format!(
+                "{POKEMON_HORIZONS}/Season {season}/{POKEMON_HORIZONS} - S{season:02}E{episode:02}.mkv"
+            ));
+            videos.push(Video::new(root, path, size));
+            size += 7_000_000;
+        }
+    }
+    videos
+}
+
+/// A seed with `POKEMON_HORIZONS`' first eight episodes watched, so that its grid opens on next
+/// up's row, the third.
+fn horizons_seed(videos: &[Video]) -> Seed<'_> {
+    (1..=8).fold(Seed::new(videos), |seed, episode| {
+        seed.watched(&format!("Horizons - S01E{episode:02}"))
+    })
+}
+
+/// The left edge of the pill line `tree` shows.
+fn pill_line_x(tree: &ElementTree) -> f32 {
+    tree.named("::pill-line")
+        .next()
+        .expect("a pill line shows")
+        .rect
+        .x
 }
 
 /// A change to `App`, and what the failure messages call it.
@@ -200,4 +240,43 @@ fn ut19_a_move_between_pills_and_no_pills_shows_the_grid_at_once() {
             );
         }
     }
+}
+
+#[test]
+fn ut21_a_new_series_shows_its_pill_line_at_once() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    let mut videos = library.videos.clone();
+    videos.extend(horizons(&library.folder));
+    let store = horizons_seed(&videos).watched("S11E01").store;
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
+        app.set_progress(store);
+        app.finish_scan(videos);
+    });
+    let page_x = window.global::<Theme>().get_page_x();
+    assert_eq!(app.selected_name(), POKEMON);
+    let scrolled_x = pill_line_x(&ElementTree::read(&window));
+    assert!(
+        scrolled_x < page_x,
+        "{POKEMON}'s pill line starts at {scrolled_x}, not scrolled left of {page_x}"
+    );
+
+    let at = format!("Right from {POKEMON} at tv-1080");
+    assert_shows_at_once(&window, &mut app, &models, &at, |app| {
+        press(app, &[Action::Right])
+    });
+    assert_eq!(app.selected_name(), POKEMON_HORIZONS, "{at}");
+    assert_eq!(app.first_row(), 2, "{at}");
+
+    let at = format!("Left from {POKEMON_HORIZONS} at tv-1080");
+    assert_shows_at_once(&window, &mut app, &models, &at, |app| {
+        press(app, &[Action::Left])
+    });
+    assert_eq!(app.selected_name(), POKEMON, "{at}");
+    let back_x = pill_line_x(&ElementTree::read(&window));
+    assert!(
+        back_x < page_x,
+        "{at}: {POKEMON}'s pill line starts at {back_x}, not scrolled left of {page_x}"
+    );
 }
