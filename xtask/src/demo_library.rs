@@ -28,6 +28,8 @@ pub enum DemoLibraryError {
     MissingTool(#[from] PreflightError),
     #[error(transparent)]
     List(#[from] MalformedLine),
+    #[error("HOME is unset or empty; name the folder: cargo xtask demo-library <folder>")]
+    NoHome,
     #[error("cannot resolve {} to an absolute path: {source}", path.display())]
     Resolve { path: PathBuf, source: io::Error },
     #[error("cannot write {}: {source}", path.display())]
@@ -42,6 +44,19 @@ impl DemoLibraryError {
     fn write(path: &Path) -> impl FnOnce(io::Error) -> Self {
         let path = path.to_owned();
         move |source| Self::Write { path, source }
+    }
+}
+
+/// The demo library's folder when the command names none: `Videos/Test` below `home`, a `HOME`
+/// value.
+///
+/// # Errors
+///
+/// Returns [`DemoLibraryError::NoHome`] when `home` is unset or empty.
+pub(crate) fn default_folder(home: Option<OsString>) -> Result<PathBuf, DemoLibraryError> {
+    match home {
+        Some(home) if !home.is_empty() => Ok(Path::new(&home).join("Videos").join("Test")),
+        _ => Err(DemoLibraryError::NoHome),
     }
 }
 
@@ -380,6 +395,28 @@ mod tests {
             "{error:?}"
         );
         assert!(demo_media::made(library.path()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn default_folder_of_a_set_home_is_videos_test_below_it() {
+        let folder = default_folder(Some(OsString::from("/home/marco"))).unwrap();
+
+        assert_eq!(folder, PathBuf::from("/home/marco/Videos/Test"));
+    }
+
+    #[test]
+    fn default_folder_of_an_unset_home_asks_for_a_folder_argument() {
+        let error = default_folder(None).unwrap_err();
+
+        assert!(matches!(error, DemoLibraryError::NoHome), "{error:?}");
+        assert!(error.to_string().contains("demo-library <folder>"));
+    }
+
+    #[test]
+    fn default_folder_of_an_empty_home_asks_for_a_folder_argument() {
+        let error = default_folder(Some(OsString::new())).unwrap_err();
+
+        assert!(matches!(error, DemoLibraryError::NoHome), "{error:?}");
     }
 
     #[test]
