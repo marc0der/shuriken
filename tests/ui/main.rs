@@ -445,6 +445,7 @@ fn fit_rules_the_clipped_check_fails_on_a_cut_focused_item_and_passes_it_fixed()
     let focus_growth = FocusGrowth {
         blur: window.get_shadow_blur(),
         y: window.get_shadow_y(),
+        shadow_cut_by: None,
     };
 
     let tree = rendered_at_tv_720(&window);
