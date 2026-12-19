@@ -37,7 +37,8 @@ This spec overrides:
 - `specs/005-browse-screen.md`: it amends Out of scope, 'Any animation beyond focus changes, the
   scroll that keeps the focus in view, and the pills' move to and from the series name's line':
   that scroll animates only within one season and within one series' pills (FR-1, FR-3). It
-  amends item 5 of its Layout, the episode grid: cards show only inside the grid area (FR-4).
+  amends item 5 of its Layout, the episode grid: cards show only inside the grid area (FR-4). It
+  amends its Fit rules: 'The focused item is never cut' (UI tests).
 - `specs/007-watch-progress.md`: it amends FR-10: when a series with a next up becomes selected,
   its grid shows next up's row in the next frame, without scrolling to it (FR-1).
 
@@ -61,7 +62,7 @@ This spec overrides:
 
 - **Season change:** the grid comes to show a different season than in the frame before: another
   season of the same series, or any season of another series. Whatever causes it counts:
-  Left, Right, LB or RB on the series row or the pills, the left stick, a tap on a tile or a
+  Left, Right, LB or RB on the series row, Left or Right on the pills, the left stick, a tap on a tile or a
   pill, the end of a drag on the series row, a finished scan, or a return from playback (005
   FR-10, 007 FR-15).
 - **Grid area:** the band across the window from half a `tile-gap` above the grid's top row down
@@ -76,7 +77,7 @@ This spec overrides:
 | FR-2 | Same season | Within one season, a scroll that keeps the focus in view, a page, a drag and the scroll of 012 FR-19 still slide the cards over `focus-duration` (005 Out of scope, `rules/design.md`, RULE-201). |
 | FR-3 | Pills | When another series becomes selected, its pill line shows in the next frame with its selected pill in view (005, Errors and edge cases, 'More pills than fit on their line'), with no sideways slide from the previous series' pill line. Within one series, moving the focus or the selection along the pills still slides the line as before. |
 | FR-4 | Grid area | Amends item 5 of 005's Layout: cards show only inside the grid area. Any part of a card outside it, with its focus scale and shadow, is not drawn, in every frame, during a slide too. No card is ever drawn over a series tile, the selected series' name or meta, a pill, the error banner or the hint bar. Taps are unchanged: they reach only the cards 005 FR-9 names. |
-| FR-5 | At rest | Once no slide runs, the browse screen looks as before, except where FR-4 cuts the shadow, or the grown edge of the focused card, at the bottom of the grid area (Errors and edge cases). |
+| FR-5 | At rest | Once no slide runs, the browse screen looks as before, except where FR-4 cuts the focused card's shadow at the top or bottom of the grid area, or its grown edge at the bottom (Errors and edge cases). |
 
 ## Errors and edge cases
 
@@ -100,10 +101,16 @@ This spec overrides:
 ## UI tests
 
 These tests use the harness, profiles, test library, states and fit rules of 003, 005, 006, 007
-and 012, unchanged except where this section adds to them. The Layer A tests hold Slint's clock
+and 012, unchanged except where this section adds to them. 005's fit rule 'The focused item is
+never cut' changes for episode cards. Against the grid area, a focused card is grown by
+`Theme.focus-scale` alone, so its shadow may be cut at the grid area's top and bottom, and its
+grown edge at the bottom. Against the window it is grown as before. The Layer A tests hold Slint's clock
 still after the change and step it to half of `focus-duration`, as 005's tests of the page
 scroll do. The test library gains progress where it needs it, so that two neighbouring series
-open their grids on different rows.
+open their grids on different rows. UT-19's pill case and UT-21 also scan, in their own tests
+only, a series that sorts just after Pokémon. It has three seasons, the first of nine episodes,
+with next up in its third row. This follows 007's `progress-no-overline`, which adds its short
+films the same way. The test library's file list does not change.
 
 ### Tests
 
@@ -112,7 +119,7 @@ open their grids on different rows.
 | UT-19 | A | At every profile, halfway through `focus-duration` after Right and after Left on the series row between two series whose grids open on different rows, in both directions: every card is in its final place, no drawn part of a card lies outside the grid area, and the selected series' name, meta and pills are in their final places. The same holds after Right in the pills, and after a tap on a tile. |
 | UT-20 | A | At every profile, halfway through `focus-duration` after Down from a grid's bottom row and after LB or RB in a grid of more rows than show: the cards are between their old and new places (FR-2), and no drawn part of a card lies outside the grid area. |
 | UT-21 | A | Halfway through `focus-duration` after Right on the series row from a series with several seasons and its pill line scrolled, to another with several seasons: the new pill line is in its final place (FR-3). |
-| UT-22 | A | 012's UT-15 and 007's UT-13 still pass. A reference image changes only where FR-5 cuts a shadow at the grid area's bottom, and each changed image is opened and justified as `rules/ui-testing.md`, RULE-005 requires. |
+| UT-22 | A | 012's UT-15 and 007's UT-13 still pass. A reference image changes only where FR-4 cuts the focused card's shadow or grown edge, and each changed image is opened and justified as `rules/ui-testing.md`, RULE-005 requires. |
 
 ## Changes to other documents
 
