@@ -136,3 +136,8 @@ Made in the same change as the implementation:
   checks, and are tested like the other xtask commands (owner, 19 Dec 2026).
 - **The names `demo-library` and `demo`.** Chosen over `test-library` and `run-test-library`, which
   are easy to confuse with the test layers (owner, 19 Dec 2026).
+- **Matroska inside every file.** Every file of the demo library is a Matroska file, whatever its
+  extension, so each one carries its subtitles with a font that draws Japanese (FR-5), the `.mp4`
+  film of the list included. Chosen over an MP4 file for that film, whose text subtitles carry no
+  font. Assumption: mpv reads a file by its content, not its extension, and Shuriken lists a file
+  by its extension alone (plan, 19 Dec 2026).
