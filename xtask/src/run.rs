@@ -279,8 +279,8 @@ impl RunError {
 
 /// The folders of the build that made the running `xtask`, which Shuriken is built into.
 #[derive(Debug, PartialEq, Eq)]
-struct BuildFolders {
-    target: PathBuf,
+pub(crate) struct BuildFolders {
+    pub(crate) target: PathBuf,
     profile: PathBuf,
     /// The `cargo --profile` whose outputs land in `profile`.
     cargo_profile: OsString,
@@ -288,7 +288,7 @@ struct BuildFolders {
 
 impl BuildFolders {
     /// Finds the folders of the build that made `xtask`, at `<target>/<profile>/xtask`.
-    fn of(xtask: &Path) -> Result<Self, RunError> {
+    pub(crate) fn of(xtask: &Path) -> Result<Self, RunError> {
         let no_build_folder = || RunError::NoBuildFolder {
             xtask: xtask.to_owned(),
         };
@@ -909,9 +909,7 @@ pub fn evidence(
     let lavapipe_icd = preflight::check(&env::var_os("PATH").unwrap_or_default())?;
     let clip_folder = temp_folder()?;
     let clip = clip::encode(clip_folder.path())?;
-    let xtask = env::current_exe().map_err(RunError::NoExecutable)?;
-    let build = BuildFolders::of(&xtask)?;
-    let shuriken = build_shuriken(&cargo_program(env::var_os("CARGO")), &build)?;
+    let (shuriken, build) = build_shuriken_of_running_xtask()?;
     for profile in &profiles {
         recreate_folder(&evidence_folder(&build.target, profile))?;
     }
@@ -1233,6 +1231,15 @@ fn cargo_program(cargo_variable: Option<OsString>) -> PathBuf {
     cargo_variable
         .filter(|value| !value.is_empty())
         .map_or_else(|| PathBuf::from("cargo"), PathBuf::from)
+}
+
+/// Builds Shuriken with the `cargo` of this process into the folders of the running `xtask`, and
+/// returns its path with those folders.
+pub(crate) fn build_shuriken_of_running_xtask() -> Result<(PathBuf, BuildFolders), RunError> {
+    let xtask = env::current_exe().map_err(RunError::NoExecutable)?;
+    let build = BuildFolders::of(&xtask)?;
+    let shuriken = build_shuriken(&cargo_program(env::var_os("CARGO")), &build)?;
+    Ok((shuriken, build))
 }
 
 /// Builds Shuriken into the folders of `build`, so the run starts the Shuriken built with this
