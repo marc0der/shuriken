@@ -507,6 +507,26 @@ mod tests {
     }
 
     #[test]
+    fn build_with_records_a_file_before_it_moves_it() {
+        let stand_in = StandIn::new();
+        let library = TempDir::new().unwrap();
+        let blocked = library.path().join(FILM);
+        fs::create_dir(&blocked).unwrap();
+
+        let error = build_with(stand_in.path(), library.path(), &entries(), |_| {}).unwrap_err();
+
+        assert!(
+            matches!(&error, DemoLibraryError::Write { path, .. } if *path == blocked),
+            "{error:?}"
+        );
+        assert!(
+            demo_media::made(library.path())
+                .unwrap()
+                .contains(Path::new(FILM))
+        );
+    }
+
+    #[test]
     fn default_folder_of_a_set_home_is_videos_test_below_it() {
         let folder = default_folder(Some(OsString::from("/home/marco"))).unwrap();
 
