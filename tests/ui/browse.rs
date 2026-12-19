@@ -3,7 +3,6 @@
 use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
-use std::time::Duration;
 
 use shuriken::app::browse::{QuitChoice, Zone};
 use shuriken::app::{Action, App};
@@ -252,8 +251,7 @@ fn the_series_row_shows_while_the_page_scrolls_it_off() {
     );
 
     window.set_grid_focused(true);
-    let focus_duration = window.global::<Theme>().get_focus_duration();
-    harness::advance_animations(Duration::from_millis(focus_duration.unsigned_abs() / 2));
+    harness::advance_animations(screens::focus_duration(&window) / 2);
     let midway = ElementTree::read(&window);
     assert!(
         !shown_in_series_row(&midway).is_empty(),
