@@ -14,7 +14,7 @@ use xtask::profiles::{PROFILES, profile};
 use crate::harness;
 use crate::layout::{TOLERANCE, intersect, near, same_rect};
 use crate::progress::Seed;
-use crate::screens::{self, State, press, select_series, series_index};
+use crate::screens::{self, State, TestLibrary, press, select_series, series_index};
 use crate::tree::{ElementTree, Node, Rect};
 
 const ONE_PIECE: &str = "One Piece";
@@ -343,9 +343,9 @@ fn ut19_a_pill_move_shows_the_grid_at_once() {
     }
 }
 
-#[test]
-fn ut21_a_new_series_shows_its_pill_line_at_once() {
-    let library = screens::test_library();
+/// `library` and `POKEMON_HORIZONS` scanned at tv-1080, with `POKEMON` played last, so that it is
+/// selected on its last season and its pill line is scrolled.
+fn browse_pokemon_on_its_last_season(library: &TestLibrary) -> (App, AppWindow, BrowseModels) {
     let tv_1080 = profile("tv-1080").unwrap();
     let mut videos = library.videos.clone();
     videos.extend(horizons(&library.folder));
@@ -355,6 +355,13 @@ fn ut21_a_new_series_shows_its_pill_line_at_once() {
         app.set_progress(store);
         app.finish_scan(videos);
     });
+    (app, window, models)
+}
+
+#[test]
+fn ut21_a_new_series_shows_its_pill_line_at_once() {
+    let library = screens::test_library();
+    let (mut app, window, models) = browse_pokemon_on_its_last_season(&library);
     let page_x = window.global::<Theme>().get_page_x();
     assert_eq!(app.selected_name(), POKEMON);
     let scrolled_x = pill_line_x(&ElementTree::read(&window));
