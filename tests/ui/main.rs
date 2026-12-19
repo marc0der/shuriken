@@ -9,6 +9,7 @@ mod playback;
 mod progress;
 mod reference;
 mod screens;
+mod steady;
 mod tree;
 
 use std::path::Path;
