@@ -142,20 +142,25 @@ fn one_piece_seed(videos: &[Video]) -> Store {
         .store
 }
 
-/// `POKEMON_HORIZONS`' episodes, which exist only as scan results.
+/// The episodes of the series called `name`, which exist only as scan results: the count of each
+/// season's episodes in `seasons`, the first season first.
+fn series_videos(root: &Path, name: &str, seasons: &[u32]) -> Vec<Video> {
+    (1..)
+        .zip(seasons)
+        .flat_map(|(season, &episodes)| {
+            (1..=episodes).map(move |episode| {
+                let path = root.join(format!(
+                    "{name}/Season {season}/{name} - S{season:02}E{episode:02}.mkv"
+                ));
+                Video::new(root, path, 1_400_000_000)
+            })
+        })
+        .collect()
+}
+
+/// `POKEMON_HORIZONS`' episodes.
 fn horizons(root: &Path) -> Vec<Video> {
-    let mut size = 600_000_000;
-    let mut videos = Vec::new();
-    for (season, episodes) in (1..).zip(HORIZONS_SEASONS) {
-        for episode in 1..=episodes {
-            let path = root.join(format!(
-                "{POKEMON_HORIZONS}/Season {season}/{POKEMON_HORIZONS} - S{season:02}E{episode:02}.mkv"
-            ));
-            videos.push(Video::new(root, path, size));
-            size += 7_000_000;
-        }
-    }
-    videos
+    series_videos(root, POKEMON_HORIZONS, &HORIZONS_SEASONS)
 }
 
 /// A seed with `POKEMON_HORIZONS`' first eight episodes watched, so that its grid opens on next
@@ -173,21 +178,6 @@ fn pill_line_x(tree: &ElementTree) -> f32 {
         .expect("a pill line shows")
         .rect
         .x
-}
-
-/// A series of two seasons, the first long enough to scroll its grid: 16 episodes, then 2.
-fn two_seasons(root: &Path) -> Vec<Video> {
-    [(1, 16), (2, 2)]
-        .into_iter()
-        .flat_map(|(season, episodes)| {
-            (1..=episodes).map(move |episode| {
-                let path = root.join(format!(
-                    "Series/Season {season}/Series - S{season:02}E{episode:02}.mkv"
-                ));
-                Video::new(root, path, 1_400_000_000)
-            })
-        })
-        .collect()
 }
 
 /// A change to `App`, and what the failure messages call it.
@@ -582,7 +572,7 @@ fn a_return_from_playback_shows_the_next_season_at_once() {
     let tv_1080 = profile("tv-1080").unwrap();
     let mut app = App::new(root, None);
     let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
-        app.finish_scan(two_seasons(root));
+        app.finish_scan(series_videos(root, "Series", &[16, 2]));
         press(app, &[Action::Down, Action::Down]);
         press(app, &[Action::Right; 15]);
     });
