@@ -33,7 +33,7 @@ pkgs.mkShell {
     libva-utils # vainfo: check the hardware decoder
     xdotool # Layer B key presses
     xrdb # Layer B sets Xft.dpi to each profile's scale
-    ffmpeg # Layer B encodes its playable clip with ffmpeg and checks its length with ffprobe
+    ffmpeg # Layer B encodes its playable clip with ffmpeg and checks its length with ffprobe; cargo xtask demo-library encodes the demo library with it
     mesa # lavapipe: Layer B's software Vulkan driver
     flatpak-builder # cargo xtask flatpak builds the bundle with it
     flatpak # cargo xtask flatpak packs the bundle with flatpak build-bundle
