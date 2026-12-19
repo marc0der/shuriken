@@ -121,6 +121,8 @@ export component BrowseScreen inherits Rectangle {
     in property <[PillData]> pills;
     // The index of the selected pill in pills, or -1 without pills.
     in property <int> selected-pill;
+    // A new value makes a new pill line, so a newly selected series' pills never slide (specs/015-steady-grid.md, FR-3).
+    in property <int> pill-line-key;
     in property <[CardData]> cards;
     in property <[HintData]> hints;
     in property <string> position;
@@ -173,7 +175,7 @@ export component BrowseScreen inherits Rectangle {
     // The card rows drawn: only whole rows, and only rows that hold cards.
     property <int> shown-card-rows: min(ceil(root.cards.length / Theme.episode-columns), root.rows-fitting-below(root.grid-y));
     // Beside the name, the pills take what the name leaves, and the name keeps at least a third of the line.
-    property <length> pills-beside-name-width: min(pill-line.preferred-width, root.content-width - Theme.tile-gap - min(name.preferred-width, root.content-width / 3));
+    property <length> pills-beside-name-width: min(all-pills.span-width, root.content-width - Theme.tile-gap - min(name.preferred-width, root.content-width / 3));
     property <length> pill-window-width: root.grid-focused ? root.pills-beside-name-width : root.content-width;
     // The width the name gives up to the pills on its line.
     property <length> name-room-for-pills: root.grid-focused && root.pills.length > 0 ? root.pills-beside-name-width + Theme.tile-gap : 0px;
@@ -404,6 +406,12 @@ export component BrowseScreen inherits Rectangle {
         line-width: root.content-width;
     }
 
+    all-pills := PillSpan {
+        pills: root.pills;
+        last: root.pills.length - 1;
+        line-width: root.content-width;
+    }
+
     // Below the meta, or right-aligned on the name's line while the grid has focus.
     // As tall as a pill's touch area, so the clip keeps every tap target whole.
     Rectangle {
@@ -419,7 +427,7 @@ export component BrowseScreen inherits Rectangle {
             easing: ease-out;
         }
 
-        pill-line := HorizontalLayout {
+        for _ in [root.pill-line-key]: pill-line := HorizontalLayout {
             x: -root.pill-offset;
             y: root.pill-touch-inset;
             width: self.preferred-width;
