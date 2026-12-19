@@ -152,13 +152,13 @@ fn short_films(root: &Path) -> Vec<Video> {
 }
 
 /// A store being filled with the episodes a state has played, oldest first.
-struct Seed<'a> {
+pub struct Seed<'a> {
     videos: &'a [Video],
-    store: Store,
+    pub store: Store,
 }
 
 impl<'a> Seed<'a> {
-    fn new(videos: &'a [Video]) -> Self {
+    pub fn new(videos: &'a [Video]) -> Self {
         Self {
             videos,
             store: Store::default(),
@@ -185,7 +185,7 @@ impl<'a> Seed<'a> {
     }
 
     /// Plays the episode to the end.
-    fn watched(self, name: &str) -> Self {
+    pub fn watched(self, name: &str) -> Self {
         self.watched_for(name, EPISODE_SECONDS)
     }
 

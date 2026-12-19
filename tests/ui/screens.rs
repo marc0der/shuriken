@@ -138,10 +138,7 @@ pub fn press(app: &mut App, actions: &[Action]) {
 /// Moves the selection along the series row, right or left, until it reaches the series called
 /// `name`.
 pub fn select_series(app: &mut App, name: &str) {
-    let target = app
-        .shows()
-        .and_then(|shows| shows.series.iter().position(|series| series.name == name))
-        .unwrap_or_else(|| panic!("the library holds no series called {name:?}"));
+    let target = series_index(app, name);
     while app.selected_series() != Some(target) {
         let before = app.selected_series();
         let direction = if before < Some(target) {
@@ -156,6 +153,13 @@ pub fn select_series(app: &mut App, name: &str) {
             "the series row stops before the series called {name:?}"
         );
     }
+}
+
+/// The index in the series row of the series called `name`.
+pub fn series_index(app: &App, name: &str) -> usize {
+    app.shows()
+        .and_then(|shows| shows.series.iter().position(|series| series.name == name))
+        .unwrap_or_else(|| panic!("the library holds no series called {name:?}"))
 }
 
 /// `state` drawn from `library` at `profile`, and the `App` that drove it.
