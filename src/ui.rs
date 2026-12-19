@@ -1,6 +1,7 @@
 //! Slint bindings: the generated `AppWindow`, the code that writes `App` state into it, and the
 //! bundled fonts it draws with.
 
+use std::cell::Cell;
 use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -176,6 +177,8 @@ pub struct BrowseModels {
     tiles: Rc<VecModel<TileData>>,
     pills: Rc<VecModel<PillData>>,
     cards: Rc<VecModel<CardData>>,
+    /// The first card row last written to the window's `grid-scroll`, `None` before the first `sync`.
+    grid_row: Cell<Option<usize>>,
 }
 
 impl fmt::Debug for BrowseModels {
@@ -185,6 +188,7 @@ impl fmt::Debug for BrowseModels {
             .field("tiles", &self.tiles.row_count())
             .field("pills", &self.pills.row_count())
             .field("cards", &self.cards.row_count())
+            .field("grid_row", &self.grid_row.get())
             .finish()
     }
 }
@@ -243,7 +247,13 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_error_text(SharedString::from(app.error().unwrap_or_default()));
     window.set_grid_focused(grid_focused(app.zone()));
     window.set_first_tile(slint_index(app.first_tile()));
-    window.set_first_row(slint_index(app.first_row()));
+    let first_row = app.first_row();
+    window.set_first_row(slint_index(first_row));
+    if models.grid_row.get() != Some(first_row) {
+        window.set_grid_slides(true);
+        window.set_grid_scroll(slint_index(first_row) as f32);
+        models.grid_row.set(Some(first_row));
+    }
     window.set_quit_visible(app.quit_dialog().is_some());
     window.set_quit_focused(app.quit_dialog() == Some(QuitChoice::Quit));
     window.set_playing(app.screen() == Screen::Playing);
