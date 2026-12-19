@@ -175,6 +175,21 @@ fn pill_line_x(tree: &ElementTree) -> f32 {
         .x
 }
 
+/// A series of two seasons, the first long enough to scroll its grid: 16 episodes, then 2.
+fn two_seasons(root: &Path) -> Vec<Video> {
+    [(1, 16), (2, 2)]
+        .into_iter()
+        .flat_map(|(season, episodes)| {
+            (1..=episodes).map(move |episode| {
+                let path = root.join(format!(
+                    "Series/Season {season}/Series - S{season:02}E{episode:02}.mkv"
+                ));
+                Video::new(root, path, 1_400_000_000)
+            })
+        })
+        .collect()
+}
+
 /// A change to `App`, and what the failure messages call it.
 type NamedChange = (&'static str, fn(&mut App));
 
@@ -521,6 +536,33 @@ fn a_finished_scan_shows_its_grid_at_once() {
     });
     assert_eq!(app.selected_name(), ONE_PIECE, "{at}");
     assert_eq!(app.first_row(), 2, "{at}");
+}
+
+#[test]
+fn a_return_from_playback_shows_the_next_season_at_once() {
+    let root = Path::new("/media");
+    let tv_1080 = profile("tv-1080").unwrap();
+    let mut app = App::new(root, None);
+    let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
+        app.finish_scan(two_seasons(root));
+        press(app, &[Action::Down, Action::Down]);
+        press(app, &[Action::Right; 15]);
+    });
+    assert_eq!(app.selected_season(), Some(0));
+    assert!(
+        app.first_row() > 0,
+        "the last card of season 1 shows on the first row"
+    );
+
+    let at = "the end of season 1's last episode at tv-1080";
+    assert_shows_at_once(&window, &mut app, &models, at, |app| {
+        press(app, &[Action::Confirm]);
+        app.set_duration(Some(1440.0));
+        let _ = app.playback_started();
+        let _ = app.playback_ended();
+    });
+    assert_eq!(app.selected_season(), Some(1), "{at}");
+    assert_eq!(app.first_row(), 0, "{at}");
 }
 
 #[test]
