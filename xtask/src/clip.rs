@@ -17,7 +17,7 @@ use crate::tool::{self, ToolError};
 /// episode (006, its override of 003 FR-3).
 pub const CLIP_PATH: &str = "葬送のフリーレン/葬送のフリーレン 第01話 冒険の終わり.mkv";
 
-const FFMPEG: &str = "ffmpeg";
+pub(crate) const FFMPEG: &str = "ffmpeg";
 const FFPROBE: &str = "ffprobe";
 /// Makes `ffprobe` print the duration of the file named after these, in seconds alone.
 const DURATION_QUERY: [&str; 6] = [
@@ -32,7 +32,7 @@ const CLIP_FILE: &str = "clip.mkv";
 const SUBTITLES_FILE: &str = "clip.ass";
 const FONT_FILE: &str = "Inter-Regular.ttf";
 /// Attached to the clip, so mpv draws its subtitles without any system font (006, Decisions).
-const INTER: &[u8] = include_bytes!("../../ui/fonts/Inter-Regular.ttf");
+pub(crate) const INTER: &[u8] = include_bytes!("../../ui/fonts/Inter-Regular.ttf");
 /// Long enough that no Layer B step reaches the clip's end.
 const CLIP_SECONDS: u32 = 90;
 /// The shortest clip [`check`] passes (006, its override of 003 FR-3).
@@ -140,9 +140,7 @@ pub fn install(clip: &Path, library: &Path) -> Result<PathBuf, ClipError> {
     let installed = library.join(CLIP_PATH);
     let pad = || -> io::Result<()> {
         fs::copy(clip, &installed)?;
-        let mut file = OpenOptions::new().append(true).open(&installed)?;
-        file.write_all(&header)?;
-        file.set_len(listed)
+        append_padding(&installed, &header, listed)
     };
     pad().map_err(|source| ClipError::Write {
         file: installed.clone(),
@@ -151,9 +149,21 @@ pub fn install(clip: &Path, library: &Path) -> Result<PathBuf, ClipError> {
     Ok(installed)
 }
 
+/// Appends `header` to `file` and sets its length to `listed`, leaving the zeros after the header
+/// sparse.
+pub(crate) fn append_padding(
+    file: &Path,
+    header: &[u8; VOID_HEADER_LEN],
+    listed: u64,
+) -> io::Result<()> {
+    let mut file = OpenOptions::new().append(true).open(file)?;
+    file.write_all(header)?;
+    file.set_len(listed)
+}
+
 /// The header of the EBML Void element that pads a clip of `clip_size` bytes to `listed` bytes:
 /// its ID, then an eight-byte size counting the zeros after the header.
-fn void_header(clip_size: u64, listed: u64) -> Result<[u8; VOID_HEADER_LEN], ClipError> {
+pub(crate) fn void_header(clip_size: u64, listed: u64) -> Result<[u8; VOID_HEADER_LEN], ClipError> {
     let zeros = listed
         .checked_sub(clip_size.saturating_add(VOID_HEADER_LEN as u64))
         .ok_or(ClipError::TooLarge { clip_size, listed })?;
