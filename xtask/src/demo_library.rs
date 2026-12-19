@@ -195,6 +195,7 @@ mod tests {
     const FONTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ui/fonts");
     const STAND_IN_OUTPUT: &[u8] = b"stand-in";
     const VOID_HEADER_LEN: u64 = 9;
+    const MIB: u64 = 1024 * 1024;
 
     fn entry(size: u64, path: &str) -> Entry {
         Entry {
@@ -206,6 +207,15 @@ mod tests {
     const FILM: &str = "Akira (1988).mkv";
     const EPISODE: &str = "葬送のフリーレン/葬送のフリーレン 第01話 冒険の終わり.mkv";
     const YEAR_FILM: &str = "Spirited Away (2001)/Spirited Away (2001).mp4";
+    /// The files of the test library's list that last 5 minutes; every other one is an episode.
+    const LISTED_FILMS: [&str; 6] = [
+        "Akira (1988).mkv",
+        "Paprika (2006).mp4",
+        "Tokyo Godfathers (2003).mkv",
+        "Amélie (2001)/Amélie (2001).mkv",
+        "Perfect Blue (1997)/Perfect Blue (1997).mkv",
+        "Spirited Away (2001)/Spirited Away (2001).mkv",
+    ];
 
     fn entries() -> Vec<Entry> {
         vec![
@@ -259,6 +269,22 @@ mod tests {
                 .lines()
                 .filter(|line| line.starts_with(start))
                 .map(str::to_owned)
+                .collect()
+        }
+
+        /// The master and the output file of each run that muxes a file, in the order they ran.
+        fn muxes(&self) -> Vec<(String, String)> {
+            self.lines_starting("arguments ")
+                .iter()
+                .filter(|line| line.contains(" -attach "))
+                .map(|line| {
+                    let words: Vec<&str> = line.split(' ').collect();
+                    let master = words.iter().position(|word| *word == "-i").unwrap() + 1;
+                    (
+                        words[master].to_owned(),
+                        (*words.last().unwrap()).to_owned(),
+                    )
+                })
                 .collect()
         }
     }
@@ -429,5 +455,151 @@ mod tests {
         let ffmpeg = locate_ffmpeg(relative.as_os_str()).unwrap();
 
         assert_eq!(ffmpeg, working_folder.join(relative).join("ffmpeg"));
+    }
+
+    fn is_listed_film(entry: &Entry) -> bool {
+        LISTED_FILMS
+            .iter()
+            .any(|film| entry.path == Path::new(film))
+    }
+
+    #[test]
+    fn first_build_makes_every_file_of_the_test_library_at_its_listed_path_and_size() {
+        let stand_in = StandIn::new();
+        let library = TempDir::new().unwrap();
+        let listed = library::entries().unwrap();
+        let mut reported = Vec::new();
+
+        build_with(stand_in.path(), library.path(), &listed, |path| {
+            reported.push(path.to_owned());
+        })
+        .unwrap();
+
+        let expected: Vec<(PathBuf, u64)> = listed
+            .iter()
+            .map(|entry| (library.path().join(&entry.path), entry.size))
+            .collect();
+        let made: Vec<(PathBuf, u64)> = reported
+            .into_iter()
+            .map(|path| {
+                let size = fs::metadata(&path).unwrap().len();
+                (path, size)
+            })
+            .collect();
+        assert_eq!(made, expected);
+        assert_eq!(
+            demo_media::made(library.path()).unwrap().len(),
+            listed.len()
+        );
+    }
+
+    #[test]
+    fn first_build_takes_under_4_mib_of_disk_for_all_listed_files_together() {
+        let stand_in = StandIn::new();
+        let library = TempDir::new().unwrap();
+        let listed = library::entries().unwrap();
+
+        build_with(stand_in.path(), library.path(), &listed, |_| {}).unwrap();
+
+        let space: u64 = listed
+            .iter()
+            .map(|entry| fs::metadata(library.path().join(&entry.path)).unwrap())
+            .map(|metadata| library::disk_space(&metadata))
+            .sum();
+        assert!(space < 4 * MIB, "{space} bytes of disk");
+    }
+
+    #[test]
+    fn first_build_gives_films_300_seconds_and_episodes_180_in_master_and_cue() {
+        let stand_in = StandIn::new();
+        let library = TempDir::new().unwrap();
+        let listed = library::entries().unwrap();
+        let films = listed.iter().filter(|entry| is_listed_film(entry)).count();
+        assert_eq!(films, LISTED_FILMS.len());
+
+        build_with(stand_in.path(), library.path(), &listed, |_| {}).unwrap();
+
+        let expected_muxes: Vec<(String, String)> = listed
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                let master = if is_listed_film(entry) {
+                    "master-300.mkv"
+                } else {
+                    "master-180.mkv"
+                };
+                (master.to_owned(), format!("{index}.mkv"))
+            })
+            .collect();
+        let expected_cue_ends: Vec<&str> = listed
+            .iter()
+            .map(|entry| {
+                if is_listed_film(entry) {
+                    "0:05:00.00"
+                } else {
+                    "0:03:00.00"
+                }
+            })
+            .collect();
+        let cue_ends: Vec<String> = stand_in
+            .lines_starting("Dialogue: ")
+            .iter()
+            .map(|cue| cue.split(',').nth(2).unwrap().to_owned())
+            .collect();
+        assert_eq!(stand_in.muxes(), expected_muxes);
+        assert_eq!(cue_ends, expected_cue_ends);
+    }
+
+    #[test]
+    fn first_build_with_an_empty_path_names_shell_nix_and_creates_no_folder() {
+        let parent = TempDir::new().unwrap();
+        let folder = parent.path().join("Videos/Test");
+        let mut reported = 0;
+
+        let error = build_with(
+            OsStr::new(""),
+            &folder,
+            &library::entries().unwrap(),
+            |_| reported += 1,
+        )
+        .unwrap_err();
+
+        assert!(
+            matches!(
+                &error,
+                DemoLibraryError::MissingTool(PreflightError::MissingTool { tool: "ffmpeg" })
+            ),
+            "{error:?}"
+        );
+        assert!(error.to_string().contains("shell.nix"), "{error}");
+        assert_eq!(reported, 0);
+        assert!(fs::read_dir(parent.path()).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn first_build_names_the_listed_path_of_the_file_it_cannot_encode_and_leaves_no_file_there() {
+        let stand_in = StandIn::running("printf stand-in > \"$last\"\n[ \"$last\" != 3.mkv ]");
+        let library = TempDir::new().unwrap();
+        let listed = library::entries().unwrap();
+        let failing = library.path().join(&listed[3].path);
+        let mut reported = Vec::new();
+
+        let error = build_with(stand_in.path(), library.path(), &listed, |path| {
+            reported.push(path.to_owned());
+        })
+        .unwrap_err();
+
+        assert!(
+            matches!(&error, DemoLibraryError::Encode { path, .. } if *path == failing),
+            "{error:?}"
+        );
+        assert!(!failing.exists());
+        let finished: Vec<PathBuf> = listed[..3]
+            .iter()
+            .map(|entry| library.path().join(&entry.path))
+            .collect();
+        assert_eq!(reported, finished);
+        assert!(finished.iter().all(|path| path.is_file()));
+        assert!(!library.path().join(&listed[4].path).exists());
     }
 }
