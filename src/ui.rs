@@ -177,8 +177,8 @@ pub struct BrowseModels {
     tiles: Rc<VecModel<TileData>>,
     pills: Rc<VecModel<PillData>>,
     cards: Rc<VecModel<CardData>>,
-    /// The first card row last written to the window's `grid-scroll`, `None` before the first `sync`.
-    grid_row: Cell<Option<usize>>,
+    /// The grid last written to the window's `grid-scroll`, `None` before the first `sync`.
+    grid: Cell<Option<GridShown>>,
 }
 
 impl fmt::Debug for BrowseModels {
@@ -188,7 +188,7 @@ impl fmt::Debug for BrowseModels {
             .field("tiles", &self.tiles.row_count())
             .field("pills", &self.pills.row_count())
             .field("cards", &self.cards.row_count())
-            .field("grid_row", &self.grid_row.get())
+            .field("grid", &self.grid.get())
             .finish()
     }
 }
@@ -199,6 +199,23 @@ impl BrowseModels {
         window.set_tiles(ModelRc::from(Rc::clone(&self.tiles)));
         window.set_pills(ModelRc::from(Rc::clone(&self.pills)));
         window.set_cards(ModelRc::from(Rc::clone(&self.cards)));
+    }
+}
+
+/// The season the grid shows, as series and season index, and its first card row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct GridShown {
+    season: Option<(usize, usize)>,
+    first_row: usize,
+}
+
+/// Whether the grid's row scroll slides to `now`, a scroll within the season `last` showed; `None`
+/// when `now` is what `last` showed, so the scroll stays as it is.
+#[must_use]
+fn grid_slides(last: Option<GridShown>, now: GridShown) -> Option<bool> {
+    match last {
+        Some(last) if last == now => None,
+        last => Some(last.is_some_and(|last| last.season == now.season)),
     }
 }
 
@@ -249,10 +266,14 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_first_tile(slint_index(app.first_tile()));
     let first_row = app.first_row();
     window.set_first_row(slint_index(first_row));
-    if models.grid_row.get() != Some(first_row) {
-        window.set_grid_slides(true);
+    let grid = GridShown {
+        season: app.selected_series().zip(app.selected_season()),
+        first_row,
+    };
+    if let Some(slides) = grid_slides(models.grid.get(), grid) {
+        window.set_grid_slides(slides);
         window.set_grid_scroll(slint_index(first_row) as f32);
-        models.grid_row.set(Some(first_row));
+        models.grid.set(Some(grid));
     }
     window.set_quit_visible(app.quit_dialog().is_some());
     window.set_quit_focused(app.quit_dialog() == Some(QuitChoice::Quit));
@@ -636,6 +657,43 @@ mod tests {
         assert_eq!(slint_index(0), 0);
         assert_eq!(slint_index(7), 7);
         assert_eq!(slint_index(usize::MAX), i32::MAX);
+    }
+
+    fn shown(series: usize, season: usize, first_row: usize) -> GridShown {
+        GridShown {
+            season: Some((series, season)),
+            first_row,
+        }
+    }
+
+    #[test]
+    fn grid_slides_keeps_the_scroll_for_the_grid_shown_last() {
+        assert_eq!(grid_slides(Some(shown(1, 0, 2)), shown(1, 0, 2)), None);
+    }
+
+    #[test]
+    fn grid_slides_to_a_new_row_of_the_same_season() {
+        assert_eq!(
+            grid_slides(Some(shown(1, 0, 2)), shown(1, 0, 3)),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn grid_slides_not_to_a_new_season() {
+        assert_eq!(
+            grid_slides(Some(shown(1, 0, 2)), shown(1, 1, 2)),
+            Some(false)
+        );
+        assert_eq!(
+            grid_slides(Some(shown(1, 0, 2)), shown(2, 0, 0)),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn grid_slides_not_without_a_last_grid() {
+        assert_eq!(grid_slides(None, shown(1, 0, 2)), Some(false));
     }
 
     fn rows(model: &VecModel<i32>) -> Vec<i32> {
