@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use xtask::library::{self, MalformedLine};
+use xtask::media::{FIRST_FLAGS, subtitles_script, words};
 
 use crate::tool::{self, ToolError};
 
@@ -49,21 +50,10 @@ const VOID_HEADER_LEN: usize = 9;
 const STILL_PICTURE: &str = "smptebars=size=640x360:rate=1/10";
 const SILENCE: &str = "anullsrc";
 
-/// One cue for the whole clip, bottom centre (`Alignment` 2), where mpv's `sub-pos` lifts it.
-const SUBTITLES: &str = "\
-[Script Info]
-ScriptType: v4.00+
-PlayResX: 640
-PlayResY: 360
-
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Inter,24,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,20,20,20,1
-
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-Dialogue: 0,0:00:00.00,0:01:30.00,Default,,0,0,0,,The Journey's End
-";
+/// One cue for the whole clip, bottom centre, where mpv's `sub-pos` lifts it.
+fn subtitles() -> String {
+    subtitles_script(640, 360, "Inter", 24, CLIP_SECONDS, "The Journey's End")
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClipError {
@@ -108,7 +98,7 @@ pub fn encode(folder: &Path) -> Result<PathBuf, ClipError> {
 }
 
 fn encode_with(ffmpeg: &Path, folder: &Path) -> Result<PathBuf, ClipError> {
-    write(&folder.join(SUBTITLES_FILE), SUBTITLES.as_bytes())?;
+    write(&folder.join(SUBTITLES_FILE), subtitles().as_bytes())?;
     write(&folder.join(FONT_FILE), INTER)?;
     let mut command = Command::new(ffmpeg);
     command.args(ffmpeg_arguments(folder));
@@ -240,9 +230,8 @@ fn size(file: &Path) -> Result<u64, ClipError> {
 /// keyframe on every frame, [`SILENCE`] in FLAC tagged `jpn`, and `clip.ass` in `folder` as the default subtitles, tagged
 /// `eng` and titled `Full Subtitles`, with Inter attached, into `clip.mkv` in `folder`.
 fn ffmpeg_arguments(folder: &Path) -> Vec<OsString> {
-    let words = |words: &[&str]| -> Vec<OsString> { words.iter().map(OsString::from).collect() };
     [
-        words(&["-nostdin", "-hide_banner", "-loglevel", "error", "-y"]),
+        words(&FIRST_FLAGS),
         words(&["-f", "lavfi", "-i", STILL_PICTURE]),
         words(&["-f", "lavfi", "-i", SILENCE]),
         vec!["-i".into(), folder.join(SUBTITLES_FILE).into()],
@@ -633,10 +622,14 @@ pub(crate) mod tests {
         assert_eq!(arguments, expected.map(OsString::from));
     }
 
-    /// The values of each `kind:` line in the `[section]` of [`SUBTITLES`], keyed by the names
-    /// the section's `Format:` line gives them.
-    fn subtitle_lines(section: &str, kind: &str) -> Vec<BTreeMap<&'static str, &'static str>> {
-        let body = SUBTITLES
+    /// The values of each `kind:` line in the `[section]` of `script`, keyed by the names the
+    /// section's `Format:` line gives them.
+    fn subtitle_lines<'a>(
+        script: &'a str,
+        section: &str,
+        kind: &str,
+    ) -> Vec<BTreeMap<&'a str, &'a str>> {
+        let body = script
             .split(&format!("[{section}]\n"))
             .nth(1)
             .unwrap()
@@ -663,7 +656,8 @@ pub(crate) mod tests {
 
     #[test]
     fn the_subtitles_are_styled_in_inter_at_the_bottom_centre() {
-        let styles = subtitle_lines("V4+ Styles", "Style");
+        let script = subtitles();
+        let styles = subtitle_lines(&script, "V4+ Styles", "Style");
 
         assert_eq!(styles.len(), 1, "{styles:?}");
         assert_eq!(styles[0]["Name"], "Default");
@@ -672,8 +666,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_subtitles_play_at_the_picture_size_with_a_24_point_font() {
+        let script = subtitles();
+        let styles = subtitle_lines(&script, "V4+ Styles", "Style");
+
+        assert!(
+            script.contains("\nPlayResX: 640\nPlayResY: 360\n"),
+            "{script}"
+        );
+        assert_eq!(styles[0]["Fontsize"], "24");
+    }
+
+    #[test]
     fn the_subtitles_hold_one_cue_from_the_start_to_the_end_of_the_clip() {
-        let cues = subtitle_lines("Events", "Dialogue");
+        let script = subtitles();
+        let cues = subtitle_lines(&script, "Events", "Dialogue");
 
         assert_eq!(cues.len(), 1, "{cues:?}");
         assert_eq!(cues[0]["Start"], "0:00:00.00");
@@ -741,7 +748,7 @@ pub(crate) mod tests {
         let RecordedEncoding { record, .. } = encode_with_a_recording_ffmpeg();
 
         let subtitles = fs::read_to_string(record.path().join("clip.ass")).unwrap();
-        assert_eq!(subtitles, SUBTITLES);
+        assert_eq!(subtitles, super::subtitles());
         let font = fs::read(record.path().join("Inter-Regular.ttf")).unwrap();
         assert!(
             font == fs::read(REPOSITORY_INTER).unwrap(),

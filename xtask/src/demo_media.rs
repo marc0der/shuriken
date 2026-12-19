@@ -9,6 +9,8 @@ use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+use crate::media::{FIRST_FLAGS, subtitles_script, words};
+
 /// The font that draws the time played in each picture.
 pub const INTER_FILE: &str = "Inter-Regular.ttf";
 /// The font attached to each file, so mpv draws its subtitles in Japanese without a system font.
@@ -26,8 +28,10 @@ pub const PARTIAL_FOLDER: &str = "partial";
 
 const FILM_SECONDS: u32 = 300;
 const EPISODE_SECONDS: u32 = 180;
-const SECONDS_IN_MINUTE: u32 = 60;
-const SECONDS_IN_HOUR: u32 = 3600;
+const PLAY_WIDTH: u32 = 1280;
+const PLAY_HEIGHT: u32 = 720;
+const SUBTITLES_FONT: &str = "Noto Sans JP";
+const SUBTITLES_FONT_SIZE: u32 = 48;
 
 /// A black picture with a square crossing its lower part and the time played in [`INTER_FILE`]
 /// at its centre. `ffmpeg` runs in the folder that holds the font, which `drawtext` finds by that
@@ -70,35 +74,14 @@ fn ends_in_bracketed_year(name: &str) -> bool {
 /// centre, in Noto Sans JP.
 #[must_use]
 pub fn subtitles(name: &str, seconds: u32) -> String {
-    let end = format!(
-        "{}:{:02}:{:02}.00",
-        seconds / SECONDS_IN_HOUR,
-        seconds % SECONDS_IN_HOUR / SECONDS_IN_MINUTE,
-        seconds % SECONDS_IN_MINUTE,
-    );
-    format!(
-        "\
-[Script Info]
-ScriptType: v4.00+
-PlayResX: 1280
-PlayResY: 720
-
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Noto Sans JP,48,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,20,20,20,1
-
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-Dialogue: 0,0:00:00.00,{end},Default,,0,0,0,,{name}
-"
+    subtitles_script(
+        PLAY_WIDTH,
+        PLAY_HEIGHT,
+        SUBTITLES_FONT,
+        SUBTITLES_FONT_SIZE,
+        seconds,
+        name,
     )
-}
-
-/// The flags every `ffmpeg` run starts with, as in `clip.rs` of the `xtask` binary.
-const FIRST_FLAGS: [&str; 5] = ["-nostdin", "-hide_banner", "-loglevel", "error", "-y"];
-
-fn words(list: &[&str]) -> Vec<OsString> {
-    list.iter().map(OsString::from).collect()
 }
 
 /// The file [`master_arguments`] encodes for a demo file of `seconds`, in the folder `ffmpeg`
