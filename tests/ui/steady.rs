@@ -732,6 +732,31 @@ fn a_season_change_stops_a_slide_to_the_same_row() {
 }
 
 #[test]
+fn a_sync_without_a_grid_change_lets_the_slide_end_on_time() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
+        app.finish_scan(library.videos.clone());
+        select_series(app, ONE_PIECE);
+    });
+    let at = format!("a second sync during a slide down {ONE_PIECE}'s grid at tv-1080");
+    drag_grid_partway(&window, &mut app, &models, DRAGGED_ROWS, &at);
+
+    ui::sync(&window, &app, &models);
+    let focus_duration = window.global::<Theme>().get_focus_duration().unsigned_abs();
+    harness::advance_animations(Duration::from_millis(focus_duration - focus_duration / 4));
+    let on_time = card_rects(&ElementTree::read(&window));
+    harness::finish_animations();
+    let settled = card_rects(&ElementTree::read(&window));
+    assert!(!settled.is_empty(), "{at}: no card shows");
+    assert_eq!(
+        on_time, settled,
+        "{at}: the cards still slide once focus-duration has passed since the drag"
+    );
+}
+
+#[test]
 fn a_season_change_during_the_page_scroll_keeps_the_cards_in_place() {
     let library = screens::test_library();
     let tv_1080 = profile("tv-1080").unwrap();
