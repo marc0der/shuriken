@@ -2,7 +2,6 @@
 //! read from the element tree.
 
 use std::path::Path;
-use std::time::Duration;
 
 use shuriken::app::{Action, App};
 use shuriken::library::Video;
@@ -14,7 +13,9 @@ use xtask::profiles::{PROFILES, profile};
 use crate::harness;
 use crate::layout::{TOLERANCE, intersect, near, same_rect};
 use crate::progress::Seed;
-use crate::screens::{self, State, TestLibrary, press, select_series, series_index};
+use crate::screens::{
+    self, State, TestLibrary, focus_duration, press, select_series, series_index,
+};
 use crate::tree::{ElementTree, Node, Rect};
 
 const ONE_PIECE: &str = "One Piece";
@@ -99,8 +100,7 @@ fn midway_and_settled(
     let _ = ElementTree::read(window);
     change(app);
     ui::sync(window, app, models);
-    let focus_duration = window.global::<Theme>().get_focus_duration();
-    harness::advance_animations(Duration::from_millis(focus_duration.unsigned_abs() / 2));
+    harness::advance_animations(focus_duration(window) / 2);
     let midway = ElementTree::read(window);
     assert_cards_in_grid_area(&midway, &format!("{at}, midway"));
     harness::finish_animations();
@@ -653,8 +653,7 @@ fn drag_grid_partway(
         "{at}: the drag scrolls nothing"
     );
     ui::sync(window, app, models);
-    let focus_duration = window.global::<Theme>().get_focus_duration();
-    harness::advance_animations(Duration::from_millis(focus_duration.unsigned_abs() / 4));
+    harness::advance_animations(focus_duration(window) / 4);
     let tree = ElementTree::read(window);
     let top_card = tree
         .named("::episode-card")
@@ -744,8 +743,8 @@ fn a_sync_without_a_grid_change_lets_the_slide_end_on_time() {
     drag_grid_partway(&window, &mut app, &models, DRAGGED_ROWS, &at);
 
     ui::sync(&window, &app, &models);
-    let focus_duration = window.global::<Theme>().get_focus_duration().unsigned_abs();
-    harness::advance_animations(Duration::from_millis(focus_duration - focus_duration / 4));
+    let slide = focus_duration(&window);
+    harness::advance_animations(slide - slide / 4);
     let on_time = card_rects(&ElementTree::read(&window));
     harness::finish_animations();
     let settled = card_rects(&ElementTree::read(&window));
@@ -771,8 +770,7 @@ fn a_season_change_during_the_page_scroll_keeps_the_cards_in_place() {
     let _ = ElementTree::read(&window);
     press(&mut app, &[Action::Back]);
     ui::sync(&window, &app, &models);
-    let focus_duration = window.global::<Theme>().get_focus_duration();
-    harness::advance_animations(Duration::from_millis(focus_duration.unsigned_abs() / 4));
+    harness::advance_animations(focus_duration(&window) / 4);
 
     let at = format!("Right from {ONE_PIECE} during the page scroll at tv-1080");
     let row_before = app.first_row();
