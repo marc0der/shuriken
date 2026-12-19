@@ -176,8 +176,10 @@ impl From<OverlaySizes> for frame::Sizes {
     }
 }
 
-/// The tile, pill and card models the browse screen shows for its whole life. `sync` changes their
-/// rows in place, so Slint keeps each item and animates its focus instead of re-creating it.
+/// The tile, pill and card models the browse screen shows for its whole life, and the grid `sync`
+/// showed last. `sync` changes their rows in place, so Slint keeps each tile and card and animates
+/// its focus instead of re-creating it. A new `pill-line-key` makes Slint create the pill line and
+/// its pills again.
 #[derive(Default)]
 pub struct BrowseModels {
     tiles: Rc<VecModel<TileData>>,
