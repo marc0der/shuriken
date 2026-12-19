@@ -171,3 +171,33 @@ fn ut19_a_series_row_move_shows_the_grid_at_once() {
         }
     }
 }
+
+#[test]
+fn ut19_a_move_between_pills_and_no_pills_shows_the_grid_at_once() {
+    let library = screens::test_library();
+    let changes: [NamedChange; 4] = [
+        ("Right", |app| press(app, &[Action::Right])),
+        ("Right", |app| press(app, &[Action::Right])),
+        ("Left", |app| press(app, &[Action::Left])),
+        ("Left", |app| press(app, &[Action::Left])),
+    ];
+    for profile in PROFILES {
+        let mut app = App::new(&library.folder, Some(library.home.path()));
+        let (window, models) = screens::browse_with_models(&mut app, profile, |app| {
+            app.finish_scan(library.videos.clone());
+            select_series(app, "Perfect Blue (1997)");
+        });
+
+        for (change_name, change) in changes {
+            let from = app.selected_name().to_owned();
+            let had_pills = !app.pills().is_empty();
+            let at = format!("{change_name} from {from} at {}", profile.name);
+            assert_shows_at_once(&window, &mut app, &models, &at, change);
+            assert_ne!(
+                !app.pills().is_empty(),
+                had_pills,
+                "{at}: the pills neither came nor went"
+            );
+        }
+    }
+}
