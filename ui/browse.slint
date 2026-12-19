@@ -155,12 +155,15 @@ export component BrowseScreen inherits Rectangle {
     property <length> grid-bottom: root.hint-bar-y - root.banner-height;
     // How far the page scrolls up while the grid has focus: the series row and the gap below it.
     property <length> scroll-height: root.tile-height + Theme.section-gap;
-    property <length> page-scroll: root.grid-focused ? root.scroll-height : 0px;
+    // How far the page has scrolled between its two layouts: 0 with the series row shown, 1 with the grid focused.
+    property <float> page-progress: root.grid-focused ? 1 : 0;
+    property <length> page-scroll: root.page-progress * root.scroll-height;
     property <length> below-selected: selected.preferred-height + Theme.tile-gap;
     // The grid's top in the layout used while the grid has focus: the name and meta under the header.
     property <length> focused-grid-y: root.tiles-y + root.below-selected;
     property <length> series-grid-y: root.focused-grid-y + root.scroll-height + (root.pills.length > 0 ? Theme.pill-height + Theme.tile-gap : 0px);
-    property <length> grid-y: root.grid-focused ? root.focused-grid-y : root.series-grid-y;
+    // Follows only the page scroll, so a change of the pills' room moves the grid's top at once.
+    property <length> grid-y: root.page-progress <= 0 ? root.series-grid-y : root.page-progress >= 1 ? root.focused-grid-y : root.series-grid-y + (root.focused-grid-y - root.series-grid-y) * root.page-progress;
     property <length> card-width: (root.content-width - (Theme.episode-columns - 1) * Theme.tile-gap) / Theme.episode-columns;
     property <length> card-text-width: root.card-width - 2 * Theme.card-padding-x;
     property <length> card-pitch-x: root.card-width + Theme.tile-gap;
@@ -184,7 +187,7 @@ export component BrowseScreen inherits Rectangle {
     property <length> tile-scroll: root.first-tile * root.tile-pitch;
     property <length> card-scroll: root.grid-scroll * root.card-pitch-y;
 
-    animate page-scroll, grid-y, tile-scroll {
+    animate page-progress, tile-scroll {
         duration: Theme.focus-duration;
         easing: ease-out;
     }
