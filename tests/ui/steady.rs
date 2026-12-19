@@ -184,6 +184,14 @@ fn tap_tile_of(app: &mut App, name: &str) {
     press(app, &[Action::TapTile(offset)]);
 }
 
+/// Selects the series called `name`, shows it in `window` and finishes every animation, so that
+/// the next change starts from that series' grid at rest.
+fn show_series(window: &AppWindow, app: &mut App, models: &BrowseModels, name: &str) {
+    select_series(app, name);
+    ui::sync(window, app, models);
+    harness::finish_animations();
+}
+
 /// The `y` of each episode card of `tree`, in tree order.
 fn card_tops(tree: &ElementTree) -> Vec<f32> {
     tree.named("::episode-card")
@@ -357,6 +365,99 @@ fn ut21_a_new_series_shows_its_pill_line_at_once() {
         back_x < page_x,
         "{at}: {POKEMON}'s pill line starts at {back_x}, not scrolled left of {page_x}"
     );
+}
+
+#[test]
+fn each_series_row_cause_shows_the_new_season_at_once() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
+        app.set_progress(one_piece_seed(&library.videos));
+        app.finish_scan(library.videos.clone());
+    });
+    let one_piece = series_index(&app, ONE_PIECE);
+    let tiles = usize::try_from(window.get_tiles_visible()).unwrap();
+    let series_name = |app: &App, index: usize| app.shows().unwrap().series[index].name.clone();
+    let page_before = series_name(&app, one_piece - tiles);
+    let page_after = series_name(&app, one_piece + tiles);
+
+    let causes: [(&str, NamedChange); 5] = [
+        (
+            &page_before,
+            ("PageDown", |app| press(app, &[Action::PageDown])),
+        ),
+        (&page_after, ("PageUp", |app| press(app, &[Action::PageUp]))),
+        (
+            NEON_GENESIS_EVANGELION,
+            ("MoveRight", |app| press(app, &[Action::MoveRight])),
+        ),
+        (
+            "Paprika (2006)",
+            ("MoveLeft", |app| press(app, &[Action::MoveLeft])),
+        ),
+        (
+            "86 Eighty-Six",
+            ("the end of a drag along the series row", |app| {
+                let drag_to = series_index(app, ONE_PIECE) - 2;
+                let by = i32::try_from(drag_to).unwrap() - i32::try_from(app.first_tile()).unwrap();
+                press(app, &[Action::ScrollTiles(by)]);
+                assert_eq!(app.first_tile(), drag_to, "the drag stops short");
+                press(app, &[Action::TilesDragEnded]);
+            }),
+        ),
+    ];
+    for (from, (cause, change)) in causes {
+        show_series(&window, &mut app, &models, from);
+        let at = format!("{cause} from {from} at tv-1080");
+        assert_ne!(app.first_row(), 2, "{at}: the grid already shows row 2");
+        assert_shows_at_once(&window, &mut app, &models, &at, change);
+        assert_eq!(app.selected_name(), ONE_PIECE, "{at}");
+        assert_eq!(app.first_row(), 2, "{at}");
+    }
+}
+
+#[test]
+fn each_pill_cause_shows_the_new_season_at_once() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    let mut videos = library.videos.clone();
+    videos.extend(horizons(&library.folder));
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
+        app.set_progress(horizons_seed(&videos).store);
+        app.finish_scan(videos.clone());
+    });
+    assert_eq!(app.selected_name(), POKEMON_HORIZONS);
+    press(&mut app, &[Action::Down]);
+    ui::sync(&window, &app, &models);
+    harness::finish_animations();
+
+    let causes: [NamedChange; 5] = [
+        ("Right", |app| press(app, &[Action::Right])),
+        ("Left", |app| press(app, &[Action::Left])),
+        ("MoveRight", |app| press(app, &[Action::MoveRight])),
+        ("MoveLeft", |app| press(app, &[Action::MoveLeft])),
+        ("a tap on the second pill", |app| {
+            press(app, &[Action::TapSeason(1)])
+        }),
+    ];
+    for (cause, change) in causes {
+        let season_before = app.selected_season();
+        let row_before = app.first_row();
+        let at = format!("{cause} in {POKEMON_HORIZONS}' pills at tv-1080");
+        assert_shows_at_once(&window, &mut app, &models, &at, change);
+        assert_ne!(
+            app.selected_season(),
+            season_before,
+            "{at}: the season stays"
+        );
+        assert_ne!(
+            app.first_row(),
+            row_before,
+            "{at}: the grid opens on the row it showed"
+        );
+    }
 }
 
 #[test]
