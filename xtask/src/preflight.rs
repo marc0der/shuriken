@@ -1,6 +1,7 @@
 //! The external tools and driver Layer B needs, checked before a run starts anything
 //! (`specs/003-ui-test-harness.md`, FR-17 and Errors and edge cases, and the playable clip of
-//! `specs/006-playback-overlays.md`, its override of 003 FR-3).
+//! `specs/006-playback-overlays.md`, its override of 003 FR-3), and the lookup of one tool that
+//! the demo library shares (`specs/016-demo-library.md`, Errors and edge cases).
 
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -53,8 +54,8 @@ fn check_with_icd(
     path: &OsStr,
     lavapipe_icd_variable: Option<OsString>,
 ) -> Result<PathBuf, PreflightError> {
-    if let Some(tool) = TOOLS.iter().find(|tool| !is_on_path(tool, path)) {
-        return Err(PreflightError::MissingTool { tool });
+    for tool in TOOLS {
+        find(tool, path)?;
     }
     let icd = lavapipe_icd(lavapipe_icd_variable);
     if !icd.is_file() {
@@ -69,8 +70,18 @@ fn lavapipe_icd(lavapipe_icd_variable: Option<OsString>) -> PathBuf {
         .map_or_else(|| PathBuf::from(SYSTEM_LAVAPIPE_ICD), PathBuf::from)
 }
 
-fn is_on_path(tool: &str, path: &OsStr) -> bool {
-    env::split_paths(path).any(|folder| is_executable_file(&folder.join(tool)))
+/// Finds `tool` in `path`, a `PATH` value, and returns the executable file of the first folder
+/// that holds one.
+///
+/// # Errors
+///
+/// Returns [`PreflightError::MissingTool`] when no folder of `path` holds `tool` as an
+/// executable file.
+pub fn find(tool: &'static str, path: &OsStr) -> Result<PathBuf, PreflightError> {
+    env::split_paths(path)
+        .map(|folder| folder.join(tool))
+        .find(|file| is_executable_file(file))
+        .ok_or(PreflightError::MissingTool { tool })
 }
 
 fn is_executable_file(file: &Path) -> bool {
@@ -181,6 +192,52 @@ mod tests {
         assert!(message.contains(&icd.display().to_string()), "{message}");
         assert!(message.contains("shell.nix"), "{message}");
         assert!(message.contains("SHURIKEN_LAVAPIPE_ICD"), "{message}");
+    }
+
+    #[test]
+    fn find_returns_the_executable_of_the_first_folder_that_holds_one() {
+        let first = TempDir::new().unwrap();
+        let second = TempDir::new().unwrap();
+        write_file(&first.path().join("ffmpeg"), 0o755);
+        write_file(&second.path().join("ffmpeg"), 0o755);
+        let path = env::join_paths([first.path(), second.path()]).unwrap();
+
+        assert_eq!(find("ffmpeg", &path), Ok(first.path().join("ffmpeg")));
+    }
+
+    #[test]
+    fn find_skips_a_file_that_is_not_executable() {
+        let first = TempDir::new().unwrap();
+        let second = TempDir::new().unwrap();
+        write_file(&first.path().join("ffmpeg"), 0o644);
+        write_file(&second.path().join("ffmpeg"), 0o755);
+        let path = env::join_paths([first.path(), second.path()]).unwrap();
+
+        assert_eq!(find("ffmpeg", &path), Ok(second.path().join("ffmpeg")));
+    }
+
+    #[test]
+    fn find_names_the_tool_and_shell_nix_when_no_folder_holds_it() {
+        let folder = TempDir::new().unwrap();
+        write_file(&folder.path().join("ffprobe"), 0o755);
+
+        let error = find("ffmpeg", folder.path().as_os_str()).unwrap_err();
+
+        assert_eq!(error, PreflightError::MissingTool { tool: "ffmpeg" });
+        let message = error.to_string();
+        assert!(message.contains("`ffmpeg`"), "{message}");
+        assert!(message.contains("shell.nix"), "{message}");
+    }
+
+    #[test]
+    fn find_ignores_a_folder_named_like_the_tool() {
+        let folder = TempDir::new().unwrap();
+        fs::create_dir(folder.path().join("ffmpeg")).unwrap();
+
+        assert_eq!(
+            find("ffmpeg", folder.path().as_os_str()),
+            Err(PreflightError::MissingTool { tool: "ffmpeg" })
+        );
     }
 
     #[test]
