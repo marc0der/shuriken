@@ -50,7 +50,7 @@ content.
 
 ### Could Have (Preferred)
 
-- *RULE-201:* Focus changes and the scroll that keeps the focus in view animate over `focus-duration` with `ease-out`, and the action they follow takes effect at once (`rules/ui.md`, RULE-201).
+- *RULE-201:* Focus changes and the scroll that keeps the focus in view animate over `focus-duration` with `ease-out`, and the action they follow takes effect at once (`rules/ui.md`, RULE-201). A scroll slides only items that stay in the same list: a new series' or season's items show in their places at once. A sliding item never draws outside its zone.
 
 ## Patterns & Anti-Patterns
 
