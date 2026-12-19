@@ -29,7 +29,7 @@ pub enum DemoLibraryError {
     MissingTool(#[from] PreflightError),
     #[error(transparent)]
     List(#[from] MalformedLine),
-    #[error("HOME is unset or empty; name the folder: cargo xtask demo-library <folder>")]
+    #[error("HOME is unset or empty; name the demo library's folder as an argument")]
     NoHome,
     #[error("cannot resolve {} to an absolute path: {source}", path.display())]
     Resolve { path: PathBuf, source: io::Error },
@@ -67,6 +67,23 @@ pub(crate) fn default_folder(home: Option<OsString>) -> Result<PathBuf, DemoLibr
     match home {
         Some(home) if !home.is_empty() => Ok(Path::new(&home).join("Videos").join("Test")),
         _ => Err(DemoLibraryError::NoHome),
+    }
+}
+
+/// The demo library's folder that the command's `arguments` name, else the [`default_folder`] of
+/// `home`.
+///
+/// # Errors
+///
+/// Returns [`DemoLibraryError::NoHome`] when `arguments` name no folder and `home` is unset or
+/// empty.
+pub(crate) fn folder_named(
+    arguments: &[String],
+    home: Option<OsString>,
+) -> Result<PathBuf, DemoLibraryError> {
+    match arguments {
+        [folder] => Ok(PathBuf::from(folder)),
+        _ => default_folder(home),
     }
 }
 
@@ -501,12 +518,33 @@ mod tests {
         let error = default_folder(None).unwrap_err();
 
         assert!(matches!(error, DemoLibraryError::NoHome), "{error:?}");
-        assert!(error.to_string().contains("demo-library <folder>"));
+        assert!(error.to_string().contains("as an argument"), "{error}");
     }
 
     #[test]
     fn default_folder_of_an_empty_home_asks_for_a_folder_argument() {
         let error = default_folder(Some(OsString::new())).unwrap_err();
+
+        assert!(matches!(error, DemoLibraryError::NoHome), "{error:?}");
+    }
+
+    #[test]
+    fn folder_named_is_the_argument_even_without_a_home() {
+        let folder = folder_named(&["/tmp/demo".to_owned()], None).unwrap();
+
+        assert_eq!(folder, PathBuf::from("/tmp/demo"));
+    }
+
+    #[test]
+    fn folder_named_without_an_argument_is_the_default_folder() {
+        let folder = folder_named(&[], Some(OsString::from("/home/marco"))).unwrap();
+
+        assert_eq!(folder, PathBuf::from("/home/marco/Videos/Test"));
+    }
+
+    #[test]
+    fn folder_named_without_an_argument_or_a_home_asks_for_a_folder() {
+        let error = folder_named(&[], None).unwrap_err();
 
         assert!(matches!(error, DemoLibraryError::NoHome), "{error:?}");
     }
