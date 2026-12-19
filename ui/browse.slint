@@ -164,6 +164,8 @@ export component BrowseScreen inherits Rectangle {
     // The grid's top in the layout used while the grid has focus: the name and meta under the header.
     property <length> focused-grid-y: root.tiles-y + root.below-selected;
     property <length> series-grid-y: root.focused-grid-y + root.scroll-height + (root.pills.length > 0 ? Theme.pill-height + Theme.tile-gap : 0px);
+    // The room the grid area leaves above the grid's top row, more than a focused card grows into.
+    property <length> grid-area-headroom: Theme.tile-gap / 2;
     // Follows only the page scroll, so a change of the pills' room moves the grid's top at once.
     property <length> grid-y: root.page-progress <= 0 ? root.series-grid-y : root.page-progress >= 1 ? root.focused-grid-y : root.series-grid-y + (root.focused-grid-y - root.series-grid-y) * root.page-progress;
     property <length> card-width: (root.content-width - (Theme.episode-columns - 1) * Theme.tile-gap) / Theme.episode-columns;
@@ -452,102 +454,111 @@ export component BrowseScreen inherits Rectangle {
         }
     }
 
-    for card[index] in root.message == "" ? root.cards : []: episode-card := Rectangle {
-        x: Theme.page-x + mod(index, Theme.episode-columns) * root.card-pitch-x;
-        y: root.grid-y + (root.first-row + floor(index / Theme.episode-columns)) * root.card-pitch-y - root.card-scroll;
-        z: card.focused ? 1 : 0;
-        visible: floor(index / Theme.episode-columns) < root.shown-card-rows;
-        width: root.card-width;
-        height: Theme.card-height;
-        background: card.focused ? Theme.focus-fill : Theme.surface;
-        border-radius: Theme.card-radius;
-        transform-scale: card.focused ? Theme.focus-scale : 1.0;
-        drop-shadow-blur: card.focused ? Theme.focus-shadow-blur : 0px;
-        drop-shadow-offset-y: card.focused ? Theme.focus-shadow-y : 0px;
-        drop-shadow-color: Theme.shadow;
-        animate transform-scale, drop-shadow-blur, drop-shadow-offset-y {
-            duration: Theme.focus-duration;
-            easing: ease-out;
-        }
+    // No part of a card draws outside it, during a slide too (specs/015-steady-grid.md, FR-4).
+    grid-area := Rectangle {
+        x: 0px;
+        y: root.grid-y - root.grid-area-headroom;
+        width: root.width;
+        height: max(0px, root.grid-bottom - self.y);
+        clip: true;
 
-        property <length> overline-x: Theme.card-padding-x + (card.watched ? Theme.check-size + Theme.icon-gap : 0px);
-
-        overline := Text {
-            x: episode-card.overline-x;
-            y: Theme.card-padding-y;
-            width: parent.width - episode-card.overline-x - Theme.card-padding-x - Theme.play-icon-size - Theme.icon-gap;
-            text: card.overline;
-            color: card.focused ? Theme.focus-ink-secondary : Theme.text-secondary;
-            font-size: Theme.caption-size;
-            font-weight: Theme.caption-strong-weight;
-            overflow: elide;
-        }
-
-        // Never drawn: a wrapping text's min-width is the width of its longest word, rounded up to a whole pixel.
-        title-measure := Text {
-            visible: false;
-            text: card.title;
-            font-size: Theme.headline-size;
-            font-weight: Theme.headline-weight;
-            wrap: word-wrap;
-        }
-
-        if card.watched: card-check := CheckIcon {
-            x: Theme.card-padding-x;
-            y: overline.y + (overline.height - self.height) / 2;
-            width: Theme.check-size;
-            height: Theme.check-size;
-            stroke: card.focused ? Theme.focus-ink : Theme.text;
-        }
-
-        if card.focused: PlayIcon {
-            x: parent.width - Theme.card-padding-x - self.width;
-            y: overline.y + (overline.height - self.height) / 2;
-            width: Theme.play-icon-size;
-            height: Theme.play-icon-size;
-            fill: Theme.focus-ink;
-        }
-
-        VerticalLayout {
-            alignment: end;
-            padding-left: Theme.card-padding-x;
-            padding-right: Theme.card-padding-x;
-            padding-top: Theme.card-padding-y;
-            padding-bottom: Theme.card-padding-y;
-
-            Text {
-                text: card.title;
-                color: card.watched ? (card.focused ? Theme.focus-ink-secondary : Theme.text-secondary) : (card.focused ? Theme.focus-ink : Theme.text);
-                font-size: Theme.headline-size;
-                font-weight: Theme.headline-weight;
-                // Breaks only between words, so a word too wide for the line elides the title on one line (specs/005-browse-screen.md, FR-15).
-                wrap: title-measure.min-width <= root.card-text-width ? TextWrap.word-wrap : TextWrap.no-wrap;
-                max-lines: self.wrap == TextWrap.word-wrap ? 2 : 1;
-                overflow: elide;
+        for card[index] in root.message == "" ? root.cards : []: episode-card := Rectangle {
+            x: Theme.page-x + mod(index, Theme.episode-columns) * root.card-pitch-x;
+            y: root.grid-area-headroom + (root.first-row + floor(index / Theme.episode-columns)) * root.card-pitch-y - root.card-scroll;
+            z: card.focused ? 1 : 0;
+            visible: floor(index / Theme.episode-columns) < root.shown-card-rows;
+            width: root.card-width;
+            height: Theme.card-height;
+            background: card.focused ? Theme.focus-fill : Theme.surface;
+            border-radius: Theme.card-radius;
+            transform-scale: card.focused ? Theme.focus-scale : 1.0;
+            drop-shadow-blur: card.focused ? Theme.focus-shadow-blur : 0px;
+            drop-shadow-offset-y: card.focused ? Theme.focus-shadow-y : 0px;
+            drop-shadow-color: Theme.shadow;
+            animate transform-scale, drop-shadow-blur, drop-shadow-offset-y {
+                duration: Theme.focus-duration;
+                easing: ease-out;
             }
 
-            card-meta := Text {
-                text: card.meta;
+            property <length> overline-x: Theme.card-padding-x + (card.watched ? Theme.check-size + Theme.icon-gap : 0px);
+
+            overline := Text {
+                x: episode-card.overline-x;
+                y: Theme.card-padding-y;
+                width: parent.width - episode-card.overline-x - Theme.card-padding-x - Theme.play-icon-size - Theme.icon-gap;
+                text: card.overline;
                 color: card.focused ? Theme.focus-ink-secondary : Theme.text-secondary;
                 font-size: Theme.caption-size;
-                font-weight: Theme.caption-weight;
+                font-weight: Theme.caption-strong-weight;
                 overflow: elide;
             }
-        }
 
-        if card.has-bar: progress-rail := Rectangle {
-            x: Theme.card-padding-x;
-            y: parent.height - (Theme.card-padding-y + self.height) / 2;
-            width: parent.width - 2 * Theme.card-padding-x;
-            height: Theme.card-progress-height;
-            background: card.focused ? Theme.focus-ink-secondary : Theme.track;
-            border-radius: self.height / 2;
+            // Never drawn: a wrapping text's min-width is the width of its longest word, rounded up to a whole pixel.
+            title-measure := Text {
+                visible: false;
+                text: card.title;
+                font-size: Theme.headline-size;
+                font-weight: Theme.headline-weight;
+                wrap: word-wrap;
+            }
 
-            progress-fill := Rectangle {
-                x: 0px;
-                width: parent.width * card.progress;
-                background: card.focused ? Theme.focus-ink : Theme.text;
-                border-radius: parent.border-radius;
+            if card.watched: card-check := CheckIcon {
+                x: Theme.card-padding-x;
+                y: overline.y + (overline.height - self.height) / 2;
+                width: Theme.check-size;
+                height: Theme.check-size;
+                stroke: card.focused ? Theme.focus-ink : Theme.text;
+            }
+
+            if card.focused: PlayIcon {
+                x: parent.width - Theme.card-padding-x - self.width;
+                y: overline.y + (overline.height - self.height) / 2;
+                width: Theme.play-icon-size;
+                height: Theme.play-icon-size;
+                fill: Theme.focus-ink;
+            }
+
+            VerticalLayout {
+                alignment: end;
+                padding-left: Theme.card-padding-x;
+                padding-right: Theme.card-padding-x;
+                padding-top: Theme.card-padding-y;
+                padding-bottom: Theme.card-padding-y;
+
+                Text {
+                    text: card.title;
+                    color: card.watched ? (card.focused ? Theme.focus-ink-secondary : Theme.text-secondary) : (card.focused ? Theme.focus-ink : Theme.text);
+                    font-size: Theme.headline-size;
+                    font-weight: Theme.headline-weight;
+                    // Breaks only between words, so a word too wide for the line elides the title on one line (specs/005-browse-screen.md, FR-15).
+                    wrap: title-measure.min-width <= root.card-text-width ? TextWrap.word-wrap : TextWrap.no-wrap;
+                    max-lines: self.wrap == TextWrap.word-wrap ? 2 : 1;
+                    overflow: elide;
+                }
+
+                card-meta := Text {
+                    text: card.meta;
+                    color: card.focused ? Theme.focus-ink-secondary : Theme.text-secondary;
+                    font-size: Theme.caption-size;
+                    font-weight: Theme.caption-weight;
+                    overflow: elide;
+                }
+            }
+
+            if card.has-bar: progress-rail := Rectangle {
+                x: Theme.card-padding-x;
+                y: parent.height - (Theme.card-padding-y + self.height) / 2;
+                width: parent.width - 2 * Theme.card-padding-x;
+                height: Theme.card-progress-height;
+                background: card.focused ? Theme.focus-ink-secondary : Theme.track;
+                border-radius: self.height / 2;
+
+                progress-fill := Rectangle {
+                    x: 0px;
+                    width: parent.width * card.progress;
+                    background: card.focused ? Theme.focus-ink : Theme.text;
+                    border-radius: parent.border-radius;
+                }
             }
         }
     }
