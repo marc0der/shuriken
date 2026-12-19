@@ -86,6 +86,7 @@ This spec overrides:
 | A season change during a slide in the old season | The slide stops, and the new season's cards show in their places at once (FR-1). |
 | A season change to a season that opens on the same row | The cards show in their places at once, as on any season change. |
 | A season change while the page scrolls between 005's layouts | The page scroll runs on, and the new season's cards move with it, inside the grid area. |
+| A season change between a series with pills and one without | The grid's top moves by the pill line's room at once, with no slide, so no card shows over a pill (FR-1, FR-4). |
 | The focused card in the bottom row, ending close to the grid area's bottom | Its shadow, and any part of the card grown by `focus-scale` past that edge, is cut there: the banner and the hint bar stay clear. |
 | The focused card in the top row | It shows whole, with its focus scale: the grid area starts half a `tile-gap` above the row, more than its scale adds. |
 | A layout that shows no card row (005 FR-14) | The grid area holds no card, and nothing of a card shows anywhere. |
@@ -116,7 +117,7 @@ films the same way. The test library's file list does not change.
 
 | ID | Layer | Test |
 | --- | --- | --- |
-| UT-19 | A | At every profile, halfway through `focus-duration` after Right and after Left on the series row between two series whose grids open on different rows, in both directions: every card is in its final place, no drawn part of a card lies outside the grid area, and the selected series' name, meta and pills are in their final places. The same holds after Right in the pills, and after a tap on a tile. |
+| UT-19 | A | At every profile, halfway through `focus-duration` after Right and after Left on the series row between two series whose grids open on different rows, in both directions: every card is in its final place, no drawn part of a card lies outside the grid area, and the selected series' name, meta and pills are in their final places. The same holds after Right in the pills, after a tap on a tile, and after Right and Left on the series row between a series with pills and one without. |
 | UT-20 | A | At every profile, halfway through `focus-duration` after Down from a grid's bottom row and after LB or RB in a grid of more rows than show: the cards are between their old and new places (FR-2), and no drawn part of a card lies outside the grid area. |
 | UT-21 | A | Halfway through `focus-duration` after Right on the series row from a series with several seasons and its pill line scrolled, to another with several seasons: the new pill line is in its final place (FR-3). |
 | UT-22 | A | 012's UT-15 and 007's UT-13 still pass. A reference image changes only where FR-4 cuts the focused card's shadow or grown edge, and each changed image is opened and justified as `rules/ui-testing.md`, RULE-005 requires. |
@@ -169,3 +170,16 @@ Made in the same change as the implementation:
 - **Proven in Layer A.** Layer B screenshots are taken once every animation has finished, so they
   cannot see a slide. Layer A holds Slint's clock still and looks halfway through, as 005's page
   scroll test does. The device confirms how it feels (owner, 18 Dec 2026).
+- **The grid's top moves at once too.** Until now the grid's top slid over `focus-duration`
+  whenever it moved, also when a newly selected series brought or took away the pill line, so its
+  cards started over the pills. The grid's top now slides only with the page scroll between 005's
+  two layouts. Assumption: 'in their places' in FR-1 means the grid's top as well as the row it
+  opens on.
+- **The cut is proven by structure.** Layer A reads places from the element tree, not from
+  pixels. UT-19 and UT-20 show that every card lies inside the grid area, that the grid area
+  cuts what it holds, and that it overlaps no series tile, name, meta, pill, banner or hint bar.
+  Assumption: Slint draws no part of an item outside an area that cuts it.
+- **A new series' pills start fresh.** When a tap on a tile takes the focus from a pill, the new
+  series' pills show without the focus look at once: no focus look fades on a pill that never had
+  it. The focus looks of the tiles and the cards animate as before (FR-1). Assumption: FR-3 asks
+  nothing of the pills' focus look, and a fading focus on a new series' pill reads as a fault.
