@@ -35,7 +35,8 @@ commands:
   flatpak                    build the Flatpak bundle of the checked-out commit and print its path
   release-entry <version> <date>
                              make <version> on <date> (YYYY-MM-DD) the metainfo's newest release
-  demo-library <folder>      make the test library's files in <folder> as short videos that play";
+  demo-library [<folder>]    make the test library's files in <folder>, or in ~/Videos/Test,
+                             as short videos that play";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
@@ -56,9 +57,13 @@ fn main() -> ExitCode {
         };
     }
     // No handler here, so SIGINT and SIGTERM end xtask at once while `ffmpeg` or a Flatpak tool runs.
-    if let (DEMO_LIBRARY, [folder]) = (command, profiles) {
+    if command == DEMO_LIBRARY {
+        let folder = match profiles {
+            [folder] => Ok(PathBuf::from(folder)),
+            _ => demo_library::default_folder(env::var_os("HOME")),
+        };
         let on_made = |path: &Path| println!("made {}", path.display());
-        return match demo_library::build(Path::new(folder), on_made) {
+        return match folder.and_then(|folder| demo_library::build(&folder, on_made)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("{command}: {error}");
@@ -105,7 +110,7 @@ fn main() -> ExitCode {
 /// The command `arguments` name and the profiles they pass it (for `release-entry`, its version
 /// and date, for `demo-library`, its folder), or `None` when they name no command, pass
 /// `ui-check`, `flatpak-sources` or `flatpak` anything, pass `release-entry` other than two
-/// values, or pass `demo-library` other than one.
+/// values, or pass `demo-library` more than one folder.
 fn parse_command(arguments: &[String]) -> Option<(&'static str, &[String])> {
     match arguments.split_first()? {
         (command, []) if command == UI_CHECK => Some((UI_CHECK, &[])),
@@ -115,7 +120,9 @@ fn parse_command(arguments: &[String]) -> Option<(&'static str, &[String])> {
         (command, arguments @ [_, _]) if command == RELEASE_ENTRY => {
             Some((RELEASE_ENTRY, arguments))
         }
-        (command, arguments @ [_]) if command == DEMO_LIBRARY => Some((DEMO_LIBRARY, arguments)),
+        (command, arguments @ ([] | [_])) if command == DEMO_LIBRARY => {
+            Some((DEMO_LIBRARY, arguments))
+        }
         _ => None,
     }
 }
@@ -336,10 +343,18 @@ mod tests {
     }
 
     #[test]
-    fn demo_library_parses_with_its_folder_only() {
-        let words = arguments(&["demo-library", "/tmp/demo"]);
-        assert_eq!(parse_command(&words), Some((DEMO_LIBRARY, &words[1..])));
-        assert_eq!(parse_command(&arguments(&["demo-library"])), None);
+    fn demo_library_parses_with_no_folder_or_one() {
+        let no_folder = arguments(&["demo-library"]);
+        assert_eq!(parse_command(&no_folder), Some((DEMO_LIBRARY, &[][..])));
+        let one_folder = arguments(&["demo-library", "/tmp/demo"]);
+        assert_eq!(
+            parse_command(&one_folder),
+            Some((DEMO_LIBRARY, &one_folder[1..]))
+        );
+    }
+
+    #[test]
+    fn demo_library_parses_to_nothing_with_two_folders() {
         assert_eq!(
             parse_command(&arguments(&["demo-library", "/tmp/demo", "/tmp/more"])),
             None
