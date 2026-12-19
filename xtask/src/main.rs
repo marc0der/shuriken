@@ -38,10 +38,10 @@ commands:
   flatpak                    build the Flatpak bundle of the checked-out commit and print its path
   release-entry <version> <date>
                              make <version> on <date> (YYYY-MM-DD) the metainfo's newest release
-  demo-library [<folder>]    make the test library's files in <folder>, or in ~/Videos/Test,
+  demo-library [<folder>]    make the test library's files in <folder>, or in ~/Videos/Demo,
                              as short videos that play
   demo [<folder>]            build Shuriken and start it on the demo library in <folder>, or in
-                             ~/Videos/Test, with a data folder of its own";
+                             ~/Videos/Demo, with a data folder of its own";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
