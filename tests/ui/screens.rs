@@ -1,11 +1,12 @@
 //! Shuriken's screens, built through the testable core and drawn at a display profile.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use shuriken::app::{Action, App};
 use shuriken::library::{self, Video};
-use shuriken::ui::{self, AppWindow, BrowseModels};
-use slint::Model;
+use shuriken::ui::{self, AppWindow, BrowseModels, Theme};
+use slint::{ComponentHandle, Model};
 use tempfile::TempDir;
 use xtask::profiles::Profile;
 
@@ -160,6 +161,11 @@ pub fn series_index(app: &App, name: &str) -> usize {
     app.shows()
         .and_then(|shows| shows.series.iter().position(|series| series.name == name))
         .unwrap_or_else(|| panic!("the library holds no series called {name:?}"))
+}
+
+/// `Theme.focus-duration` of `window`.
+pub fn focus_duration(window: &AppWindow) -> Duration {
+    Duration::from_millis(window.global::<Theme>().get_focus_duration().unsigned_abs())
 }
 
 /// `state` drawn from `library` at `profile`, and the `App` that drove it.
