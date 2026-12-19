@@ -158,7 +158,7 @@ mod tests {
     #[test]
     fn start_without_a_library_builds_and_starts_nothing() {
         let folder = TempDir::new().unwrap();
-        let library = folder.path().join("Test");
+        let library = folder.path().join("Demo");
         let mut built = false;
         let mut started = false;
 
@@ -190,7 +190,7 @@ mod tests {
     #[test]
     fn start_on_a_file_is_start_without_a_library() {
         let folder = TempDir::new().unwrap();
-        let file = folder.path().join("Test");
+        let file = folder.path().join("Demo");
         std::fs::write(&file, "").unwrap();
 
         let error = start(&file, || built_in("/work/target"), |_| Ok(exited(0))).unwrap_err();

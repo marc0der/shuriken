@@ -57,7 +57,7 @@ impl DemoLibraryError {
     }
 }
 
-/// The demo library's folder when the command names none: `Videos/Test` below `home`, a `HOME`
+/// The demo library's folder when the command names none: `Videos/Demo` below `home`, a `HOME`
 /// value.
 ///
 /// # Errors
@@ -65,7 +65,7 @@ impl DemoLibraryError {
 /// Returns [`DemoLibraryError::NoHome`] when `home` is unset or empty.
 pub(crate) fn default_folder(home: Option<OsString>) -> Result<PathBuf, DemoLibraryError> {
     match home {
-        Some(home) if !home.is_empty() => Ok(Path::new(&home).join("Videos").join("Test")),
+        Some(home) if !home.is_empty() => Ok(Path::new(&home).join("Videos").join("Demo")),
         _ => Err(DemoLibraryError::NoHome),
     }
 }
@@ -527,10 +527,10 @@ mod tests {
     }
 
     #[test]
-    fn default_folder_of_a_set_home_is_videos_test_below_it() {
+    fn default_folder_of_a_set_home_is_videos_demo_below_it() {
         let folder = default_folder(Some(OsString::from("/home/marco"))).unwrap();
 
-        assert_eq!(folder, PathBuf::from("/home/marco/Videos/Test"));
+        assert_eq!(folder, PathBuf::from("/home/marco/Videos/Demo"));
     }
 
     #[test]
@@ -559,7 +559,7 @@ mod tests {
     fn folder_named_without_an_argument_is_the_default_folder() {
         let folder = folder_named(&[], Some(OsString::from("/home/marco"))).unwrap();
 
-        assert_eq!(folder, PathBuf::from("/home/marco/Videos/Test"));
+        assert_eq!(folder, PathBuf::from("/home/marco/Videos/Demo"));
     }
 
     #[test]
@@ -677,7 +677,7 @@ mod tests {
     #[test]
     fn first_build_with_an_empty_path_names_shell_nix_and_creates_no_folder() {
         let parent = TempDir::new().unwrap();
-        let folder = parent.path().join("Videos/Test");
+        let folder = parent.path().join("Videos/Demo");
         let mut reported = 0;
 
         let error = build_with(
