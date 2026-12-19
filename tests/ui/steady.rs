@@ -390,6 +390,32 @@ fn ut21_a_new_series_shows_its_pill_line_at_once() {
 }
 
 #[test]
+fn a_pill_move_within_one_series_slides_the_pill_line() {
+    let library = screens::test_library();
+    let (mut app, window, models) = browse_pokemon_on_its_last_season(&library);
+    assert_eq!(app.selected_name(), POKEMON);
+    press(&mut app, &[Action::Down]);
+    ui::sync(&window, &app, &models);
+    harness::finish_animations();
+    let start_x = pill_line_x(&ElementTree::read(&window));
+
+    let at = format!("Left in {POKEMON}'s pills at tv-1080");
+    let (midway, settled) = midway_and_settled(&window, &mut app, &models, &at, |app| {
+        press(app, &[Action::Left])
+    });
+    assert_eq!(app.selected_name(), POKEMON, "{at}");
+    let (midway_x, settled_x) = (pill_line_x(&midway), pill_line_x(&settled));
+    assert!(
+        !near(settled_x, start_x),
+        "{at}: the pill line stays at {start_x}"
+    );
+    assert!(
+        midway_x > start_x.min(settled_x) && midway_x < start_x.max(settled_x),
+        "{at}: the pill line starts at {midway_x} midway, not between {start_x} and {settled_x}"
+    );
+}
+
+#[test]
 fn each_series_row_cause_shows_the_new_season_at_once() {
     let library = screens::test_library();
     let tv_1080 = profile("tv-1080").unwrap();
