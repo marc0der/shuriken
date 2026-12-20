@@ -17,9 +17,11 @@ while you were still reading it. Everything else about the playing OSD stays as 
 
 It needs `specs/012-natural-controls.md` implemented first.
 
-This replaces the term **OSD timeout** of `specs/012-natural-controls.md` (Terms) and its decision
-'3 s'. It amends FR-3, FR-4, the edge case 'A volume press while the playing OSD shows' and the
-acceptance criteria of 012: wherever they say 3 s, the time is now 5 s (FR-1).
+This amends the term **OSD timeout** of `specs/012-natural-controls.md` (Terms), whose 3 s
+becomes 5 s while input stays as 006 FR-15 defines it, and replaces its decision '3 s'. It amends
+the In scope item 'The bottom panel while playing', FR-3, FR-4, the edge case 'A volume press
+while the playing OSD shows' and the acceptance criteria of 012: wherever they say 3 s, the time
+is now 5 s (FR-1).
 
 ## Functional requirements
 
