@@ -44,44 +44,63 @@ impl Default for Layout {
 pub struct Hint {
     pub glyph: &'static str,
     pub label: &'static str,
+    /// The other label of the hint's slot in its steady row, which the label keeps room for so
+    /// the row never moves when the label changes (`specs/018-steady-hints.md`, FR-1); empty for
+    /// a slot with one label.
+    pub room: &'static str,
 }
 
 const EPISODES: Hint = Hint {
     glyph: "A",
     label: "Episodes",
+    room: "",
 };
 const PLAY: Hint = Hint {
     glyph: "A",
     label: "Play",
+    room: "",
 };
 const PAGE: Hint = Hint {
     glyph: "LB RB",
     label: "Page",
+    room: "",
 };
 const WATCHED: Hint = Hint {
     glyph: "X",
     label: "Watched",
+    room: "Unwatched",
 };
 const UNWATCHED: Hint = Hint {
     glyph: "X",
     label: "Unwatched",
+    room: "Watched",
 };
-pub(super) const BACK: Hint = Hint {
+const BACK: Hint = Hint {
     glyph: "B",
     label: "Back",
+    room: "",
 };
 const QUIT: Hint = Hint {
     glyph: "B",
     label: "Quit",
+    room: "",
 };
 const SELECT: Hint = Hint {
     glyph: "A",
     label: "Select",
+    room: "",
 };
 const CANCEL: Hint = Hint {
     glyph: "B",
     label: "Cancel",
+    room: "",
 };
+
+/// The grid's hints on an unwatched card (`specs/007-watch-progress.md`, FR-18).
+const GRID_HINTS: &[Hint] = &[PLAY, PAGE, WATCHED, BACK];
+/// The grid's hints on a watched card: with [`GRID_HINTS`], the grid's steady row
+/// (`specs/018-steady-hints.md`, FR-5).
+const GRID_HINTS_ON_WATCHED: &[Hint] = &[PLAY, PAGE, UNWATCHED, BACK];
 
 /// A series tile as the series row draws it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -266,8 +285,8 @@ impl App {
             None => &[QUIT],
             Some(Zone::Series) => &[EPISODES, PAGE, QUIT],
             Some(Zone::Seasons) => &[EPISODES, BACK],
-            Some(Zone::Grid) if self.focused_card_is_watched() => &[PLAY, PAGE, UNWATCHED, BACK],
-            Some(Zone::Grid) => &[PLAY, PAGE, WATCHED, BACK],
+            Some(Zone::Grid) if self.focused_card_is_watched() => GRID_HINTS_ON_WATCHED,
+            Some(Zone::Grid) => GRID_HINTS,
         }
     }
 
@@ -840,6 +859,35 @@ fn card_bar(entry: &Entry) -> Option<f32> {
     };
     let duration = entry.duration.filter(|&seconds| seconds > 0)?;
     Some((f64::from(position) / f64::from(duration)).clamp(0.0, 1.0) as f32)
+}
+
+/// Panics unless `rows` form a steady row (`specs/018-steady-hints.md`, Terms): each slot holds
+/// one glyph in every row, and each hint keeps room for every other label its slot shows, and
+/// for no label it never shows.
+#[cfg(test)]
+pub(super) fn assert_steady(rows: &[&[Hint]]) {
+    let slots = rows.first().map_or(0, |row| row.len());
+    assert!(
+        rows.iter().all(|row| row.len() == slots),
+        "{rows:?} differ in length"
+    );
+    for slot in 0..slots {
+        let hints: Vec<Hint> = rows.iter().map(|row| row[slot]).collect();
+        let labels: Vec<&str> = hints.iter().map(|hint| hint.label).collect();
+        for hint in &hints {
+            assert_eq!(hint.glyph, hints[0].glyph, "slot {slot} of {rows:?}");
+            assert!(
+                labels
+                    .iter()
+                    .all(|&label| label == hint.label || label == hint.room),
+                "{hint:?} keeps no room for every label of {labels:?}"
+            );
+            assert!(
+                hint.room.is_empty() || labels.contains(&hint.room),
+                "{hint:?} keeps room for a label its slot never shows"
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -3859,6 +3907,22 @@ pub(super) mod tests {
                 ("B", "Cancel"),
             ]
         );
+    }
+
+    #[test]
+    fn grid_hints_on_unwatched_and_watched_cards_form_a_steady_row() {
+        assert_steady(&[GRID_HINTS, GRID_HINTS_ON_WATCHED]);
+        assert_eq!(
+            [GRID_HINTS[2].room, GRID_HINTS_ON_WATCHED[2].room],
+            ["Unwatched", "Watched"]
+        );
+    }
+
+    #[test]
+    fn hints_outside_the_grid_keep_no_room() {
+        for hint in [EPISODES, PLAY, PAGE, BACK, QUIT, SELECT, CANCEL] {
+            assert_eq!(hint.room, "", "{hint:?}");
+        }
     }
 
     #[test]
