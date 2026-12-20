@@ -1,7 +1,7 @@
 ---
 id: "017"
 title: "OSD Timeout"
-status: draft
+status: implemented
 created: 2026-12-20
 amends: ["012"]
 ---
