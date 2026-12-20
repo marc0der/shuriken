@@ -115,8 +115,8 @@ This spec overrides:
 | The idle hide (006 FR-15) and the wake (006 FR-16) | The row shows again with every hint where it was. |
 | A playing OSD that times out and shows again (012 FR-3) | The row shows again with every hint where it was. |
 | The focus moves from the grid to the pills or the series row, and back | The hint bar shows the zone's controls as today. Back in the grid, every hint is where it was in the grid. |
-| A scan finishes while the grid has focus, and the focused card's watched state changes | The hints stay in their places (FR-5). |
-| The grid's position text with a few pixels less room, on an unwatched card | It still fits whole, as 005's fit rules require. |
+| A long press or `w` marks the focused card | The hints stay in their places (FR-5). |
+| The grid's position text with about 19 px less room at the reference, on an unwatched card | It still fits whole, as 005's fit rules require. |
 
 ## Non-functional requirements
 
@@ -144,9 +144,11 @@ where FR-1 places them.
 
 Made in the same change as the implementation:
 
-- **`rules/design.md`, RULE-103:** add at the end: 'A row of controls whose labels change on the
-  same screen, such as the bottom panel's hints or the grid's X Watched and X Unwatched, keeps
-  every control in its place: each takes the width of the widest label it can show.'
+- **`rules/design.md`, RULE-103:** add at the end: 'A row of hints whose controls stay the same,
+  in the same order, while their labels change, such as the bottom panel's hints or the grid's X
+  Watched and X Unwatched, keeps every control in its place: each takes the width of the widest
+  label it can show in that row. A change of focus that changes which controls show may move
+  them.'
 
 The mockups in `docs/design/` need no new export: the gaps after the changing labels differ by a
 few pixels at most. Where they differ, this spec wins (`docs/design/README.md`).
@@ -156,9 +158,9 @@ few pixels at most. Where they differ, this spec wins (`docs/design/README.md`).
 **Automated** (`cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo xtask ui-check`)
 
 - UT-23 to UT-25 pass, and `cargo xtask ui-evidence` gives, at every profile, the screenshots of
-  005, 006, 007, 012 and 015, opened and recorded as `rules/ui-testing.md`, RULE-002 and RULE-003
-  require. In the `pause`, `pause-info` and `resume` steps, the bottom panel's hints sit in the
-  same places.
+  005, 006, 007 and 012, opened and recorded as `rules/ui-testing.md`, RULE-002 and RULE-003
+  require. In the `pause`, `pause-info` and `seek` steps, the bottom panel's hints sit in the
+  same places. No step shows a playing row; UT-23 and the device check cover those.
 - The reference images of the series row, the pills, scanning, the empty library and the quit
   dialog do not change.
 
@@ -168,6 +170,8 @@ few pixels at most. Where they differ, this spec wins (`docs/design/README.md`).
   the info panel while the bottom panel shows: no hint moves.
 - In a season with watched and unwatched episodes, moving through the grid and pressing X on a
   card: no hint moves.
+- 006 NFR-1 holds in the session report with the playing OSD shown repeatedly, and the paused OSD
+  shown while seeking, during 1080p playback (NFR-1).
 
 ## Decisions
 
@@ -175,8 +179,10 @@ few pixels at most. Where they differ, this spec wins (`docs/design/README.md`).
   would leave wide gaps after short labels such as `10 s`, and would widen the row far more. A
   slot per hint keeps the row compact and still stops every jump (owner, 20 Dec 2026).
 - **Labels stay left-aligned.** A label right after its glyph reads as one control. Centring a
-  short label in its slot would set it apart from its glyph. The cost is a few pixels of extra
-  space after the shorter label of a slot.
+  short label in its slot would set it apart from its glyph. The cost is extra space after the
+  shorter label of a slot: at the reference about 14 px after Pause and 19 px after Watched, so
+  those gaps read about 42 and 47 px against `hint-gap`'s 28, and a few pixels after Info and
+  Hide.
 - **Each row stays anchored where it is.** The bottom panel's row still starts at the panel's
   left, and the browse hint bar still ends at the window's right. A row that is steady in width
   then never moves, whichever end it hangs from.
