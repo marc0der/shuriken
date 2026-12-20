@@ -2419,6 +2419,51 @@ fn hints_extent(tree: &ElementTree, at: &str) -> f32 {
     right(last.rect) - first.rect.x
 }
 
+/// UT-23 of `specs/018-steady-hints.md`: the bottom panel's four rows of hints put every glyph
+/// and label in one place and are one width, the width 006 FR-20 fits (FR-2, FR-4).
+#[test]
+fn ut23_the_bottom_panels_hints_keep_their_places_in_all_four_rows() {
+    let library = screens::test_library();
+    let rows = [
+        OsdState::Paused,
+        OsdState::PausedInfo,
+        OsdState::PlayingOsd,
+        OsdState::PlayingOsdInfo,
+    ];
+    for profile in PROFILES {
+        let mut first: Option<(String, Vec<f32>, f32)> = None;
+        for state in rows {
+            let (window, _) = draw(state, &library, profile);
+            let tree = ElementTree::read(&window);
+            let at = format!("the {} state at {}", state.name(), profile.name);
+            let hints = texts_within(&tree, only_visible(&tree, "BottomPanel::hint-bar", &at));
+            let starts: Vec<f32> = hints.iter().map(|hint| hint.rect.x).collect();
+            let width = hints_extent(&tree, &at);
+            let fitted = window.get_overlay_sizes().hints_width;
+            assert!(
+                near(width, fitted),
+                "{at}: the hints are {width} wide, not the {fitted} that the frame fits"
+            );
+
+            let (first_at, first_starts, first_width) =
+                first.get_or_insert_with(|| (at.clone(), starts.clone(), width));
+            assert!(
+                starts.len() == first_starts.len()
+                    && starts
+                        .iter()
+                        .zip(first_starts.iter())
+                        .all(|(&start, &first)| near(start, first)),
+                "{at}: the glyphs and labels start at {starts:?}, not at {first_starts:?} as in \
+                 {first_at}"
+            );
+            assert!(
+                near(width, *first_width),
+                "{at}: the hints are {width} wide, not {first_width} as in {first_at}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_overlay_sizes_are_those_of_the_overlays_drawn() {
     let library = screens::test_library();
