@@ -12,7 +12,7 @@ How Shuriken's interface behaves for gamepad, touch and keyboard users on handhe
 
 1. *Controller first, touch equal:* every action works from a gamepad; touch works wherever it makes sense; keyboard mirrors the gamepad.
 2. *Always know where you are:* exactly one thing has focus, and it is always on screen.
-3. *Get out of the way:* while watching, the screen shows the video and nothing else unless asked. A or a seek shows the bottom panel for 3 s; it never stays up while playing without input.
+3. *Get out of the way:* while watching, the screen shows the video and nothing else unless asked. A or a seek shows the bottom panel for 5 s; it never stays up while playing without input.
 4. *Any screen:* the layout fits handheld and TV screens at their native size.
 
 ## Rules
