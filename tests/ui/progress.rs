@@ -14,7 +14,7 @@ use xtask::profiles::{PROFILES, Profile, profile};
 use crate::browse::{check_drawn, season_name};
 use crate::layout::{TOLERANCE, contains};
 use crate::screens::{self, TestLibrary, press, select_series};
-use crate::tree::ElementTree;
+use crate::tree::{ElementTree, Node};
 
 const ONE_PIECE: &str = "One Piece";
 const POKEMON: &str = "Pokémon";
@@ -615,6 +615,92 @@ fn a_watched_tile_draws_its_check_an_icon_gap_before_its_label() {
             (label.rect.x - (check.rect.x + check.rect.width + icon_gap)).abs() <= TOLERANCE,
             "the label of {context} does not start an icon gap after the check: \
              {label:?} after {check:?}"
+        );
+    }
+}
+
+/// The visible glyphs and labels of the browse screen's hint bar in `tree`, in order; `at` names
+/// the render.
+fn hint_texts<'a>(tree: &'a ElementTree, at: &str) -> Vec<&'a Node> {
+    let bars = visible_named(tree, "BrowseScreen::hint-bar");
+    assert_eq!(bars.len(), 1, "{at} draws one hint bar");
+    let bar = &tree.nodes[bars[0]];
+    tree.nodes
+        .iter()
+        .filter(|node| node.visible && node.text.is_some())
+        .filter(|node| {
+            tree.ancestors(node)
+                .any(|ancestor| std::ptr::eq(ancestor, bar))
+        })
+        .collect()
+}
+
+/// The browse screen's hint bar as one state draws it.
+struct HintRow {
+    /// Names the render.
+    at: String,
+    texts: Vec<String>,
+    /// Where each glyph and label starts.
+    starts: Vec<f32>,
+    /// From the first glyph to the end of the last label.
+    width: f32,
+}
+
+/// The hint bar of `state` drawn from `library` at `profile`, which must have the grid focused.
+fn hint_row(state: ProgressState, library: &TestLibrary, profile: &Profile) -> HintRow {
+    let (window, app) = draw(state, library, profile);
+    let tree = ElementTree::read(&window);
+    let at = format!("the {} state at {}", state.name(), profile.name);
+    assert_eq!(app.zone(), Some(Zone::Grid), "{at}");
+    let hints = hint_texts(&tree, &at);
+    let last = hints
+        .last()
+        .unwrap_or_else(|| panic!("{at} shows no hints"))
+        .rect;
+    HintRow {
+        texts: hints.iter().filter_map(|hint| hint.text.clone()).collect(),
+        starts: hints.iter().map(|hint| hint.rect.x).collect(),
+        width: last.x + last.width - hints[0].rect.x,
+        at,
+    }
+}
+
+/// UT-24 of `specs/018-steady-hints.md`: the grid's hints on an unwatched and on a watched card
+/// put every glyph and label in one place and are one width (FR-2, FR-5).
+#[test]
+fn ut24_the_grids_hints_keep_their_places_on_watched_and_unwatched_cards() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let unwatched = hint_row(ProgressState::Grid, &library, profile);
+        let watched = hint_row(ProgressState::FocusedWatched, &library, profile);
+
+        assert_eq!(
+            (unwatched.texts[5].as_str(), watched.texts[5].as_str()),
+            ("Watched", "Unwatched"),
+            "the X labels of {} and {}",
+            unwatched.at,
+            watched.at
+        );
+        assert!(
+            unwatched.starts.len() == watched.starts.len()
+                && unwatched
+                    .starts
+                    .iter()
+                    .zip(&watched.starts)
+                    .all(|(&first, &second)| (first - second).abs() <= TOLERANCE),
+            "the glyphs and labels start at {:?} in {}, but at {:?} in {}",
+            unwatched.starts,
+            unwatched.at,
+            watched.starts,
+            watched.at
+        );
+        assert!(
+            (unwatched.width - watched.width).abs() <= TOLERANCE,
+            "the hints are {} wide in {}, but {} in {}",
+            unwatched.width,
+            unwatched.at,
+            watched.width,
+            watched.at
         );
     }
 }
