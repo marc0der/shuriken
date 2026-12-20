@@ -3,6 +3,9 @@ import { Theme } from "theme.slint";
 export struct HintData {
     glyph: string,
     label: string,
+    // The other label of the hint's slot, which the label keeps room for; empty for a slot with
+    // one label (specs/018-steady-hints.md, FR-1).
+    room: string,
 }
 
 // A controller button: a circle for one letter, else a pill (rules/design.md, RULE-104).
@@ -26,24 +29,41 @@ export component Glyph inherits Rectangle {
     }
 }
 
-// A control: its glyph followed by its label.
-export component HintItem inherits HorizontalLayout {
+// A hint's label, in caption.
+component HintLabel inherits Text {
+    font-size: Theme.caption-size;
+    font-weight: Theme.caption-weight;
+    vertical-alignment: center;
+}
+
+// A control: its glyph followed by its label. The label is at least as wide as the other label
+// of its slot, so a row whose labels change keeps every glyph and label in its place
+// (specs/018-steady-hints.md, FR-1 to FR-3).
+export component HintItem inherits Rectangle {
     in property <HintData> hint;
     // The secondary colour of the surface below the hint (rules/design.md, RULE-106).
     in property <color> label-color: Theme.text-secondary;
 
-    spacing: Theme.glyph-label-gap;
+    width: content.preferred-width;
 
-    Glyph {
-        text: root.hint.glyph;
+    // Never drawn; the label takes at least its width (rules/design.md, RULE-103).
+    room := HintLabel {
+        visible: false;
+        text: root.hint.room;
     }
 
-    Text {
-        text: root.hint.label;
-        color: root.label-color;
-        font-size: Theme.caption-size;
-        font-weight: Theme.caption-weight;
-        vertical-alignment: center;
+    content := HorizontalLayout {
+        spacing: Theme.glyph-label-gap;
+
+        Glyph {
+            text: root.hint.glyph;
+        }
+
+        label := HintLabel {
+            min-width: room.preferred-width;
+            text: root.hint.label;
+            color: root.label-color;
+        }
     }
 }
 

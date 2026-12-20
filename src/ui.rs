@@ -97,6 +97,7 @@ impl From<Hint> for HintData {
         Self {
             glyph: SharedString::from(hint.glyph),
             label: SharedString::from(hint.label),
+            room: SharedString::from(hint.room),
         }
     }
 }
@@ -541,14 +542,16 @@ mod tests {
     }
 
     #[test]
-    fn hint_data_keeps_glyph_and_label() {
+    fn hint_data_keeps_glyph_label_and_room() {
         let hint = HintData::from(Hint {
-            glyph: "LB RB",
-            label: "Page",
+            glyph: "X",
+            label: "Watched",
+            room: "Unwatched",
         });
 
-        assert_eq!(hint.glyph, "LB RB");
-        assert_eq!(hint.label, "Page");
+        assert_eq!(hint.glyph, "X");
+        assert_eq!(hint.label, "Watched");
+        assert_eq!(hint.room, "Unwatched");
     }
 
     #[test]
@@ -557,22 +560,30 @@ mod tests {
             Hint {
                 glyph: "Y",
                 label: "Hide",
+                room: "Info",
             },
             Hint {
                 glyph: "View",
                 label: "Snapshot",
+                room: "",
             },
         ]);
 
         let hints: Vec<_> = model
             .iter()
-            .map(|hint| (hint.glyph.to_string(), hint.label.to_string()))
+            .map(|hint| {
+                (
+                    hint.glyph.to_string(),
+                    hint.label.to_string(),
+                    hint.room.to_string(),
+                )
+            })
             .collect();
         assert_eq!(
             hints,
             [
-                ("Y".to_owned(), "Hide".to_owned()),
-                ("View".to_owned(), "Snapshot".to_owned())
+                ("Y".to_owned(), "Hide".to_owned(), "Info".to_owned()),
+                ("View".to_owned(), "Snapshot".to_owned(), String::new())
             ]
         );
     }
