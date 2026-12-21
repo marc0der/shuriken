@@ -269,6 +269,8 @@ pub struct App {
     hint_shown: Option<HintLine>,
     /// The `sub-pos` that draws subtitles above the bottom panel while it shows.
     subtitle_lift: u32,
+    /// The `sub-pos` the player has the subtitles at; a new playback starts at the usual one.
+    subtitles_at: u32,
     /// Where mpv last reported the picture; kept through playbacks, as mpv reports only changes.
     picture: Option<frame::Margins>,
     /// The window and the overlays as the UI last measured them.
@@ -301,6 +303,7 @@ impl App {
             hint_tap: None,
             hint_shown: None,
             subtitle_lift: USUAL_SUBTITLE_POSITION,
+            subtitles_at: USUAL_SUBTITLE_POSITION,
             picture: None,
             overlay_sizes: frame::Sizes::default(),
             progress: Arc::default(),
@@ -327,8 +330,9 @@ impl App {
     /// has shown for `VOLUME_PILL_TIME`. The progress saves that
     /// `SAVE_INTERVAL` and the watched point call for come before that move, and the playback's
     /// `Command::SegmentsFound`, the one time its segments are worked out, comes between them.
-    /// A pressed skip hint shows again once the position has left its segment. The `Command::Hint`
-    /// lines of a hint that shows or goes come last.
+    /// A pressed skip hint shows again once the position has left its segment. The subtitles also
+    /// move above a skip hint that shows and back when it goes. The `Command::Hint` lines of a
+    /// hint that shows or goes come last.
     #[must_use]
     pub fn tick(&mut self, now: Duration) -> Vec<Command> {
         self.now = now;
@@ -358,17 +362,11 @@ impl App {
 
     /// Takes the `sub-pos` that draws subtitles above the bottom panel's top edge, capped at
     /// `USUAL_SUBTITLE_POSITION`. A changed lift moves the subtitles at once while the bottom panel
-    /// shows, and otherwise the next time it shows.
+    /// shows and no skip hint sits higher, and otherwise the next time it shows.
     #[must_use]
     pub fn set_subtitle_lift(&mut self, position: u32) -> Vec<Command> {
-        let lift = position.min(USUAL_SUBTITLE_POSITION);
-        let changed = lift != self.subtitle_lift;
-        self.subtitle_lift = lift;
-        if changed && self.osd_visible() {
-            vec![Command::SubtitlePosition(lift)]
-        } else {
-            Vec::new()
-        }
+        self.subtitle_lift = position.min(USUAL_SUBTITLE_POSITION);
+        self.subtitle_move(self.osd_visible()).into_iter().collect()
     }
 
     /// Takes where mpv draws the picture, `None` while it reports none or a size of nothing.
@@ -405,11 +403,14 @@ impl App {
             .unwrap_or(USUAL_SUBTITLE_POSITION)
     }
 
-    /// The subtitles' new place when the bottom panel has shown or hidden since `osd_was_visible`:
-    /// the one `wanted_subtitle_position` gives.
-    fn subtitle_move(&self, osd_was_visible: bool) -> Option<Command> {
-        (self.osd_visible() != osd_was_visible)
-            .then(|| Command::SubtitlePosition(self.wanted_subtitle_position()))
+    /// The subtitles' new place, the one `wanted_subtitle_position` gives, when the bottom panel
+    /// has shown or hidden since `osd_was_visible`, or when it is not where the player has them.
+    fn subtitle_move(&mut self, osd_was_visible: bool) -> Option<Command> {
+        let wanted = self.wanted_subtitle_position();
+        (self.osd_visible() != osd_was_visible || wanted != self.subtitles_at).then(|| {
+            self.subtitles_at = wanted;
+            Command::SubtitlePosition(wanted)
+        })
     }
 
     pub fn finish_scan(&mut self, videos: Vec<Video>) {
@@ -604,6 +605,7 @@ impl App {
         if self.playback.take().is_none() {
             return Vec::new();
         }
+        self.subtitles_at = USUAL_SUBTITLE_POSITION;
         self.focus_next_up_after_end();
         stop_and(recorded)
     }
@@ -621,6 +623,7 @@ impl App {
         let Some(playback) = self.playback.take() else {
             return Vec::new();
         };
+        self.subtitles_at = USUAL_SUBTITLE_POSITION;
         let name = self
             .videos
             .as_ref()
@@ -634,9 +637,9 @@ impl App {
     /// timeout and the idle hide's five minutes again, and the first after the idle hide only
     /// brings the paused OSD back. While a skip hint shows, A and a tap on it press it, and B
     /// dismisses it, each with a `Command::Hint` line first. When the bottom panel shows or hides,
-    /// the commands end with the subtitles' new place. A hint that the position brought since the
-    /// last tick has its `Shown` line before the action's commands, and a hint that went has its
-    /// `Hidden` line after them.
+    /// or a skip hint shows or goes, the commands hold the subtitles' new place. A hint that the
+    /// position brought since the last tick has its `Shown` line before the action's commands, and
+    /// a hint that went has its `Hidden` line after them.
     #[must_use]
     pub fn handle(&mut self, action: Action) -> Vec<Command> {
         let osd_was_visible = self.osd_visible();
@@ -706,6 +709,7 @@ impl App {
         let saved = self.progress_of(video);
         let start = saved.and_then(progress::resume_start);
         let resumed_from = saved.and_then(|entry| entry.position);
+        self.subtitles_at = USUAL_SUBTITLE_POSITION;
         self.playback = Some(Playback {
             video,
             paused: false,

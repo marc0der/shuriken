@@ -2173,6 +2173,168 @@ mod tests {
         );
     }
 
+    /// An episode in a 1280×800 window, 50 s in and so before its opening, with the bottom
+    /// panel's lift at 69.
+    fn before_the_opening_in_a_window() -> App {
+        let mut app = at(episode_with(opening_chapters()), 50.0);
+        app.set_overlay_sizes(frame::tests::sizes_1280_by_800());
+        let _ = app.set_subtitle_lift(69);
+        app
+    }
+
+    /// `before_the_opening_in_a_window`, with the opening's hint shown by the tick at 2 s.
+    fn showing_the_opening_in_a_window() -> App {
+        let mut app = before_the_opening_in_a_window();
+        let _ = moved_to(&mut app, 100.0, 2);
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO));
+        app
+    }
+
+    #[test]
+    fn subtitles_rise_above_a_hint_at_the_tick_that_shows_it() {
+        let mut app = before_the_opening_in_a_window();
+
+        assert_eq!(moved_to(&mut app, 89.9, 2), Vec::new(), "just before");
+        assert_eq!(
+            moved_to(&mut app, 90.0, 3),
+            vec![
+                Command::SubtitlePosition(89),
+                opening_line(HintAction::Shown, 90.0)
+            ],
+            "at the start"
+        );
+    }
+
+    #[test]
+    fn subtitles_stay_in_place_while_the_hint_goes_on_showing() {
+        let mut app = showing_the_opening_in_a_window();
+
+        assert_eq!(moved_to(&mut app, 110.0, 3), Vec::new());
+        assert_eq!(moved_to(&mut app, 166.9, 4), Vec::new());
+    }
+
+    #[test]
+    fn subtitles_return_to_their_usual_place_at_the_tick_that_ends_the_hint() {
+        let mut app = showing_the_opening_in_a_window();
+
+        assert_eq!(
+            moved_to(&mut app, 167.0, 3),
+            vec![
+                Command::SubtitlePosition(USUAL_SUBTITLE_POSITION),
+                opening_line(HintAction::Hidden, 167.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn subtitles_fall_to_the_bottom_panel_when_the_hint_goes_under_the_playing_osd() {
+        let mut app = showing_the_opening_in_a_window();
+        assert_eq!(
+            app.handle(Action::Right),
+            vec![Command::Seek(10), Command::SubtitlePosition(61)]
+        );
+
+        assert_eq!(
+            moved_to(&mut app, 167.0, 3),
+            vec![
+                Command::SubtitlePosition(69),
+                opening_line(HintAction::Hidden, 167.0)
+            ]
+        );
+        assert!(app.osd_visible());
+    }
+
+    #[test]
+    fn subtitles_follow_a_new_picture_under_a_showing_hint() {
+        let mut app = showing_the_opening_in_a_window();
+        app.set_picture(Some(two_to_one_picture()));
+
+        assert_eq!(tick_at(&mut app, 3), vec![Command::SubtitlePosition(92)]);
+        assert_eq!(tick_at(&mut app, 4), Vec::new());
+    }
+
+    #[test]
+    fn subtitles_return_when_a_press_takes_the_hint_away() {
+        let mut app = showing_the_opening_in_a_window();
+
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![
+                pressed_opening(100.0),
+                seek_to_seconds(170),
+                Command::SubtitlePosition(USUAL_SUBTITLE_POSITION),
+                opening_line(HintAction::Hidden, 100.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn subtitles_return_when_a_dismissal_takes_the_hint_away() {
+        let mut app = showing_the_opening_in_a_window();
+
+        assert_eq!(
+            app.handle(Action::Back),
+            vec![
+                opening_line(HintAction::Dismissed, 100.0),
+                Command::SubtitlePosition(USUAL_SUBTITLE_POSITION),
+                opening_line(HintAction::Hidden, 100.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn subtitles_ignore_a_new_panel_lift_while_the_hint_sits_higher() {
+        let mut app = showing_the_opening_in_a_window();
+        let _ = app.handle(Action::Right);
+
+        assert_eq!(app.set_subtitle_lift(70), Vec::new());
+        assert_eq!(
+            app.set_subtitle_lift(50),
+            vec![Command::SubtitlePosition(50)]
+        );
+    }
+
+    #[test]
+    fn subtitles_start_a_playback_at_their_usual_place_after_a_press_of_next_episode() {
+        let mut app = started_at(episode_with(ending_chapters()), 1_350.0);
+        app.set_overlay_sizes(frame::tests::sizes_1280_by_800());
+        assert!(
+            tick_at(&mut app, 2).contains(&Command::SubtitlePosition(89)),
+            "the end's hint lifts them"
+        );
+
+        let commands = app.handle(Action::Confirm);
+
+        assert!(
+            commands.contains(&play_of(SECOND_EPISODE, None)),
+            "{commands:?}"
+        );
+        assert!(
+            !commands
+                .iter()
+                .any(|command| matches!(command, Command::SubtitlePosition(_))),
+            "{commands:?}"
+        );
+    }
+
+    #[test]
+    fn subtitles_are_at_their_usual_place_after_the_end_of_a_file_with_a_hint_showing() {
+        let mut app = showing_the_opening_in_a_window();
+
+        let _ = app.playback_ended();
+
+        assert_eq!(tick_at(&mut app, 3), Vec::new());
+    }
+
+    #[test]
+    fn subtitles_are_at_their_usual_place_after_a_failed_playback_with_a_hint_showing() {
+        let mut app = showing_the_opening_in_a_window();
+
+        let _ = app.playback_failed("no such codec");
+
+        assert_eq!(tick_at(&mut app, 3), Vec::new());
+    }
+
     #[test]
     fn line_names_are_the_values_of_the_report() {
         let kinds = [
