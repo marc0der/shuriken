@@ -156,6 +156,8 @@ pub enum Command {
     Pause(bool),
     /// A relative seek in seconds, negative to go back.
     Seek(i32),
+    /// An absolute seek to this time from the start of the file.
+    SeekTo(Duration),
     Stop,
     /// Places the subtitles mpv draws at the bottom of the picture at this `sub-pos`.
     SubtitlePosition(u32),
