@@ -26,6 +26,7 @@ Shuriken makes the decisions so you don't have to.
 - **Plays smoothly.** Video plays fullscreen at the screen's native resolution, with hardware decoding that keeps the CPU and battery cool.
 - **Picks the right tracks.** It plays Japanese audio with full English subtitles whenever a file has both, and the file's default tracks otherwise.
 - **Remembers where you were.** It saves your place in every episode and resumes it where you stopped. It marks an episode watched near its end and puts you on the next episode of each series.
+- **Skips intros and credits.** A hint offers to skip a recap, an intro or the credits, or to play the next episode, and A presses it. It reads a file's chapter names, such as `Opening`, `OP`, `Previously On`, `Ending` and `End Credits`, and never guesses from unnamed chapters.
 - **Feels at home in Gaming Mode.** It detects Gamescope and fits the window to the screen, so the picture stays sharp.
 - **Handles controllers.** It picks up gamepads when you plug them in or remove them, even mid-episode.
 - **Reports on itself.** Every session writes a plain-text report on decoding, dropped frames, CPU use and responsiveness.
@@ -110,12 +111,13 @@ How to add Shuriken to Steam and run it in Gaming Mode is in
 | Jump a page | LB / RB | | Page Up / Page Down |
 | Play the selected episode | A | Tap an episode | Enter or Space |
 | Pause or resume; while playing, the first press shows the controls | A | Double tap the video, or tap the paused glyph to resume | Enter or Space |
+| Skip an intro, recap or credits, or play the next episode, while a skip hint shows | A | Tap the hint | Enter or Space |
 | Seek 10 s / 60 s, showing the controls | Left, right / up, down | | Left, right / up, down |
 | Volume down / up while playing | LB / RB | | - / = |
 | Show or hide the info panel | Y | Tap the video | y |
 | Write a snapshot to the report | View | | x |
 | Mark an episode watched or unwatched | X | Long press an episode | w |
-| Back to the series, out of playback, or hide the controls while playing | B | Back button, or tap the series name | Esc or Backspace |
+| Back to the series, or out of playback; while playing, B first dismisses a skip hint, then hides the controls | B | Back button, or tap the series name | Esc or Backspace |
 | Quit | B on the series row, then Quit | Quit in the quit dialog | q |
 
 ## Principles
