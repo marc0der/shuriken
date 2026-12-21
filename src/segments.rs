@@ -87,11 +87,21 @@ pub struct File {
     pub has_next: bool,
 }
 
-/// The segments of a file, and how many chapters it was found from.
+/// Where a file's end comes from (`specs/019-skip-hints.md`, FR-5, FR-6 and FR-20).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndSource {
+    Chapters,
+    WatchedPoint,
+    InnerCredits,
+    None,
+}
+
+/// The segments of a file, how many chapters it was found from and where its end comes from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Segments {
     pub list: Vec<Segment>,
     pub chapters: usize,
+    pub end_source: EndSource,
 }
 
 impl Segments {
@@ -164,14 +174,18 @@ fn runs(chapters: &[Chapter], duration: f64) -> Vec<Run> {
     runs
 }
 
-/// The credits runs that a chapter other than a preview follows: a preview after credits makes
-/// them part of the end, and credits at the end of the file are the end itself.
-fn inner_credits(runs: &[Run], movies: bool) -> impl Iterator<Item = Segment> + '_ {
-    let longest = if movies {
+fn longest_credits_seconds(movies: bool) -> f64 {
+    if movies {
         MAX_CREDITS_SECONDS_IN_MOVIES
     } else {
         MAX_CREDITS_SECONDS
-    };
+    }
+}
+
+/// The credits runs that a chapter other than a preview follows: a preview after credits makes
+/// them part of the end, and credits at the end of the file are the end itself.
+fn inner_credits(runs: &[Run], movies: bool) -> impl Iterator<Item = Segment> + '_ {
+    let longest = longest_credits_seconds(movies);
     runs.iter()
         .zip(runs.iter().skip(1))
         .filter(move |(run, next)| {
@@ -182,7 +196,25 @@ fn inner_credits(runs: &[Run], movies: bool) -> impl Iterator<Item = Segment> + 
         .map(|(run, _)| run.segment(SegmentKind::Credits))
 }
 
-/// The segments that a file's chapters give (`specs/019-skip-hints.md`, FR-2 to FR-4).
+/// The end that the file's last runs give: the trailing runs of credits and previews, taken as
+/// one run that lasts to the end of the file (`specs/019-skip-hints.md`, FR-5).
+fn end_from_chapters(runs: &[Run], file: File) -> Option<Segment> {
+    let first = runs
+        .iter()
+        .rev()
+        .take_while(|run| matches!(run.kind, Some(Kind::Credits | Kind::Preview)))
+        .last()?;
+    let end_run = Run {
+        kind: first.kind,
+        start: first.start,
+        end: file.duration,
+    };
+    end_run
+        .lasts_up_to(longest_credits_seconds(file.movies))
+        .then(|| end_run.segment(SegmentKind::End))
+}
+
+/// The segments that a file's chapters give (`specs/019-skip-hints.md`, FR-2 to FR-5).
 #[must_use]
 pub fn find(chapters: &[Chapter], file: File) -> Segments {
     let runs = runs(chapters, file.duration);
@@ -199,10 +231,18 @@ pub fn find(chapters: &[Chapter], file: File) -> Segments {
     })
     .collect();
     list.extend(inner_credits(&runs, file.movies));
+    let end_source = match end_from_chapters(&runs, file) {
+        Some(end) => {
+            list.push(end);
+            EndSource::Chapters
+        }
+        None => EndSource::None,
+    };
 
     Segments {
         list,
         chapters: chapters.len(),
+        end_source,
     }
 }
 
@@ -451,7 +491,7 @@ mod tests {
             chapter("Prologue", 40.0),
             chapter("Opening", 60.0),
             chapter("Part A", 150.0),
-            chapter("Ending", 1200.0),
+            chapter("Part B", 1200.0),
         ];
 
         let found = find(&chapters, FILE);
@@ -840,7 +880,282 @@ mod tests {
     }
 
     fn segments_of(list: Vec<Segment>) -> Segments {
-        Segments { list, chapters: 0 }
+        Segments {
+            list,
+            chapters: 0,
+            end_source: EndSource::None,
+        }
+    }
+
+    /// The `End` segments and the end source that `find` gives for chapters of `(title, start)`.
+    fn end_of(chapters: &[(&str, f64)], duration: f64, movies: bool) -> (Vec<Segment>, EndSource) {
+        let chapters: Vec<_> = chapters
+            .iter()
+            .map(|&(title, start)| chapter(title, start))
+            .collect();
+        let file = File {
+            duration,
+            movies,
+            ..FILE
+        };
+
+        let found = find(&chapters, file);
+
+        let ends = found
+            .list
+            .into_iter()
+            .filter(|segment| segment.kind == SegmentKind::End)
+            .collect();
+        (ends, found.end_source)
+    }
+
+    /// How many `End` segments a file gets whose last chapter is `title`, from 100 s to its end
+    /// `seconds` later.
+    fn ends_found_after(title: &str, seconds: f64, movies: bool) -> usize {
+        let chapters = [("Part A", 0.0), (title, 100.0)];
+        end_of(&chapters, 100.0 + seconds, movies).0.len()
+    }
+
+    #[test]
+    fn end_starts_where_the_credits_at_the_end_of_the_file_start() {
+        let chapters = [("Part A", 0.0), ("End Credits", 1300.0)];
+
+        let found = end_of(&chapters, 1440.0, false);
+
+        assert_eq!(
+            found,
+            (
+                vec![segment(SegmentKind::End, 1300.0, 1440.0)],
+                EndSource::Chapters
+            )
+        );
+    }
+
+    #[test]
+    fn end_starts_at_the_first_credits_chapter_when_a_preview_lies_between_credits() {
+        let chapters = [
+            ("Part A", 0.0),
+            ("End Credits", 1300.0),
+            ("Preview", 1360.0),
+            ("Credits", 1400.0),
+        ];
+
+        let found = end_of(&chapters, 1440.0, false);
+
+        assert_eq!(
+            found,
+            (
+                vec![segment(SegmentKind::End, 1300.0, 1440.0)],
+                EndSource::Chapters
+            )
+        );
+    }
+
+    #[test]
+    fn end_starts_at_credits_that_a_preview_follows() {
+        let chapters = [("Part A", 0.0), ("Ending", 1300.0), ("Next Time", 1380.0)];
+
+        let found = end_of(&chapters, 1440.0, false);
+
+        assert_eq!(
+            found,
+            (
+                vec![segment(SegmentKind::End, 1300.0, 1440.0)],
+                EndSource::Chapters
+            )
+        );
+    }
+
+    #[test]
+    fn end_starts_at_a_preview_that_credits_follow() {
+        let chapters = [
+            ("Part A", 0.0),
+            ("Preview", 1300.0),
+            ("End Credits", 1380.0),
+        ];
+
+        let found = end_of(&chapters, 1440.0, false);
+
+        assert_eq!(
+            found,
+            (
+                vec![segment(SegmentKind::End, 1300.0, 1440.0)],
+                EndSource::Chapters
+            )
+        );
+    }
+
+    #[test]
+    fn end_is_a_preview_alone_at_the_end_of_the_file() {
+        let chapters = [("Part A", 0.0), ("Preview", 1400.0)];
+
+        let found = end_of(&chapters, 1440.0, false);
+
+        assert_eq!(
+            found,
+            (
+                vec![segment(SegmentKind::End, 1400.0, 1440.0)],
+                EndSource::Chapters
+            )
+        );
+    }
+
+    #[test]
+    fn end_is_not_found_from_credits_that_a_scene_follows() {
+        let chapters = [
+            ("Part A", 0.0),
+            ("End Credits", 1300.0),
+            ("Post Credits Scene", 1400.0),
+        ];
+
+        let found = end_of(&chapters, 1440.0, false);
+
+        assert_eq!(found, (vec![], EndSource::None));
+    }
+
+    #[test]
+    fn end_starts_at_the_last_credits_when_a_scene_lies_between_credits() {
+        let chapters = [
+            ("Part A", 0.0),
+            ("Closing Credits", 1200.0),
+            ("Scene", 1260.0),
+            ("Credits", 1380.0),
+        ];
+
+        let found = end_of(&chapters, 1440.0, false);
+
+        assert_eq!(
+            found,
+            (
+                vec![segment(SegmentKind::End, 1380.0, 1440.0)],
+                EndSource::Chapters
+            )
+        );
+    }
+
+    #[test]
+    fn end_leaves_out_credits_that_a_chapter_of_no_kind_parts_from_the_preview() {
+        let chapters = [
+            ("Part A", 0.0),
+            ("Credits", 1200.0),
+            ("Part B", 1260.0),
+            ("Preview", 1380.0),
+        ];
+
+        let found = end_of(&chapters, 1440.0, false);
+
+        assert_eq!(
+            found,
+            (
+                vec![segment(SegmentKind::End, 1380.0, 1440.0)],
+                EndSource::Chapters
+            )
+        );
+    }
+
+    #[test]
+    fn end_lasts_from_20_to_450_seconds_after_credits() {
+        let found = [19.9, 20.0, 450.0, 450.1]
+            .map(|seconds| ends_found_after("End Credits", seconds, false));
+
+        assert_eq!(found, [0, 1, 1, 0]);
+    }
+
+    #[test]
+    fn end_lasts_from_20_to_900_seconds_after_credits_in_movies() {
+        let found = [19.9, 20.0, 450.1, 900.0, 900.1]
+            .map(|seconds| ends_found_after("End Credits", seconds, true));
+
+        assert_eq!(found, [0, 1, 1, 1, 0]);
+    }
+
+    #[test]
+    fn end_lasts_from_20_to_450_seconds_as_a_preview_alone() {
+        let found =
+            [19.9, 20.0, 450.0, 450.1].map(|seconds| ends_found_after("Preview", seconds, false));
+
+        assert_eq!(found, [0, 1, 1, 0]);
+    }
+
+    #[test]
+    fn end_gives_the_source_none_when_its_length_is_out_of_bounds() {
+        let chapters = [("Part A", 0.0), ("End Credits", 100.0)];
+
+        let found = [19.9, 450.1].map(|seconds| end_of(&chapters, 100.0 + seconds, false));
+
+        assert_eq!(
+            found,
+            [(vec![], EndSource::None), (vec![], EndSource::None)]
+        );
+    }
+
+    #[test]
+    fn end_joins_adjacent_credits_chapters_before_its_length_is_checked() {
+        let chapters = [
+            ("Part A", 0.0),
+            ("Closing Credits", 1420.0),
+            ("End Titles", 1430.0),
+        ];
+
+        let found = end_of(&chapters, 1440.0, false);
+
+        assert_eq!(
+            found,
+            (
+                vec![segment(SegmentKind::End, 1420.0, 1440.0)],
+                EndSource::Chapters
+            )
+        );
+    }
+
+    #[test]
+    fn end_lasts_to_the_duration_when_a_chapter_mark_lies_just_before_it() {
+        let chapters = [
+            ("Part A", 0.0),
+            ("End Credits", 1300.0),
+            ("Credits", 1439.5),
+        ];
+
+        let found = end_of(&chapters, 1440.0, false);
+
+        assert_eq!(
+            found,
+            (
+                vec![segment(SegmentKind::End, 1300.0, 1440.0)],
+                EndSource::Chapters
+            )
+        );
+    }
+
+    #[test]
+    fn end_is_not_found_in_a_file_without_chapters() {
+        assert_eq!(end_of(&[], 1440.0, false), (vec![], EndSource::None));
+    }
+
+    #[test]
+    fn end_comes_after_the_recap_the_intro_and_the_inner_credits() {
+        let chapters = [
+            chapter("Recap", 0.0),
+            chapter("Prologue", 40.0),
+            chapter("Opening", 60.0),
+            chapter("Part A", 150.0),
+            chapter("Ending", 1200.0),
+            chapter("Part C", 1290.0),
+            chapter("Preview", 1330.0),
+        ];
+
+        let found = find(&chapters, FILE);
+
+        assert_eq!(
+            found.list,
+            [
+                segment(SegmentKind::Recap, 0.0, 40.0),
+                segment(SegmentKind::Intro, 60.0, 150.0),
+                segment(SegmentKind::Credits, 1200.0, 1290.0),
+                segment(SegmentKind::End, 1330.0, 1440.0),
+            ]
+        );
+        assert_eq!(found.end_source, EndSource::Chapters);
     }
 
     #[test]
