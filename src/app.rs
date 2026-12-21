@@ -394,15 +394,22 @@ impl App {
         frame::places(self.picture(), &self.overlay_sizes)
     }
 
-    /// The subtitles' new place when the bottom panel has shown or hidden since `osd_was_visible`.
+    /// The `sub-pos` that draws subtitles above the higher of the bottom panel, while it shows,
+    /// and the skip hint, while it shows (`specs/019-skip-hints.md`, FR-19).
+    fn wanted_subtitle_position(&self) -> u32 {
+        self.osd_visible()
+            .then_some(self.subtitle_lift)
+            .into_iter()
+            .chain(self.hint_lift())
+            .min()
+            .unwrap_or(USUAL_SUBTITLE_POSITION)
+    }
+
+    /// The subtitles' new place when the bottom panel has shown or hidden since `osd_was_visible`:
+    /// the one `wanted_subtitle_position` gives.
     fn subtitle_move(&self, osd_was_visible: bool) -> Option<Command> {
-        let osd_visible = self.osd_visible();
-        let position = if osd_visible {
-            self.subtitle_lift
-        } else {
-            USUAL_SUBTITLE_POSITION
-        };
-        (osd_visible != osd_was_visible).then_some(Command::SubtitlePosition(position))
+        (self.osd_visible() != osd_was_visible)
+            .then(|| Command::SubtitlePosition(self.wanted_subtitle_position()))
     }
 
     pub fn finish_scan(&mut self, videos: Vec<Video>) {
