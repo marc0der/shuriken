@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { BrowseScreen, CardData, PillData, TileData } from "browse.slint";
 import { HintBar, HintData } from "hints.slint";
-import { BackButton, BottomPanel, Heading, InfoPanel, InfoRow, InfoRowLine, PausedGlyph, VolumePill } from "playback.slint";
+import { BackButton, BottomPanel, Heading, InfoPanel, InfoRow, InfoRowLine, PausedGlyph, SkipHint, VolumePill } from "playback.slint";
 import { QuitDialog } from "quit.slint";
 
 export { Theme, TileData, PillData, CardData, HintData, InfoRow }
@@ -94,6 +94,11 @@ export component AppWindow inherits Window {
     // frame's left and right, which the pill is centred on (specs/012-natural-controls.md, FR-17).
     in property <string> volume-level;
     in property <length> volume-centre;
+    // The skip hint's label, empty while no hint shows, and the right and bottom edges the core puts
+    // it by (specs/019-skip-hints.md, FR-9 and FR-10).
+    in property <string> skip-hint;
+    in property <length> hint-right;
+    in property <length> hint-bottom;
     // Layer A's stand-in for the video, which mpv draws in the app: black bars with the picture
     // on them, at the place the core gives the picture (specs/006-playback-overlays.md, FR-17).
     in property <bool> video-stand-in;
@@ -134,6 +139,7 @@ export component AppWindow inherits Window {
     callback tap-video();
     callback back-clicked();
     callback tap-paused-glyph();
+    callback tap-skip-hint();
     callback tap-bottom-panel();
     callback tap-cancel-quit();
     callback tap-quit();
@@ -300,6 +306,19 @@ export component AppWindow inherits Window {
     playing-hints-with-info-measure := HintBar {
         visible: false;
         hints: root.playing-hints-with-info;
+    }
+
+    // After the bottom panel and before the info panel, so the info panel and the volume pill draw
+    // over it where they meet; declared after the video's touch area, so a tap on it never reaches
+    // the video.
+    if root.playing && root.skip-hint != "": hint-pill := SkipHint {
+        x: root.hint-right - self.width;
+        y: root.hint-bottom - self.height;
+        label: root.skip-hint;
+
+        tapped => {
+            root.tap-skip-hint();
+        }
     }
 
     if root.playing && root.info-visible: info-panel := InfoPanel {
