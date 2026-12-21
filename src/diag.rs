@@ -12,6 +12,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use thiserror::Error;
 
+use crate::app::HintLine;
+use crate::segments::{Span, Summary};
 use crate::tracks::{self, Track, TracksPlaying};
 
 const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
@@ -30,6 +32,7 @@ const NANOS_PER_MILLI: f64 = 1_000_000.0;
 const UNKNOWN: &str = "unknown";
 const NOT_PLAYING_ID: &str = "no";
 const NOT_PLAYING: &str = "none";
+const NO_SEGMENT: &str = "none";
 const NO_TRACK_ROW: &str = "None";
 const AUTO_LINE_INTERVAL: Duration = Duration::from_secs(15);
 
@@ -639,6 +642,53 @@ pub fn player_volume_fields(volume: u32, status: &str) -> Vec<(&'static str, Str
     ]
 }
 
+/// The `segments` keys in order (`specs/019-skip-hints.md`, FR-20): `none` for a segment the
+/// file has none of, and the inner credits ranges joined with `,`.
+#[must_use]
+pub fn segments_fields(summary: &Summary) -> Vec<(&'static str, String)> {
+    vec![
+        ("chapters", summary.chapters.to_string()),
+        ("recap", ranges(summary.recap.as_slice())),
+        ("intro", ranges(summary.intro.as_slice())),
+        ("credits", ranges(&summary.credits)),
+        (
+            "end",
+            summary
+                .end
+                .map_or_else(|| NO_SEGMENT.to_owned(), |end| end.to_string()),
+        ),
+        ("end_source", summary.end_source.as_str().to_owned()),
+    ]
+}
+
+/// The `hint` keys in order (`specs/019-skip-hints.md`, FR-21), each time in seconds to a
+/// hundredth.
+#[must_use]
+pub fn hint_fields(line: &HintLine) -> Vec<(&'static str, String)> {
+    vec![
+        ("kind", line.kind.as_str().to_owned()),
+        ("action", line.action.as_str().to_owned()),
+        ("start", seconds(line.start)),
+        ("end", seconds(line.end)),
+        ("position", seconds(line.position)),
+    ]
+}
+
+fn ranges(spans: &[Span]) -> String {
+    if spans.is_empty() {
+        return NO_SEGMENT.to_owned();
+    }
+    let ranges: Vec<String> = spans
+        .iter()
+        .map(|span| format!("{}-{}", span.start, span.end))
+        .collect();
+    ranges.join(",")
+}
+
+fn seconds(time: Duration) -> String {
+    decimals(Some(time.as_secs_f64()), 2)
+}
+
 /// The `app` keys of the first report line (`rules/diagnostics.md`, RULE-003): the devel
 /// version when the build has one (`specs/014-devel-channel.md`, FR-9), otherwise the package
 /// version.
@@ -774,6 +824,8 @@ fn resolution(stats: &PlaybackStats) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::{HintAction, HintKind};
+    use crate::segments::EndSource;
     use crate::tracks::{Rule, TrackKind};
     use std::sync::{Arc, Mutex};
 
@@ -1611,6 +1663,124 @@ mod tests {
         assert_eq!(
             progress_line_after_the_time(&progress_mark_fields(false)),
             "progress: mark=unwatched"
+        );
+    }
+
+    fn segments_line_after_the_time(summary: &Summary) -> String {
+        line_after_the_time("segments", &segments_fields(summary))
+    }
+
+    fn every_segment_found() -> Summary {
+        Summary {
+            chapters: 7,
+            recap: Some(Span { start: 0, end: 40 }),
+            intro: Some(Span {
+                start: 60,
+                end: 150,
+            }),
+            credits: vec![Span {
+                start: 600,
+                end: 700,
+            }],
+            end: Some(1200),
+            end_source: EndSource::Chapters,
+        }
+    }
+
+    #[test]
+    fn segments_line_gives_every_key_in_order_for_every_segment_found() {
+        assert_eq!(
+            segments_line_after_the_time(&every_segment_found()),
+            "segments: chapters=7 recap=0-40 intro=60-150 credits=600-700 end=1200 \
+             end_source=chapters"
+        );
+    }
+
+    #[test]
+    fn segments_line_writes_none_for_each_segment_not_found() {
+        let nothing_found = Summary {
+            chapters: 0,
+            recap: None,
+            intro: None,
+            credits: Vec::new(),
+            end: None,
+            end_source: EndSource::None,
+        };
+
+        assert_eq!(
+            segments_line_after_the_time(&nothing_found),
+            "segments: chapters=0 recap=none intro=none credits=none end=none end_source=none"
+        );
+    }
+
+    #[test]
+    fn segments_line_joins_the_ranges_of_two_inner_credits_with_a_comma() {
+        let summary = Summary {
+            credits: vec![
+                Span {
+                    start: 600,
+                    end: 700,
+                },
+                Span {
+                    start: 900,
+                    end: 960,
+                },
+            ],
+            ..every_segment_found()
+        };
+
+        let line = segments_line_after_the_time(&summary);
+        assert!(line.contains(" credits=600-700,900-960 "), "{line}");
+    }
+
+    #[test]
+    fn segments_line_names_where_the_end_comes_from() {
+        let line_of = |end_source| {
+            segments_line_after_the_time(&Summary {
+                end_source,
+                ..every_segment_found()
+            })
+        };
+
+        assert!(line_of(EndSource::WatchedPoint).ends_with(" end_source=watched-point"));
+        assert!(line_of(EndSource::InnerCredits).ends_with(" end_source=inner-credits"));
+    }
+
+    fn hint_line_of(kind: HintKind, action: HintAction) -> HintLine {
+        HintLine {
+            kind,
+            action,
+            start: Duration::from_secs(40),
+            end: Duration::from_millis(130_456),
+            position: Duration::from_millis(40_124),
+        }
+    }
+
+    fn hint_line_after_the_time(line: &HintLine) -> String {
+        line_after_the_time("hint", &hint_fields(line))
+    }
+
+    #[test]
+    fn hint_line_gives_every_key_in_order_with_each_time_to_a_hundredth() {
+        assert_eq!(
+            hint_line_after_the_time(&hint_line_of(HintKind::Intro, HintAction::Shown)),
+            "hint: kind=intro action=shown start=40.00 end=130.46 position=40.12"
+        );
+    }
+
+    #[test]
+    fn hint_line_names_the_kind_and_the_action() {
+        assert!(
+            hint_line_after_the_time(&hint_line_of(HintKind::Next, HintAction::Pressed))
+                .starts_with("hint: kind=next action=pressed ")
+        );
+        assert!(
+            hint_line_after_the_time(&hint_line_of(HintKind::Leave, HintAction::Hidden))
+                .starts_with("hint: kind=leave action=hidden ")
+        );
+        assert!(
+            hint_line_after_the_time(&hint_line_of(HintKind::Credits, HintAction::Dismissed))
+                .starts_with("hint: kind=credits action=dismissed ")
         );
     }
 
