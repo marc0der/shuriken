@@ -58,6 +58,7 @@ impl From<Choice> for Rule {
 pub trait TrackProps {
     fn text(&self, name: &str) -> Option<String>;
     fn int(&self, name: &str) -> Option<i64>;
+    fn float(&self, name: &str) -> Option<f64>;
     fn flag(&self, name: &str) -> Option<bool>;
 }
 
@@ -303,6 +304,10 @@ mod tests {
                 Prop::Int(value) => Some(*value),
                 _ => None,
             }
+        }
+
+        fn float(&self, _name: &str) -> Option<f64> {
+            None
         }
 
         fn flag(&self, name: &str) -> Option<bool> {

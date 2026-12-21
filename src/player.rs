@@ -15,6 +15,7 @@ use crate::app::frame::Margins;
 use crate::app::{Command, USUAL_SUBTITLE_POSITION};
 use crate::diag::{PlaybackStats, Report};
 use crate::platform;
+use crate::segments::{self, Chapter};
 use crate::tracks::{self, Rule, TrackProps, TracksPlaying};
 
 const DEFAULT_HWDEC: &str = "auto-safe";
@@ -117,6 +118,8 @@ pub enum PlayerEvent {
     Started,
     /// The tracks the loaded file plays, and the rule that chose them.
     Tracks(TracksPlaying),
+    /// The loaded file's chapters, in the order mpv lists them.
+    Chapters(Vec<Chapter>),
     /// The file's `time-pos` in seconds; `None` while mpv has none.
     Position(Option<f64>),
     /// The file's `duration` in seconds; `None` while mpv does not know it.
@@ -142,18 +145,21 @@ pub struct Player {
 enum TrackJob {
     /// Choose the tracks of the opened file, then continue the `on_preloaded` hook with this id.
     Choose(u64),
-    /// Describe the tracks the loaded file plays, under the rule of the last `Choose`, or the
-    /// video track mpv does not play, for the `Player::load` number the job was sent under.
+    /// Describe the tracks the loaded file plays, under the rule of the last `Choose`, and read its
+    /// chapters, or find the video track mpv does not play, for the `Player::load` number the job
+    /// was sent under.
     Describe(u64),
 }
 
 /// What the `tracks` thread hands back to the UI thread.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 enum TrackReply {
     /// mpv rejected a track selection, with the `PlayerError::Command` text.
     Rejected(String),
     /// The tracks the loaded file plays, with the load number of its `Describe`.
     Playing(u64, TracksPlaying),
+    /// The chapters of the loaded file, with the load number of its `Describe`.
+    Chapters(u64, Vec<Chapter>),
     /// The loaded file has a video track that mpv does not play, with the load number of its
     /// `Describe` and the track's codec.
     NoVideo(u64, String),
@@ -164,7 +170,9 @@ impl TrackReply {
     fn load(&self) -> Option<u64> {
         match self {
             TrackReply::Rejected(_) => None,
-            TrackReply::Playing(load, _) | TrackReply::NoVideo(load, _) => Some(*load),
+            TrackReply::Playing(load, _)
+            | TrackReply::Chapters(load, _)
+            | TrackReply::NoVideo(load, _) => Some(*load),
         }
     }
 }
@@ -174,6 +182,7 @@ impl From<TrackReply> for PlayerEvent {
         match reply {
             TrackReply::Rejected(reason) => PlayerEvent::CommandFailed(reason),
             TrackReply::Playing(_, playing) => PlayerEvent::Tracks(playing),
+            TrackReply::Chapters(_, chapters) => PlayerEvent::Chapters(chapters),
             TrackReply::NoVideo(_, codec) => {
                 PlayerEvent::Failed(format!("the {codec} video cannot play"))
             }
@@ -199,6 +208,10 @@ impl TrackProps for MpvTrackProps {
     }
 
     fn int(&self, name: &str) -> Option<i64> {
+        self.0.get_property(name).ok()
+    }
+
+    fn float(&self, name: &str) -> Option<f64> {
         self.0.get_property(name).ok()
     }
 
@@ -411,7 +424,8 @@ impl Player {
 
     /// Queues the mpv commands for `command` without waiting for mpv (`rules/platform.md`, RULE-001).
     /// After a queued `Command::Play`, the next playback restart is reported as `PlayerEvent::Started`.
-    /// A queued `Command::Play` or `Command::Stop` makes `poll` drop the tracks described before it.
+    /// A queued `Command::Play` or `Command::Stop` makes `poll` drop the tracks and chapters
+    /// described before it.
     ///
     /// # Errors
     ///
@@ -728,7 +742,10 @@ fn run_track_job(mpv: &impl TrackMpv, rule: &mut Rule, job: TrackJob) -> Vec<Tra
         }
         TrackJob::Describe(load) => match tracks::lost_video(mpv) {
             Some(codec) => vec![TrackReply::NoVideo(load, codec)],
-            None => vec![TrackReply::Playing(load, tracks::read_playing(mpv, *rule))],
+            None => vec![
+                TrackReply::Playing(load, tracks::read_playing(mpv, *rule)),
+                TrackReply::Chapters(load, segments::read_chapter_list(mpv)),
+            ],
         },
     }
 }
@@ -2035,26 +2052,65 @@ mod tests {
     }
 
     #[test]
-    fn describe_gives_the_kept_rule_and_the_playing_tracks() {
+    fn describe_gives_the_kept_rule_and_the_playing_tracks_and_no_chapters_without_a_file() {
         let player = test_player();
         let mut rule = Rule::Japanese;
         assert_eq!(
             run_track_job(&MpvTrackProps(player.mpv), &mut rule, TrackJob::Describe(3)),
-            vec![TrackReply::Playing(
-                3,
-                TracksPlaying {
-                    rule: Rule::Japanese,
-                    audio: None,
-                    sub: None,
-                }
-            )]
+            vec![
+                TrackReply::Playing(3, playing_japanese()),
+                TrackReply::Chapters(3, Vec::new()),
+            ]
         );
+    }
+
+    #[test]
+    fn chapter_list_follows_the_playing_tracks_in_the_replies_to_a_describe() {
+        let replies = run_track_job(
+            &FakeTrackMpv::chaptered(),
+            &mut Rule::Japanese,
+            TrackJob::Describe(7),
+        );
+        assert_eq!(
+            replies,
+            vec![
+                TrackReply::Playing(7, playing_japanese()),
+                TrackReply::Chapters(7, the_chapters()),
+            ]
+        );
+    }
+
+    #[test]
+    fn chapter_list_is_not_read_for_a_file_whose_video_cannot_play() {
+        let mpv = FakeTrackMpv {
+            texts: HashMap::from([
+                ("track-list/0/type".to_owned(), "video".to_owned()),
+                ("track-list/0/codec".to_owned(), "h264".to_owned()),
+            ]),
+            ints: HashMap::from([("track-list/count".to_owned(), 1)]),
+            ..FakeTrackMpv::chaptered()
+        };
+        assert_eq!(
+            run_track_job(&mpv, &mut Rule::Japanese, TrackJob::Describe(7)),
+            vec![TrackReply::NoVideo(7, "h264".to_owned())]
+        );
+    }
+
+    #[test]
+    fn chapter_list_is_not_read_for_a_choose() {
+        let replies = run_track_job(
+            &FakeTrackMpv::chaptered(),
+            &mut Rule::Defaults,
+            TrackJob::Choose(42),
+        );
+        assert_eq!(replies, Vec::new());
     }
 
     #[derive(Debug, Default)]
     struct FakeTrackMpv {
         texts: HashMap<String, String>,
         ints: HashMap<String, i64>,
+        floats: HashMap<String, f64>,
         rejected_property: Option<&'static str>,
         set: RefCell<Vec<(String, String)>>,
         continued: RefCell<Vec<u64>>,
@@ -2085,6 +2141,33 @@ mod tests {
                 ..FakeTrackMpv::default()
             }
         }
+
+        /// A file with a titled chapter at 0 s and an untitled one at 40.5 s, as `the_chapters`
+        /// gives them.
+        fn chaptered() -> Self {
+            FakeTrackMpv {
+                texts: HashMap::from([("chapter-list/0/title".to_owned(), "Recap".to_owned())]),
+                ints: HashMap::from([("chapter-list/count".to_owned(), 2)]),
+                floats: HashMap::from([
+                    ("chapter-list/0/time".to_owned(), 0.0),
+                    ("chapter-list/1/time".to_owned(), 40.5),
+                ]),
+                ..FakeTrackMpv::default()
+            }
+        }
+    }
+
+    fn the_chapters() -> Vec<Chapter> {
+        vec![
+            Chapter {
+                title: "Recap".to_owned(),
+                start: 0.0,
+            },
+            Chapter {
+                title: String::new(),
+                start: 40.5,
+            },
+        ]
     }
 
     impl TrackProps for FakeTrackMpv {
@@ -2094,6 +2177,10 @@ mod tests {
 
         fn int(&self, name: &str) -> Option<i64> {
             self.ints.get(name).copied()
+        }
+
+        fn float(&self, name: &str) -> Option<f64> {
+            self.floats.get(name).copied()
         }
 
         fn flag(&self, _name: &str) -> Option<bool> {
@@ -2193,6 +2280,40 @@ mod tests {
 
     fn player_with_playing_reply() -> Player {
         player_with_reply(|load| TrackReply::Playing(load, playing_japanese()))
+    }
+
+    fn polled_chapters_after(command: &Command) -> Vec<PlayerEvent> {
+        let mut player = player_with_reply(|load| TrackReply::Chapters(load, the_chapters()));
+        player.apply(command).unwrap();
+        player.poll()
+    }
+
+    #[test]
+    fn chapter_list_reply_from_before_pause_gives_the_chapters_event() {
+        assert!(
+            polled_chapters_after(&Command::Pause(true))
+                .contains(&PlayerEvent::Chapters(the_chapters()))
+        );
+    }
+
+    #[test]
+    fn chapter_list_reply_from_before_play_is_dropped() {
+        let events = polled_chapters_after(&Command::Play("/no/such/file.mkv".into(), None));
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, PlayerEvent::Chapters(_)))
+        );
+    }
+
+    #[test]
+    fn chapter_list_reply_from_before_stop_is_dropped() {
+        let events = polled_chapters_after(&Command::Stop);
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, PlayerEvent::Chapters(_)))
+        );
     }
 
     fn h264_cannot_play() -> PlayerEvent {
@@ -2401,6 +2522,64 @@ mod tests {
             Some((tracks::TrackKind::Audio, 1))
         );
         assert_eq!(playing.sub, None);
+    }
+
+    fn silent_wav(seconds: u32) -> Vec<u8> {
+        let rate = 8000_u32;
+        let samples = rate * seconds;
+        let format_chunk_size = 16_u32;
+        let pcm = 1_u16;
+        let mono = 1_u16;
+        let one_byte_per_sample = 1_u16;
+        let bits_per_sample = 8_u16;
+        let silence = 0x80;
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((4 + 8 + format_chunk_size + 8 + samples).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(format_chunk_size.to_le_bytes());
+        wav.extend(pcm.to_le_bytes());
+        wav.extend(mono.to_le_bytes());
+        wav.extend(rate.to_le_bytes());
+        wav.extend(rate.to_le_bytes());
+        wav.extend(one_byte_per_sample.to_le_bytes());
+        wav.extend(bits_per_sample.to_le_bytes());
+        wav.extend(b"data");
+        wav.extend(samples.to_le_bytes());
+        wav.extend(vec![silence; usize::try_from(samples).unwrap()]);
+        wav
+    }
+
+    #[test]
+    fn chapter_list_of_a_loaded_file_is_read_from_mpv() {
+        let folder = tempfile::tempdir().unwrap();
+        let sound = folder.path().join("silence.wav");
+        std::fs::write(&sound, silent_wav(2)).unwrap();
+        let sound = sound.to_str().unwrap();
+        let part = |title: &str| format!("%{}%{sound},length=1.5,title={title}", sound.len());
+        let edl = format!("edl://{};{}", part("Recap"), part("Opening"));
+        let mut player = test_player();
+        player.mpv.set_property("ao", "null").unwrap();
+        player.apply(&Command::Play(edl.into(), None)).unwrap();
+        let hook = next_event_of(&player, libmpv2_sys::mpv_event_id_MPV_EVENT_HOOK);
+        player.send_track_job(track_job(&Event::Deprecated(hook), player.load).unwrap());
+        next_event_of(&player, libmpv2_sys::mpv_event_id_MPV_EVENT_FILE_LOADED);
+        player.send_track_job(TrackJob::Describe(player.load));
+        let chapters = (0..100)
+            .find_map(|_| {
+                match player
+                    .track_replies
+                    .recv_timeout(std::time::Duration::from_secs(1))
+                {
+                    Ok(TrackReply::Chapters(_, chapters)) => Some(chapters),
+                    _ => None,
+                }
+            })
+            .unwrap();
+        let expected = [("Recap", 0.0), ("Opening", 1.5)].map(|(title, start)| Chapter {
+            title: title.to_owned(),
+            start,
+        });
+        assert_eq!(chapters, expected);
     }
 
     #[test]

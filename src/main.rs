@@ -267,6 +267,10 @@ impl Shell {
                 self.sync_while_osd_visible();
                 return;
             }
+            PlayerEvent::Chapters(chapters) => {
+                self.app.set_chapters(chapters);
+                return;
+            }
             PlayerEvent::Position(position) => {
                 self.app.set_position(position);
                 self.sync_while_osd_visible();
