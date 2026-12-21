@@ -3,9 +3,9 @@ import { Theme } from "theme.slint";
 export struct HintData {
     glyph: string,
     label: string,
-    // The other label of the hint's slot, which the label keeps room for; empty for a slot with
-    // one label (specs/018-steady-hints.md, FR-1).
-    room: string,
+    // Every label of the hint's slot, which the label keeps room for; empty for a slot with one
+    // label (specs/018-steady-hints.md, FR-1).
+    rooms: [string],
 }
 
 // A controller button: a circle for one letter, else a pill (rules/design.md, RULE-104).
@@ -36,7 +36,7 @@ component HintLabel inherits Text {
     vertical-alignment: center;
 }
 
-// A control: its glyph followed by its label. The label is at least as wide as the other label
+// A control: its glyph followed by its label. The label is at least as wide as the widest label
 // of its slot, so a row whose labels change keeps every glyph and label in its place
 // (specs/018-steady-hints.md, FR-1 to FR-3).
 export component HintItem inherits Rectangle {
@@ -46,10 +46,17 @@ export component HintItem inherits Rectangle {
 
     width: content.preferred-width;
 
-    // Never drawn; the label takes at least its width (rules/design.md, RULE-103).
-    room := HintLabel {
+    // Never drawn; the label takes at least the width of the widest of them (rules/design.md,
+    // RULE-103).
+    Rectangle {
         visible: false;
-        text: root.hint.room;
+
+        rooms := VerticalLayout {
+            for room in root.hint.rooms: HintLabel {
+                visible: false;
+                text: room;
+            }
+        }
     }
 
     content := HorizontalLayout {
@@ -60,7 +67,7 @@ export component HintItem inherits Rectangle {
         }
 
         label := HintLabel {
-            min-width: room.preferred-width;
+            min-width: rooms.preferred-width;
             text: root.hint.label;
             color: root.label-color;
         }

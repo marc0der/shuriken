@@ -10,47 +10,51 @@ const SECONDS_PER_HOUR: u32 = 3600;
 const REMAINING_SIGN: char = '\u{2212}';
 const UNDETERMINED_LANGUAGE: &str = "und";
 
-// The bottom panel's four rows of hints are one steady row, so each hint keeps room for the
-// other label of its slot (`specs/018-steady-hints.md`, FR-4).
+// The bottom panel's four rows of hints are one steady row, so each changing hint keeps room for
+// every label of its slot (`specs/018-steady-hints.md`, FR-4).
+const A_LABELS: &[&str] = &["Resume", "Pause"];
+const Y_LABELS: &[&str] = &["Info", "Hide"];
+const B_LABELS: &[&str] = &["Hide", "Back"];
+
 const RESUME: Hint = Hint {
     glyph: "A",
     label: "Resume",
-    room: "Pause",
+    rooms: A_LABELS,
 };
 const PAUSE: Hint = Hint {
     glyph: "A",
     label: "Pause",
-    room: "Resume",
+    rooms: A_LABELS,
 };
 const SEEK_SHORT: Hint = Hint {
     glyph: "◀ ▶",
     label: "10 s",
-    room: "",
+    rooms: &[],
 };
 const SEEK_LONG: Hint = Hint {
     glyph: "▲ ▼",
     label: "60 s",
-    room: "",
+    rooms: &[],
 };
 const SHOW_INFO: Hint = Hint {
     glyph: "Y",
     label: "Info",
-    room: "Hide",
+    rooms: Y_LABELS,
 };
 const HIDE_INFO: Hint = Hint {
     glyph: "Y",
     label: "Hide",
-    room: "Info",
+    rooms: Y_LABELS,
 };
 const BACK: Hint = Hint {
     glyph: "B",
     label: "Back",
-    room: "Hide",
+    rooms: B_LABELS,
 };
 const HIDE_OSD: Hint = Hint {
     glyph: "B",
     label: "Hide",
-    room: "Back",
+    rooms: B_LABELS,
 };
 
 /// The bottom panel's hints of FR-9 while the info panel is hidden.
@@ -414,18 +418,27 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn each_changing_bottom_panel_hint_keeps_room_for_its_other_label() {
-        let rooms = |row: &[Hint]| row.iter().map(|hint| hint.room).collect::<Vec<_>>();
+    fn each_changing_bottom_panel_hint_keeps_room_for_every_label_of_its_slot() {
+        let rooms = |row: &[Hint]| {
+            row.iter()
+                .map(|hint| hint.rooms.to_vec())
+                .collect::<Vec<_>>()
+        };
+        let expected = vec![
+            vec!["Resume", "Pause"],
+            vec![],
+            vec![],
+            vec!["Info", "Hide"],
+            vec!["Hide", "Back"],
+        ];
 
-        assert_eq!(rooms(PAUSED_HINTS), ["Pause", "", "", "Hide", "Hide"]);
-        assert_eq!(
-            rooms(PAUSED_HINTS_WITH_INFO),
-            ["Pause", "", "", "Info", "Hide"]
-        );
-        assert_eq!(rooms(PLAYING_HINTS), ["Resume", "", "", "Hide", "Back"]);
-        assert_eq!(
-            rooms(PLAYING_HINTS_WITH_INFO),
-            ["Resume", "", "", "Info", "Back"]
-        );
+        for row in [
+            PAUSED_HINTS,
+            PAUSED_HINTS_WITH_INFO,
+            PLAYING_HINTS,
+            PLAYING_HINTS_WITH_INFO,
+        ] {
+            assert_eq!(rooms(row), expected, "{row:?}");
+        }
     }
 }
