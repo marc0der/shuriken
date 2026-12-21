@@ -181,6 +181,14 @@ pub fn reaches_watched_point(position: u32, duration: u32) -> bool {
         && position.saturating_add(ENDING_SECONDS) >= duration
 }
 
+/// The first whole second of `duration` that reaches the watched point, or `None` for a duration
+/// of 0.
+#[must_use]
+pub fn watched_point(duration: u32) -> Option<u32> {
+    (duration.saturating_sub(ENDING_SECONDS)..=duration)
+        .find(|&position| reaches_watched_point(position, duration))
+}
+
 /// Whether a playback at `position` of `duration` counts as played: from `START_SHARE` of the
 /// duration, or at once when mpv reports no duration above 0.
 #[must_use]
@@ -552,6 +560,32 @@ mod tests {
     fn the_watched_point_of_two_hours_is_at_1_55_00() {
         assert!(!reaches_watched_point(6_899, 7_200));
         assert!(reaches_watched_point(6_900, 7_200));
+    }
+
+    fn assert_watched_point_is(duration: u32, expected: u32) {
+        assert_eq!(watched_point(duration), Some(expected));
+        assert!(reaches_watched_point(expected, duration));
+        assert!(!reaches_watched_point(expected - 1, duration));
+    }
+
+    #[test]
+    fn watched_point_of_24_minutes_is_ninety_percent() {
+        assert_watched_point_is(1_440, 1_296);
+    }
+
+    #[test]
+    fn watched_point_of_an_hour_is_five_minutes_before_the_end() {
+        assert_watched_point_is(3_600, 3_300);
+    }
+
+    #[test]
+    fn watched_point_of_a_short_clip_is_ninety_percent() {
+        assert_watched_point_is(100, 90);
+    }
+
+    #[test]
+    fn watched_point_is_none_for_a_duration_of_nothing() {
+        assert_eq!(watched_point(0), None);
     }
 
     #[test]
