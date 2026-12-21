@@ -701,8 +701,8 @@ impl App {
     /// Presses the skip hint that shows. Otherwise shows the playing OSD while the video plays
     /// without it, and otherwise pauses or resumes.
     fn confirm_playback(&mut self) -> Vec<Command> {
-        if let Some(seek) = self.press_hint() {
-            return vec![seek];
+        if let Some(commands) = self.press_hint() {
+            return commands;
         }
         let Some(playback) = &mut self.playback else {
             return Vec::new();

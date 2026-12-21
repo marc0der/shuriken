@@ -74,26 +74,38 @@ impl App {
         })
     }
 
-    /// Presses the hint of a recap, an intro or inner credits that shows: seeks to the end of its
-    /// segment and keeps the hint away until the position has left it (FR-12, FR-14). `None` when
-    /// no such hint shows.
-    pub(super) fn press_hint(&mut self) -> Option<Command> {
+    /// Presses the hint that shows (FR-12). A recap, an intro or inner credits hint seeks to the
+    /// end of its segment and stays away until the position has left it (FR-14). The end hint
+    /// plays the next episode, or leaves playback when there is none. `None` when no hint shows.
+    pub(super) fn press_hint(&mut self) -> Option<Vec<Command>> {
         let index = self.showing_hint()?;
         let playback = self.playback.as_mut()?;
         let segment = playback.segments.as_ref()?.list.get(index).copied()?;
         if segment.kind == SegmentKind::End {
-            return None;
+            return Some(self.press_end_hint());
         }
         let end = Duration::try_from_secs_f64(segment.end).ok()?;
         playback.pressed = Some(index);
-        Some(Command::SeekTo(end))
+        Some(vec![Command::SeekTo(end)])
+    }
+
+    /// Counts the played episode as played to its end (FR-15, FR-16). Then plays the episode after
+    /// it, focused on the browse screen, or else does what the end of the file does.
+    fn press_end_hint(&mut self) -> Vec<Command> {
+        let Some((place, video)) = self.episode_after_played() else {
+            return self.end_playback();
+        };
+        let mut commands = self.record_stop(true);
+        self.focus_episode(place);
+        commands.extend(self.start_playback(video));
+        commands
     }
 
     /// A tap on the skip hint at `at`: presses the hint that shows, and mutes taps on the video
     /// just after it (FR-12). Does nothing else when no hint shows.
     pub(super) fn tap_skip_hint(&mut self, at: Duration) -> Vec<Command> {
         self.hint_tap = Some(at);
-        self.press_hint().into_iter().collect()
+        self.press_hint().unwrap_or_default()
     }
 
     /// Dismisses the hint that shows: it stays away for its segment until the file closes, whatever
@@ -134,8 +146,10 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::app::browse::{Layout, Zone};
     use crate::app::tests::{browsing, playing_card, video};
     use crate::app::{Action, Screen, USUAL_SUBTITLE_POSITION};
+    use crate::progress::{Entry, Stopped, Store};
     use crate::segments::{Chapter, EndSource, Span, Summary};
 
     const EPISODE_SECONDS: f64 = 1_440.0;
@@ -154,6 +168,12 @@ mod tests {
             chapter("Opening", 90.0),
             chapter("Part A", 170.0),
         ]
+    }
+
+    /// An ending of 140 s at the end of an episode of 1440 s: its hint reads `Next Episode` for an
+    /// episode with a next one.
+    fn ending_chapters() -> Vec<Chapter> {
+        vec![chapter("Part A", 0.0), chapter("Ending", 1_300.0)]
     }
 
     /// What `opening_chapters` give an episode of 1440 s that has a next episode: the opening,
@@ -482,9 +502,8 @@ mod tests {
 
     #[test]
     fn shows_next_episode_at_the_end_of_an_episode_with_a_next_one() {
-        let chapters = vec![chapter("Part A", 0.0), chapter("Ending", 1_300.0)];
-        let before = at(episode_with(chapters.clone()), 1_299.9);
-        let end = at(episode_with(chapters), 1_300.0);
+        let before = at(episode_with(ending_chapters()), 1_299.9);
+        let end = at(episode_with(ending_chapters()), 1_300.0);
 
         assert_eq!(before.skip_hint(), None, "before the ending");
         assert_eq!(end.skip_hint(), Some("Next Episode"));
@@ -497,8 +516,9 @@ mod tests {
         assert_eq!(app.skip_hint(), Some(osd::NEXT_EPISODE));
     }
 
-    #[test]
-    fn shows_next_episode_across_a_season() {
+    /// The only episode of the first season of a series of two, playing, with the ending of
+    /// `ending_chapters` read and a duration known.
+    fn season_one_ending() -> App {
         let mut app = App::new(Path::new("/media"), None);
         app.finish_scan(vec![
             video("Show/Season 1/Show - 01.mkv"),
@@ -508,8 +528,14 @@ mod tests {
         let _ = app.handle(Action::Down);
         let _ = app.handle(Action::Confirm);
         assert_eq!(app.playing_episode().map(|at| at.season), Some(0));
-        app.set_chapters(vec![chapter("Part A", 0.0), chapter("Ending", 1_300.0)]);
+        app.set_chapters(ending_chapters());
         app.set_duration(Some(EPISODE_SECONDS));
+        app
+    }
+
+    #[test]
+    fn shows_next_episode_across_a_season() {
+        let app = season_one_ending();
 
         assert_eq!(at(app, 1_350.0).skip_hint(), Some(osd::NEXT_EPISODE));
     }
@@ -517,7 +543,7 @@ mod tests {
     #[test]
     fn shows_skip_credits_at_the_end_of_a_last_episode() {
         let mut app = playing_card(1, 0);
-        app.set_chapters(vec![chapter("Part A", 0.0), chapter("Ending", 1_300.0)]);
+        app.set_chapters(ending_chapters());
         app.set_duration(Some(EPISODE_SECONDS));
 
         assert_eq!(at(app, 1_350.0).skip_hint(), Some("Skip Credits"));
@@ -641,8 +667,7 @@ mod tests {
 
     #[test]
     fn press_does_not_seek_from_the_end_hint() {
-        let chapters = vec![chapter("Part A", 0.0), chapter("Ending", 1_300.0)];
-        let mut app = at(episode_with(chapters), 1_350.0);
+        let mut app = at(episode_with(ending_chapters()), 1_350.0);
         assert_eq!(app.skip_hint(), Some(osd::NEXT_EPISODE));
 
         let commands = app.handle(Action::Confirm);
@@ -816,8 +841,7 @@ mod tests {
 
     #[test]
     fn dismiss_takes_the_next_episode_hint_away_too() {
-        let chapters = vec![chapter("Part A", 0.0), chapter("Ending", 1_300.0)];
-        let mut app = at(episode_with(chapters), 1_350.0);
+        let mut app = at(episode_with(ending_chapters()), 1_350.0);
         assert_eq!(app.skip_hint(), Some(osd::NEXT_EPISODE));
 
         assert_eq!(app.handle(Action::Back), Vec::new());
@@ -942,5 +966,250 @@ mod tests {
 
         assert_eq!(video_tap_at(&mut app, 1_200), Vec::new());
         assert!(!app.info_visible());
+    }
+
+    const FIRST_EPISODE: &str = "Show/Show - 01.mkv";
+    const SECOND_EPISODE: &str = "Show/Show - 02.mkv";
+
+    /// `at`, with the first frame shown, so that the playback records its stop.
+    fn started_at(app: App, position: f64) -> App {
+        let mut app = at(app, position);
+        let _ = app.playback_started();
+        app
+    }
+
+    fn entry_of(app: &App, key: &str) -> Entry {
+        app.progress_snapshot()
+            .get(key)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn play_of(name: &str, start: Option<u32>) -> Command {
+        Command::Play(Path::new("/media").join(name), start)
+    }
+
+    /// The `progress` line of a stop that left an episode of 1440 s watched at `position`.
+    fn watched_at(position: u32) -> Command {
+        Command::ProgressStopped(Stopped {
+            watched: true,
+            unfinished: false,
+            position: Some(position),
+            duration: Some(1_440),
+        })
+    }
+
+    #[test]
+    fn next_counts_the_episode_as_played_and_plays_the_next_one() {
+        let mut app = started_at(episode_with(ending_chapters()), 1_350.0);
+        assert_eq!(app.skip_hint(), Some(osd::NEXT_EPISODE));
+
+        let commands = app.handle(Action::Confirm);
+
+        assert_eq!(
+            commands,
+            vec![
+                Command::SaveProgress,
+                watched_at(1_350),
+                play_of(SECOND_EPISODE, None)
+            ]
+        );
+        assert_eq!(app.screen(), Screen::Playing);
+        assert_eq!(
+            app.playing().map(|video| video.name.as_str()),
+            Some("Show - 02.mkv")
+        );
+        let pressed = entry_of(&app, FIRST_EPISODE);
+        assert!(pressed.watched);
+        assert!(pressed.played);
+        assert_eq!(pressed.position, None);
+        assert!(pressed.last_played.is_some());
+    }
+
+    #[test]
+    fn next_marks_an_episode_watched_before_its_watched_point() {
+        let chapters = vec![chapter("Part A", 0.0), chapter("Ending", 1_000.0)];
+        let mut app = started_at(episode_with(chapters), 1_100.0);
+        assert_eq!(app.skip_hint(), Some(osd::NEXT_EPISODE));
+
+        let commands = app.handle(Action::Confirm);
+
+        assert!(commands.contains(&watched_at(1_100)), "{commands:?}");
+        let pressed = entry_of(&app, FIRST_EPISODE);
+        assert!(pressed.watched);
+        assert_eq!(pressed.position, None);
+    }
+
+    #[test]
+    fn next_plays_the_next_episode_from_its_saved_position() {
+        let mut app = episode_with(ending_chapters());
+        let mut store = Store::default();
+        *store.entry_mut(SECOND_EPISODE) = Entry {
+            position: Some(300),
+            duration: Some(1_440),
+            ..Entry::default()
+        };
+        app.set_progress(store);
+        let mut app = started_at(app, 1_350.0);
+
+        let commands = app.handle(Action::Confirm);
+
+        assert_eq!(commands.last(), Some(&play_of(SECOND_EPISODE, Some(295))));
+    }
+
+    #[test]
+    fn next_by_a_tap_on_the_hint_plays_the_next_episode() {
+        let mut app = started_at(episode_with(ending_chapters()), 1_350.0);
+
+        let commands = hint_tap_at(&mut app, 1_000);
+
+        assert_eq!(
+            commands,
+            vec![
+                Command::SaveProgress,
+                watched_at(1_350),
+                play_of(SECOND_EPISODE, None)
+            ]
+        );
+    }
+
+    #[test]
+    fn next_crosses_a_season() {
+        let mut app = started_at(season_one_ending(), 1_350.0);
+
+        let commands = app.handle(Action::Confirm);
+
+        assert_eq!(
+            commands.last(),
+            Some(&play_of("Show/Season 2/Show - 01.mkv", None))
+        );
+        assert_eq!(app.playing_episode().map(|at| at.season), Some(1));
+        assert_eq!(app.selected_season(), Some(1));
+        assert_eq!(app.card(), Some(0));
+    }
+
+    #[test]
+    fn next_focuses_the_next_episode_and_scrolls_the_grid_to_it() {
+        let mut app = playing_card(6, 1);
+        app.set_layout(Layout {
+            tiles: 1,
+            columns: 2,
+            rows: 1,
+        });
+        app.set_chapters(ending_chapters());
+        app.set_duration(Some(EPISODE_SECONDS));
+        let mut app = started_at(app, 1_350.0);
+        assert_eq!((app.card(), app.first_row()), (Some(1), 0));
+
+        let _ = app.handle(Action::Confirm);
+
+        assert_eq!((app.card(), app.first_row()), (Some(2), 1));
+    }
+
+    #[test]
+    fn next_starts_with_the_info_panel_and_the_osd_hidden() {
+        let mut app = started_at(episode_with(ending_chapters()), 1_350.0);
+        let _ = app.handle(Action::ToggleInfo);
+        let _ = app.handle(Action::Right);
+        assert!(app.info_visible() && app.osd_visible());
+
+        let commands = app.handle(Action::Confirm);
+
+        assert!(!app.info_visible());
+        assert!(!app.osd_visible());
+        assert_eq!(
+            commands.last(),
+            Some(&Command::SubtitlePosition(USUAL_SUBTITLE_POSITION))
+        );
+    }
+
+    #[test]
+    fn next_then_back_returns_to_the_browse_screen_with_the_next_episode_focused() {
+        let mut app = started_at(episode_with(ending_chapters()), 1_350.0);
+        let _ = app.handle(Action::Confirm);
+        let _ = app.playback_started();
+
+        let commands = app.handle(Action::Back);
+
+        assert_eq!(commands.first(), Some(&Command::Stop));
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.card(), Some(1));
+        assert!(entry_of(&app, FIRST_EPISODE).watched, "the pressed one");
+    }
+
+    #[test]
+    fn leave_marks_the_last_episode_watched_and_returns_to_the_browse_screen() {
+        let mut app = playing_card(1, 0);
+        app.set_chapters(ending_chapters());
+        app.set_duration(Some(EPISODE_SECONDS));
+        let mut app = started_at(app, 1_350.0);
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_CREDITS));
+
+        let commands = app.handle(Action::Confirm);
+
+        assert_eq!(
+            commands,
+            vec![Command::Stop, Command::SaveProgress, watched_at(1_350)]
+        );
+        assert_eq!(app.screen(), Screen::Browse);
+        assert!(entry_of(&app, FIRST_EPISODE).watched);
+    }
+
+    /// The third of three episodes, playing its ending.
+    fn last_of_three() -> App {
+        let mut app = playing_card(3, 2);
+        app.set_chapters(ending_chapters());
+        app.set_duration(Some(EPISODE_SECONDS));
+        started_at(app, 1_350.0)
+    }
+
+    #[test]
+    fn leave_does_what_the_end_of_the_file_does() {
+        let mut pressed = last_of_three();
+        let mut ended = last_of_three();
+        assert_eq!(pressed.skip_hint(), Some(osd::SKIP_CREDITS));
+
+        let commands = pressed.handle(Action::Confirm);
+
+        assert_eq!(commands, ended.playback_ended());
+        assert_eq!(commands.first(), Some(&Command::Stop));
+        assert_eq!(pressed.screen(), Screen::Browse);
+        assert_eq!(
+            (pressed.selected_season(), pressed.card()),
+            (ended.selected_season(), ended.card())
+        );
+        assert_eq!(pressed.card(), Some(0), "the series starts over");
+        assert_eq!(
+            entry_of(&pressed, "Show/Show - 03.mkv"),
+            entry_of(&ended, "Show/Show - 03.mkv")
+        );
+    }
+
+    #[test]
+    fn leave_keeps_the_film_card_focused_in_movies() {
+        let mut app = playing_film();
+        app.set_chapters(vec![chapter("Film", 0.0), chapter("End Credits", 6_600.0)]);
+        app.set_duration(Some(7_200.0));
+        let mut app = started_at(app, 6_700.0);
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_CREDITS));
+
+        let commands = app.handle(Action::Confirm);
+
+        assert_eq!(
+            commands,
+            vec![
+                Command::Stop,
+                Command::SaveProgress,
+                Command::ProgressStopped(Stopped {
+                    watched: true,
+                    unfinished: false,
+                    position: Some(6_700),
+                    duration: Some(7_200),
+                })
+            ]
+        );
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!((app.zone(), app.card()), (Some(Zone::Grid), Some(0)));
+        assert!(entry_of(&app, "Movies/Akira (1988).mkv").watched);
     }
 }
