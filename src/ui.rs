@@ -302,7 +302,7 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_scrubber_position(SharedString::from(scrubber.position));
     window.set_scrubber_progress(scrubber.progress.unwrap_or_default());
     window.set_scrubber_remaining(SharedString::from(scrubber.remaining.unwrap_or_default()));
-    window.set_osd_hints(hint_model(app.osd_hints()));
+    window.set_osd_hints(hint_model(&app.osd_hints()));
     window.set_paused_hints(hint_model(osd::PAUSED_HINTS));
     window.set_paused_hints_with_info(hint_model(osd::PAUSED_HINTS_WITH_INFO));
     window.set_playing_hints(hint_model(osd::PLAYING_HINTS));
