@@ -569,6 +569,12 @@ impl App {
         if let Some(restart) = self.restart_after_resuming_past_the_end() {
             return restart;
         }
+        self.end_playback()
+    }
+
+    /// Records the played file as played to its end and returns to the browse screen with the
+    /// focus that the end of a file gives.
+    pub(super) fn end_playback(&mut self) -> Vec<Command> {
         let recorded = self.record_stop(true);
         if self.playback.take().is_none() {
             return Vec::new();

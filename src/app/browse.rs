@@ -779,9 +779,14 @@ impl App {
         let Some(next_up) = self.series_next_up(self.browse.series) else {
             return false;
         };
-        self.browse.focus_next_up(next_up);
-        self.scroll_focus_into_view();
+        self.focus_episode(next_up);
         true
+    }
+
+    /// Focuses `episode` of the selected series, selecting its season, and scrolls it into view.
+    pub(super) fn focus_episode(&mut self, episode: NextUp) {
+        self.browse.focus_next_up(episode);
+        self.scroll_focus_into_view();
     }
 
     /// Moves the focus from the played card to the next one, or keeps it on the season's last.
