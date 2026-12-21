@@ -94,12 +94,25 @@ pub struct Segments {
     pub chapters: usize,
 }
 
+impl Segments {
+    /// The index in `list` of the segment whose hint shows at a position in seconds: from its
+    /// start until `HINT_LEAD_OUT_SECONDS` before its end (`specs/019-skip-hints.md`, FR-11).
+    #[must_use]
+    pub fn hint_at(&self, position: f64) -> Option<usize> {
+        self.list.iter().position(|segment| {
+            segment.start <= position && position < segment.end - HINT_LEAD_OUT_SECONDS
+        })
+    }
+}
+
 /// Chapters shorter than this are left out before kinds and runs are worked out.
 const MIN_CHAPTER_SECONDS: f64 = 1.0;
 const MIN_SEGMENT_SECONDS: f64 = 20.0;
 const MAX_RECAP_OR_INTRO_SECONDS: f64 = 120.0;
 const MAX_CREDITS_SECONDS: f64 = 450.0;
 const MAX_CREDITS_SECONDS_IN_MOVIES: f64 = 900.0;
+/// A hint goes this long before the end of its segment, so it cannot go as it is pressed.
+const HINT_LEAD_OUT_SECONDS: f64 = 3.0;
 
 /// One chapter, or adjacent chapters of one kind taken together
 /// (`specs/019-skip-hints.md`, FR-2).
@@ -824,5 +837,54 @@ mod tests {
                 segment(SegmentKind::Intro, 200.0, 260.0),
             ]
         );
+    }
+
+    fn segments_of(list: Vec<Segment>) -> Segments {
+        Segments { list, chapters: 0 }
+    }
+
+    #[test]
+    fn segments_hint_at_shows_a_hint_from_the_start_of_its_segment() {
+        let segments = segments_of(vec![segment(SegmentKind::Intro, 60.0, 150.0)]);
+
+        let found = [59.99, 60.0, 60.01].map(|position| segments.hint_at(position));
+
+        assert_eq!(found, [None, Some(0), Some(0)]);
+    }
+
+    #[test]
+    fn segments_hint_at_ends_a_hint_3_seconds_before_the_end_of_its_segment() {
+        let segments = segments_of(vec![segment(SegmentKind::Intro, 60.0, 150.0)]);
+
+        let found = [146.99, 147.0, 150.0].map(|position| segments.hint_at(position));
+
+        assert_eq!(found, [Some(0), None, None]);
+    }
+
+    #[test]
+    fn segments_hint_at_gives_the_index_of_the_segment_that_the_position_is_in() {
+        let segments = segments_of(vec![
+            segment(SegmentKind::Recap, 0.0, 40.0),
+            segment(SegmentKind::Intro, 60.0, 150.0),
+            segment(SegmentKind::Credits, 300.0, 360.0),
+        ]);
+
+        let found = [10.0, 50.0, 70.0, 200.0, 310.0].map(|position| segments.hint_at(position));
+
+        assert_eq!(found, [Some(0), None, Some(1), None, Some(2)]);
+    }
+
+    #[test]
+    fn segments_hint_at_gives_no_index_for_a_segment_of_under_3_seconds() {
+        let segments = segments_of(vec![segment(SegmentKind::End, 100.0, 102.0)]);
+
+        let found = [100.0, 101.0, 102.0].map(|position| segments.hint_at(position));
+
+        assert_eq!(found, [None; 3]);
+    }
+
+    #[test]
+    fn segments_hint_at_gives_no_index_when_there_are_no_segments() {
+        assert_eq!(segments_of(vec![]).hint_at(10.0), None);
     }
 }
