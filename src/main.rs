@@ -401,6 +401,20 @@ impl Shell {
                 Command::ProgressMarked(mark) => {
                     self.report.line("progress", &marked_fields(*mark));
                 }
+                Command::SegmentsFound(summary) => {
+                    self.report
+                        .line("segments", &diag::segments_fields(summary));
+                }
+                Command::Hint(line) => {
+                    self.report.line("hint", &diag::hint_fields(line));
+                }
+                // A `Play` during a playback changes no screen, so `follow_playback` misses its stop.
+                Command::Play(..) => {
+                    if self.playback_lines.stop() {
+                        self.write_playback_line("stop");
+                        self.playback_lines.start(self.sampled_at);
+                    }
+                }
                 Command::Quit => {
                     self.write_stop_line();
                     if let Err(error) = slint::quit_event_loop() {
@@ -881,6 +895,9 @@ fn main() -> ExitCode {
 mod tests {
     use std::fs;
 
+    use shuriken::app::{HintAction, HintKind, HintLine};
+    use shuriken::segments::{EndSource, Span, Summary};
+
     use super::*;
 
     #[test]
@@ -1015,6 +1032,16 @@ mod tests {
         assert_eq!(loaded.status, LoadStatus::Ok);
     }
 
+    /// Flushes `report` and gives every line of the session report in `folder`.
+    fn report_lines(report: &Report, folder: &Path) -> Vec<String> {
+        report.flush();
+        fs::read_to_string(folder.join("session-report.txt"))
+            .expect("the report reads")
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
     /// Runs `spawn_scan` until it hands over, without `Shell::finish_scan`, and gives what it
     /// handed over and the lines of its report.
     fn run_scan(media: &Path, data_dir: Option<&Path>) -> (Scanned, Vec<String>) {
@@ -1029,12 +1056,7 @@ mod tests {
         .expect("the scan thread starts");
         let scanned = receiver.recv().expect("the scan thread sends its result");
 
-        report.flush();
-        let lines = fs::read_to_string(report_folder.path().join("session-report.txt"))
-            .expect("the report reads")
-            .lines()
-            .map(str::to_owned)
-            .collect();
+        let lines = report_lines(&report, report_folder.path());
         (scanned, lines)
     }
 
@@ -1217,6 +1239,89 @@ mod tests {
 
         assert_eq!(shell.app.volume(), 70);
         assert_eq!(volume::load(data.path()).status, LoadStatus::Missing);
+    }
+
+    #[test]
+    fn a_segments_command_writes_the_segments_line() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        let summary = Summary {
+            chapters: 7,
+            recap: None,
+            intro: Some(Span {
+                start: 60,
+                end: 150,
+            }),
+            credits: Vec::new(),
+            end: Some(1200),
+            end_source: EndSource::Chapters,
+        };
+
+        shell.apply(&[Command::SegmentsFound(summary)]);
+
+        let lines = report_lines(&shell.report, data.path());
+        assert!(
+            lines.iter().any(|line| line.ends_with(
+                "  segments: chapters=7 recap=none intro=60-150 credits=none end=1200 \
+                 end_source=chapters"
+            )),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_hint_command_writes_the_hint_line() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        let line = HintLine {
+            kind: HintKind::Next,
+            action: HintAction::Pressed,
+            start: Duration::from_secs(1200),
+            end: Duration::from_secs(1440),
+            position: Duration::from_millis(1_234_560),
+        };
+
+        shell.apply(&[Command::Hint(line)]);
+
+        let lines = report_lines(&shell.report, data.path());
+        assert!(
+            lines.iter().any(|line| line.ends_with(
+                "  hint: kind=next action=pressed start=1200.00 end=1440.00 position=1234.56"
+            )),
+            "{lines:?}"
+        );
+    }
+
+    fn stop_lines(lines: &[String]) -> usize {
+        lines
+            .iter()
+            .filter(|line| line.contains("  stop: "))
+            .count()
+    }
+
+    #[test]
+    fn a_play_during_a_playback_writes_its_stop_line_and_schedules_the_next_playbacks_lines() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        shell.playback_lines.start(Duration::ZERO);
+
+        shell.apply(&[Command::Play("/no/such/file.mkv".into(), None)]);
+
+        let lines = report_lines(&shell.report, data.path());
+        assert_eq!(stop_lines(&lines), 1, "{lines:?}");
+        assert!(shell.playback_lines.stop());
+    }
+
+    #[test]
+    fn a_play_with_no_playback_running_writes_no_stop_line() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+
+        shell.apply(&[Command::Play("/no/such/file.mkv".into(), None)]);
+
+        let lines = report_lines(&shell.report, data.path());
+        assert_eq!(stop_lines(&lines), 0, "{lines:?}");
+        assert!(!shell.playback_lines.stop());
     }
 
     #[test]
