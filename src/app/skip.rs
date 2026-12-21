@@ -2,10 +2,28 @@
 //! (`specs/019-skip-hints.md`).
 
 use super::next_up::{self, NextUp};
-use super::{App, Command};
-use crate::segments::{self, File};
+use super::{App, Command, osd};
+use crate::segments::{self, File, SegmentKind};
+use crate::shows::Series;
 
 impl App {
+    /// The played episode's series and its place in it.
+    fn played_series(&self) -> Option<(&Series, NextUp)> {
+        let at = self.playing_episode()?;
+        let series = self.shows.as_ref()?.series.get(at.series)?;
+        let place = NextUp {
+            season: at.season,
+            episode: at.episode,
+        };
+        Some((series, place))
+    }
+
+    /// The episode after the played one, with its video.
+    fn episode_after_played(&self) -> Option<(NextUp, usize)> {
+        let (series, place) = self.played_series()?;
+        next_up::episode_after(series, place)
+    }
+
     /// Works out the played file's segments once its chapters have been read and its duration is
     /// above 0 (FR-7). Gives `Command::SegmentsFound` that one time, and `None` before and after.
     pub(super) fn work_out_segments(&mut self) -> Option<Command> {
@@ -17,21 +35,41 @@ impl App {
         let duration = playback
             .duration
             .filter(|duration| duration.is_finite() && *duration > 0.0)?;
-        let at = self.playing_episode()?;
-        let series = self.shows.as_ref()?.series.get(at.series)?;
-        let after = NextUp {
-            season: at.season,
-            episode: at.episode,
-        };
+        let (series, place) = self.played_series()?;
         let file = File {
             duration,
             movies: series.movies,
-            has_next: next_up::episode_after(series, after).is_some(),
+            has_next: next_up::episode_after(series, place).is_some(),
         };
         let found = segments::find(chapters, file);
         let summary = found.summary();
         self.playback.as_mut()?.segments = Some(found);
         Some(Command::SegmentsFound(summary))
+    }
+
+    /// The index into the segments of the hint that shows: the segment the position is in, from
+    /// its start until 3 s before its end, while the video plays, unless B dismissed that hint or
+    /// a press skipped it (FR-11).
+    fn showing_hint(&self) -> Option<usize> {
+        let playback = self.playback.as_ref().filter(|playback| !playback.paused)?;
+        let index = playback.segments.as_ref()?.hint_at(playback.position?)?;
+        let away = playback.dismissed.contains(&index) || playback.pressed == Some(index);
+        (!away).then_some(index)
+    }
+
+    /// The label of the skip hint that shows (FR-9), `None` while none shows. The end reads
+    /// `Next Episode` when the played episode has a next one, and `Skip Credits` when it has not.
+    #[must_use]
+    pub fn skip_hint(&self) -> Option<&'static str> {
+        let index = self.showing_hint()?;
+        let segment = self.playback.as_ref()?.segments.as_ref()?.list.get(index)?;
+        Some(match segment.kind {
+            SegmentKind::Recap => osd::SKIP_RECAP,
+            SegmentKind::Intro => osd::SKIP_INTRO,
+            SegmentKind::Credits => osd::SKIP_CREDITS,
+            SegmentKind::End if self.episode_after_played().is_some() => osd::NEXT_EPISODE,
+            SegmentKind::End => osd::SKIP_CREDITS,
+        })
     }
 }
 
@@ -268,5 +306,193 @@ mod tests {
             tick_at(&mut app, 3),
             vec![Command::SegmentsFound(opening_summary())]
         );
+    }
+
+    /// `app` with its segments worked out and the video at `position`.
+    fn at(mut app: App, position: f64) -> App {
+        let _ = tick_at(&mut app, 1);
+        app.set_position(Some(position));
+        app
+    }
+
+    /// A recap of 60 s and an opening of 80 s from 100 s, which are segments 0 and 1. The end at
+    /// the watched point is segment 2.
+    fn recap_and_intro_chapters() -> Vec<Chapter> {
+        vec![
+            chapter("Previously On", 0.0),
+            chapter("Part A", 60.0),
+            chapter("Opening", 100.0),
+            chapter("Part B", 180.0),
+        ]
+    }
+
+    fn pause(app: &mut App) {
+        let _ = app.handle(Action::Confirm);
+        let _ = app.handle(Action::Confirm);
+        assert!(app.paused());
+    }
+
+    #[test]
+    fn shows_a_hint_from_the_start_of_its_segment() {
+        let before = at(episode_with(opening_chapters()), 89.9);
+        let start = at(episode_with(opening_chapters()), 90.0);
+
+        assert_eq!(before.skip_hint(), None, "just before the opening");
+        assert_eq!(start.skip_hint(), Some("Skip Intro"), "at its start");
+    }
+
+    #[test]
+    fn shows_a_hint_until_three_seconds_before_the_end_of_its_segment() {
+        let before = at(episode_with(opening_chapters()), 166.9);
+        let lead_out = at(episode_with(opening_chapters()), 167.0);
+
+        assert_eq!(before.skip_hint(), Some(osd::SKIP_INTRO), "3.1 s left");
+        assert_eq!(lead_out.skip_hint(), None, "3 s left");
+    }
+
+    #[test]
+    fn shows_no_hint_for_an_entry_with_less_than_three_seconds_left() {
+        let late = at(episode_with(opening_chapters()), 168.5);
+
+        assert_eq!(late.skip_hint(), None);
+    }
+
+    #[test]
+    fn shows_a_hint_that_follows_the_position() {
+        let mut app = at(episode_with(recap_and_intro_chapters()), 10.0);
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_RECAP), "in the recap");
+
+        app.set_position(Some(80.0));
+        assert_eq!(app.skip_hint(), None, "between the two");
+        app.set_position(Some(120.0));
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO), "in the opening");
+        app.set_position(Some(10.0));
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_RECAP), "after a seek back");
+    }
+
+    #[test]
+    fn shows_no_hint_while_paused_and_the_hint_of_the_position_on_resume() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO), "playing");
+
+        pause(&mut app);
+        assert_eq!(app.skip_hint(), None, "paused");
+        app.set_position(Some(120.0));
+        assert_eq!(app.skip_hint(), None, "a seek while paused");
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO), "resumed");
+    }
+
+    #[test]
+    fn shows_no_hint_before_the_segments_are_worked_out() {
+        let mut app = episode_with(opening_chapters());
+        app.set_position(Some(100.0));
+
+        assert_eq!(app.skip_hint(), None);
+    }
+
+    #[test]
+    fn shows_no_hint_before_a_position_is_known() {
+        let mut app = episode_with(opening_chapters());
+        let _ = tick_at(&mut app, 1);
+
+        assert_eq!(app.skip_hint(), None);
+    }
+
+    #[test]
+    fn shows_no_hint_outside_playback() {
+        assert_eq!(browsing(3).skip_hint(), None);
+    }
+
+    #[test]
+    fn shows_skip_recap_in_a_recap() {
+        let app = at(episode_with(recap_and_intro_chapters()), 0.0);
+
+        assert_eq!(app.skip_hint(), Some("Skip Recap"));
+    }
+
+    #[test]
+    fn shows_skip_credits_in_inner_credits() {
+        let chapters = vec![
+            chapter("Part A", 0.0),
+            chapter("Credits", 600.0),
+            chapter("Part B", 660.0),
+        ];
+        let app = at(episode_with(chapters), 600.0);
+
+        assert_eq!(app.skip_hint(), Some("Skip Credits"));
+    }
+
+    #[test]
+    fn shows_next_episode_at_the_end_of_an_episode_with_a_next_one() {
+        let chapters = vec![chapter("Part A", 0.0), chapter("Ending", 1_300.0)];
+        let before = at(episode_with(chapters.clone()), 1_299.9);
+        let end = at(episode_with(chapters), 1_300.0);
+
+        assert_eq!(before.skip_hint(), None, "before the ending");
+        assert_eq!(end.skip_hint(), Some("Next Episode"));
+    }
+
+    #[test]
+    fn shows_next_episode_at_the_watched_point_of_an_episode_without_chapters() {
+        let app = at(episode_with(Vec::new()), 1_296.0);
+
+        assert_eq!(app.skip_hint(), Some(osd::NEXT_EPISODE));
+    }
+
+    #[test]
+    fn shows_next_episode_across_a_season() {
+        let mut app = App::new(Path::new("/media"), None);
+        app.finish_scan(vec![
+            video("Show/Season 1/Show - 01.mkv"),
+            video("Show/Season 2/Show - 01.mkv"),
+        ]);
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(app.playing_episode().map(|at| at.season), Some(0));
+        app.set_chapters(vec![chapter("Part A", 0.0), chapter("Ending", 1_300.0)]);
+        app.set_duration(Some(EPISODE_SECONDS));
+
+        assert_eq!(at(app, 1_350.0).skip_hint(), Some(osd::NEXT_EPISODE));
+    }
+
+    #[test]
+    fn shows_skip_credits_at_the_end_of_a_last_episode() {
+        let mut app = playing_card(1, 0);
+        app.set_chapters(vec![chapter("Part A", 0.0), chapter("Ending", 1_300.0)]);
+        app.set_duration(Some(EPISODE_SECONDS));
+
+        assert_eq!(at(app, 1_350.0).skip_hint(), Some("Skip Credits"));
+    }
+
+    #[test]
+    fn shows_skip_credits_at_the_end_of_a_film() {
+        let mut app = playing_film();
+        app.set_chapters(vec![chapter("Film", 0.0), chapter("End Credits", 6_600.0)]);
+        app.set_duration(Some(7_200.0));
+
+        assert_eq!(at(app, 6_700.0).skip_hint(), Some(osd::SKIP_CREDITS));
+    }
+
+    #[test]
+    fn shows_no_hint_of_a_dismissed_segment_and_the_hint_of_another() {
+        let mut app = at(episode_with(recap_and_intro_chapters()), 10.0);
+        app.playback.as_mut().unwrap().dismissed.push(0);
+        assert_eq!(app.skip_hint(), None, "the dismissed recap");
+
+        app.set_position(Some(120.0));
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO), "the opening");
+        app.set_position(Some(10.0));
+        assert_eq!(app.skip_hint(), None, "the recap after a seek out and back");
+    }
+
+    #[test]
+    fn shows_no_hint_of_a_pressed_segment() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO), "before the press");
+        app.playback.as_mut().unwrap().pressed = Some(0);
+
+        assert_eq!(app.skip_hint(), None);
     }
 }

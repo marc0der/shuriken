@@ -204,6 +204,11 @@ struct Playback {
     chapters: Option<Vec<Chapter>>,
     /// `None` until the chapters and a duration are known, which works them out once.
     segments: Option<Segments>,
+    /// The indexes into the segments of the hints that B dismissed, away until the file closes.
+    dismissed: Vec<usize>,
+    /// The index into the segments of the hint that a press skipped, away until the position
+    /// has left its segment.
+    pressed: Option<usize>,
     /// The position the episode was saved at when this playback began; `None` when it had none.
     resumed_from: Option<u32>,
     /// Whether the file's first frame has shown.
@@ -660,6 +665,8 @@ impl App {
             tracks: None,
             chapters: None,
             segments: None,
+            dismissed: Vec::new(),
+            pressed: None,
             resumed_from,
             started: false,
             counted_as_played: false,
