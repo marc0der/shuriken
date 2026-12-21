@@ -3,7 +3,7 @@ id: "019"
 title: "Skip Hints"
 status: draft
 created: 2026-12-21
-amends: ["006", "007", "012", "018"]
+amends: ["005", "006", "007", "012", "018"]
 ---
 
 # 019: Skip Hints
@@ -32,6 +32,8 @@ in `ui/theme.slint`.
 
 This spec overrides:
 
+- `specs/005-browse-screen.md`: it amends its Fit rules, 'The focused item is never cut', for the
+  skip hint alone: the window may cut the hint's focus shadow (UI tests, Fit rules).
 - `specs/006-playback-overlays.md`: it amends FR-14: subtitles are also lifted above the skip
   hint, and stay lifted while it shows after the bottom panel hides (FR-19), and FR-3: a tap on
   the hint never reaches the video, and a tap on the video within 300 ms of a press on the hint
@@ -110,6 +112,52 @@ This spec overrides:
 | FR-7 | When | The segments are worked out once per file, once its chapter list has been read after `file-loaded` and its duration is known, and never change while it plays. A file with no chapters has only the end of FR-6. |
 | FR-8 | Order | When two segments overlap, the later-starting one ends the earlier one, so at most one hint applies at any position. |
 
+#### The patterns of FR-1
+
+FR-1's vocabulary is these four patterns: the plugin's defaults at the commit that Decisions,
+'Intro Skipper's vocabulary', names, copied unchanged. A title is of a kind when the kind's
+pattern matches anywhere in it, ignoring case. `\uXXXX` stands for the character with that code:
+`\u266A` is ♪, `\u2013` and `\u2014` are the en and the em dash, `\u2026` is the ellipsis,
+`\u30AA\u30FC\u30D7\u30CB\u30F3\u30B0` is オープニング and `\u30A8\u30F3\u30C7\u30A3\u30F3\u30B0` is
+エンディング.
+
+Intro:
+
+```text
+(^[\s0-9.\u266A-]*|/\s*)((Intro|Introduction)(\s+Start)?:?$|(OP[0-9]*|Opening|Abertura|\u30AA\u30FC\u30D7\u30CB\u30F3\u30B0|(Main\s+)?Titles?)(\s+(Theme|Song|Music|Credits|Titles?|Sequences?|Start))?(?![\s:]+End)\s*($|[-\u2013\u2014/:(]))
+```
+
+Credits:
+
+```text
+(^[0-9.\s\u266A]*|[+,;:]\s*)((The\s+)?Credits?|(Mixed\s+)?(ED[0-9]*(v[0-9]+)?|Ending)|Outro|Closing|Cast\s+List|Abspann|Encerramento|\u30A8\u30F3\u30C7\u30A3\u30F3\u30B0)(\s+(Theme|Song|Music|Start))?(?![\s:]+End)\s*($|:|[-\u2013\u2014]\s)|(^|[^a-z])(End|Ending|Closing|Early|Final)\s+(Credits?|Titles?)(?![a-z])(?![\s:]+End)
+```
+
+Recap:
+
+```text
+(^|[-\u2013\u2014|:.()\[\]])\s*(Recap(?![a-z])(?![\s:]+End)|(Last(\s+(time|week|episode|season))?|Catch[ -]?up),?\s+on(?![a-z])|(Summary|Previously|Previous\s+episode|Earlier|Last\s+(time|week|episode|season)|Catch[ -]?up|(The\s+)?(Story|Road)\s+so\s+far)(?![\s:]+End)\s*($|[-\u2013\u2014|:.()\[\]\u2026]))|(^|\s)Previously,?\s+(on|in)(?![a-z])
+```
+
+Preview:
+
+```text
+(^|\s)(Preview|PV|Sneak\s?Peek|Coming\s?(Up|Soon)|Next\s+(time|on|episode)|Extra|Teaser|Trailer)(?![\s:]+End)(\s|:|$)
+```
+
+#### Titles that pin the patterns
+
+The tests of FR-1 give each of these titles its kind: the titles of FR-1, of the plugin's
+documentation and tests, and of the chapter survey (Decisions).
+
+| Kind | Titles |
+| --- | --- |
+| Intro | `Opening`, `OPENING`, `OP`, `OP2`, `♪ OP`, `Intro`, `Intro:`, `01 Intro`, `Introduction`, `Opening Theme`, `Opening Credits`, `Opening - Koi Kaze`, `Main Titles`, `Logos/Main Title`, `Title Sequence`, `Abertura`, `オープニング` |
+| Credits | `Credits`, `The Credits`, `ED`, `ED1`, `ED2v2`, `ED - Song`, `Ending`, `Ending Theme`, `Outro`, `Closing`, `Closing Credits`, `Cast List`, `Abspann`, `Encerramento`, `エンディング`, `End Credits`, `END CREDITS`, `End Titles`, `Final Credits`, `Epilogue/End Credits`, `Main Episode; Credits` |
+| Recap | `Recap`, `(Recap)`, `Show - Recap`, `Show – Recap`, `Chapter 01: Recap`, `Previously`, `Previously...`, `Previously On`, `Previously on Lost`, `Previous Episode`, `Summary`, `Earlier`, `Last Time`, `Last time…`, `Last season on Lost`, `Catch Up`, `The Story So Far`, `The Road So Far` |
+| Preview | `Preview`, `PV`, `Sneak Peek`, `Coming Up`, `Coming Soon`, `Next Time`, `Next On`, `Next Episode`, `Extra`, `Teaser`, `Trailer` |
+| None | the empty title, `Prologue`, `Avant`, `Part A`, `Part B`, `Main Theme`, `Chapter 01`, `Scene 4`, `Opening Night`, `Grand Opening`, `Photo Op`, `Tokyo OP`, `Introduction to Tosca`, `Happy Ending`, `Alternate Ending`, `Ed Gein`, `Meet Ed`, `Credit Card`, `ED-209`, `Post Credits Scene`, `The Last Supper`, `Earlier That Day`, `2023 Recap`, `Recapture`, `Previously Unreleased`, `Intro: End`, `Credits: End`, `Recap End`, `Preview: End` |
+
 ### The hint
 
 | ID | Area | Requirement |
@@ -131,7 +179,7 @@ This spec overrides:
 | ID | Area | Requirement |
 | --- | --- | --- |
 | FR-20 | Segments | When a file's segments are worked out (FR-7), the report records a `segments` line with `chapters=<n>`, `recap=<s>-<e>`, `intro=<s>-<e>` and `credits=<s>-<e>[,<s>-<e>…]` for the inner credits segments, `end=<s>`, each `none` when absent, and `end_source=chapters` (FR-5), `end_source=watched-point` (FR-6, at the watched point), `end_source=inner-credits` (FR-6, at the end of the last inner credits segment) or `end_source=none`. Times are whole seconds. |
-| FR-21 | Hints | Each press and each dismissal records a `hint` line with `kind=recap`, `kind=intro`, `kind=credits`, `kind=next` or `kind=leave`, `action=pressed` or `action=dismissed`, and `position=<s>`. Each time a hint shows or goes, the report records a `hint` line with `action=shown` or `action=hidden`, the segment's start or end, and `position` to a hundredth of a second. |
+| FR-21 | Hints | Each press and each dismissal records a `hint` line with `kind=recap`, `kind=intro`, `kind=credits`, `kind=next` or `kind=leave`, `action=pressed` or `action=dismissed`, and `position=<s>`. Each time a hint shows or goes, the report records a `hint` line with `action=shown` or `action=hidden`, the segment's start or end, and `position` to a hundredth of a second. Every `hint` line holds the same keys: `kind`, `action`, `start`, `end` and `position`, where `start` and `end` are the segment's and all three times are seconds to a hundredth. A pressed or a dismissed hint records its `pressed` or `dismissed` line and then its `hidden` line (Decisions, 'One format for `hint` lines'). |
 
 ### Controls by screen
 
@@ -164,6 +212,9 @@ unchanged.
 | A segment entered with less than 3 s of it left | No hint (FR-11). |
 | Seeking while paused into a segment | No hint while paused; it shows on resume (FR-11). |
 | Two quick taps on the hint | The first presses it. The second lands on the video after the hint has gone, within 300 ms, and is ignored, as after a tap on the paused glyph (006 FR-3). |
+| The moments between a press of a skip and mpv landing on the segment's end | No hint: a pressed hint goes at once (FR-14) and stays away until the position has left its segment. |
+| A seek back into a segment whose hint was pressed | The hint shows again: only B keeps a hint away (FR-13). |
+| The report at a press of `Next Episode` | The pressed episode gets its `progress` line and its `stop` line, and the next one its `tracks`, `segments` and playback lines, as for an episode stopped and another chosen in the grid (`rules/diagnostics.md`, RULE-004, RULE-007 and RULE-008). |
 | A press of `Next Episode` while the info panel shows | The next episode starts with the info panel hidden, as any new playback (`rules/ui.md`, RULE-004). |
 | The next episode fails to play | As for any episode chosen in the grid (005, Errors and edge cases). The pressed episode stays watched. |
 | The last episode of a series, or a film | The end's hint reads `Skip Credits` and leaves playback (FR-16). No wrap to the first episode. |
@@ -203,7 +254,9 @@ Layer A draws these states through the testable core, playing 葬送のフリー
 ### Fit rules
 
 Added to the earlier ones: **Must fit whole:** each hint's label, and the bottom panel's A hint
-with each label of FR-17.
+with each label of FR-17. **May be cut by the window:** the hint's focus shadow. For the hint,
+the clipped check tests its rectangle grown by `Theme.focus-scale` alone, in place of 005's
+rule for a focused item (Decisions, 'The window may cut the hint's shadow').
 
 ### Tests
 
@@ -226,6 +279,8 @@ Made in the same change as the implementation:
 - **`rules/design.md`, RULE-004:** add 'except the skip hint, which has the focused button look
   of RULE-003, as it holds A'.
 - **`rules/diagnostics.md`:** a rule for the `segments` and `hint` lines of FR-20 and FR-21.
+- **`rules/architecture.md`:** RULE-001's module list names the module that finds a file's
+  segments from its chapters, and RULE-004 and its check take that module in.
 - **`README.md`:** a "Skips intros and credits" line under What it does, naming the chapter
   names it reads, and the Controls table as `rules/ui.md`, RULE-002.
 
@@ -355,11 +410,29 @@ For the owner, outside the change: a mockup of the hint, alone and above the bot
 - **Subtitles above the hint.** The fallback end can fall inside dialogue, and a pill in the
   bottom right corner covers the end of a long subtitle line. Lifting them as 006 FR-14 does
   keeps them whole. Assumption: the lift is acceptable for the length of an intro or the end.
+  Assumption: the hint's top edge is the pill's own, as FR-10 places it, before `focus-scale`
+  grows the pill by under 2 px at the reference; the lift rounds down to a whole percent of the
+  window's height, as 006 FR-14's does.
 - **Chapters from mpv.** Assumption: mpv reports a file's chapters, each with a title and a start
   time and no end, in order of their start (its `chapter-list` property, mpv 0.42, 21 Dec 2026),
   and Shuriken reads the list when mpv reports `file-loaded` for that file, off the UI thread,
   as 002 reads the tracks, and drops a list read for an earlier load. A chapter that overlaps the next one
   then ends where the next one starts, so it can fall below a minimum and get no hint.
+- **The patterns, copied.** FR-1 names the plugin's defaults, so the spec holds them as they
+  stand at that commit ('The patterns of FR-1'), and no build depends on reading them from the
+  plugin's repository. Assumption: a title is matched as mpv gives it, with no trimming, as the
+  plugin matches Jellyfin's.
+- **The window may cut the hint's shadow.** FR-10 puts the hint `overlay-inset` inside the
+  window's edges, 40 px at the reference, and the focus shadow of FR-9 reaches 66 px below the
+  pill and 44 px beside it, so 005's fit rule for a focused item cannot hold for it. Moving the
+  hint inwards would take it off the overlay frame, and dropping the shadow would break the one
+  focus look. Assumption: a shadow that fades out at the window's edge is not seen as cut.
+- **One format for `hint` lines.** `rules/diagnostics.md` keeps every key on every line of a
+  kind, so all four actions carry the segment's start and end and the position. NFR-1 is read
+  from these lines, so their times are to a hundredth of a second, where the `segments` line
+  keeps whole seconds. Assumption: a hint that goes because it was pressed or dismissed records
+  both lines, so every `shown` has its `hidden`; a hint that still shows when its file closes
+  records `hidden` then, at the last position seen.
 - **No audio matching yet.** Jellyfin's Intro Skipper and Plex find intros by comparing the audio
   of a season's episodes. That finds intros with no chapters at all, but needs the audio of every
   episode decoded in the background and a store of fingerprints. Chapters cover most of the
