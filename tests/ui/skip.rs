@@ -7,13 +7,17 @@ use shuriken::app::osd;
 use shuriken::app::{Action, App};
 use shuriken::segments::Chapter;
 use shuriken::ui::AppWindow;
-use xtask::profiles::{Profile, profile};
+use xtask::profiles::{PROFILES, Profile, profile};
 
+use crate::harness;
+use crate::layout::{FocusGrowth, assert_layout};
 use crate::playback::{
-    EPISODE_SECONDS, FRIEREN, POSITION_SECONDS, draw_driven, japanese_tracks, picture_aspect,
-    picture_margins,
+    EPISODE_SECONDS, FRIEREN, POSITION_SECONDS, draw_driven, japanese_tracks, must_fit_of,
+    picture_aspect, picture_margins,
 };
+use crate::reference::assert_matches_reference;
 use crate::screens::{self, TestLibrary, press, select_series};
+use crate::tree::ElementTree;
 
 /// The chapters of the first episode, which hold a recap, an intro, an inner credits segment and
 /// a preview that is the end: a name and a start in seconds each.
@@ -222,4 +226,59 @@ fn hint_states_match_the_spec_table() {
             app.picture()
         );
     }
+}
+
+/// Draws `state` at every profile, runs every layout check with the fit rules of
+/// `specs/019-skip-hints.md` and compares the render with its reference image (UT-26). A focused
+/// hint grows by its scale alone, as the window may cut its shadow.
+fn check_state(state: HintState) {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, app) = draw(state, &library, profile);
+        let image = harness::snapshot(&window);
+        let tree = ElementTree::read(&window);
+
+        let mut texts = must_fit_of(&app);
+        texts.extend(app.skip_hint().map(String::from));
+        let must_fit: Vec<_> = texts.iter().map(String::as_str).collect();
+        assert_layout(
+            &tree,
+            profile,
+            state.name(),
+            &must_fit,
+            &[],
+            FocusGrowth::NO_SHADOW,
+        );
+        assert_matches_reference(&image, profile, state.name());
+    }
+}
+
+#[test]
+fn ut26_skip_intro() {
+    check_state(HintState::SkipIntro);
+}
+
+#[test]
+fn ut26_skip_intro_osd() {
+    check_state(HintState::SkipIntroOsd);
+}
+
+#[test]
+fn ut26_next_episode() {
+    check_state(HintState::NextEpisode);
+}
+
+#[test]
+fn ut26_next_episode_letterbox() {
+    check_state(HintState::NextEpisodeLetterbox);
+}
+
+#[test]
+fn ut26_next_episode_info() {
+    check_state(HintState::NextEpisodeInfo);
+}
+
+#[test]
+fn ut26_skip_credits_scope() {
+    check_state(HintState::SkipCreditsScope);
 }
