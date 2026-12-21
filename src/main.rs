@@ -913,7 +913,7 @@ mod tests {
     use std::fs;
 
     use shuriken::app::{HintAction, HintKind, HintLine};
-    use shuriken::segments::{EndSource, Span, Summary};
+    use shuriken::segments::{Chapter, EndSource, Span, Summary};
 
     use super::*;
 
@@ -1342,7 +1342,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tick_that_reports_a_hint_moves_the_ui_and_one_that_does_not_leaves_it() {
+    fn only_commands_with_a_hint_line_move_a_hint() {
         let hint = Command::Hint(HintLine {
             kind: HintKind::Intro,
             action: HintAction::Shown,
@@ -1354,6 +1354,42 @@ mod tests {
         assert!(moves_a_hint(&[Command::SaveProgress, hint]));
         assert!(!moves_a_hint(&[Command::SaveProgress]));
         assert!(!moves_a_hint(&[]));
+    }
+
+    #[test]
+    fn a_tick_that_shows_a_hint_syncs_the_ui() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        let media = Path::new("/media");
+        shell.app.finish_scan(
+            ["Show/Show - 01.mkv", "Show/Show - 02.mkv"]
+                .map(|name| Video::new(media, media.join(name), 0))
+                .to_vec(),
+        );
+        shell.dispatch(Action::Down, Source::Gamepad);
+        shell.dispatch(Action::Confirm, Source::Gamepad);
+        let chapters = [("Prologue", 0.0), ("Opening", 90.0), ("Part A", 170.0)]
+            .map(|(title, start)| Chapter {
+                title: title.to_owned(),
+                start,
+            })
+            .to_vec();
+        shell.on_player_event(PlayerEvent::Chapters(chapters));
+        shell.on_player_event(PlayerEvent::Duration(Some(1_440.0)));
+        shell.on_player_event(PlayerEvent::Started);
+        shell.on_player_event(PlayerEvent::Position(Some(100.0)));
+
+        shell.video.playing.set(false);
+        shell.tick_app();
+        assert!(shell.video.playing.get(), "the tick that shows the hint");
+        assert!(shell.app.skip_hint().is_some());
+
+        shell.video.playing.set(false);
+        shell.tick_app();
+        assert!(
+            !shell.video.playing.get(),
+            "a tick with the hint still shown"
+        );
     }
 
     #[test]
