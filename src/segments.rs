@@ -98,6 +98,8 @@ pub struct Segments {
 const MIN_CHAPTER_SECONDS: f64 = 1.0;
 const MIN_SEGMENT_SECONDS: f64 = 20.0;
 const MAX_RECAP_OR_INTRO_SECONDS: f64 = 120.0;
+const MAX_CREDITS_SECONDS: f64 = 450.0;
+const MAX_CREDITS_SECONDS_IN_MOVIES: f64 = 900.0;
 
 /// One chapter, or adjacent chapters of one kind taken together
 /// (`specs/019-skip-hints.md`, FR-2).
@@ -108,8 +110,16 @@ struct Run {
 }
 
 impl Run {
-    fn seconds(&self) -> f64 {
-        self.end - self.start
+    fn lasts_up_to(&self, longest: f64) -> bool {
+        (MIN_SEGMENT_SECONDS..=longest).contains(&(self.end - self.start))
+    }
+
+    fn segment(&self, kind: SegmentKind) -> Segment {
+        Segment {
+            kind,
+            start: self.start,
+            end: self.end,
+        }
     }
 }
 
@@ -141,27 +151,41 @@ fn runs(chapters: &[Chapter], duration: f64) -> Vec<Run> {
     runs
 }
 
-/// The segments that a file's chapters give (`specs/019-skip-hints.md`, FR-2 and FR-3).
+/// The credits runs that a chapter other than a preview follows: a preview after credits makes
+/// them part of the end, and credits at the end of the file are the end itself.
+fn inner_credits(runs: &[Run], movies: bool) -> impl Iterator<Item = Segment> + '_ {
+    let longest = if movies {
+        MAX_CREDITS_SECONDS_IN_MOVIES
+    } else {
+        MAX_CREDITS_SECONDS
+    };
+    runs.iter()
+        .zip(runs.iter().skip(1))
+        .filter(move |(run, next)| {
+            run.kind == Some(Kind::Credits)
+                && next.kind != Some(Kind::Preview)
+                && run.lasts_up_to(longest)
+        })
+        .map(|(run, _)| run.segment(SegmentKind::Credits))
+}
+
+/// The segments that a file's chapters give (`specs/019-skip-hints.md`, FR-2 to FR-4).
 #[must_use]
 pub fn find(chapters: &[Chapter], file: File) -> Segments {
     let runs = runs(chapters, file.duration);
-    let list = [
+    let mut list: Vec<Segment> = [
         (Kind::Recap, SegmentKind::Recap),
         (Kind::Intro, SegmentKind::Intro),
     ]
     .into_iter()
     .filter_map(|(kind, segment_kind)| {
-        let run = runs.iter().find(|run| {
-            run.kind == Some(kind)
-                && (MIN_SEGMENT_SECONDS..=MAX_RECAP_OR_INTRO_SECONDS).contains(&run.seconds())
-        })?;
-        Some(Segment {
-            kind: segment_kind,
-            start: run.start,
-            end: run.end,
-        })
+        let run = runs
+            .iter()
+            .find(|run| run.kind == Some(kind) && run.lasts_up_to(MAX_RECAP_OR_INTRO_SECONDS))?;
+        Some(run.segment(segment_kind))
     })
     .collect();
+    list.extend(inner_credits(&runs, file.movies));
 
     Segments {
         list,
@@ -662,6 +686,141 @@ mod tests {
             found.list,
             [
                 segment(SegmentKind::Recap, 0.0, 30.0),
+                segment(SegmentKind::Intro, 200.0, 260.0),
+            ]
+        );
+    }
+
+    /// The credits segments of a file whose credits start at 100 s, last `seconds` and are
+    /// followed by a chapter titled `next`, or by none.
+    fn credits_found(next: Option<&str>, seconds: f64, movies: bool) -> Vec<Segment> {
+        let mut chapters = vec![chapter("Part A", 0.0), chapter("End Credits", 100.0)];
+        let mut duration = 100.0 + seconds;
+        if let Some(title) = next {
+            chapters.push(chapter(title, duration));
+            duration += 100.0;
+        }
+        let file = File {
+            duration,
+            movies,
+            ..FILE
+        };
+
+        find(&chapters, file)
+            .list
+            .into_iter()
+            .filter(|segment| segment.kind == SegmentKind::Credits)
+            .collect()
+    }
+
+    #[test]
+    fn credits_before_a_scene_are_an_inner_credits_segment() {
+        let found = credits_found(Some("Post Credits Scene"), 90.0, false);
+
+        assert_eq!(found, [segment(SegmentKind::Credits, 100.0, 190.0)]);
+    }
+
+    #[test]
+    fn credits_before_an_intro_or_a_recap_are_an_inner_credits_segment() {
+        let found = ["Opening", "Recap"].map(|next| credits_found(Some(next), 90.0, false));
+
+        assert_eq!(found, [[segment(SegmentKind::Credits, 100.0, 190.0)]; 2]);
+    }
+
+    #[test]
+    fn credits_last_from_20_to_450_seconds_before_a_scene() {
+        let found = [19.9, 20.0, 450.0, 450.1]
+            .map(|seconds| credits_found(Some("Part B"), seconds, false).len());
+
+        assert_eq!(found, [0, 1, 1, 0]);
+    }
+
+    #[test]
+    fn credits_last_from_20_to_900_seconds_before_a_scene_in_movies() {
+        let found = [19.9, 20.0, 450.1, 900.0, 900.1]
+            .map(|seconds| credits_found(Some("Part B"), seconds, true).len());
+
+        assert_eq!(found, [0, 1, 1, 1, 0]);
+    }
+
+    #[test]
+    fn credits_before_a_preview_are_no_inner_credits_segment_of_any_length() {
+        let found = [19.9, 20.0, 450.0, 450.1].map(|seconds| {
+            (
+                credits_found(Some("Preview"), seconds, false).len(),
+                credits_found(Some("Preview"), seconds, true).len(),
+            )
+        });
+
+        assert_eq!(found, [(0, 0); 4]);
+    }
+
+    #[test]
+    fn credits_at_the_end_of_the_file_are_no_inner_credits_segment_of_any_length() {
+        let found = [19.9, 20.0, 450.0, 450.1].map(|seconds| {
+            (
+                credits_found(None, seconds, false).len(),
+                credits_found(None, seconds, true).len(),
+            )
+        });
+
+        assert_eq!(found, [(0, 0); 4]);
+    }
+
+    #[test]
+    fn credits_that_a_scene_parts_give_one_segment_each() {
+        let chapters = [
+            chapter("Part A", 0.0),
+            chapter("Closing Credits", 100.0),
+            chapter("Scene", 160.0),
+            chapter("Credits", 300.0),
+            chapter("Part B", 360.0),
+            chapter("Preview", 400.0),
+        ];
+
+        let found = find(&chapters, FILE);
+
+        assert_eq!(
+            found.list,
+            [
+                segment(SegmentKind::Credits, 100.0, 160.0),
+                segment(SegmentKind::Credits, 300.0, 360.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn credits_chapters_join_before_their_length_is_checked() {
+        let chapters = [
+            chapter("Part A", 0.0),
+            chapter("Closing Credits", 100.0),
+            chapter("End Titles", 115.0),
+            chapter("Part B", 130.0),
+        ];
+
+        let found = find(&chapters, FILE);
+
+        assert_eq!(found.list, [segment(SegmentKind::Credits, 100.0, 130.0)]);
+    }
+
+    #[test]
+    fn credits_are_found_with_a_recap_and_an_intro() {
+        let chapters = [
+            chapter("Part A", 0.0),
+            chapter("Credits", 100.0),
+            chapter("Recap", 160.0),
+            chapter("Opening", 200.0),
+            chapter("Part B", 260.0),
+        ];
+
+        let mut list = find(&chapters, FILE).list;
+        list.sort_by(|a, b| a.start.total_cmp(&b.start));
+
+        assert_eq!(
+            list,
+            [
+                segment(SegmentKind::Credits, 100.0, 160.0),
+                segment(SegmentKind::Recap, 160.0, 200.0),
                 segment(SegmentKind::Intro, 200.0, 260.0),
             ]
         );
