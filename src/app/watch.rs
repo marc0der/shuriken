@@ -141,10 +141,14 @@ impl App {
     }
 
     /// The session ends, as when the window closes: records the stop of a started playback that
-    /// Quit has not recorded (FR-3, FR-20).
+    /// Quit has not recorded (FR-3, FR-20), then the `Hidden` line of the skip hint that still
+    /// shows (019 FR-21).
     #[must_use]
     pub fn end_session(&mut self) -> Vec<Command> {
-        self.record_stop(false)
+        let mut commands = self.record_stop(false);
+        let hidden = self.hint_shown.take().map(|shown| self.hidden_line(shown));
+        commands.extend(hidden.map(Command::Hint));
+        commands
     }
 
     /// Applies the thresholds of FR-3 at the played position to the played entry, and asks for a

@@ -75,6 +75,12 @@ pub struct HintLine {
     pub position: Duration,
 }
 
+impl HintLine {
+    fn is_same_hint(self, other: Self) -> bool {
+        self.kind == other.kind && self.start == other.start && self.end == other.end
+    }
+}
+
 impl App {
     /// The played episode's series and its place in it.
     fn played_series(&self) -> Option<(&Series, NextUp)> {
@@ -150,6 +156,46 @@ impl App {
             end: Duration::try_from_secs_f64(segment.end).ok()?,
             position: Duration::try_from_secs_f64(playback.position?).ok()?,
         })
+    }
+
+    /// The `Hidden` line of the hint that `shown` reported, at the played position, or at the
+    /// last position seen while it showed when the playback has none.
+    pub(super) fn hidden_line(&self, shown: HintLine) -> HintLine {
+        let position = self
+            .playback
+            .as_ref()
+            .and_then(|playback| playback.position)
+            .and_then(|position| Duration::try_from_secs_f64(position).ok())
+            .unwrap_or(shown.position);
+        HintLine {
+            action: HintAction::Hidden,
+            position,
+            ..shown
+        }
+    }
+
+    /// The lines for what happened to the shown hint since the last call (FR-21): a `Hidden` line
+    /// for a hint that went, then a `Shown` line for one that came. A hint that goes for a
+    /// press or a dismissal has its `Pressed` or `Dismissed` line before this one.
+    pub(super) fn hint_moves(&mut self) -> Vec<Command> {
+        let showing = self
+            .showing_hint()
+            .and_then(|index| self.hint_line(index, HintAction::Shown));
+        match (self.hint_shown, showing) {
+            (Some(shown), Some(showing)) if shown.is_same_hint(showing) => {
+                self.hint_shown = Some(showing);
+                Vec::new()
+            }
+            (shown, showing) => {
+                let hidden = shown.map(|shown| self.hidden_line(shown));
+                self.hint_shown = showing;
+                hidden
+                    .into_iter()
+                    .chain(showing)
+                    .map(Command::Hint)
+                    .collect()
+            }
+        }
     }
 
     /// The label of the skip hint that shows (FR-9), `None` while none shows. The end reads
@@ -470,10 +516,12 @@ mod tests {
         );
     }
 
-    /// `app` with its segments worked out and the video at `position`.
+    /// `app` with its segments worked out and the video at `position`, which a tick has seen: the
+    /// `Shown` line of a hint that shows there is behind it.
     fn at(mut app: App, position: f64) -> App {
         let _ = tick_at(&mut app, 1);
         app.set_position(Some(position));
+        let _ = app.hint_moves();
         app
     }
 
@@ -691,14 +739,33 @@ mod tests {
         hint_line(HintKind::Intro, HintAction::Pressed, (90, 170), position)
     }
 
-    /// The `Dismissed` line of the opening of `opening_chapters`, at `position`.
-    fn dismissed_opening(position: f64) -> Command {
-        hint_line(HintKind::Intro, HintAction::Dismissed, (90, 170), position)
+    /// The commands of a press of the opening's hint of `opening_chapters` at `position`: its
+    /// `Pressed` line, the seek to its end and its `Hidden` line.
+    fn skipping_the_opening(position: f64) -> Vec<Command> {
+        vec![
+            pressed_opening(position),
+            seek_to_seconds(170),
+            hint_line(HintKind::Intro, HintAction::Hidden, (90, 170), position),
+        ]
+    }
+
+    /// The commands of a dismissal of the opening's hint of `opening_chapters` at `position`: its
+    /// `Dismissed` line and its `Hidden` line.
+    fn dismissing_the_opening(position: f64) -> Vec<Command> {
+        vec![
+            hint_line(HintKind::Intro, HintAction::Dismissed, (90, 170), position),
+            hint_line(HintKind::Intro, HintAction::Hidden, (90, 170), position),
+        ]
     }
 
     /// The `Pressed` line of the ending of `ending_chapters`, at 1350 s, of the given kind.
     fn pressed_ending(kind: HintKind) -> Command {
         hint_line(kind, HintAction::Pressed, (1_300, 1_440), 1_350.0)
+    }
+
+    /// The `Hidden` line of the ending of `ending_chapters`, at 1350 s, of the given kind.
+    fn hidden_ending(kind: HintKind) -> Command {
+        hint_line(kind, HintAction::Hidden, (1_300, 1_440), 1_350.0)
     }
 
     #[test]
@@ -709,7 +776,8 @@ mod tests {
             app.handle(Action::Confirm),
             vec![
                 hint_line(HintKind::Recap, HintAction::Pressed, (0, 60), 10.0),
-                seek_to_seconds(60)
+                seek_to_seconds(60),
+                hint_line(HintKind::Recap, HintAction::Hidden, (0, 60), 10.0)
             ]
         );
     }
@@ -718,10 +786,7 @@ mod tests {
     fn press_seeks_to_the_end_of_an_intro() {
         let mut app = at(episode_with(opening_chapters()), 100.0);
 
-        assert_eq!(
-            app.handle(Action::Confirm),
-            vec![pressed_opening(100.0), seek_to_seconds(170)]
-        );
+        assert_eq!(app.handle(Action::Confirm), skipping_the_opening(100.0));
     }
 
     #[test]
@@ -737,7 +802,8 @@ mod tests {
             app.handle(Action::Confirm),
             vec![
                 hint_line(HintKind::Credits, HintAction::Pressed, (600, 660), 620.0),
-                seek_to_seconds(660)
+                seek_to_seconds(660),
+                hint_line(HintKind::Credits, HintAction::Hidden, (600, 660), 620.0)
             ]
         );
     }
@@ -749,7 +815,7 @@ mod tests {
 
         let commands = app.handle(Action::Confirm);
 
-        assert_eq!(commands, vec![pressed_opening(100.0), seek_to_seconds(170)]);
+        assert_eq!(commands, skipping_the_opening(100.0));
         assert!(!app.osd_visible());
         assert!(!app.paused());
     }
@@ -762,7 +828,7 @@ mod tests {
 
         let commands = app.handle(Action::Confirm);
 
-        assert_eq!(commands, vec![pressed_opening(100.0), seek_to_seconds(170)]);
+        assert_eq!(commands, skipping_the_opening(100.0));
         assert!(app.osd_visible());
         assert!(!app.paused());
     }
@@ -876,12 +942,10 @@ mod tests {
         let mut app = at(episode_with(recap_and_intro_chapters()), 10.0);
         assert_eq!(
             app.handle(Action::Back),
-            vec![hint_line(
-                HintKind::Recap,
-                HintAction::Dismissed,
-                (0, 60),
-                10.0
-            )]
+            vec![
+                hint_line(HintKind::Recap, HintAction::Dismissed, (0, 60), 10.0),
+                hint_line(HintKind::Recap, HintAction::Hidden, (0, 60), 10.0)
+            ]
         );
         app
     }
@@ -895,7 +959,7 @@ mod tests {
 
         assert_eq!(
             app.handle(Action::Back),
-            vec![dismissed_opening(100.0)],
+            dismissing_the_opening(100.0),
             "the hint"
         );
         assert_eq!(app.skip_hint(), None);
@@ -922,7 +986,7 @@ mod tests {
 
         assert_eq!(
             app.handle(Action::Back),
-            vec![dismissed_opening(100.0)],
+            dismissing_the_opening(100.0),
             "the hint"
         );
         assert_eq!(app.skip_hint(), None);
@@ -983,12 +1047,11 @@ mod tests {
         assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO), "the opening");
         assert_eq!(
             app.handle(Action::Back),
-            vec![hint_line(
-                HintKind::Intro,
-                HintAction::Dismissed,
-                (100, 180),
-                120.0
-            )]
+            vec![
+                hint_line(HintKind::Intro, HintAction::Shown, (100, 180), 120.0),
+                hint_line(HintKind::Intro, HintAction::Dismissed, (100, 180), 120.0),
+                hint_line(HintKind::Intro, HintAction::Hidden, (100, 180), 120.0)
+            ]
         );
         assert_eq!(app.skip_hint(), None, "the dismissed opening");
 
@@ -1003,12 +1066,15 @@ mod tests {
 
         assert_eq!(
             app.handle(Action::Back),
-            vec![hint_line(
-                HintKind::Next,
-                HintAction::Dismissed,
-                (1_300, 1_440),
-                1_350.0
-            )]
+            vec![
+                hint_line(
+                    HintKind::Next,
+                    HintAction::Dismissed,
+                    (1_300, 1_440),
+                    1_350.0
+                ),
+                hidden_ending(HintKind::Next)
+            ]
         );
 
         assert_eq!(app.skip_hint(), None);
@@ -1038,10 +1104,7 @@ mod tests {
     fn tap_presses_the_hint() {
         let mut app = at(episode_with(opening_chapters()), 100.0);
 
-        assert_eq!(
-            hint_tap_at(&mut app, 1_000),
-            vec![pressed_opening(100.0), seek_to_seconds(170)]
-        );
+        assert_eq!(hint_tap_at(&mut app, 1_000), skipping_the_opening(100.0));
         assert_eq!(app.skip_hint(), None);
     }
 
@@ -1055,11 +1118,7 @@ mod tests {
 
             let commands = hint_tap_at(&mut app, 1_000);
 
-            assert_eq!(
-                commands,
-                vec![pressed_opening(100.0), seek_to_seconds(170)],
-                "osd {with_osd}"
-            );
+            assert_eq!(commands, skipping_the_opening(100.0), "osd {with_osd}");
             assert_eq!(app.osd_visible(), with_osd);
             assert!(!app.paused());
             assert!(!app.info_visible());
@@ -1097,10 +1156,7 @@ mod tests {
     #[test]
     fn tap_twice_presses_the_hint_once() {
         let mut app = at(episode_with(opening_chapters()), 100.0);
-        assert_eq!(
-            hint_tap_at(&mut app, 1_000),
-            vec![pressed_opening(100.0), seek_to_seconds(170)]
-        );
+        assert_eq!(hint_tap_at(&mut app, 1_000), skipping_the_opening(100.0));
 
         assert_eq!(hint_tap_at(&mut app, 1_100), Vec::new());
     }
@@ -1187,7 +1243,8 @@ mod tests {
                 pressed_ending(HintKind::Next),
                 Command::SaveProgress,
                 watched_at(1_350),
-                play_of(SECOND_EPISODE, None)
+                play_of(SECOND_EPISODE, None),
+                hidden_ending(HintKind::Next)
             ]
         );
         assert_eq!(app.screen(), Screen::Playing);
@@ -1230,7 +1287,10 @@ mod tests {
 
         let commands = app.handle(Action::Confirm);
 
-        assert_eq!(commands.last(), Some(&play_of(SECOND_EPISODE, Some(295))));
+        assert!(
+            commands.contains(&play_of(SECOND_EPISODE, Some(295))),
+            "{commands:?}"
+        );
     }
 
     #[test]
@@ -1245,7 +1305,8 @@ mod tests {
                 pressed_ending(HintKind::Next),
                 Command::SaveProgress,
                 watched_at(1_350),
-                play_of(SECOND_EPISODE, None)
+                play_of(SECOND_EPISODE, None),
+                hidden_ending(HintKind::Next)
             ]
         );
     }
@@ -1256,9 +1317,9 @@ mod tests {
 
         let commands = app.handle(Action::Confirm);
 
-        assert_eq!(
-            commands.last(),
-            Some(&play_of("Show/Season 2/Show - 01.mkv", None))
+        assert!(
+            commands.contains(&play_of("Show/Season 2/Show - 01.mkv", None)),
+            "{commands:?}"
         );
         assert_eq!(app.playing_episode().map(|at| at.season), Some(1));
         assert_eq!(app.selected_season(), Some(1));
@@ -1294,9 +1355,9 @@ mod tests {
 
         assert!(!app.info_visible());
         assert!(!app.osd_visible());
-        assert_eq!(
-            commands.last(),
-            Some(&Command::SubtitlePosition(USUAL_SUBTITLE_POSITION))
+        assert!(
+            commands.contains(&Command::SubtitlePosition(USUAL_SUBTITLE_POSITION)),
+            "{commands:?}"
         );
     }
 
@@ -1330,7 +1391,8 @@ mod tests {
                 pressed_ending(HintKind::Leave),
                 Command::Stop,
                 Command::SaveProgress,
-                watched_at(1_350)
+                watched_at(1_350),
+                hidden_ending(HintKind::Leave)
             ]
         );
         assert_eq!(app.screen(), Screen::Browse);
@@ -1394,7 +1456,8 @@ mod tests {
                     unfinished: false,
                     position: Some(6_700),
                     duration: Some(7_200),
-                })
+                }),
+                hint_line(HintKind::Leave, HintAction::Hidden, (6_600, 7_200), 6_700.0)
             ]
         );
         assert_eq!(app.screen(), Screen::Browse);
@@ -1503,7 +1566,7 @@ mod tests {
 
         let commands = app.handle(Action::Back);
 
-        assert_eq!(commands, vec![dismissed_opening(120.5)]);
+        assert_eq!(commands, dismissing_the_opening(120.5));
     }
 
     #[test]
@@ -1536,6 +1599,254 @@ mod tests {
                 .any(|command| matches!(command, Command::Hint(_))),
             "{commands:?}"
         );
+    }
+
+    /// A line of the opening's hint of `opening_chapters`, at `position`.
+    fn opening_line(action: HintAction, position: f64) -> Command {
+        hint_line(HintKind::Intro, action, (90, 170), position)
+    }
+
+    fn hint_lines(commands: &[Command]) -> Vec<Command> {
+        commands
+            .iter()
+            .filter(|command| matches!(command, Command::Hint(_)))
+            .cloned()
+            .collect()
+    }
+
+    /// Sets the position, then ticks at `seconds`, as the shell does.
+    fn moved_to(app: &mut App, position: f64, seconds: u64) -> Vec<Command> {
+        app.set_position(Some(position));
+        tick_at(app, seconds)
+    }
+
+    #[test]
+    fn moves_give_a_shown_line_at_the_tick_that_reaches_the_start_of_a_segment() {
+        let mut app = episode_with(opening_chapters());
+        let _ = tick_at(&mut app, 1);
+
+        assert_eq!(moved_to(&mut app, 89.9, 2), Vec::new(), "just before");
+        assert_eq!(
+            moved_to(&mut app, 90.0, 3),
+            vec![opening_line(HintAction::Shown, 90.0)],
+            "at the start"
+        );
+    }
+
+    #[test]
+    fn moves_give_no_line_while_the_hint_goes_on_showing() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+
+        assert_eq!(moved_to(&mut app, 110.0, 2), Vec::new());
+        assert_eq!(moved_to(&mut app, 166.9, 3), Vec::new());
+    }
+
+    #[test]
+    fn moves_give_a_hidden_line_at_the_tick_that_reaches_three_seconds_before_the_end() {
+        let mut app = at(episode_with(opening_chapters()), 166.9);
+
+        assert_eq!(
+            moved_to(&mut app, 167.0, 2),
+            vec![opening_line(HintAction::Hidden, 167.0)]
+        );
+        assert_eq!(moved_to(&mut app, 168.0, 3), Vec::new(), "once");
+    }
+
+    #[test]
+    fn moves_give_a_hidden_line_at_the_position_a_seek_out_went_to() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+
+        assert_eq!(
+            moved_to(&mut app, 10.0, 2),
+            vec![opening_line(HintAction::Hidden, 10.0)]
+        );
+    }
+
+    #[test]
+    fn moves_give_a_shown_line_again_after_a_seek_back() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        let _ = moved_to(&mut app, 10.0, 2);
+
+        assert_eq!(
+            moved_to(&mut app, 95.0, 3),
+            vec![opening_line(HintAction::Shown, 95.0)]
+        );
+    }
+
+    #[test]
+    fn moves_give_a_hidden_line_then_a_shown_line_when_a_seek_goes_from_one_hint_to_another() {
+        let mut app = at(episode_with(recap_and_intro_chapters()), 10.0);
+
+        assert_eq!(
+            moved_to(&mut app, 120.0, 2),
+            vec![
+                hint_line(HintKind::Recap, HintAction::Hidden, (0, 60), 120.0),
+                hint_line(HintKind::Intro, HintAction::Shown, (100, 180), 120.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn moves_give_a_hidden_line_then_a_shown_line_when_a_seek_goes_between_hints_of_one_kind() {
+        let chapters = vec![
+            chapter("Part A", 0.0),
+            chapter("Credits", 100.0),
+            chapter("Part B", 160.0),
+            chapter("Credits", 600.0),
+            chapter("Part C", 660.0),
+        ];
+        let mut app = at(episode_with(chapters), 110.0);
+
+        assert_eq!(
+            moved_to(&mut app, 620.0, 2),
+            vec![
+                hint_line(HintKind::Credits, HintAction::Hidden, (100, 160), 620.0),
+                hint_line(HintKind::Credits, HintAction::Shown, (600, 660), 620.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn moves_follow_the_segments_line_in_the_tick_that_works_the_segments_out() {
+        let mut app = episode_with(opening_chapters());
+        app.set_position(Some(100.0));
+
+        assert_eq!(
+            tick_at(&mut app, 1),
+            vec![
+                Command::SegmentsFound(opening_summary()),
+                opening_line(HintAction::Shown, 100.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn moves_give_a_hidden_line_at_a_pause_and_a_shown_line_at_the_resume() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        let _ = video_tap_at(&mut app, 1_000);
+
+        let paused = video_tap_at(&mut app, 1_100);
+
+        assert!(app.paused());
+        assert_eq!(
+            hint_lines(&paused),
+            vec![opening_line(HintAction::Hidden, 100.0)]
+        );
+        assert_eq!(moved_to(&mut app, 100.0, 2), Vec::new(), "while paused");
+        let resumed = app.handle(Action::Confirm);
+        assert!(!app.paused());
+        assert_eq!(
+            hint_lines(&resumed),
+            vec![opening_line(HintAction::Shown, 100.0)]
+        );
+    }
+
+    #[test]
+    fn moves_give_a_hidden_line_after_the_pressed_line_and_a_shown_line_after_a_seek_back() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        assert_eq!(app.handle(Action::Confirm), skipping_the_opening(100.0));
+
+        assert_eq!(moved_to(&mut app, 170.0, 2), Vec::new(), "after the seek");
+        assert_eq!(
+            moved_to(&mut app, 100.0, 3),
+            vec![opening_line(HintAction::Shown, 100.0)],
+            "after a seek back"
+        );
+    }
+
+    #[test]
+    fn moves_give_one_hidden_line_for_a_dismissal() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        assert_eq!(app.handle(Action::Back), dismissing_the_opening(100.0));
+
+        assert_eq!(moved_to(&mut app, 10.0, 2), Vec::new());
+        assert_eq!(moved_to(&mut app, 100.0, 3), Vec::new());
+    }
+
+    #[test]
+    fn moves_give_a_shown_line_before_the_press_of_a_hint_that_no_tick_has_seen() {
+        let mut app = episode_with(opening_chapters());
+        let _ = tick_at(&mut app, 1);
+        app.set_position(Some(100.0));
+
+        assert_eq!(
+            app.handle(Action::Confirm),
+            [
+                vec![opening_line(HintAction::Shown, 100.0)],
+                skipping_the_opening(100.0)
+            ]
+            .concat()
+        );
+    }
+
+    #[test]
+    fn moves_give_a_hidden_line_at_the_end_of_the_file_at_the_last_position_seen() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        assert_eq!(moved_to(&mut app, 110.0, 2), Vec::new());
+
+        assert_eq!(
+            app.playback_ended(),
+            vec![Command::Stop, opening_line(HintAction::Hidden, 110.0)]
+        );
+        assert_eq!(tick_at(&mut app, 3), Vec::new(), "once");
+    }
+
+    #[test]
+    fn moves_give_a_hidden_line_when_the_playback_fails() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        assert_eq!(moved_to(&mut app, 110.0, 2), Vec::new());
+
+        assert_eq!(
+            app.playback_failed("unsupported"),
+            vec![Command::Stop, opening_line(HintAction::Hidden, 110.0)]
+        );
+    }
+
+    #[test]
+    fn moves_give_a_hidden_line_when_the_file_restarts_after_resuming_past_its_end() {
+        let mut app = episode_with(opening_chapters());
+        app.playback.as_mut().unwrap().resumed_from = Some(1_440);
+        let mut app = at(app, 100.0);
+
+        let commands = app.playback_ended();
+
+        assert_eq!(
+            hint_lines(&commands),
+            vec![opening_line(HintAction::Hidden, 100.0)]
+        );
+        assert_eq!(app.screen(), Screen::Playing);
+        assert_eq!(app.skip_hint(), None);
+    }
+
+    #[test]
+    fn moves_give_a_hidden_line_for_a_hint_that_shows_when_the_session_ends() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        assert_eq!(moved_to(&mut app, 110.0, 2), Vec::new());
+        assert_eq!(app.handle(Action::Quit), vec![Command::Quit]);
+
+        assert_eq!(
+            app.end_session(),
+            vec![opening_line(HintAction::Hidden, 110.0)]
+        );
+        assert_eq!(app.end_session(), Vec::new(), "once");
+    }
+
+    #[test]
+    fn moves_give_the_hidden_line_of_a_session_end_at_the_position_the_playback_has() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        app.set_position(Some(120.0));
+
+        assert_eq!(
+            app.end_session(),
+            vec![opening_line(HintAction::Hidden, 120.0)]
+        );
+    }
+
+    #[test]
+    fn moves_give_no_hidden_line_when_the_session_ends_with_no_hint_showing() {
+        let mut app = at(episode_with(opening_chapters()), 50.0);
+
+        assert_eq!(app.end_session(), Vec::new());
     }
 
     #[test]
