@@ -492,7 +492,7 @@ pub fn picture_aspect(app: &App) -> f64 {
 /// The texts `app` hands the playback overlays that must fit whole where they show
 /// (`specs/006-playback-overlays.md` and `specs/012-natural-controls.md`, Fit rules): "Back", the
 /// hint glyphs and labels, both scrubber times, every info label and the volume pill's level.
-fn must_fit_of(app: &App) -> Vec<String> {
+pub fn must_fit_of(app: &App) -> Vec<String> {
     let mut texts = Vec::new();
     if app.paused_osd_visible() {
         texts.push("Back".to_owned());
