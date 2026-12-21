@@ -13,9 +13,9 @@ use xtask::profiles::{PROFILES, Profile, profile};
 use crate::harness;
 use crate::layout::{Check, FocusGrowth, assert_layout, check_layout, intersect, near};
 use crate::playback::{
-    EPISODE_SECONDS, FRIEREN, POSITION_SECONDS, Taps, bottom, centre, draw_driven, drawn_span,
-    japanese_tracks, must_fit_of, only_visible, picture_aspect, picture_margins, right, same_point,
-    taps_at, visible_named,
+    self, EPISODE_SECONDS, FRIEREN, HintRow, OsdState, POSITION_SECONDS, Taps, bottom, centre,
+    draw_driven, drawn_span, japanese_tracks, must_fit_of, only_visible, picture_aspect,
+    picture_margins, right, same_point, taps_at, visible_named,
 };
 use crate::reference::assert_matches_reference;
 use crate::screens::{self, TestLibrary, press, select_series};
@@ -33,7 +33,8 @@ const CHAPTERS: [(&str, f64); 7] = [
     ("Preview", 1330.0),
 ];
 
-/// A position inside the opening, the ending and the preview.
+/// A position inside the recap, the opening, the ending and the preview.
+const IN_RECAP: f64 = 10.0;
 const IN_OPENING: f64 = 70.0;
 const IN_ENDING: f64 = 1210.0;
 const IN_PREVIEW: f64 = 1340.0;
@@ -93,16 +94,7 @@ impl HintState {
     /// Brings `app`, made for `library` and not yet scanned, into this state at `profile`. A
     /// press of A would press the hint, so the playing OSD comes from a seek.
     fn drive(self, app: &mut App, library: &TestLibrary, profile: &Profile) {
-        app.finish_scan(library.videos.clone());
-        select_series(app, FRIEREN);
-        press(app, &[Action::Down, Action::Confirm]);
-        app.set_duration(Some(EPISODE_SECONDS));
-        app.set_position(Some(POSITION_SECONDS));
-        app.set_tracks(japanese_tracks());
-        app.set_chapters(chapters());
-        let _ = app.playback_started();
-        app.set_position(Some(self.position()));
-        let _ = app.tick(Duration::ZERO);
+        play_at(app, library, self.position());
         match self {
             Self::SkipIntroOsd => press(app, &[Action::Right]),
             Self::NextEpisodeInfo => press(app, &[Action::Right, Action::ToggleInfo]),
@@ -112,6 +104,22 @@ impl HintState {
             app.set_picture(Some(picture_margins(profile, aspect)));
         }
     }
+}
+
+/// Brings `app`, made for `library` and not yet scanned, to the first episode of Frieren playing
+/// at `position`, with the chapters of `CHAPTERS`. A position past the watched point at the first
+/// frame would count the episode as played, so the first frame comes earlier.
+fn play_at(app: &mut App, library: &TestLibrary, position: f64) {
+    app.finish_scan(library.videos.clone());
+    select_series(app, FRIEREN);
+    press(app, &[Action::Down, Action::Confirm]);
+    app.set_duration(Some(EPISODE_SECONDS));
+    app.set_position(Some(POSITION_SECONDS));
+    app.set_tracks(japanese_tracks());
+    app.set_chapters(chapters());
+    let _ = app.playback_started();
+    app.set_position(Some(position));
+    let _ = app.tick(Duration::ZERO);
 }
 
 fn chapters() -> Vec<Chapter> {
@@ -230,6 +238,23 @@ fn hint_states_match_the_spec_table() {
     }
 }
 
+/// Runs every layout check on `tree`, drawn from `app` at `profile` as `screen`, with the fit
+/// rules of `specs/019-skip-hints.md`: what `app` hands the playback overlays and the skip hint's
+/// label fit whole, and the hint's shadow may be cut.
+fn assert_hint_layout(tree: &ElementTree, profile: &Profile, screen: &str, app: &App) {
+    let mut texts = must_fit_of(app);
+    texts.extend(app.skip_hint().map(String::from));
+    let must_fit: Vec<_> = texts.iter().map(String::as_str).collect();
+    assert_layout(
+        tree,
+        profile,
+        screen,
+        &must_fit,
+        &[],
+        FocusGrowth::NO_SHADOW,
+    );
+}
+
 /// Draws `state` at every profile, runs every layout check with the fit rules of
 /// `specs/019-skip-hints.md` and compares the render with its reference image (UT-26). A focused
 /// hint grows by its scale alone, as the window may cut its shadow.
@@ -240,17 +265,7 @@ fn check_state(state: HintState) {
         let image = harness::snapshot(&window);
         let tree = ElementTree::read(&window);
 
-        let mut texts = must_fit_of(&app);
-        texts.extend(app.skip_hint().map(String::from));
-        let must_fit: Vec<_> = texts.iter().map(String::as_str).collect();
-        assert_layout(
-            &tree,
-            profile,
-            state.name(),
-            &must_fit,
-            &[],
-            FocusGrowth::NO_SHADOW,
-        );
+        assert_hint_layout(&tree, profile, state.name(), &app);
         assert_matches_reference(&image, profile, state.name());
     }
 }
@@ -444,6 +459,74 @@ fn ut27_the_info_panel_and_the_volume_pill_draw_over_the_hint() {
                 "{at}: {overlay}, from node {first}, starts before the end of the hint, node \
                  {last_of_hint}"
             );
+        }
+    }
+}
+
+/// UT-28 of `specs/019-skip-hints.md`: the bottom panel's hints keep their places and their width
+/// under `Pause` and under the skip hint's labels (018 FR-2, 019 FR-17).
+#[test]
+fn ut28_the_bottom_panels_hints_keep_their_places_under_a_skip_label() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let renders = [
+            (
+                "playing-osd",
+                "Pause",
+                playback::draw(OsdState::PlayingOsd, &library, profile),
+            ),
+            (
+                "skip-intro-osd",
+                osd::SKIP_INTRO,
+                draw(HintState::SkipIntroOsd, &library, profile),
+            ),
+            (
+                "next-episode-info",
+                osd::NEXT_EPISODE,
+                draw(HintState::NextEpisodeInfo, &library, profile),
+            ),
+        ];
+        let mut first: Option<HintRow> = None;
+        for (name, label, (window, _)) in renders {
+            let tree = ElementTree::read(&window);
+            let at = format!("the {name} state at {}", profile.name);
+            let row = HintRow::read(&window, &tree, at.clone());
+            assert_eq!(row.a_label(), label, "{at}: the A hint");
+            match &first {
+                Some(first) => row.assert_steady_with(first),
+                None => first = Some(row),
+            }
+        }
+    }
+}
+
+#[test]
+fn the_playing_osds_a_hint_fits_whole_under_each_skip_label() {
+    let library = screens::test_library();
+    let labels = [
+        (IN_RECAP, osd::SKIP_RECAP),
+        (IN_OPENING, osd::SKIP_INTRO),
+        (IN_ENDING, osd::SKIP_CREDITS),
+        (IN_PREVIEW, osd::NEXT_EPISODE),
+    ];
+    for profile in PROFILES {
+        let (window, _) = playback::draw(OsdState::PlayingOsd, &library, profile);
+        let tree = ElementTree::read(&window);
+        let at = format!("the playing-osd state at {}", profile.name);
+        let pause = HintRow::read(&window, &tree, at);
+
+        for (position, label) in labels {
+            let (window, app) = draw_driven(&library, profile, |app| {
+                play_at(app, &library, position);
+                press(app, &[Action::Right]);
+            });
+            let tree = ElementTree::read(&window);
+            let at = format!("the playing OSD at {position} s at {}", profile.name);
+
+            let row = HintRow::read(&window, &tree, at.clone());
+            assert_eq!(row.a_label(), label, "{at}: the A hint");
+            row.assert_steady_with(&pause);
+            assert_hint_layout(&tree, profile, &at, &app);
         }
     }
 }

@@ -2440,10 +2440,11 @@ fn hints_extent(tree: &ElementTree, at: &str) -> f32 {
     right(last.rect) - first.rect.x
 }
 
-/// Where the bottom panel's hints lie in one render: where each glyph and label starts, and how
-/// wide the row is.
+/// Where the bottom panel's hints lie in one render: the texts of its glyphs and labels, where
+/// each starts, and how wide the row is.
 pub struct HintRow {
     at: String,
+    texts: Vec<String>,
     starts: Vec<f32>,
     width: f32,
 }
@@ -2461,10 +2462,16 @@ impl HintRow {
             "{at}: the hints are {width} wide, not the {fitted} that the frame fits"
         );
         Self {
+            texts: hints.iter().map(|hint| text_of(hint).to_owned()).collect(),
             starts: hints.iter().map(|hint| hint.rect.x).collect(),
             width,
             at,
         }
+    }
+
+    /// The label of the A hint: the text after its glyph, the first of the row.
+    pub fn a_label(&self) -> &str {
+        &self.texts[1]
     }
 
     /// Asserts that every glyph and label of this row starts where it starts in `first`, and that
