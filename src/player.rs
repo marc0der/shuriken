@@ -871,6 +871,7 @@ fn mpv_commands(command: &Command) -> Vec<Vec<OsString>> {
         | Command::SaveProgress
         | Command::ProgressStopped(_)
         | Command::ProgressMarked(_)
+        | Command::SegmentsFound(_)
         | Command::Quit => Vec::new(),
     }
 }
@@ -948,6 +949,7 @@ pub fn mpv_error_text(code: c_int) -> String {
 mod tests {
     use super::*;
     use crate::progress::{Mark, Stopped};
+    use crate::segments::{EndSource, Summary};
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::time::Duration;
@@ -1264,6 +1266,20 @@ mod tests {
     #[test]
     fn progress_marked_sends_nothing_to_mpv() {
         assert!(mpv_commands(&Command::ProgressMarked(Mark::Watched)).is_empty());
+    }
+
+    #[test]
+    fn segments_found_sends_nothing_to_mpv() {
+        let summary = Summary {
+            chapters: 0,
+            recap: None,
+            intro: None,
+            credits: Vec::new(),
+            end: None,
+            end_source: EndSource::None,
+        };
+
+        assert!(mpv_commands(&Command::SegmentsFound(summary)).is_empty());
     }
 
     #[test]
