@@ -11,8 +11,16 @@ const REMAINING_SIGN: char = '\u{2212}';
 const UNDETERMINED_LANGUAGE: &str = "und";
 
 // The bottom panel's four rows of hints are one steady row, so each changing hint keeps room for
-// every label of its slot (`specs/018-steady-hints.md`, FR-4).
-const A_LABELS: &[&str] = &["Resume", "Pause"];
+// every label of its slot (`specs/018-steady-hints.md`, FR-4), and A's slot also the four labels
+// of the skip hint (`specs/019-skip-hints.md`, FR-17).
+const A_LABELS: &[&str] = &[
+    "Resume",
+    "Pause",
+    SKIP_RECAP,
+    SKIP_INTRO,
+    SKIP_CREDITS,
+    NEXT_EPISODE,
+];
 const Y_LABELS: &[&str] = &["Info", "Hide"];
 const B_LABELS: &[&str] = &["Hide", "Back"];
 
@@ -67,6 +75,17 @@ pub const PLAYING_HINTS: &[Hint] = &[PAUSE, SEEK_SHORT, SEEK_LONG, SHOW_INFO, HI
 pub const PLAYING_HINTS_WITH_INFO: &[Hint] = &[PAUSE, SEEK_SHORT, SEEK_LONG, HIDE_INFO, HIDE_OSD];
 /// The rows of the info panel, `specs/012-natural-controls.md` FR-9.
 pub const INFO_ROW_COUNT: usize = 9;
+
+/// A copy of `row` whose first hint, A, reads `label`: the playing OSD's row while a skip hint
+/// shows (`specs/019-skip-hints.md`, FR-17).
+#[must_use]
+pub fn with_a_label(row: &[Hint], label: &'static str) -> Vec<Hint> {
+    let mut hints = row.to_vec();
+    if let Some(a_hint) = hints.first_mut() {
+        a_hint.label = label;
+    }
+    hints
+}
 
 // The labels of the skip hint, `specs/019-skip-hints.md` FR-9.
 pub const SKIP_RECAP: &str = "Skip Recap";
@@ -407,14 +426,44 @@ pub(super) mod tests {
         assert_eq!(chips_of(None, sub(None, None)).subtitles, None);
     }
 
+    const SKIP_LABELS: [&str; 4] = [SKIP_RECAP, SKIP_INTRO, SKIP_CREDITS, NEXT_EPISODE];
+
     #[test]
     fn the_bottom_panels_four_rows_of_hints_form_a_steady_row() {
-        crate::app::browse::assert_steady(&[
+        let skipping: Vec<Vec<Hint>> = SKIP_LABELS
+            .iter()
+            .map(|&label| with_a_label(PLAYING_HINTS, label))
+            .collect();
+        let mut rows: Vec<&[Hint]> = vec![
             PAUSED_HINTS,
             PAUSED_HINTS_WITH_INFO,
             PLAYING_HINTS,
             PLAYING_HINTS_WITH_INFO,
-        ]);
+        ];
+        rows.extend(skipping.iter().map(Vec::as_slice));
+
+        crate::app::browse::assert_steady(&rows);
+    }
+
+    #[test]
+    fn a_row_with_another_a_label_changes_only_the_label_of_its_first_hint() {
+        let skipping = with_a_label(PLAYING_HINTS, SKIP_INTRO);
+
+        assert_eq!(skipping[0].label, SKIP_INTRO);
+        assert_eq!(
+            skipping[0],
+            Hint {
+                label: SKIP_INTRO,
+                ..PAUSE
+            }
+        );
+        assert_eq!(skipping[1..], PLAYING_HINTS[1..]);
+        assert_eq!(PLAYING_HINTS[0], PAUSE, "the row it copied");
+    }
+
+    #[test]
+    fn an_empty_row_stays_empty_with_another_a_label() {
+        assert_eq!(with_a_label(&[], NEXT_EPISODE), []);
     }
 
     #[test]
@@ -425,7 +474,14 @@ pub(super) mod tests {
                 .collect::<Vec<_>>()
         };
         let expected = vec![
-            vec!["Resume", "Pause"],
+            vec![
+                "Resume",
+                "Pause",
+                "Skip Recap",
+                "Skip Intro",
+                "Skip Credits",
+                "Next Episode",
+            ],
             vec![],
             vec![],
             vec!["Info", "Hide"],
