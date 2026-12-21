@@ -438,8 +438,10 @@ impl App {
             | (Some(Zone::Seasons), Action::Down) => {
                 self.browse.enter_grid(self.pending_film_card());
             }
-            (Some(Zone::Seasons | Zone::Grid), Action::Back | Action::TapSeriesName)
-            | (Some(Zone::Seasons), Action::Up) => self.browse.zone = Some(Zone::Series),
+            (Some(Zone::Seasons | Zone::Grid), Action::Back | Action::TapSeriesName) => {
+                self.back_to_the_tile();
+            }
+            (Some(Zone::Seasons), Action::Up) => self.browse.zone = Some(Zone::Series),
             (Some(Zone::Series) | None, Action::Back) => {
                 self.quit_dialog = Some(QuitChoice::Cancel);
             }
@@ -517,6 +519,18 @@ impl App {
             .is_some_and(|series| series.movies);
         self.browse.select_series(series, next_up, movies);
         self.scroll_grid_to_focus();
+    }
+
+    /// Moves the focus from the pills or the grid to the selected series tile. A series with a
+    /// next up, worked out now, is selected again as `select_series_for_next_up` selects it, so
+    /// A leads to next up again; Movies, which has none, and a series with no next up keep their
+    /// season and card (`specs/020-back-to-next-up.md`, FR-1, FR-2, FR-4).
+    fn back_to_the_tile(&mut self) {
+        let series = self.browse.series;
+        if self.series_next_up(series).is_some() {
+            self.select_series_for_next_up(series);
+        }
+        self.browse.zone = Some(Zone::Series);
     }
 
     /// The selected season's last-played film, while Movies waits for its first card focus.
@@ -1037,13 +1051,31 @@ pub(super) mod tests {
         a_then_two_seasons(&[(SEASON_2_EPISODE_2, unfinished)])
     }
 
+    /// `a_then_two_seasons` with `S`'s next up at the second episode of its first season, so that
+    /// Right in the pills leads away from next up's season.
+    fn next_up_in_season_1() -> App {
+        let unfinished = Entry {
+            position: Some(300),
+            last_played: Some(5),
+            ..Entry::default()
+        };
+        a_then_two_seasons(&[("S/Season 1/S - 02.mkv", unfinished)])
+    }
+
     /// Series `A` of one episode, then `S` with two seasons of eight episodes each, two cards
     /// across and two rows, focused on `A`'s tile. `S`'s next up is episode `number` of its second
     /// season.
     fn next_up_in_a_long_season(number: usize) -> App {
+        next_up_in_season_2_of(8, number)
+    }
+
+    /// Series `A` of one episode, then `S` with two seasons of `episodes` episodes each, two cards
+    /// across and two rows, focused on `A`'s tile. `S`'s next up is episode `number` of its second
+    /// season.
+    fn next_up_in_season_2_of(episodes: usize, number: usize) -> App {
         let mut paths = vec![String::from("/media/A/A - 01.mkv")];
         for season in 1..=2 {
-            for episode in 1..=8 {
+            for episode in 1..=episodes {
                 paths.push(format!("/media/S/Season {season}/S - {episode:02}.mkv"));
             }
         }
@@ -2524,7 +2556,7 @@ pub(super) mod tests {
     fn selecting_the_selected_series_again_keeps_its_season() {
         let mut app = next_up_in_season_2();
         handle_all(&mut app, &[Action::Right, Action::Down, Action::Left]);
-        handle_all(&mut app, &[Action::Back]);
+        handle_all(&mut app, &[Action::Up]);
         assert_eq!(app.selected_season(), Some(0));
 
         handle_all(&mut app, &[Action::TapTile(0), Action::Confirm]);
@@ -2560,6 +2592,356 @@ pub(super) mod tests {
         assert_eq!(app.selected_season(), Some(1));
         assert_eq!(app.card(), Some(2));
         assert_eq!(app.screen(), Screen::Browse);
+    }
+
+    /// The actions that take the focus from the pills or the grid back to the series tile
+    /// (`specs/020-back-to-next-up.md`, Terms): `Back`, which B, Esc and Backspace give, and a
+    /// tap on the selected series' name.
+    const BACK_TO_THE_TILE: [Action; 2] = [Action::Back, Action::TapSeriesName];
+
+    #[test]
+    fn back_from_another_season_s_grid_leads_a_and_down_to_next_up() {
+        let ways_in: [&[Action]; 3] = [
+            &[Action::Confirm],
+            &[Action::Down, Action::Confirm],
+            &[Action::Down, Action::Down],
+        ];
+        for back in BACK_TO_THE_TILE {
+            for way_in in ways_in {
+                let mut app = next_up_in_season_1();
+                handle_all(
+                    &mut app,
+                    &[
+                        Action::Right,
+                        Action::Confirm,
+                        back,
+                        Action::Down,
+                        Action::Right,
+                    ],
+                );
+                handle_all(&mut app, &[Action::Confirm]);
+                assert_eq!(
+                    (app.selected_season(), app.card()),
+                    (Some(1), Some(0)),
+                    "{back:?}"
+                );
+
+                handle_all(&mut app, &[back]);
+                handle_all(&mut app, way_in);
+
+                let at = format!("{back:?}, then {way_in:?}");
+                assert_eq!(app.zone(), Some(Zone::Grid), "{at}");
+                assert_eq!(app.selected_season(), Some(0), "{at}");
+                assert_eq!(app.card(), Some(1), "{at}");
+            }
+        }
+    }
+
+    #[test]
+    fn back_in_the_pills_on_another_season_selects_next_up_s_season_again() {
+        for back in BACK_TO_THE_TILE {
+            let mut app = next_up_in_season_1();
+            handle_all(&mut app, &[Action::Right, Action::Down, Action::Right]);
+            assert_eq!(app.selected_season(), Some(1), "{back:?}");
+
+            assert_eq!(app.handle(back), Vec::new(), "{back:?}");
+
+            assert_eq!(app.zone(), Some(Zone::Series), "{back:?}");
+            assert_eq!(app.selected_season(), Some(0), "{back:?}");
+            assert_eq!(app.card(), None, "{back:?}");
+            assert_eq!(app.quit_dialog(), None, "{back:?}");
+            handle_all(&mut app, &[Action::Confirm]);
+            assert_eq!(app.card(), Some(1), "{back:?}");
+        }
+    }
+
+    #[test]
+    fn back_after_moving_away_from_next_up_in_its_season_leads_a_to_next_up() {
+        for back in BACK_TO_THE_TILE {
+            let mut app = next_up_in_a_long_season(3);
+            handle_all(
+                &mut app,
+                &[Action::Right, Action::Confirm, Action::Down, Action::Down],
+            );
+            assert_eq!(
+                (app.selected_season(), app.card(), app.first_row()),
+                (Some(1), Some(6), 2),
+                "{back:?}"
+            );
+
+            handle_all(&mut app, &[back]);
+
+            assert_eq!(app.zone(), Some(Zone::Series), "{back:?}");
+            assert_eq!(app.card(), None, "{back:?}");
+            assert_eq!(app.first_row(), 1, "{back:?}");
+            handle_all(&mut app, &[Action::Confirm]);
+            assert_eq!(
+                (app.selected_season(), app.card(), app.first_row()),
+                (Some(1), Some(2), 1),
+                "{back:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn back_on_next_up_s_card_forgets_it_and_puts_next_up_s_row_on_top() {
+        // Next up on the grid's top row, and next up near its season's end, where entering the
+        // grid shows the season's last rows.
+        for (number, row_in_grid, row_after) in [(3, 1, 1), (8, 2, 3)] {
+            for back in BACK_TO_THE_TILE {
+                let at = format!("{back:?} on episode {number}");
+                let mut app = next_up_in_a_long_season(number);
+                handle_all(&mut app, &[Action::Right, Action::Confirm]);
+                assert_eq!(app.card(), Some(number - 1), "{at}");
+                assert_eq!(app.first_row(), row_in_grid, "{at}");
+
+                handle_all(&mut app, &[back]);
+
+                assert_eq!(app.zone(), Some(Zone::Series), "{at}");
+                assert_eq!(app.card(), None, "{at}");
+                assert_eq!(app.first_row(), row_after, "{at}");
+            }
+        }
+    }
+
+    #[test]
+    fn back_after_x_marks_next_up_watched_leads_a_to_the_new_next_up() {
+        for back in BACK_TO_THE_TILE {
+            let unfinished = Entry {
+                position: Some(300),
+                last_played: Some(5),
+                ..Entry::default()
+            };
+            let mut app = a_then_two_seasons(&[("S/Season 1/S - 03.mkv", unfinished)]);
+            handle_all(&mut app, &[Action::Right, Action::Confirm]);
+            assert_eq!(
+                (app.selected_season(), app.card()),
+                (Some(0), Some(2)),
+                "{back:?}"
+            );
+            assert_eq!(
+                app.handle(Action::ToggleWatched),
+                marked(Mark::Watched),
+                "{back:?}"
+            );
+
+            handle_all(&mut app, &[back]);
+
+            assert_eq!(app.selected_season(), Some(1), "{back:?}");
+            handle_all(&mut app, &[Action::Confirm]);
+            assert_eq!(
+                (app.selected_season(), app.card()),
+                (Some(1), Some(0)),
+                "{back:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn back_after_next_up_wrapped_to_the_first_episode_selects_the_first_season() {
+        let every_episode_of_s = [
+            "S/Season 1/S - 01.mkv",
+            "S/Season 1/S - 02.mkv",
+            "S/Season 1/S - 03.mkv",
+            "S/Season 2/S - 01.mkv",
+            SEASON_2_EPISODE_2,
+            "S/Season 2/S - 03.mkv",
+        ];
+        let watched_in_order: Vec<(&str, Entry)> = every_episode_of_s
+            .into_iter()
+            .zip(1..)
+            .map(|(key, stamp)| {
+                let watched = Entry {
+                    watched: true,
+                    ..played_at(stamp)
+                };
+                (key, watched)
+            })
+            .collect();
+        let mut app = a_then_two_seasons(&watched_in_order);
+        handle_all(
+            &mut app,
+            &[Action::Right, Action::Down, Action::Right, Action::Down],
+        );
+        assert_eq!((app.selected_season(), app.card()), (Some(1), Some(0)));
+
+        handle_all(&mut app, &[Action::Back, Action::Confirm]);
+
+        assert_eq!((app.selected_season(), app.card()), (Some(0), Some(0)));
+    }
+
+    #[test]
+    fn back_from_another_season_puts_next_up_s_row_on_top() {
+        for back in BACK_TO_THE_TILE {
+            let mut app = next_up_in_season_2_of(12, 5);
+            handle_all(
+                &mut app,
+                &[Action::Right, Action::Down, Action::Left, Action::Down],
+            );
+            assert_eq!(
+                (app.selected_season(), app.first_row()),
+                (Some(0), 0),
+                "{back:?}"
+            );
+
+            handle_all(&mut app, &[back]);
+
+            assert_eq!(
+                (app.selected_season(), app.first_row()),
+                (Some(1), 2),
+                "{back:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn back_from_several_rows_below_next_up_puts_next_up_s_row_on_top() {
+        for back in BACK_TO_THE_TILE {
+            let mut app = next_up_in_season_2_of(12, 5);
+            handle_all(&mut app, &[Action::Right, Action::Confirm]);
+            handle_all(&mut app, &[Action::Down; 3]);
+            assert_eq!((app.card(), app.first_row()), (Some(10), 4), "{back:?}");
+
+            handle_all(&mut app, &[back]);
+
+            assert_eq!(
+                (app.selected_season(), app.first_row()),
+                (Some(1), 2),
+                "{back:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn back_in_movies_keeps_the_season_and_its_last_focused_film() {
+        for back in BACK_TO_THE_TILE {
+            let mut app = a_then_movies_in_two_seasons();
+            handle_all(
+                &mut app,
+                &[
+                    Action::Right,
+                    Action::Down,
+                    Action::Right,
+                    Action::Down,
+                    Action::Right,
+                ],
+            );
+            let browsed = focus(&app);
+            assert_eq!((browsed.2, browsed.3), (Some(1), Some(2)), "{back:?}");
+
+            handle_all(&mut app, &[back]);
+
+            assert_eq!(app.zone(), Some(Zone::Series), "{back:?}");
+            assert_eq!(
+                (app.selected_season(), app.card(), app.first_row()),
+                (Some(1), Some(2), browsed.5),
+                "{back:?}"
+            );
+            handle_all(&mut app, &[Action::Confirm]);
+            assert_eq!(
+                (app.selected_season(), app.card()),
+                (Some(1), Some(2)),
+                "{back:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn back_in_a_series_without_next_up_keeps_its_season_and_card() {
+        for back in BACK_TO_THE_TILE {
+            let mut app = seasons(2, 6);
+            handle_all(
+                &mut app,
+                &[Action::Down, Action::Right, Action::Down, Action::Down],
+            );
+            assert_eq!(
+                (app.selected_season(), app.card()),
+                (Some(1), Some(2)),
+                "{back:?}"
+            );
+
+            handle_all(&mut app, &[back, Action::Confirm]);
+
+            assert_eq!(
+                (app.zone(), app.selected_season(), app.card()),
+                (Some(Zone::Grid), Some(1), Some(2)),
+                "{back:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn up_from_another_season_s_pill_keeps_its_season_and_card() {
+        // Up from the pill alone, and Up from the grid's top row and then the pill.
+        let ways_up: [(&[Action], Option<usize>, usize); 2] = [
+            (&[Action::Up], None, 0),
+            (
+                &[Action::Down, Action::Right, Action::Up, Action::Up],
+                Some(1),
+                1,
+            ),
+        ];
+        for (way_up, card, card_entered) in ways_up {
+            let mut app = next_up_in_season_2();
+            handle_all(&mut app, &[Action::Right, Action::Down, Action::Left]);
+
+            handle_all(&mut app, way_up);
+
+            assert_eq!(
+                (app.zone(), app.selected_season(), app.card()),
+                (Some(Zone::Series), Some(0), card),
+                "{way_up:?}"
+            );
+            handle_all(&mut app, &[Action::Confirm]);
+            assert_eq!(
+                (app.selected_season(), app.card()),
+                (Some(0), Some(card_entered)),
+                "{way_up:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn up_from_the_top_row_of_one_season_keeps_a_card_other_than_next_up() {
+        let watched = Entry {
+            watched: true,
+            ..played_at(5)
+        };
+        let mut app = scanned_after_progress(
+            &[
+                "/media/A/A - 01.mkv",
+                "/media/B/B - 01.mkv",
+                "/media/B/B - 02.mkv",
+                "/media/B/B - 03.mkv",
+            ],
+            2,
+            &[("B/B - 01.mkv", watched)],
+        );
+        handle_all(&mut app, &[Action::Confirm]);
+        assert_eq!((app.selected_series(), app.card()), (Some(1), Some(1)));
+        handle_all(&mut app, &[Action::Left]);
+
+        handle_all(&mut app, &[Action::Up]);
+
+        assert_eq!((app.zone(), app.card()), (Some(Zone::Series), Some(0)));
+        handle_all(&mut app, &[Action::Confirm]);
+        assert_eq!(app.card(), Some(0));
+    }
+
+    #[test]
+    fn back_on_the_tile_of_a_series_with_next_up_asks_to_quit_and_keeps_its_season() {
+        let mut app = next_up_in_season_2();
+        handle_all(
+            &mut app,
+            &[Action::Right, Action::Down, Action::Left, Action::Up],
+        );
+        let before = focus(&app);
+        assert_eq!((before.0, before.2), (Some(Zone::Series), Some(0)));
+
+        handle_all(&mut app, &[Action::Back]);
+
+        assert_eq!(app.quit_dialog(), Some(QuitChoice::Cancel));
+        assert_eq!(focus(&app), before);
     }
 
     #[test]
