@@ -94,10 +94,11 @@ fn selected_pill(pills: &[PillData]) -> i32 {
 
 impl From<Hint> for HintData {
     fn from(hint: Hint) -> Self {
+        let rooms: Vec<SharedString> = hint.rooms.iter().copied().map(SharedString::from).collect();
         Self {
             glyph: SharedString::from(hint.glyph),
             label: SharedString::from(hint.label),
-            room: SharedString::from(hint.room),
+            rooms: ModelRc::new(VecModel::from(rooms)),
         }
     }
 }
@@ -541,17 +542,21 @@ mod tests {
         assert_eq!(selected_pill(&[pill("Season 1", false)]), -1);
     }
 
+    fn rooms_of(hint: &HintData) -> Vec<String> {
+        hint.rooms.iter().map(|room| room.to_string()).collect()
+    }
+
     #[test]
-    fn hint_data_keeps_glyph_label_and_room() {
+    fn hint_data_keeps_glyph_label_and_rooms() {
         let hint = HintData::from(Hint {
             glyph: "X",
             label: "Watched",
-            room: "Unwatched",
+            rooms: &["Watched", "Unwatched"],
         });
 
         assert_eq!(hint.glyph, "X");
         assert_eq!(hint.label, "Watched");
-        assert_eq!(hint.room, "Unwatched");
+        assert_eq!(rooms_of(&hint), ["Watched", "Unwatched"]);
     }
 
     #[test]
@@ -560,12 +565,12 @@ mod tests {
             Hint {
                 glyph: "Y",
                 label: "Hide",
-                room: "Info",
+                rooms: &["Info", "Hide"],
             },
             Hint {
                 glyph: "View",
                 label: "Snapshot",
-                room: "",
+                rooms: &[],
             },
         ]);
 
@@ -575,15 +580,19 @@ mod tests {
                 (
                     hint.glyph.to_string(),
                     hint.label.to_string(),
-                    hint.room.to_string(),
+                    rooms_of(&hint),
                 )
             })
             .collect();
         assert_eq!(
             hints,
             [
-                ("Y".to_owned(), "Hide".to_owned(), "Info".to_owned()),
-                ("View".to_owned(), "Snapshot".to_owned(), String::new())
+                (
+                    "Y".to_owned(),
+                    "Hide".to_owned(),
+                    vec!["Info".to_owned(), "Hide".to_owned()]
+                ),
+                ("View".to_owned(), "Snapshot".to_owned(), Vec::new())
             ]
         );
     }

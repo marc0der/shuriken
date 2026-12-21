@@ -44,56 +44,58 @@ impl Default for Layout {
 pub struct Hint {
     pub glyph: &'static str,
     pub label: &'static str,
-    /// The other label of the hint's slot in its steady row, which the label keeps room for so
-    /// the row never moves when the label changes (`specs/018-steady-hints.md`, FR-1); empty for
-    /// a slot with one label.
-    pub room: &'static str,
+    /// Every label of the hint's slot in its steady row, which the label keeps room for so the
+    /// row never moves when the label changes (`specs/018-steady-hints.md`, FR-1); empty for a
+    /// slot with one label.
+    pub rooms: &'static [&'static str],
 }
+
+const X_LABELS: &[&str] = &["Watched", "Unwatched"];
 
 const EPISODES: Hint = Hint {
     glyph: "A",
     label: "Episodes",
-    room: "",
+    rooms: &[],
 };
 const PLAY: Hint = Hint {
     glyph: "A",
     label: "Play",
-    room: "",
+    rooms: &[],
 };
 const PAGE: Hint = Hint {
     glyph: "LB RB",
     label: "Page",
-    room: "",
+    rooms: &[],
 };
 const WATCHED: Hint = Hint {
     glyph: "X",
     label: "Watched",
-    room: "Unwatched",
+    rooms: X_LABELS,
 };
 const UNWATCHED: Hint = Hint {
     glyph: "X",
     label: "Unwatched",
-    room: "Watched",
+    rooms: X_LABELS,
 };
 const BACK: Hint = Hint {
     glyph: "B",
     label: "Back",
-    room: "",
+    rooms: &[],
 };
 const QUIT: Hint = Hint {
     glyph: "B",
     label: "Quit",
-    room: "",
+    rooms: &[],
 };
 const SELECT: Hint = Hint {
     glyph: "A",
     label: "Select",
-    room: "",
+    rooms: &[],
 };
 const CANCEL: Hint = Hint {
     glyph: "B",
     label: "Cancel",
-    room: "",
+    rooms: &[],
 };
 
 /// The grid's hints on an unwatched card (`specs/007-watch-progress.md`, FR-18).
@@ -881,8 +883,8 @@ fn card_bar(entry: &Entry) -> Option<f32> {
 }
 
 /// Panics unless `rows` form a steady row (`specs/018-steady-hints.md`, Terms): each slot holds
-/// one glyph in every row, and each hint keeps room for every other label its slot shows, and
-/// for no label it never shows.
+/// one glyph in every row, and each hint keeps room for every label its slot shows, and for no
+/// label it never shows.
 #[cfg(test)]
 pub(super) fn assert_steady(rows: &[&[Hint]]) {
     let slots = rows.first().map_or(0, |row| row.len());
@@ -892,18 +894,17 @@ pub(super) fn assert_steady(rows: &[&[Hint]]) {
     );
     for slot in 0..slots {
         let hints: Vec<Hint> = rows.iter().map(|row| row[slot]).collect();
-        let labels: Vec<&str> = hints.iter().map(|hint| hint.label).collect();
+        let mut labels: Vec<&str> = hints.iter().map(|hint| hint.label).collect();
+        labels.sort_unstable();
+        labels.dedup();
+        let wanted_rooms: &[&str] = if labels.len() == 1 { &[] } else { &labels };
         for hint in &hints {
             assert_eq!(hint.glyph, hints[0].glyph, "slot {slot} of {rows:?}");
-            assert!(
-                labels
-                    .iter()
-                    .all(|&label| label == hint.label || label == hint.room),
-                "{hint:?} keeps no room for every label of {labels:?}"
-            );
-            assert!(
-                hint.room.is_empty() || labels.contains(&hint.room),
-                "{hint:?} keeps room for a label its slot never shows"
+            let mut rooms = hint.rooms.to_vec();
+            rooms.sort_unstable();
+            assert_eq!(
+                rooms, wanted_rooms,
+                "{hint:?} does not keep room for exactly the labels {labels:?} of its slot"
             );
         }
     }
@@ -4300,16 +4301,46 @@ pub(super) mod tests {
     fn grid_hints_on_unwatched_and_watched_cards_form_a_steady_row() {
         assert_steady(&[GRID_HINTS, GRID_HINTS_ON_WATCHED]);
         assert_eq!(
-            [GRID_HINTS[2].room, GRID_HINTS_ON_WATCHED[2].room],
-            ["Unwatched", "Watched"]
+            [GRID_HINTS[2].rooms, GRID_HINTS_ON_WATCHED[2].rooms],
+            [["Watched", "Unwatched"]; 2]
         );
     }
 
     #[test]
     fn hints_outside_the_grid_keep_no_room() {
         for hint in [EPISODES, PLAY, PAGE, BACK, QUIT, SELECT, CANCEL] {
-            assert_eq!(hint.room, "", "{hint:?}");
+            assert!(hint.rooms.is_empty(), "{hint:?}");
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "does not keep room for exactly the labels")]
+    fn a_changing_slot_whose_hint_keeps_no_room_is_not_steady() {
+        let no_room = Hint {
+            rooms: &[],
+            ..WATCHED
+        };
+        assert_steady(&[&[no_room], &[UNWATCHED]]);
+    }
+
+    #[test]
+    #[should_panic(expected = "does not keep room for exactly the labels")]
+    fn a_hint_that_keeps_room_for_only_some_labels_of_its_slot_is_not_steady() {
+        let one_label = Hint {
+            rooms: &["Watched"],
+            ..WATCHED
+        };
+        assert_steady(&[&[one_label], &[UNWATCHED]]);
+    }
+
+    #[test]
+    #[should_panic(expected = "does not keep room for exactly the labels")]
+    fn a_hint_that_keeps_room_for_a_label_its_slot_never_shows_is_not_steady() {
+        let extra_label = Hint {
+            rooms: &["Watched", "Unwatched", "Seen"],
+            ..WATCHED
+        };
+        assert_steady(&[&[extra_label], &[UNWATCHED]]);
     }
 
     #[test]
