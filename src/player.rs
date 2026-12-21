@@ -855,6 +855,11 @@ fn mpv_commands(command: &Command) -> Vec<Vec<OsString>> {
             seconds.to_string().as_ref(),
             "relative".as_ref(),
         ])],
+        Command::SeekTo(position) => vec![args(&[
+            "seek".as_ref(),
+            format!("{:.3}", position.as_secs_f64()).as_ref(),
+            "absolute".as_ref(),
+        ])],
         Command::Stop => vec![args(&["stop".as_ref()])],
         Command::SubtitlePosition(position) => vec![sub_pos(*position)],
         Command::Volume(level) => vec![args(&[
@@ -945,6 +950,7 @@ mod tests {
     use crate::progress::{Mark, Stopped};
     use std::cell::RefCell;
     use std::collections::HashMap;
+    use std::time::Duration;
 
     #[test]
     fn hwdec_option_defaults_to_auto_safe() {
@@ -1191,6 +1197,24 @@ mod tests {
         assert_eq!(
             strings(mpv_commands(&Command::Seek(60))),
             vec![vec!["seek", "60", "relative"]]
+        );
+    }
+
+    #[test]
+    fn seek_to_sends_an_absolute_seek_in_seconds_with_three_decimals() {
+        assert_eq!(
+            strings(mpv_commands(&Command::SeekTo(Duration::from_millis(
+                152_500
+            )))),
+            vec![vec!["seek", "152.500", "absolute"]]
+        );
+    }
+
+    #[test]
+    fn seek_to_keeps_the_milliseconds_of_a_position_under_a_minute() {
+        assert_eq!(
+            strings(mpv_commands(&Command::SeekTo(Duration::from_millis(7_041)))),
+            vec![vec!["seek", "7.041", "absolute"]]
         );
     }
 
