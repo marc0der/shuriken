@@ -22,8 +22,9 @@ pill away.
 Shuriken finds these parts from the file's chapter names: `Opening`, `OP`, `Previously On`,
 `Ending`, `End Credits` and their kin, in the vocabulary that Jellyfin's Intro Skipper plugin
 has refined over many releases. It never guesses from unnamed or numbered chapters. An episode
-with no credits chapter still gets `Next Episode`, from the watched point of 007 onwards. Films
-and a series' last episode get `Skip Credits`, which ends playback.
+with no credits chapter still gets `Next Episode`, from the watched point of 007 onwards. A
+series' last episode, and a film with a credits chapter, gets `Skip Credits`, which ends
+playback.
 
 It needs `specs/007-watch-progress.md`, `specs/012-natural-controls.md` and
 `specs/018-steady-hints.md` implemented first. The look follows `rules/design.md` and the tokens
@@ -65,7 +66,8 @@ This spec overrides:
 - Finding intros or credits from the picture or the sound, such as matching the audio of a
   season's episodes (a later spec).
 - Guessing from chapters that have no name, or a generic one such as `Chapter 01` or `Scene 4`.
-- Skipping previews, commercials or logos on their own (Terms, Preview).
+- Skipping previews, commercials or logos on their own. A preview is only skipped as part of
+  the end (FR-5).
 - Skipping by itself, without a press.
 - Settings: the vocabulary and the times are fixed.
 - Writing chapters into files.
@@ -96,11 +98,11 @@ This spec overrides:
 | ID | Area | Requirement |
 | --- | --- | --- |
 | FR-1 | Vocabulary | A chapter's kind comes from its title alone, ignoring case, by the default patterns of Jellyfin's Intro Skipper plugin 12.0.8 for its chapter analyzer (Decisions, 'Intro Skipper's vocabulary'). **Intro:** Intro or Introduction; or a title starting with OP (OP, OP2), Opening, Abertura, オープニング, or (Main) Title(s), optionally followed by Theme, Song, Music, Credits, Titles, Sequence or Start. `Opening Credits` and `Title Sequence` are intros; `Opening Night` and `Photo Op` are not. **Credits:** a title starting with (The) Credits, ED (ED1, ED2v2), Ending, Outro, Closing, Cast List, Abspann, Encerramento or エンディング, optionally followed by Theme, Song, Music or Start; or End, Ending, Closing, Early or Final Credits or Titles anywhere in it. `Happy Ending`, `Ed Gein` and `Post Credits Scene` are not credits. **Recap:** Recap, Previously (On, In), Previous Episode, Summary, Earlier, Last Time (Week, Episode, Season), Catch Up, or (The) Story or Road So Far, at the start of the title or after a separator. **Preview:** Preview, PV, Sneak Peek, Coming Up, Coming Soon, Next Time, Next On, Next Episode, Extra, Teaser or Trailer as a word. A title that fits more than one kind takes the first of intro, credits, recap and preview. A chapter with an empty title, or any other title, is of no kind. |
-| FR-2 | Runs | Adjacent chapters of the same kind form one run, from the first one's start to the last one's end: Peripheral's `Opening Credits` and `Title Sequence` are one intro. A chapter of no kind ends a run. |
+| FR-2 | Runs | Adjacent chapters of the same kind form one run, from the first one's start to the last one's end: `Opening Credits` followed by `Title Sequence` is one intro. A chapter of no kind ends a run. |
 | FR-3 | Recap, intro | The recap is the first recap run, and the intro the first intro run, that lasts at least 20 s and at most 120 s. A file has at most one of each. |
 | FR-4 | Inner credits | A credits run that lasts at least 20 s and at most 450 s, or 900 s in Movies, and that is followed by a chapter of no kind or by an intro or recap, is an inner credits segment. A file may have several. |
-| FR-5 | End, chapters | The end run is the file's last chapters, taken back from the last one for as long as each is a credits or a preview chapter. When it holds at least one credits chapter, or is a single preview run, and lasts at least 20 s and at most 450 s, or 900 s in Movies, the end starts where the end run starts. A credits chapter followed by a scene, then by the end run, is an inner credits segment (FR-4): Invincible's mid-credits scene plays. |
-| FR-6 | End, fallback | An episode outside Movies with no end by FR-5 has its end at the watched point, once its duration is known. A film in Movies with no end by FR-5 has none. An episode with no known duration has none. |
+| FR-5 | End, chapters | The end run is the file's last chapters, taken back from the last one for as long as each is a credits or a preview chapter. When it holds at least one credits chapter, or is a single preview run, and lasts at least 20 s and at most 450 s, or 900 s in Movies, the end starts where the end run starts. A preview between credits chapters is part of the end run. Credits followed by a chapter of no kind are not: the chapter after them plays, and they are an inner credits segment when FR-4 allows. |
+| FR-6 | End, fallback | An episode outside Movies with no end by FR-5 has its end at the watched point, once its duration is known, or at the end of its last inner credits segment (FR-4) when that is later, so a scene after the credits is never skipped. A film in Movies with no end by FR-5 has none. An episode with no known duration has none. |
 | FR-7 | When | The segments are worked out once per file, when its chapters and duration are both known, and never change while it plays. A file with no chapters has only the end of FR-6. |
 | FR-8 | Order | When two segments overlap, the later-starting one ends the earlier one, so at most one hint applies at any position. |
 
@@ -142,14 +144,16 @@ unchanged.
 
 | Case | Behaviour |
 | --- | --- |
-| No chapters, or only unnamed or numbered ones (Gantz, Foundation, most of Severance S2) | No recap, intro or inner credits. An episode gets `Next Episode` at the watched point (FR-6); a film gets nothing. |
-| A title sequence shorter than 20 s (The Boys, 6 s; Watchmen, 17 s) | No intro (FR-3). |
-| A credits chapter shorter than 20 s (Invincible's first `End Credits`, 6 s; Raised by Wolves S2, 2 s) | No inner credits segment. The end comes from the later chapters, or from the watched point. |
-| Overlapping chapters (Casshern Sins: `Prologue` 0:00, `OP` 0:00, `Main` 0:12) | Each chapter runs to the next one's start (Terms), so the `OP` lasts 12 s and is no intro. |
-| Credits, a preview, then credits again (Peripheral: `End Credits`, `Next On`, `End Credits`) | One end run: the end starts at the first `End Credits` (FR-5). |
-| A preview alone at the end (Casshern Sins, `Next ep. preview`, 16 s) | Too short for an end (FR-5): the end is the watched point. A preview of 20 s or more is the end. |
-| A teaser after the ending (Ergo Proxy: `Main Theme`, then `confession`) | `Main Theme` is of no kind and `confession` is no preview, so the end is the watched point. |
-| The end starts before the watched point (The Boys: `End Credits` at 59:06, watched from 60:06) | `Next Episode` shows at 59:06, and pressing it marks the episode watched (FR-15). Stopping at 59:30 without pressing saves the position, as 007 FR-3 says. |
+| No chapters, or only unnamed or numbered ones (`Chapter 01`, `Scene 4`) | No recap, intro or inner credits. An episode gets `Next Episode` at the watched point (FR-6); a film gets nothing. |
+| A title card shorter than 20 s | No intro (FR-3). |
+| A credits chapter shorter than 20 s | No inner credits segment. The end comes from the later chapters, or from the watched point. |
+| Two chapters that start at the same time | Each chapter runs to the next one's start (Terms), so the first of them lasts no time and the second runs on. A chapter that overlaps the next one ends where the next one starts. |
+| Credits, a preview, then credits again | One end run: the end starts at the first credits chapter (FR-5). |
+| A preview alone at the end | It is the end when it lasts 20 s or more (FR-5); a shorter one leaves the end at the watched point. |
+| A scene after the credits, before the file ends (a mid- or post-credits scene) | The credits before it are inner credits when FR-4 allows, and `Skip Credits` lands on the scene. The end comes from the chapters after the scene, or else from the watched point, but never before the scene starts (FR-6). |
+| The last chapters have names of no kind (an ending song named after the song) | No end by FR-5: the end is the watched point. |
+| The end starts before the watched point | `Next Episode` shows from the end's start, and pressing it marks the episode watched (FR-15). Stopping before the watched point without pressing saves the position, as 007 FR-3 says. |
+| Credits shorter than the distance from the watched point to the end, with no credits chapter | `Next Episode` shows before the credits start (FR-6). Pressing it skips the last of the story, so it marks the episode watched as for any end. |
 | The recap or intro is inside the first 5 % | Pressing skips it; the position after the skip counts by 007 FR-3 as any other. |
 | Resuming inside a segment (007 FR-8) | The hint shows from the first position, as for a seek. |
 | A segment entered with less than 3 s of it left | No hint (FR-11). |
@@ -159,7 +163,7 @@ unchanged.
 | The next episode fails to play | As for any episode chosen in the grid (005, Errors and edge cases). The pressed episode stays watched. |
 | The last episode of a series, or a film | The end's hint reads `Skip Credits` and leaves playback (FR-16). No wrap to the first episode. |
 | A series with one video | It has no next episode: `Skip Credits`. |
-| The duration is unknown | No end. A file's recap, intro and inner credits still show once mpv reports its chapters and duration; a file whose duration never comes has no segments. |
+| The duration is unknown | No hint shows until mpv reports it (FR-7). A file whose duration never comes, such as a stream, has no segments. |
 | A hint shows while the paused OSD's idle hide would act | Cannot happen: no hint shows while paused (FR-11). |
 | A volume press while a hint shows | The volume changes as 012 FR-16 says; the hint stays. |
 
@@ -232,13 +236,13 @@ For the owner, outside the change: a mockup of the hint, alone and above the bot
 - FR-1 is tested with every title Intro Skipper's documentation gives as a match or a miss
   (`Opening Credits`, `Opening Night`, `Photo Op`, `Happy Ending`, `Ed Gein`), with each title
   of the chapter survey (Decisions), and with an empty title.
-- FR-2 to FR-8 are tested on the chapter lists of the survey's layouts: Naruto Shippuden
-  (prologue, opening, parts, ending, preview), Bleach, Serial Experiments Lain, Peripheral
-  (adjacent intros; credits, preview, credits), Invincible (a 6 s credits chapter, a scene,
-  credits), The Boys (a 6 s title sequence; credits before the watched point), Silo, Casshern
-  Sins (overlapping chapters; a 16 s preview), Ergo Proxy, Gantz (numbered), Severance (unnamed),
-  a film with numbered chapters, and a file with none. Each gives the segments the Errors and
-  edge cases table names.
+- FR-2 to FR-8 are tested on chapter lists of the common layouts (Decisions, 'The survey behind
+  the numbers'): a cold open, an opening, parts, an ending and a preview; a scene list with a
+  recap, a short title card and end credits; a sparse list with only an intro and credits;
+  adjacent intro chapters; credits, a preview and credits again; credits, a scene, then
+  credits; a preview alone at the end; chapters that start at the same time; numbered and
+  unnamed chapters; and no chapters. Each gives the segments FR-2 to FR-8 and the Errors and
+  edge cases table name.
 - The bounds of FR-3 to FR-5 are tested just under, at and over 20 s, 120 s, 450 s and 900 s.
 - Through `App::handle`, with positions driven by the test: a hint shows from its segment's start
   and goes 3 s before its end; not while paused, and again on resume; A, Enter, Space and a tap
@@ -255,13 +259,12 @@ For the owner, outside the change: a mockup of the hint, alone and above the bot
 
 **On a device** (verified by the owner)
 
-- On the Legion Go 2, a Naruto Shippuden episode from season 15 or later: `Skip Intro` shows when
-  the opening starts, after the prologue, and A lands at Part A. At the ending, `Next Episode`
-  shows, and A plays the next episode.
-- A Peripheral episode: `Skip Intro` covers both opening chapters, and `Next Episode` shows at the
-  first `End Credits`.
-- An Invincible season 2 episode: the mid-credits scene plays, then `Next Episode` shows.
-- An episode with no chapters (Megalo Box): `Next Episode` shows at the watched point, and no
+- On the Legion Go 2, an anime episode with a cold open, `Opening` and `Ending` chapters:
+  `Skip Intro` shows when the opening starts, after the cold open, and A lands where the
+  opening ends. At the ending, `Next Episode` shows, and A plays the next episode.
+- An episode with adjacent intro chapters: `Skip Intro` covers both.
+- An episode with a scene after its credits: the scene plays, then `Next Episode` shows.
+- An episode with no chapters: `Next Episode` shows at the watched point, and no
   `Skip Intro`.
 - A film with a credits chapter: `Skip Credits` shows and returns to the browse screen; a film
   without one shows no hint.
@@ -281,38 +284,42 @@ For the owner, outside the change: a mockup of the hint, alone and above the bot
   chapter analyzer of Jellyfin's Intro Skipper plugin (`intro-skipper/intro-skipper`, version
   12.0.8, commit `d1fab53`, 17 Dec 2026) has defaults refined over many releases from a large
   user base, in several languages, and documents its edge cases. Run on the owner's library,
-  which never shaped them, they agreed with a list made from that library on every title but two:
-  `Introduction` (Our Man In Japan's host's opening) is an intro, and Ergo Proxy's `Main Theme`
-  is not credits (owner, 21 Dec 2026). Its maxima stand: 120 s for an intro and a recap, 450 s
+  which never shaped them, they agreed with a list made from that library on every title but two,
+  `Introduction` and `Main Theme`, and the owner chose the plugin's answer for both: the rules
+  follow the general vocabulary, not one library (owner, 21 Dec 2026). Its maxima stand: 120 s for an intro and a recap, 450 s
   for credits, 900 s in a film. Its minimum of 15 s becomes 20 s.
-- **20 s at least.** Title cards of 6 to 19 s (The Boys, Watchmen, Peripheral's alone) would show
-  a hint that goes as you read it. Real intros measured 61 to 96 s, recaps about 60 s (owner,
-  21 Dec 2026).
+- **20 s at least.** A title card of a few seconds would show a hint that goes as you read it.
+  In the survey, 8 in 10 recognised intros lasted 61 to 94 s, and recaps 44 to 106 s; the
+  title cards below 20 s lasted 6 to 19 s (owner, 21 Dec 2026).
 - **Runs, not single chapters.** Intro Skipper drops a match next to another match as ambiguous.
-  Two adjacent intro chapters are one intro to a viewer (Peripheral: `Opening Credits` 77 s, then
-  `Title Sequence` 19 s), so they join.
+  Two adjacent intro chapters, such as `Opening Credits` and then `Title Sequence`, are one
+  intro to a viewer, so they join.
 - **The last credits lead to the next episode.** `Next Episode` shows only from credits that run
-  to the file's end, as Intro Skipper scans credits from the end. A scene after the credits
-  (Invincible, Peripheral's `Next On`) is never skipped by accident: earlier credits get
-  `Skip Credits`, which lands on the scene (owner, 21 Dec 2026).
-- **A preview is part of the end.** Anime close on the ending song and a preview of the next
-  episode (Naruto: `Ending`, then `Preview`). `Next Episode` skips both. A preview alone at the end
-  is the end too (owner, 21 Dec 2026).
-- **The watched point when no chapter says.** Measured from the end, anime endings began 1:17 to
-  2:01 before it, and Western credits 3:07 to 6:17 before it. 007's watched point lies 2:18 before
-  the end of a 23-minute episode and 5:00 before the end of an hour, so the one rule follows the
-  episode's length with no genre to guess (002, 'No anime detection'), and `Next Episode` shows
-  exactly when stopping would count the episode watched (owner, 21 Dec 2026).
-- **No intro guess.** An intro's start cannot be told from time: Naruto's opening started
-  anywhere from 0:00 to 5:05 after its prologue (owner, 21 Dec 2026).
+  to the file's end, as Intro Skipper scans credits from the end. A scene after the credits is
+  never skipped by accident: earlier credits get `Skip Credits`, which lands on the scene, and
+  the fallback end waits for it (FR-6) (owner, 21 Dec 2026).
+- **A preview is part of the end.** Many episodes close on credits and a preview of the next
+  episode, sometimes with the preview between two parts of the credits. A preview shows the
+  episode `Next Episode` leads to, so `Next Episode` skips it with the credits. A preview alone
+  at the end is the end too (owner, 21 Dec 2026).
+- **The watched point when no chapter says.** In the survey, the end of 8 in 10 files with an
+  end by FR-5 began 1:40 to 3:10 before the file's end, the shortest 0:22 and the longest 6:00.
+  007's watched point lies 2:18 before the end of a 23-minute episode and 5:00 before the end of
+  an hour, so the one rule follows the episode's length with no genre to guess (002, 'No anime
+  detection'), and `Next Episode` shows exactly when stopping would count the episode watched.
+  Where the credits are shorter, it shows before they start; the press then skips the last of
+  the story, which is what stopping there already counts as (owner, 21 Dec 2026).
+- **No intro guess.** An intro's start cannot be told from time: in one series of the survey
+  it started anywhere from 0:00 to 5:05 into the episode, after a cold open of varying length
+  (owner, 21 Dec 2026).
 - **No fallback for films.** A film's credits run 5 to 10 minutes, and its last scene can fall
   inside the last 5. A `Skip Credits` there would only do what B already does at the watched
   point (owner, 21 Dec 2026).
 - **No auto-play.** Shuriken makes the next episode one press away and leaves the choice to you.
   The end of a file returns to the browse screen with next up focused, as before (owner, 21 Dec
   2026).
-- **`Next Episode` marks watched.** Credits can start before the watched point (The Boys: 59:06
-  against 60:06). A press says you are done with the episode, so it counts as played to its end
+- **`Next Episode` marks watched.** Credits can start before the watched point: long credits
+  of an hour-long episode start more than 5 minutes before its end. A press says you are done with the episode, so it counts as played to its end
   (owner, 21 Dec 2026).
 - **Last episodes and films leave.** 007's next up wraps to the first episode, but a `Next
   Episode` that started the series over would surprise. `Skip Credits` ends playback as the end
@@ -340,18 +347,17 @@ For the owner, outside the change: a mockup of the hint, alone and above the bot
   keeps them whole. Assumption: the lift is acceptable for the length of an intro or the end.
 - **Chapters from mpv.** Assumption: mpv reports a file's chapters, each with a title and a start
   time and no end, in order of their start (its `chapter-list` property, mpv 0.42, 21 Dec 2026),
-  and reports them to observers once the file has loaded. Files with overlapping chapters, such as
-  Casshern Sins, then lose the longer one.
+  and reports them to observers once the file has loaded. A chapter that overlaps the next one
+  then ends where the next one starts, so it can fall below a minimum and get no hint.
 - **No audio matching yet.** Jellyfin's Intro Skipper and Plex find intros by comparing the audio
   of a season's episodes. That finds intros with no chapters at all, but needs the audio of every
   episode decoded in the background and a store of fingerprints. Chapters cover most of the
   owner's library today; audio matching is a later spec (owner, 21 Dec 2026).
-- **The survey behind the numbers.** On the Legion Go 2, 21 Dec 2026, 423 of 670 videos had
-  chapters (4,017 in all). By layout: anime with named chapters (Naruto Shippuden seasons 15 to
-  22, Bleach, Serial Experiments Lain, Dusk Maiden of Amnesia, Casshern Sins, Ergo Proxy), about
-  200 files, `Prologue`, `Opening`, `Part A`, `Part B`, `Ending`, `Preview`; Amazon-style scene
-  lists (The Boys, Invincible, Peripheral, Watchmen, Taboo, Tales from the Loop, Bosch: Legacy),
-  17 to 62 chapters with `Previously On`, `Title Sequence` and `End Credits`; sparse lists (Silo,
-  Scavengers Reign, Arcane, Raised by Wolves), with `Intro` and `Credits`; numbered or unnamed
-  (Gantz, Foundation, most of Severance season 2, Bosch: Legacy S3E08 to E10, 12 of 13 films). 247
+- **The survey behind the numbers.** The owner's library on the Legion Go 2, 21 Dec 2026, is
+  evidence for the rules, not their target: no rule names a title or a time from it. 423 of 670
+  videos had chapters (4,017 in all), and 352 had at least one that FR-1 recognises. Four layouts
+  covered them: anime releases with named parts, about 250 files (`Prologue` or `Avant`,
+  `Opening`, `Part A`, `Part B`, `Ending`, `Preview`); streaming releases with scene lists of 17
+  to 62 chapters, with `Previously On`, `Title Sequence` and `End Credits`; sparse lists with
+  only `Intro` and `Credits`; and numbered or unnamed chapters, including 12 of 13 films. 247
   files had none.
