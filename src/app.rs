@@ -22,7 +22,7 @@ use browse::{Browse, Hint, Layout, QuitChoice};
 use osd::{Chips, Heading, Scrubber};
 
 /// A second tap on the video within this time of the first is a double tap, and a tap on the
-/// video within this time of a tap on the paused glyph is ignored.
+/// video within this time of a tap on the paused glyph or on the skip hint is ignored.
 const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(300);
 
 /// How long the paused OSD shows without input before it hides, so that it cannot burn into an
@@ -101,6 +101,8 @@ pub enum Action {
     TapVideo(Duration),
     /// A tap on the paused glyph, at its time since the process started.
     TapPausedGlyph(Duration),
+    /// A tap on the skip hint, at its time since the process started.
+    TapSkipHint(Duration),
     TapBottomPanel,
     /// A tap on the quit dialog's Cancel button, or beside its panel.
     TapCancelQuit,
@@ -141,6 +143,7 @@ impl Action {
             Self::GridDragEnded => "GridDragEnded",
             Self::TapVideo(_) => "TapVideo",
             Self::TapPausedGlyph(_) => "TapPausedGlyph",
+            Self::TapSkipHint(_) => "TapSkipHint",
             Self::TapBottomPanel => "TapBottomPanel",
             Self::TapCancelQuit => "TapCancelQuit",
             Self::TapQuit => "TapQuit",
@@ -254,6 +257,9 @@ pub struct App {
     error: Option<String>,
     /// The time since the process started, as of the last `App::tick`.
     now: Duration,
+    /// The time of the last tap on the skip hint, which mutes taps on the video just after it,
+    /// also in the playback that a press of `Next Episode` starts.
+    hint_tap: Option<Duration>,
     /// The `sub-pos` that draws subtitles above the bottom panel while it shows.
     subtitle_lift: u32,
     /// Where mpv last reported the picture; kept through playbacks, as mpv reports only changes.
@@ -285,6 +291,7 @@ impl App {
             playback: None,
             error: None,
             now: Duration::ZERO,
+            hint_tap: None,
             subtitle_lift: USUAL_SUBTITLE_POSITION,
             picture: None,
             overlay_sizes: frame::Sizes::default(),
@@ -588,8 +595,9 @@ impl App {
 
     /// Acts on `action`. During playback, every action is input that starts the playing OSD's
     /// timeout and the idle hide's five minutes again, and the first after the idle hide only
-    /// brings the paused OSD back. A press of A while a skip hint shows presses the hint. When the
-    /// bottom panel shows or hides, the commands end with the subtitles' new place.
+    /// brings the paused OSD back. While a skip hint shows, A and a tap on it press it, and B
+    /// dismisses it. When the bottom panel shows or hides, the commands end with the subtitles'
+    /// new place.
     #[must_use]
     pub fn handle(&mut self, action: Action) -> Vec<Command> {
         let osd_was_visible = self.osd_visible();
@@ -631,6 +639,7 @@ impl App {
             (Screen::Playing, Action::Back) => self.back_from_playback(),
             (Screen::Playing, Action::TapVideo(at)) => self.tap_video(at),
             (Screen::Playing, Action::TapPausedGlyph(at)) => self.tap_paused_glyph(at),
+            (Screen::Playing, Action::TapSkipHint(at)) => self.tap_skip_hint(at),
             (Screen::Playing, Action::VolumeDown) => {
                 self.change_volume(self.volume.saturating_sub(VOLUME_STEP))
             }
@@ -738,12 +747,16 @@ impl App {
     }
 
     fn tap_video(&mut self, at: Duration) -> Vec<Command> {
+        let after_hint_tap = self
+            .hint_tap
+            .is_some_and(|hint| within_double_tap(hint, at));
         let Some(playback) = &mut self.playback else {
             return Vec::new();
         };
-        if playback
-            .glyph_tap
-            .is_some_and(|glyph| within_double_tap(glyph, at))
+        if after_hint_tap
+            || playback
+                .glyph_tap
+                .is_some_and(|glyph| within_double_tap(glyph, at))
         {
             return Vec::new();
         }
@@ -768,8 +781,12 @@ impl App {
         self.toggle_pause()
     }
 
-    /// Hides the playing OSD while it shows, and otherwise leaves playback.
+    /// Dismisses the skip hint that shows, then hides the playing OSD while it shows, and
+    /// otherwise leaves playback.
     fn back_from_playback(&mut self) -> Vec<Command> {
+        if self.dismiss_hint() {
+            return Vec::new();
+        }
         if let Some(playback) = self
             .playback
             .as_mut()
@@ -1730,7 +1747,7 @@ mod tests {
 
     /// Every action that can reach playback, each a press, a stick move past the dead zone or a
     /// tap.
-    const PLAYBACK_INPUTS: [Action; 21] = [
+    const PLAYBACK_INPUTS: [Action; 22] = [
         Action::Up,
         Action::Down,
         Action::Left,
@@ -1749,6 +1766,7 @@ mod tests {
         Action::Quit,
         Action::TapVideo(Duration::from_secs(300)),
         Action::TapPausedGlyph(Duration::from_secs(300)),
+        Action::TapSkipHint(Duration::from_secs(300)),
         Action::TapBottomPanel,
         Action::VolumeDown,
         Action::VolumeUp,
@@ -3179,6 +3197,7 @@ mod tests {
             Action::GridDragEnded,
             Action::TapVideo(Duration::from_millis(5)),
             Action::TapPausedGlyph(Duration::from_millis(6)),
+            Action::TapSkipHint(Duration::from_millis(7)),
             Action::TapBottomPanel,
             Action::TapCancelQuit,
             Action::TapQuit,
