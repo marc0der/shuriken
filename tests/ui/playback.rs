@@ -680,12 +680,12 @@ const OSD_TOUCH_AREAS: [&str; 2] = ["BackButton::touch", "PausedGlyph::touch"];
 const BOTTOM_PANEL_TOUCH_AREA: &str = "BottomPanel::touch";
 
 /// The visible nodes of `tree` whose name ends with `suffix`.
-fn visible_named<'a>(tree: &'a ElementTree, suffix: &'a str) -> Vec<&'a Node> {
+pub fn visible_named<'a>(tree: &'a ElementTree, suffix: &'a str) -> Vec<&'a Node> {
     tree.named(suffix).filter(|node| node.visible).collect()
 }
 
 /// The one visible node of `tree` whose name ends with `suffix`; `at` names the render.
-fn only_visible<'a>(tree: &'a ElementTree, suffix: &'a str, at: &str) -> &'a Node {
+pub fn only_visible<'a>(tree: &'a ElementTree, suffix: &'a str, at: &str) -> &'a Node {
     let nodes = visible_named(tree, suffix);
     assert_eq!(nodes.len(), 1, "{at} shows one {suffix}: {nodes:#?}");
     nodes[0]
@@ -695,11 +695,11 @@ pub fn centre(rect: Rect) -> (f32, f32) {
     (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
 }
 
-fn right(rect: Rect) -> f32 {
+pub fn right(rect: Rect) -> f32 {
     rect.x + rect.width
 }
 
-fn bottom(rect: Rect) -> f32 {
+pub fn bottom(rect: Rect) -> f32 {
     rect.y + rect.height
 }
 
@@ -1177,11 +1177,12 @@ fn the_back_button_and_paused_glyph_show_with_the_paused_osd_and_the_bottom_pane
 
 /// How often each of the playback layer's tap callbacks ran.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-struct Taps {
-    video: u32,
-    paused_glyph: u32,
-    back: u32,
-    bottom_panel: u32,
+pub struct Taps {
+    pub video: u32,
+    pub paused_glyph: u32,
+    pub back: u32,
+    pub bottom_panel: u32,
+    pub skip_hint: u32,
 }
 
 /// How often each tap, press, move and release callback of `AppWindow` ran: the playback layer's
@@ -1214,6 +1215,7 @@ fn count_pointer_callbacks(window: &AppWindow) -> Rc<Cell<PointerCallbacks>> {
     window.on_tap_paused_glyph(counted(|counts| counts.playback_taps.paused_glyph += 1));
     window.on_back_clicked(counted(|counts| counts.playback_taps.back += 1));
     window.on_tap_bottom_panel(counted(|counts| counts.playback_taps.bottom_panel += 1));
+    window.on_tap_skip_hint(counted(|counts| counts.playback_taps.skip_hint += 1));
     let tap_season = counted(|counts| counts.tap_season += 1);
     window.on_tap_season(move |_| tap_season());
     window.on_tap_series_name(counted(|counts| counts.tap_series_name += 1));
@@ -1232,7 +1234,7 @@ fn count_pointer_callbacks(window: &AppWindow) -> Rc<Cell<PointerCallbacks>> {
 
 /// Taps `window` at `position`, in logical pixels, and counts the playback layer's tap callbacks
 /// the tap runs.
-fn taps_at(window: &AppWindow, position: LogicalPosition) -> Taps {
+pub fn taps_at(window: &AppWindow, position: LogicalPosition) -> Taps {
     let callbacks = count_pointer_callbacks(window);
     harness::tap(window, position);
     callbacks.get().playback_taps
@@ -2312,7 +2314,11 @@ fn the_volume_pill_sits_on_the_frame_top_and_moves_no_overlay() {
 /// The indexes in `tree.nodes` of the one visible node whose name ends with `suffix` and of the
 /// last node below it; `at` names the render.
 fn drawn_from_to(tree: &ElementTree, suffix: &str, at: &str) -> (usize, usize) {
-    let node = only_visible(tree, suffix, at);
+    drawn_span(tree, only_visible(tree, suffix, at))
+}
+
+/// The indexes in `tree.nodes` of `node` and of the last node below it.
+pub fn drawn_span(tree: &ElementTree, node: &Node) -> (usize, usize) {
     let first = tree
         .nodes
         .iter()

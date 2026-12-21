@@ -6,18 +6,20 @@ use std::time::Duration;
 use shuriken::app::osd;
 use shuriken::app::{Action, App};
 use shuriken::segments::Chapter;
-use shuriken::ui::AppWindow;
+use shuriken::ui::{AppWindow, Theme};
+use slint::{ComponentHandle, LogicalPosition};
 use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
-use crate::layout::{FocusGrowth, assert_layout};
+use crate::layout::{Check, FocusGrowth, assert_layout, check_layout, intersect, near};
 use crate::playback::{
-    EPISODE_SECONDS, FRIEREN, POSITION_SECONDS, draw_driven, japanese_tracks, must_fit_of,
-    picture_aspect, picture_margins,
+    EPISODE_SECONDS, FRIEREN, POSITION_SECONDS, Taps, bottom, centre, draw_driven, drawn_span,
+    japanese_tracks, must_fit_of, only_visible, picture_aspect, picture_margins, right, same_point,
+    taps_at, visible_named,
 };
 use crate::reference::assert_matches_reference;
 use crate::screens::{self, TestLibrary, press, select_series};
-use crate::tree::ElementTree;
+use crate::tree::{ElementTree, Node};
 
 /// The chapters of the first episode, which hold a recap, an intro, an inner credits segment and
 /// a preview that is the end: a name and a start in seconds each.
@@ -281,4 +283,167 @@ fn ut26_next_episode_info() {
 #[test]
 fn ut26_skip_credits_scope() {
     check_state(HintState::SkipCreditsScope);
+}
+
+/// The skip hint's pill in `ui/app.slint`.
+const HINT_PILL: &str = "::hint-pill";
+
+/// One state drawn at one profile: its window and `App`, the window's element tree, and a name for
+/// the render in failure messages.
+struct Drawn {
+    window: AppWindow,
+    app: App,
+    tree: ElementTree,
+    at: String,
+}
+
+/// Draws every state at every profile, and calls `check` with each render.
+fn for_each_state_and_profile(mut check: impl FnMut(&Drawn)) {
+    let library = screens::test_library();
+    for state in HintState::ALL {
+        for profile in PROFILES {
+            let (window, app) = draw(state, &library, profile);
+            let tree = ElementTree::read(&window);
+            let at = format!("the {} state at {}", state.name(), profile.name);
+            check(&Drawn {
+                window,
+                app,
+                tree,
+                at,
+            });
+        }
+    }
+}
+
+/// The `hint-pill` as laid out: the one visible node of that name that `focus-scale` does not
+/// grow, as Slint draws the grown pill in a scaled node above it.
+fn laid_out_pill<'a>(tree: &'a ElementTree, at: &str) -> &'a Node {
+    let pills: Vec<_> = visible_named(tree, HINT_PILL)
+        .into_iter()
+        .filter(|node| near(node.scale, 1.0))
+        .collect();
+    assert_eq!(pills.len(), 1, "{at} lays out one {HINT_PILL}: {pills:#?}");
+    pills[0]
+}
+
+#[test]
+fn ut27_the_hint_sits_where_the_core_places_it() {
+    for_each_state_and_profile(|Drawn { app, tree, at, .. }| {
+        let pill = laid_out_pill(tree, at).rect;
+        let place = app.hint_place();
+
+        assert!(
+            near(right(pill), place.right) && near(bottom(pill), place.bottom),
+            "{at}: the hint is at {pill:?}, not at {place:?}"
+        );
+    });
+}
+
+#[test]
+fn ut27_the_hint_ends_info_gap_above_the_bottom_panel_and_never_meets_it() {
+    for_each_state_and_profile(
+        |Drawn {
+             window,
+             app,
+             tree,
+             at,
+         }| {
+            let pill = laid_out_pill(tree, at).rect;
+            let info_gap = window.global::<Theme>().get_info_gap();
+
+            let panels = visible_named(tree, "::bottom-panel");
+            assert_eq!(
+                panels.len(),
+                usize::from(app.osd_visible()),
+                "{at}: the bottom panel shows with the OSD: {panels:#?}"
+            );
+            for panel in panels {
+                assert!(
+                    !intersect(pill, panel.rect),
+                    "{at}: the hint, {pill:?}, meets the bottom panel, {:?}",
+                    panel.rect
+                );
+                assert!(
+                    near(bottom(pill), panel.rect.y - info_gap),
+                    "{at}: the hint, {pill:?}, does not end {info_gap} px above the bottom panel, \
+                 {:?}",
+                    panel.rect
+                );
+            }
+        },
+    );
+}
+
+#[test]
+fn ut27_the_hints_touch_area_is_a_touch_target_centred_on_the_pill() {
+    const TOUCH_AREA: &str = "SkipHint::touch";
+    for_each_state_and_profile(|Drawn { tree, at, .. }| {
+        let touch = only_visible(tree, TOUCH_AREA, at);
+        let pill = laid_out_pill(tree, at);
+
+        assert!(touch.taps, "{at}: {touch:?} takes no taps");
+        assert!(
+            same_point(centre(touch.rect), centre(pill.rect)),
+            "{at}: {TOUCH_AREA} is not centred on the pill, {pill:?}: {touch:?}"
+        );
+        let small: Vec<_> = check_layout(tree, &[], &[], FocusGrowth::NO_SHADOW)
+            .into_iter()
+            .filter(|violation| violation.check == Check::TouchTarget)
+            .filter(|violation| violation.elements.iter().any(|name| name == TOUCH_AREA))
+            .collect();
+        assert!(small.is_empty(), "{at}: {small:#?}");
+    });
+}
+
+#[test]
+fn ut27_a_tap_on_the_hint_presses_it_and_never_reaches_the_video() {
+    for_each_state_and_profile(
+        |Drawn {
+             window, tree, at, ..
+         }| {
+            let (x, y) = centre(laid_out_pill(tree, at).rect);
+
+            assert_eq!(
+                taps_at(window, LogicalPosition::new(x, y)),
+                Taps {
+                    skip_hint: 1,
+                    ..Taps::default()
+                },
+                "{at}"
+            );
+        },
+    );
+}
+
+#[test]
+fn ut27_the_info_panel_and_the_volume_pill_draw_over_the_hint() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, app) = draw_driven(&library, profile, |app| {
+            HintState::NextEpisodeInfo.drive(app, &library, profile);
+            press(app, &[Action::VolumeDown]);
+        });
+        let at = format!(
+            "the next-episode-info state with the volume pill at {}",
+            profile.name
+        );
+        assert!(
+            app.skip_hint().is_some() && app.info_visible() && app.volume_pill().is_some(),
+            "{at}: the hint, the info panel and the volume pill show"
+        );
+        let tree = ElementTree::read(&window);
+
+        let outermost = *visible_named(&tree, HINT_PILL)
+            .first()
+            .unwrap_or_else(|| panic!("{at} draws the {HINT_PILL}"));
+        let (_, last_of_hint) = drawn_span(&tree, outermost);
+        for overlay in ["::info-panel", "::volume-pill"] {
+            let (first, _) = drawn_span(&tree, only_visible(&tree, overlay, &at));
+            assert!(
+                first > last_of_hint,
+                "{at}: {overlay}, from node {first}, starts before the end of the hint, node \
+                 {last_of_hint}"
+            );
+        }
+    }
 }
