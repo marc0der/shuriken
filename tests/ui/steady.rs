@@ -1,5 +1,6 @@
-//! The steady grid of `specs/015-steady-grid.md`: halfway through `focus-duration` after a change,
-//! read from the element tree.
+//! The steady grid of `specs/015-steady-grid.md`, also on the way back to next up of
+//! `specs/020-back-to-next-up.md`: halfway through `focus-duration` after a change, read from the
+//! element tree.
 
 use std::path::Path;
 
@@ -141,6 +142,10 @@ fn one_piece_seed(videos: &[Video]) -> Store {
         })
         .store
 }
+
+/// The card of One Piece's next up, E09, once `one_piece_seed` has watched the eight episodes
+/// before it.
+const ONE_PIECE_NEXT_UP: usize = 8;
 
 /// The episodes of the series called `name`, which exist only as scan results: the count of each
 /// season's episodes in `seasons`, the first season first.
@@ -773,12 +778,23 @@ fn a_season_change_during_the_page_scroll_keeps_the_cards_in_place() {
         row_before,
         "{at}: the grid opens on the row it showed"
     );
+    assert_cards_in_place_as_the_page_scrolls(&midway, &settled, &at);
+}
+
+/// Asserts that midway every card is in its final place within the grid area, while the grid
+/// area is still on its way with the page scroll between 005's layouts
+/// (`specs/015-steady-grid.md`, Errors and edge cases).
+fn assert_cards_in_place_as_the_page_scrolls(
+    midway: &ElementTree,
+    settled: &ElementTree,
+    at: &str,
+) {
     assert!(
         settled.named("::episode-card").next().is_some(),
         "{at}: no card shows"
     );
-    let midway_cards = cards_in_grid_area(&midway);
-    let settled_cards = cards_in_grid_area(&settled);
+    let midway_cards = cards_in_grid_area(midway);
+    let settled_cards = cards_in_grid_area(settled);
     assert_eq!(midway_cards.len(), settled_cards.len(), "{at}");
     for (card, (midway_rect, settled_rect)) in midway_cards.iter().zip(&settled_cards).enumerate() {
         assert!(
@@ -787,10 +803,107 @@ fn a_season_change_during_the_page_scroll_keeps_the_cards_in_place() {
              {settled_rect:?}"
         );
     }
-    let (midway_top, settled_top) = (grid_area(&midway).rect.y, grid_area(&settled).rect.y);
+    let (midway_top, settled_top) = (grid_area(midway).rect.y, grid_area(settled).rect.y);
     assert!(
         !near(midway_top, settled_top),
         "{at}: the grid area is at its final top {settled_top} midway, so the page scroll \
          has stopped"
     );
+}
+
+#[test]
+fn ut30_back_from_another_season_shows_next_up_s_season_at_once() {
+    let library = screens::test_library();
+    let mut videos = library.videos.clone();
+    videos.extend(horizons(&library.folder));
+    for profile in PROFILES {
+        let mut app = App::new(&library.folder, Some(library.home.path()));
+        let (window, models) = screens::browse_with_models(&mut app, profile, |app| {
+            // Next up is E05, on the second row of the first season, with a row after it.
+            let store = (1..=4)
+                .fold(Seed::new(&videos), |seed, episode| {
+                    seed.watched(&format!("Horizons - S01E{episode:02}"))
+                })
+                .store;
+            app.set_progress(store);
+            app.finish_scan(videos.clone());
+            press(app, &[Action::Down, Action::Right, Action::Down]);
+        });
+        let at = format!(
+            "Back from {POKEMON_HORIZONS}' second season at {}",
+            profile.name
+        );
+        assert_eq!(app.selected_name(), POKEMON_HORIZONS, "{at}");
+        assert_eq!(
+            (app.selected_season(), app.first_row()),
+            (Some(1), 0),
+            "{at}"
+        );
+
+        let (midway, settled) = midway_and_settled(&window, &mut app, &models, &at, |app| {
+            press(app, &[Action::Back]);
+        });
+
+        assert_eq!(
+            app.selected_season(),
+            Some(0),
+            "{at}: next up's season is not selected"
+        );
+        assert_eq!(app.first_row(), 1, "{at}: next up's row is not on top");
+        assert_cards_in_place_as_the_page_scrolls(&midway, &settled, &at);
+    }
+}
+
+#[test]
+fn ut30_back_from_rows_below_next_up_slides_the_cards() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let mut app = App::new(&library.folder, Some(library.home.path()));
+        let (window, models) = screens::browse_with_models(&mut app, profile, |app| {
+            app.set_progress(one_piece_seed(&library.videos));
+            app.finish_scan(library.videos.clone());
+            press(app, &[Action::Confirm]);
+            press(app, &[Action::Down; 3]);
+        });
+        let at = format!(
+            "Back from three rows below {ONE_PIECE}'s next up at {}",
+            profile.name
+        );
+        let columns = usize::try_from(window.get_grid_columns()).unwrap();
+        let next_up_row = ONE_PIECE_NEXT_UP / columns;
+        let row_before = app.first_row();
+        assert_eq!(app.selected_name(), ONE_PIECE, "{at}");
+        assert_eq!(app.card(), Some(ONE_PIECE_NEXT_UP + 3 * columns), "{at}");
+        assert!(
+            row_before > next_up_row,
+            "{at}: the grid still shows next up's row on top"
+        );
+        let theme = window.global::<Theme>();
+        let row_pitch = theme.get_card_height() + theme.get_tile_gap();
+
+        let (midway, settled) = midway_and_settled(&window, &mut app, &models, &at, |app| {
+            press(app, &[Action::Back]);
+        });
+
+        assert_eq!(
+            app.first_row(),
+            next_up_row,
+            "{at}: next up's row is not on top"
+        );
+        let distance = (next_up_row as f32 - row_before as f32) * row_pitch;
+        let (midway_cards, settled_cards) =
+            (cards_in_grid_area(&midway), cards_in_grid_area(&settled));
+        assert!(!settled_cards.is_empty(), "{at}: no card shows");
+        assert_eq!(midway_cards.len(), settled_cards.len(), "{at}");
+        for (card, (midway_rect, settled_rect)) in
+            midway_cards.iter().zip(&settled_cards).enumerate()
+        {
+            let share_left = (midway_rect.y - settled_rect.y) / distance;
+            assert!(
+                share_left > 0.0 && share_left < 1.0,
+                "{at}: card {card} is {share_left} of the {distance} px scroll from its place \
+                 in the grid area midway, not between its old and new rows"
+            );
+        }
+    }
 }
