@@ -1,5 +1,6 @@
 //! Where the picture is and the frame the playback overlays sit on
-//! (`specs/006-playback-overlays.md`, FR-17 to FR-21).
+//! (`specs/006-playback-overlays.md`, FR-17 to FR-21), and where the skip hint sits on it
+//! (`specs/019-skip-hints.md`, FR-10).
 
 /// The picture's place as mpv's `osd-dimensions` reports it, in mpv's pixels: the size mpv draws
 /// into and the margins around the picture inside it.
@@ -217,6 +218,42 @@ pub fn places(picture: Rect, sizes: &Sizes) -> Places {
         }
     }
     places
+}
+
+/// Where the skip hint sits, by its right and bottom edges, in the window's lengths.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HintPlace {
+    pub right: f32,
+    pub bottom: f32,
+}
+
+/// The skip hint on the frame of `picture` (`specs/019-skip-hints.md`, FR-10): its right edge on
+/// the frame's, and its bottom `info_gap` above the bottom panel while that shows
+/// (`above_panel`), else on the frame's bottom, moved clear of the picture's bottom edge as the
+/// bottom panel is.
+#[must_use]
+pub fn hint_place(picture: Rect, sizes: &Sizes, above_panel: bool) -> HintPlace {
+    let places = places(picture, sizes);
+    let bottom = if above_panel {
+        places.panel_bottom - sizes.bottom_panel_height - sizes.info_gap
+    } else {
+        let Frame {
+            rect,
+            window_top_bottom,
+            ..
+        } = frame(picture, sizes);
+        bottom_cleared(
+            rect.bottom,
+            sizes.back_height,
+            window_top_bottom,
+            picture,
+            sizes,
+        )
+    };
+    HintPlace {
+        right: places.panel_right,
+        bottom,
+    }
 }
 
 /// The way an overlay moves to clear a picture edge: towards the window's top or left, or towards
@@ -802,6 +839,138 @@ pub(super) mod tests {
         let frame = frame(window, &sizes);
         assert_flags(&frame, true, true);
         assert_places(places(window, &sizes), on_frame(frame.rect));
+    }
+
+    #[track_caller]
+    fn assert_hint_place(actual: HintPlace, right: f32, bottom: f32) {
+        let close = |a: f32, b: f32| (a - b).abs() <= EDGE_TOLERANCE;
+        assert!(
+            close(actual.right, right) && close(actual.bottom, bottom),
+            "{actual:?} is not right {right} and bottom {bottom}"
+        );
+    }
+
+    #[test]
+    fn hint_place_of_a_picture_that_fills_the_window_is_the_frames_bottom_right_corner() {
+        let sizes = sizes_1280_by_800();
+        assert_hint_place(
+            hint_place(picture(None, &sizes), &sizes, false),
+            1240.0,
+            760.0,
+        );
+    }
+
+    #[test]
+    fn hint_place_of_a_16_9_picture_is_the_frames_bottom_right_corner() {
+        let sizes = sizes_1280_by_800();
+        let picture = picture(Some(centred(&sizes, 16.0 / 9.0)), &sizes);
+        assert_hint_place(hint_place(picture, &sizes, false), 1240.0, 740.0);
+    }
+
+    #[test]
+    fn hint_place_of_a_2_to_1_picture_moves_down_from_a_picture_bottom_near_its_top() {
+        let sizes = sizes_1280_by_800();
+        let picture = picture(Some(centred(&sizes, 2.0)), &sizes);
+        assert_flags(&frame(picture, &sizes), true, false);
+        assert_hint_place(hint_place(picture, &sizes, false), 1240.0, 788.0);
+    }
+
+    #[test]
+    fn hint_place_moves_down_from_a_picture_bottom_near_its_own_bottom() {
+        let sizes = sizes_1280_by_800();
+        let near_the_hint_bottom = Margins {
+            width: 1280,
+            height: 800,
+            top: 150,
+            bottom: 50,
+            left: 0,
+            right: 0,
+        };
+        let picture = picture(Some(near_the_hint_bottom), &sizes);
+        assert_flags(&frame(picture, &sizes), true, false);
+        assert_hint_place(hint_place(picture, &sizes, false), 1240.0, 770.0);
+    }
+
+    #[test]
+    fn hint_place_keeps_the_frames_bottom_beside_a_picture_bottom_that_is_the_window_bottom() {
+        let sizes = Sizes {
+            overlay_inset: 5.0,
+            info_stack_height: 600.0,
+            hints_width: 1300.0,
+            ..sizes_of(1280.0, 600.0)
+        };
+        let window = picture(None, &sizes);
+        assert_flags(&frame(window, &sizes), true, true);
+        assert_hint_place(hint_place(window, &sizes, false), 1275.0, 595.0);
+    }
+
+    #[test]
+    fn hint_place_above_the_panel_lies_info_gap_over_the_panels_top() {
+        let sizes = sizes_1280_by_800();
+        for (aspect, bottom) in [(None, 541.0), (Some(2.0), 541.0), (Some(16.0 / 9.0), 521.0)] {
+            let picture = picture(aspect.map(|aspect| centred(&sizes, aspect)), &sizes);
+            assert_hint_place(hint_place(picture, &sizes, true), 1240.0, bottom);
+        }
+    }
+
+    #[test]
+    fn hint_place_above_the_panel_follows_a_panel_moved_clear_of_the_picture() {
+        let sizes = sizes_1280_by_800();
+        let near_the_panel_bottom = Margins {
+            width: 1280,
+            height: 800,
+            top: 150,
+            bottom: 50,
+            left: 0,
+            right: 0,
+        };
+        let picture = picture(Some(near_the_panel_bottom), &sizes);
+        assert_hint_place(hint_place(picture, &sizes, true), 1240.0, 551.0);
+    }
+
+    #[test]
+    fn hint_place_above_the_panel_stays_info_gap_over_it_near_the_pictures_bottom() {
+        let sizes = sizes_1280_by_800();
+        let across_the_hint = Margins {
+            width: 1280,
+            height: 800,
+            top: 270,
+            bottom: 270,
+            left: 0,
+            right: 0,
+        };
+        let picture = picture(Some(across_the_hint), &sizes);
+        assert_hint_place(hint_place(picture, &sizes, true), 1240.0, 541.0);
+    }
+
+    #[test]
+    fn hint_place_right_follows_the_panels_right_clearance() {
+        let sizes = Sizes {
+            hints_width: 1100.0,
+            ..sizes_1280_by_800()
+        };
+        let near_the_frame_sides = Margins {
+            width: 1280,
+            height: 800,
+            top: 0,
+            bottom: 0,
+            left: 50,
+            right: 50,
+        };
+        let picture = picture(Some(near_the_frame_sides), &sizes);
+        assert_eq!(places(picture, &sizes).panel_right, 1250.0);
+        for above_panel in [false, true] {
+            assert_eq!(hint_place(picture, &sizes, above_panel).right, 1250.0);
+        }
+    }
+
+    #[test]
+    fn hint_place_right_is_the_frames_right_beside_a_picture_inside_it() {
+        let sizes = sizes_1280_by_800();
+        let picture = picture(Some(centred(&sizes, 4.0 / 3.0)), &sizes);
+        for above_panel in [false, true] {
+            assert_eq!(hint_place(picture, &sizes, above_panel).right, 1153.0);
+        }
     }
 
     #[track_caller]

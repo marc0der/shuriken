@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use super::next_up::{self, NextUp};
-use super::{App, Command, osd};
+use super::{App, Command, frame, osd};
 use crate::segments::{self, File, SegmentKind};
 use crate::shows::Series;
 
@@ -205,6 +205,14 @@ impl App {
         let index = self.showing_hint()?;
         let segment = self.playback.as_ref()?.segments.as_ref()?.list.get(index)?;
         Some(self.hint_kind(segment.kind).label())
+    }
+
+    /// Where the skip hint sits (FR-10): above the bottom panel while that shows, else in the
+    /// frame's bottom right corner. It depends on the picture, the window and the bottom panel,
+    /// never on whether a hint shows.
+    #[must_use]
+    pub fn hint_place(&self) -> frame::HintPlace {
+        frame::hint_place(self.picture(), &self.overlay_sizes, self.osd_visible())
     }
 
     /// Presses the hint that shows (FR-12), and gives its `Pressed` line first. A recap, an intro
@@ -1982,6 +1990,92 @@ mod tests {
         let mut app = at(episode_with(opening_chapters()), 50.0);
 
         assert_eq!(app.end_session(), Vec::new());
+    }
+
+    /// A 2:1 picture in a 1280×800 window: 80 px bars above and below.
+    fn two_to_one_picture() -> frame::Margins {
+        frame::Margins {
+            width: 1280,
+            height: 800,
+            top: 80,
+            bottom: 80,
+            left: 0,
+            right: 0,
+        }
+    }
+
+    /// An episode in a 1280×800 window, its picture 2:1, so the hint is moved clear of the
+    /// picture's bottom edge.
+    fn episode_with_a_two_to_one_picture() -> App {
+        let mut app = episode_with(opening_chapters());
+        app.set_overlay_sizes(frame::tests::sizes_1280_by_800());
+        app.set_picture(Some(two_to_one_picture()));
+        app
+    }
+
+    #[test]
+    fn hint_place_is_the_frames_corner_while_no_bottom_panel_shows() {
+        let app = episode_with_a_two_to_one_picture();
+
+        assert!(!app.osd_visible());
+        assert_eq!(
+            app.hint_place(),
+            frame::HintPlace {
+                right: 1240.0,
+                bottom: 788.0
+            }
+        );
+    }
+
+    #[test]
+    fn hint_place_lies_above_the_playing_osds_bottom_panel() {
+        let app = with_the_playing_osd(episode_with_a_two_to_one_picture());
+
+        assert_eq!(
+            app.hint_place(),
+            frame::HintPlace {
+                right: 1240.0,
+                bottom: 541.0
+            }
+        );
+    }
+
+    #[test]
+    fn hint_place_lies_above_the_paused_osds_bottom_panel() {
+        let mut app = episode_with_a_two_to_one_picture();
+        pause(&mut app);
+
+        assert!(app.paused_osd_visible());
+        assert_eq!(
+            app.hint_place(),
+            frame::HintPlace {
+                right: 1240.0,
+                bottom: 541.0
+            }
+        );
+    }
+
+    #[test]
+    fn hint_place_returns_to_the_corner_when_the_playing_osd_hides() {
+        let mut app = with_the_playing_osd(episode_with_a_two_to_one_picture());
+        let _ = app.handle(Action::Back);
+
+        assert!(!app.osd_visible());
+        assert_eq!(app.hint_place().bottom, 788.0);
+    }
+
+    #[test]
+    fn hint_place_follows_a_new_picture() {
+        let mut app = episode_with_a_two_to_one_picture();
+        app.set_picture(None);
+
+        assert_eq!(
+            app.hint_place(),
+            frame::HintPlace {
+                right: 1240.0,
+                bottom: 760.0
+            }
+        );
     }
 
     #[test]
