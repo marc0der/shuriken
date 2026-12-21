@@ -11,6 +11,8 @@ publish = false
 members = ["xtask"]
 
 [dependencies]
+# rules/rust.md, RULE-106: matches chapter titles with the lookahead patterns of specs/019-skip-hints.md, FR-1; the standard library has no regular expressions.
+fancy-regex = "0.22.0"
 gilrs = "0.11.2"
 glow = "0.18.0"
 libmpv2 = "7.0.1"
