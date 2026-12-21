@@ -12,7 +12,7 @@ How Shuriken's interface behaves for gamepad, touch and keyboard users on handhe
 
 1. *Controller first, touch equal:* every action works from a gamepad; touch works wherever it makes sense; keyboard mirrors the gamepad.
 2. *Always know where you are:* exactly one thing has focus, and it is always on screen.
-3. *Get out of the way:* while watching, the screen shows the video and nothing else unless asked. A or a seek shows the bottom panel for 5 s; it never stays up while playing without input.
+3. *Get out of the way:* while watching, the screen shows the video and nothing else unless asked. A or a seek shows the bottom panel for 5 s; it never stays up while playing without input. A skip hint shows during a file's intro, recap and credits, and A presses it.
 4. *Any screen:* the layout fits handheld and TV screens at their native size.
 
 ## Rules
@@ -28,12 +28,13 @@ How Shuriken's interface behaves for gamepad, touch and keyboard users on handhe
   | Page (browse) | LB / RB | Page Up / Page Down | |
   | Play (browse) | A | Enter, Space | Tap an episode |
   | Show the OSD, then pause / resume (playback) | A | Enter, Space | Double tap the video / tap the paused glyph |
+  | Skip intro, recap or credits; next episode (playback, while the hint shows) | A | Enter, Space | Tap the hint |
   | Seek 10 s / 60 s (playback), showing the OSD | Left, Right / Up, Down | Same arrows | |
   | Volume (playback) | LB / RB | -, = | |
   | Info panel | Y | y | Tap the video |
   | Snapshot to report | View | x | |
   | Mark watched or unwatched | X | w | Long press an episode |
-  | Back; hide the OSD while playing | B | Esc, Backspace | Back button |
+  | Back; dismiss the hint, then hide the OSD, while playing | B | Esc, Backspace | Back button |
   | Quit | B on the series row, then Quit | q | Quit in the quit dialog |
 
 - *RULE-003:* On the browse screen, exactly one item has visible focus, and moving the focus scrolls it into view.
