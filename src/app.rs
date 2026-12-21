@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crate::library::Video;
 use crate::progress::{self, Mark, Stopped, Store};
+use crate::segments::{Chapter, Segments, Summary};
 use crate::shows::{self, EpisodeAt, Shows};
 use crate::tracks::TracksPlaying;
 use crate::volume;
@@ -14,6 +15,7 @@ pub mod browse;
 pub mod frame;
 mod next_up;
 pub mod osd;
+mod skip;
 mod watch;
 
 use browse::{Browse, Hint, Layout, QuitChoice};
@@ -170,6 +172,8 @@ pub enum Command {
     ProgressStopped(Stopped),
     /// An episode was marked by hand and saved: the shell writes its `progress` line.
     ProgressMarked(Mark),
+    /// The played file's segments were worked out: the shell writes its `segments` line.
+    SegmentsFound(Summary),
     Quit,
 }
 
@@ -196,6 +200,10 @@ struct Playback {
     duration: Option<f64>,
     /// `None` until mpv reports the tracks the file plays.
     tracks: Option<TracksPlaying>,
+    /// The file's chapters; `None` until the first list is read, which stays.
+    chapters: Option<Vec<Chapter>>,
+    /// `None` until the chapters and a duration are known, which works them out once.
+    segments: Option<Segments>,
     /// The position the episode was saved at when this playback began; `None` when it had none.
     resumed_from: Option<u32>,
     /// Whether the file's first frame has shown.
@@ -297,7 +305,8 @@ impl App {
     /// `IDLE_HIDE` without input, the playing OSD once it has shown for `OSD_TIMEOUT`
     /// without input, returning the subtitles to their usual place, and the volume pill once it
     /// has shown for `VOLUME_PILL_TIME`. The progress saves that
-    /// `SAVE_INTERVAL` and the watched point call for come before that move.
+    /// `SAVE_INTERVAL` and the watched point call for come before that move, and the playback's
+    /// `Command::SegmentsFound`, the one time its segments are worked out, comes between them.
     #[must_use]
     pub fn tick(&mut self, now: Duration) -> Vec<Command> {
         self.now = now;
@@ -318,6 +327,7 @@ impl App {
             }
         }
         let mut commands: Vec<Command> = self.timed_save().into_iter().collect();
+        commands.extend(self.work_out_segments());
         commands.extend(self.subtitle_move(osd_was_visible));
         commands
     }
@@ -524,6 +534,14 @@ impl App {
         }
     }
 
+    /// Takes the played file's chapters. The first list of a playback stays, and a list taken
+    /// outside playback is dropped.
+    pub fn set_chapters(&mut self, chapters: Vec<Chapter>) {
+        if let Some(playback) = &mut self.playback {
+            playback.chapters.get_or_insert(chapters);
+        }
+    }
+
     #[must_use]
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
@@ -640,6 +658,8 @@ impl App {
             position: None,
             duration: None,
             tracks: None,
+            chapters: None,
+            segments: None,
             resumed_from,
             started: false,
             counted_as_played: false,
@@ -807,12 +827,12 @@ mod tests {
     use crate::app::browse::Zone;
     use crate::app::browse::tests::focus;
 
-    fn video(name: &str) -> Video {
+    pub(super) fn video(name: &str) -> Video {
         Video::new(Path::new("/media"), Path::new("/media").join(name), 0)
     }
 
     /// One series, `Show`, with one season of `episodes` episodes, focused on its tile.
-    fn browsing(episodes: usize) -> App {
+    pub(super) fn browsing(episodes: usize) -> App {
         let mut app = App::new(Path::new("/media"), None);
         app.finish_scan(
             (1..=episodes)
@@ -823,7 +843,7 @@ mod tests {
     }
 
     /// Plays card `card` of `browsing(episodes)`, reached by ending each card before it.
-    fn playing_card(episodes: usize, card: usize) -> App {
+    pub(super) fn playing_card(episodes: usize, card: usize) -> App {
         let mut app = browsing(episodes);
         let _ = app.handle(Action::Down);
         let _ = app.handle(Action::Confirm);

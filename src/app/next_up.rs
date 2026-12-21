@@ -58,6 +58,19 @@ pub fn mark_moves_last_played<'a>(
         .is_some_and(|(marked, next_up)| marked >= next_up)
 }
 
+/// The episode after `after` in series order, across seasons, with its video. `None` for the
+/// series' last episode, for a place outside the series and in Movies, where no film has a next
+/// episode (`specs/019-skip-hints.md`, Terms, 'Next episode').
+#[must_use]
+pub fn episode_after(series: &Series, after: NextUp) -> Option<(NextUp, usize)> {
+    if series.movies {
+        return None;
+    }
+    let places = places(series);
+    let index = places.iter().position(|&(place, _)| place == after)?;
+    places.get(index + 1).copied()
+}
+
 /// The index into `Season::episodes` of the season's episode with the newest `last_played`, as
 /// the Movies grid focuses on entry (`specs/007-watch-progress.md`, FR-14).
 #[must_use]
@@ -331,6 +344,103 @@ mod tests {
             watched: true,
             ..Entry::default()
         }
+    }
+
+    #[test]
+    fn the_episode_after_one_in_a_season_is_the_next_in_that_season() {
+        assert_eq!(
+            episode_after(
+                &two_seasons(),
+                NextUp {
+                    season: 0,
+                    episode: 0
+                }
+            ),
+            Some((
+                NextUp {
+                    season: 0,
+                    episode: 1
+                },
+                11
+            ))
+        );
+    }
+
+    #[test]
+    fn the_episode_after_a_seasons_last_is_the_next_seasons_first() {
+        assert_eq!(
+            episode_after(
+                &two_seasons(),
+                NextUp {
+                    season: 0,
+                    episode: 2
+                }
+            ),
+            Some((
+                NextUp {
+                    season: 1,
+                    episode: 0
+                },
+                20
+            ))
+        );
+    }
+
+    #[test]
+    fn the_last_episode_of_a_series_has_no_episode_after_it_and_does_not_wrap() {
+        assert_eq!(
+            episode_after(
+                &two_seasons(),
+                NextUp {
+                    season: 1,
+                    episode: 1
+                }
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_place_outside_the_series_has_no_episode_after_it() {
+        assert_eq!(
+            episode_after(
+                &two_seasons(),
+                NextUp {
+                    season: 1,
+                    episode: 2
+                }
+            ),
+            None
+        );
+        assert_eq!(
+            episode_after(
+                &two_seasons(),
+                NextUp {
+                    season: 2,
+                    episode: 0
+                }
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn no_film_in_movies_has_an_episode_after_it() {
+        let films = Series {
+            movies: true,
+            ..series(&[&[10, 11]])
+        };
+
+        assert_eq!(
+            episode_after(
+                &films,
+                NextUp {
+                    season: 0,
+                    episode: 0
+                }
+            ),
+            None
+        );
     }
 
     #[test]
