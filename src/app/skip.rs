@@ -89,6 +89,25 @@ impl App {
         Some(Command::SeekTo(end))
     }
 
+    /// A tap on the skip hint at `at`: presses the hint that shows, and mutes taps on the video
+    /// just after it (FR-12). Does nothing else when no hint shows.
+    pub(super) fn tap_skip_hint(&mut self, at: Duration) -> Vec<Command> {
+        self.hint_tap = Some(at);
+        self.press_hint().into_iter().collect()
+    }
+
+    /// Dismisses the hint that shows: it stays away for its segment until the file closes, whatever
+    /// the position does (FR-13). `false` when no hint shows.
+    pub(super) fn dismiss_hint(&mut self) -> bool {
+        let Some(index) = self.showing_hint() else {
+            return false;
+        };
+        if let Some(playback) = self.playback.as_mut() {
+            playback.dismissed.push(index);
+        }
+        true
+    }
+
     /// Lets a pressed hint show again once a known position lies outside the hint window of its
     /// segment, so that a seek back into the segment brings it back.
     pub(super) fn release_pressed_hint(&mut self) {
@@ -116,7 +135,7 @@ mod tests {
 
     use super::*;
     use crate::app::tests::{browsing, playing_card, video};
-    use crate::app::{Action, USUAL_SUBTITLE_POSITION};
+    use crate::app::{Action, Screen, USUAL_SUBTITLE_POSITION};
     use crate::segments::{Chapter, EndSource, Span, Summary};
 
     const EPISODE_SECONDS: f64 = 1_440.0;
@@ -692,5 +711,236 @@ mod tests {
         let _ = tick_at(&mut app, 3);
 
         assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO));
+    }
+
+    /// The recap hint of `recap_and_intro_chapters`, dismissed, in the file's first seconds.
+    fn dismissed_recap() -> App {
+        let mut app = at(episode_with(recap_and_intro_chapters()), 10.0);
+        assert_eq!(app.handle(Action::Back), Vec::new());
+        app
+    }
+
+    #[test]
+    fn dismiss_takes_three_back_presses_with_the_playing_osd() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        let _ = app.handle(Action::Right);
+        assert!(app.osd_visible());
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO));
+
+        assert_eq!(app.handle(Action::Back), Vec::new(), "the hint");
+        assert_eq!(app.skip_hint(), None);
+        assert!(app.osd_visible());
+        assert_eq!(app.screen(), Screen::Playing);
+
+        assert_eq!(
+            app.handle(Action::Back),
+            vec![Command::SubtitlePosition(USUAL_SUBTITLE_POSITION)],
+            "the OSD"
+        );
+        assert!(!app.osd_visible());
+        assert_eq!(app.screen(), Screen::Playing);
+
+        let commands = app.handle(Action::Back);
+        assert_eq!(commands.first(), Some(&Command::Stop), "playback");
+        assert_eq!(app.screen(), Screen::Browse);
+    }
+
+    #[test]
+    fn dismiss_takes_two_back_presses_without_the_playing_osd() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        assert!(!app.osd_visible());
+
+        assert_eq!(app.handle(Action::Back), Vec::new(), "the hint");
+        assert_eq!(app.skip_hint(), None);
+        assert_eq!(app.screen(), Screen::Playing);
+        assert!(!app.paused());
+
+        let commands = app.handle(Action::Back);
+        assert_eq!(commands.first(), Some(&Command::Stop), "playback");
+        assert_eq!(app.screen(), Screen::Browse);
+    }
+
+    #[test]
+    fn dismiss_without_a_showing_hint_leaves_playback() {
+        let mut app = at(episode_with(opening_chapters()), 50.0);
+
+        let commands = app.handle(Action::Back);
+
+        assert_eq!(commands.first(), Some(&Command::Stop));
+        assert_eq!(app.screen(), Screen::Browse);
+    }
+
+    #[test]
+    fn dismiss_is_not_taken_while_paused() {
+        let mut app = at(episode_with(opening_chapters()), 50.0);
+        pause(&mut app);
+        app.set_position(Some(100.0));
+
+        let commands = app.handle(Action::Back);
+
+        assert_eq!(commands.first(), Some(&Command::Stop));
+        assert_eq!(app.screen(), Screen::Browse);
+    }
+
+    #[test]
+    fn dismiss_holds_through_a_seek_out_and_back() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        let _ = app.handle(Action::Back);
+
+        app.set_position(Some(10.0));
+        let _ = tick_at(&mut app, 2);
+        app.set_position(Some(95.0));
+        let _ = tick_at(&mut app, 3);
+        assert_eq!(app.skip_hint(), None, "back inside the opening");
+
+        app.set_position(Some(170.0));
+        let _ = tick_at(&mut app, 4);
+        app.set_position(Some(100.0));
+        let _ = tick_at(&mut app, 5);
+        assert_eq!(app.skip_hint(), None, "after leaving it at its end");
+    }
+
+    #[test]
+    fn dismiss_leaves_the_hint_of_another_segment_showing() {
+        let mut app = dismissed_recap();
+        assert_eq!(app.skip_hint(), None, "the dismissed recap");
+
+        app.set_position(Some(120.0));
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO), "the opening");
+        assert_eq!(app.handle(Action::Back), Vec::new());
+        assert_eq!(app.skip_hint(), None, "the dismissed opening");
+
+        app.set_position(Some(10.0));
+        assert_eq!(app.skip_hint(), None, "the recap stays dismissed");
+    }
+
+    #[test]
+    fn dismiss_takes_the_next_episode_hint_away_too() {
+        let chapters = vec![chapter("Part A", 0.0), chapter("Ending", 1_300.0)];
+        let mut app = at(episode_with(chapters), 1_350.0);
+        assert_eq!(app.skip_hint(), Some(osd::NEXT_EPISODE));
+
+        assert_eq!(app.handle(Action::Back), Vec::new());
+
+        assert_eq!(app.skip_hint(), None);
+        assert_eq!(app.screen(), Screen::Playing);
+    }
+
+    #[test]
+    fn dismiss_ends_with_the_file() {
+        let mut app = dismissed_recap();
+        let _ = app.playback_ended();
+        let _ = app.handle(Action::Confirm);
+        app.set_chapters(recap_and_intro_chapters());
+        app.set_duration(Some(EPISODE_SECONDS));
+
+        assert_eq!(at(app, 10.0).skip_hint(), Some(osd::SKIP_RECAP));
+    }
+
+    fn hint_tap_at(app: &mut App, millis: u64) -> Vec<Command> {
+        app.handle(Action::TapSkipHint(Duration::from_millis(millis)))
+    }
+
+    fn video_tap_at(app: &mut App, millis: u64) -> Vec<Command> {
+        app.handle(Action::TapVideo(Duration::from_millis(millis)))
+    }
+
+    #[test]
+    fn tap_presses_the_hint() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+
+        assert_eq!(hint_tap_at(&mut app, 1_000), vec![seek_to_seconds(170)]);
+        assert_eq!(app.skip_hint(), None);
+    }
+
+    #[test]
+    fn tap_leaves_the_playing_osd_as_it_was_and_does_not_pause() {
+        for with_osd in [false, true] {
+            let mut app = at(episode_with(opening_chapters()), 100.0);
+            if with_osd {
+                let _ = app.handle(Action::Right);
+            }
+
+            let commands = hint_tap_at(&mut app, 1_000);
+
+            assert_eq!(commands, vec![seek_to_seconds(170)], "osd {with_osd}");
+            assert_eq!(app.osd_visible(), with_osd);
+            assert!(!app.paused());
+            assert!(!app.info_visible());
+        }
+    }
+
+    #[test]
+    fn tap_without_a_hint_does_nothing() {
+        let mut app = at(episode_with(opening_chapters()), 50.0);
+
+        assert_eq!(hint_tap_at(&mut app, 1_000), Vec::new());
+        assert!(!app.osd_visible());
+        assert!(!app.paused());
+        assert!(!app.info_visible());
+    }
+
+    #[test]
+    fn tap_while_paused_does_nothing() {
+        let mut app = at(episode_with(opening_chapters()), 50.0);
+        pause(&mut app);
+        app.set_position(Some(100.0));
+
+        assert_eq!(hint_tap_at(&mut app, 1_000), Vec::new());
+        assert!(app.paused());
+    }
+
+    #[test]
+    fn tap_outside_playback_does_nothing() {
+        let mut app = browsing(3);
+
+        assert_eq!(hint_tap_at(&mut app, 1_000), Vec::new());
+        assert_eq!(app.screen(), Screen::Browse);
+    }
+
+    #[test]
+    fn tap_twice_presses_the_hint_once() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        assert_eq!(hint_tap_at(&mut app, 1_000), vec![seek_to_seconds(170)]);
+
+        assert_eq!(hint_tap_at(&mut app, 1_100), Vec::new());
+    }
+
+    #[test]
+    fn tap_on_the_video_within_300_ms_of_a_tap_on_the_hint_is_ignored() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        let _ = hint_tap_at(&mut app, 1_000);
+
+        assert_eq!(video_tap_at(&mut app, 1_300), Vec::new());
+        assert!(!app.info_visible());
+    }
+
+    #[test]
+    fn tap_on_the_video_after_300_ms_of_a_tap_on_the_hint_acts_as_usual() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        let _ = hint_tap_at(&mut app, 1_000);
+
+        assert_eq!(video_tap_at(&mut app, 1_301), Vec::new());
+        assert!(app.info_visible());
+    }
+
+    #[test]
+    fn tap_on_the_video_that_a_hint_tap_muted_starts_no_double_tap() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        let _ = hint_tap_at(&mut app, 1_000);
+        let _ = video_tap_at(&mut app, 1_200);
+
+        assert_eq!(video_tap_at(&mut app, 1_400), Vec::new());
+        assert!(app.info_visible());
+        assert!(!app.paused());
+    }
+
+    #[test]
+    fn tap_without_a_hint_still_mutes_taps_on_the_video_just_after_it() {
+        let mut app = at(episode_with(opening_chapters()), 50.0);
+        let _ = hint_tap_at(&mut app, 1_000);
+
+        assert_eq!(video_tap_at(&mut app, 1_200), Vec::new());
+        assert!(!app.info_visible());
     }
 }
