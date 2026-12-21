@@ -9,6 +9,7 @@ mod playback;
 mod progress;
 mod reference;
 mod screens;
+mod skip;
 mod steady;
 mod tree;
 
