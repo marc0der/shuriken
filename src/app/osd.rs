@@ -64,6 +64,12 @@ pub const PLAYING_HINTS_WITH_INFO: &[Hint] = &[PAUSE, SEEK_SHORT, SEEK_LONG, HID
 /// The rows of the info panel, `specs/012-natural-controls.md` FR-9.
 pub const INFO_ROW_COUNT: usize = 9;
 
+// The labels of the skip hint, `specs/019-skip-hints.md` FR-9.
+pub const SKIP_RECAP: &str = "Skip Recap";
+pub const SKIP_INTRO: &str = "Skip Intro";
+pub const SKIP_CREDITS: &str = "Skip Credits";
+pub const NEXT_EPISODE: &str = "Next Episode";
+
 /// The heading of FR-5: a line naming the series and season over the episode's title.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Heading {
