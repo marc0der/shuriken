@@ -1356,10 +1356,8 @@ mod tests {
         assert!(!moves_a_hint(&[]));
     }
 
-    #[test]
-    fn a_tick_that_shows_a_hint_syncs_the_ui() {
-        let data = tempfile::tempdir().expect("a temp folder");
-        let mut shell = shell_without_a_window(data.path());
+    /// Scans two episodes of one series into `shell` and starts a playback of the first.
+    fn play_the_first_of_two_episodes(shell: &mut Shell) {
         let media = Path::new("/media");
         shell.app.finish_scan(
             ["Show/Show - 01.mkv", "Show/Show - 02.mkv"]
@@ -1368,13 +1366,28 @@ mod tests {
         );
         shell.dispatch(Action::Down, Source::Gamepad);
         shell.dispatch(Action::Confirm, Source::Gamepad);
-        let chapters = [("Prologue", 0.0), ("Opening", 90.0), ("Part A", 170.0)]
-            .map(|(title, start)| Chapter {
+    }
+
+    fn chapters_of(titled_starts: &[(&str, f64)]) -> Vec<Chapter> {
+        titled_starts
+            .iter()
+            .map(|&(title, start)| Chapter {
                 title: title.to_owned(),
                 start,
             })
-            .to_vec();
-        shell.on_player_event(PlayerEvent::Chapters(chapters));
+            .collect()
+    }
+
+    #[test]
+    fn a_tick_that_shows_a_hint_syncs_the_ui() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        play_the_first_of_two_episodes(&mut shell);
+        shell.on_player_event(PlayerEvent::Chapters(chapters_of(&[
+            ("Prologue", 0.0),
+            ("Opening", 90.0),
+            ("Part A", 170.0),
+        ])));
         shell.on_player_event(PlayerEvent::Duration(Some(1_440.0)));
         shell.on_player_event(PlayerEvent::Started);
         shell.on_player_event(PlayerEvent::Position(Some(100.0)));
@@ -1390,6 +1403,38 @@ mod tests {
             !shell.video.playing.get(),
             "a tick with the hint still shown"
         );
+    }
+
+    #[test]
+    fn a_chapters_event_reaches_the_segments_line() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        play_the_first_of_two_episodes(&mut shell);
+
+        shell.on_player_event(PlayerEvent::Chapters(chapters_of(&[
+            ("Opening", 0.0),
+            ("Part A", 90.0),
+        ])));
+        shell.on_player_event(PlayerEvent::Duration(Some(1_440.0)));
+        shell.tick_app();
+
+        let lines = report_lines(&shell.report, data.path());
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("  segments: chapters=2 ")),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_tap_on_the_skip_hint_dispatches_its_action() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+
+        shell.tap_skip_hint();
+
+        assert_eq!(shell.last_input, "touch:TapSkipHint");
     }
 
     #[test]
