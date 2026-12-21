@@ -7,6 +7,7 @@ pub mod library;
 pub mod platform;
 pub mod player;
 pub mod progress;
+pub mod segments;
 pub mod shows;
 pub mod tracks;
 pub mod ui;
