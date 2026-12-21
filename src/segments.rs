@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 use fancy_regex::{Regex, RegexBuilder};
 
 use crate::progress;
+use crate::tracks::TrackProps;
 
 /// A part of a file as mpv reports it.
 #[derive(Debug, Clone, PartialEq)]
@@ -14,6 +15,24 @@ pub struct Chapter {
     pub title: String,
     /// Seconds from the start of the file.
     pub start: f64,
+}
+
+/// Reads the chapters of mpv's `chapter-list`, in the file's order. A chapter without a title is
+/// read with an empty one, and a chapter whose time is missing, not finite or below 0 is left out
+/// (`specs/019-skip-hints.md`, FR-7).
+#[must_use]
+pub fn read_chapter_list(props: &impl TrackProps) -> Vec<Chapter> {
+    let count = props.int("chapter-list/count").unwrap_or(0);
+    (0..count)
+        .filter_map(|index| {
+            let prefix = format!("chapter-list/{index}");
+            let start = props
+                .float(&format!("{prefix}/time"))
+                .filter(|start| start.is_finite() && *start >= 0.0)?;
+            let title = props.text(&format!("{prefix}/title")).unwrap_or_default();
+            Some(Chapter { title, start })
+        })
+        .collect()
 }
 
 /// What a chapter's title says it is (`specs/019-skip-hints.md`, FR-1). A title of none of these
@@ -2068,5 +2087,118 @@ mod tests {
                 assert_eq!(end_source.as_str(), name);
             }
         }
+    }
+
+    /// The `chapter-list` of an mpv that reports each chapter's optional title and time; a
+    /// `None` count reports no `chapter-list/count`.
+    struct ListedChapters {
+        count: Option<i64>,
+        chapters: Vec<(Option<&'static str>, Option<f64>)>,
+    }
+
+    impl ListedChapters {
+        fn of(chapters: Vec<(Option<&'static str>, Option<f64>)>) -> Self {
+            ListedChapters {
+                count: i64::try_from(chapters.len()).ok(),
+                chapters,
+            }
+        }
+
+        fn chapter_and_key<'a>(&self, name: &'a str) -> Option<(usize, &'a str)> {
+            let (index, key) = name.strip_prefix("chapter-list/")?.split_once('/')?;
+            Some((index.parse().ok()?, key))
+        }
+    }
+
+    impl TrackProps for ListedChapters {
+        fn text(&self, name: &str) -> Option<String> {
+            let (index, key) = self.chapter_and_key(name)?;
+            let (title, _) = self.chapters.get(index)?;
+            title.filter(|_| key == "title").map(str::to_owned)
+        }
+
+        fn int(&self, name: &str) -> Option<i64> {
+            self.count.filter(|_| name == "chapter-list/count")
+        }
+
+        fn float(&self, name: &str) -> Option<f64> {
+            let (index, key) = self.chapter_and_key(name)?;
+            let (_, time) = self.chapters.get(index)?;
+            time.filter(|_| key == "time")
+        }
+
+        fn flag(&self, _name: &str) -> Option<bool> {
+            None
+        }
+    }
+
+    #[test]
+    fn chapter_list_is_read_in_the_order_of_the_file() {
+        let listed = ListedChapters::of(vec![
+            (Some("Recap"), Some(0.0)),
+            (Some("Opening"), Some(40.5)),
+            (Some("Part A"), Some(130.0)),
+        ]);
+
+        assert_eq!(
+            read_chapter_list(&listed),
+            [
+                chapter("Recap", 0.0),
+                chapter("Opening", 40.5),
+                chapter("Part A", 130.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn chapter_list_reads_a_chapter_without_a_title_with_an_empty_one() {
+        let listed = ListedChapters::of(vec![(None, Some(0.0)), (Some("Part A"), Some(90.0))]);
+
+        assert_eq!(
+            read_chapter_list(&listed),
+            [chapter("", 0.0), chapter("Part A", 90.0)]
+        );
+    }
+
+    #[test]
+    fn chapter_list_leaves_out_a_chapter_without_a_time_that_is_finite_and_at_least_0() {
+        let listed = ListedChapters::of(vec![
+            (Some("Missing"), None),
+            (Some("Not a number"), Some(f64::NAN)),
+            (Some("Unending"), Some(f64::INFINITY)),
+            (Some("Before the start"), Some(-0.5)),
+            (Some("Kept"), Some(12.0)),
+        ]);
+
+        assert_eq!(read_chapter_list(&listed), [chapter("Kept", 12.0)]);
+    }
+
+    #[test]
+    fn chapter_list_reads_a_chapter_after_a_left_out_one_from_its_own_index() {
+        let listed = ListedChapters::of(vec![
+            (Some("Recap"), Some(0.0)),
+            (Some("Missing"), None),
+            (Some("Opening"), Some(60.0)),
+        ]);
+
+        assert_eq!(
+            read_chapter_list(&listed),
+            [chapter("Recap", 0.0), chapter("Opening", 60.0)]
+        );
+    }
+
+    #[test]
+    fn chapter_list_is_empty_when_mpv_reports_no_count() {
+        let listed = ListedChapters {
+            count: None,
+            chapters: vec![(Some("Recap"), Some(0.0))],
+        };
+
+        assert_eq!(read_chapter_list(&listed), []);
+    }
+
+    #[test]
+    fn chapter_list_is_empty_for_a_file_without_chapters() {
+        assert_eq!(read_chapter_list(&ListedChapters::of(Vec::new())), []);
     }
 }
