@@ -186,22 +186,18 @@ pub fn places(picture: Rect, sizes: &Sizes) -> Places {
         panel_bottom: rect.bottom,
     };
     let inset = sizes.picture_inset;
-    if window_top_bottom {
-        if picture.top > 0.0 {
-            let top = picture.top;
-            places.back_y = cleared(places.back_y, sizes.back_height, Toward::Lower, top, inset);
-            places.info_top = cleared(places.info_top, 0.0, Toward::Lower, top, inset);
-        }
-        if picture.bottom < sizes.window_height {
-            places.panel_bottom = cleared(
-                places.panel_bottom,
-                sizes.bottom_panel_height,
-                Toward::Higher,
-                picture.bottom,
-                inset,
-            );
-        }
+    if window_top_bottom && picture.top > 0.0 {
+        let top = picture.top;
+        places.back_y = cleared(places.back_y, sizes.back_height, Toward::Lower, top, inset);
+        places.info_top = cleared(places.info_top, 0.0, Toward::Lower, top, inset);
     }
+    places.panel_bottom = bottom_cleared(
+        places.panel_bottom,
+        sizes.bottom_panel_height,
+        window_top_bottom,
+        picture,
+        sizes,
+    );
     if window_left_right {
         if picture.left > 0.0 {
             let left = picture.left;
@@ -237,6 +233,29 @@ impl Toward {
             Self::Lower => -1.0,
             Self::Higher => 1.0,
         }
+    }
+}
+
+/// The bottom edge `outer` of an overlay `depth` tall, moved clear of the picture's bottom edge
+/// as FR-21 requires. FR-21 applies only where FR-19 placed the frame by the window and the
+/// picture's bottom is not the window's.
+fn bottom_cleared(
+    outer: f32,
+    depth: f32,
+    window_top_bottom: bool,
+    picture: Rect,
+    sizes: &Sizes,
+) -> f32 {
+    if window_top_bottom && picture.bottom < sizes.window_height {
+        cleared(
+            outer,
+            depth,
+            Toward::Higher,
+            picture.bottom,
+            sizes.picture_inset,
+        )
+    } else {
+        outer
     }
 }
 
