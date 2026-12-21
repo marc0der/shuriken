@@ -1496,6 +1496,19 @@ mod tests {
     }
 
     #[test]
+    fn tap_on_the_video_just_after_a_tap_on_next_episode_is_ignored() {
+        let mut app = at(episode_with(ending_chapters()), 1_350.0);
+        let _ = hint_tap_at(&mut app, 1_000);
+
+        assert_eq!(video_tap_at(&mut app, 1_200), Vec::new());
+        assert_eq!(
+            app.playing().map(|video| video.name.as_str()),
+            Some("Show - 02.mkv")
+        );
+        assert!(!app.info_visible());
+    }
+
+    #[test]
     fn next_crosses_a_season() {
         let mut app = at(season_one_ending(), 1_350.0);
 

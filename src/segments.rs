@@ -1699,6 +1699,27 @@ mod tests {
     }
 
     #[test]
+    fn fallback_starts_the_end_at_a_scene_after_credits_of_any_length() {
+        let found = [10.0, 500.0].map(|credits_seconds| {
+            let chapters = [
+                ("Part A", 0.0),
+                ("End Credits", 1400.0 - credits_seconds),
+                ("Post Credits Scene", 1400.0),
+            ];
+            found_in(&chapters, EPISODE)
+        });
+
+        let after_credits = || {
+            segments_found(
+                vec![segment(SegmentKind::End, 1400.0, 1440.0)],
+                3,
+                EndSource::InnerCredits,
+            )
+        };
+        assert_eq!(found, [after_credits(), after_credits()]);
+    }
+
+    #[test]
     fn fallback_starts_the_end_at_a_scene_that_a_preview_parts_from_the_credits() {
         let chapters = [
             ("Part A", 0.0),
