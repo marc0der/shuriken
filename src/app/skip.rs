@@ -1,6 +1,8 @@
 //! Skip hints in the application state: the segments of the played file
 //! (`specs/019-skip-hints.md`).
 
+use std::time::Duration;
+
 use super::next_up::{self, NextUp};
 use super::{App, Command, osd};
 use crate::segments::{self, File, SegmentKind};
@@ -71,6 +73,40 @@ impl App {
             SegmentKind::End => osd::SKIP_CREDITS,
         })
     }
+
+    /// Presses the hint of a recap, an intro or inner credits that shows: seeks to the end of its
+    /// segment and keeps the hint away until the position has left it (FR-12, FR-14). `None` when
+    /// no such hint shows.
+    pub(super) fn press_hint(&mut self) -> Option<Command> {
+        let index = self.showing_hint()?;
+        let playback = self.playback.as_mut()?;
+        let segment = playback.segments.as_ref()?.list.get(index).copied()?;
+        if segment.kind == SegmentKind::End {
+            return None;
+        }
+        let end = Duration::try_from_secs_f64(segment.end).ok()?;
+        playback.pressed = Some(index);
+        Some(Command::SeekTo(end))
+    }
+
+    /// Lets a pressed hint show again once a known position lies outside the hint window of its
+    /// segment, so that a seek back into the segment brings it back.
+    pub(super) fn release_pressed_hint(&mut self) {
+        let Some(playback) = self.playback.as_mut() else {
+            return;
+        };
+        let (Some(index), Some(position)) = (playback.pressed, playback.position) else {
+            return;
+        };
+        let in_window = playback
+            .segments
+            .as_ref()
+            .and_then(|segments| segments.list.get(index))
+            .is_some_and(|segment| segment.shows_hint_at(position));
+        if !in_window {
+            playback.pressed = None;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -79,8 +115,8 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::app::Action;
     use crate::app::tests::{browsing, playing_card, video};
+    use crate::app::{Action, USUAL_SUBTITLE_POSITION};
     use crate::segments::{Chapter, EndSource, Span, Summary};
 
     const EPISODE_SECONDS: f64 = 1_440.0;
@@ -375,7 +411,9 @@ mod tests {
         let mut app = at(episode_with(opening_chapters()), 100.0);
         assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO), "playing");
 
+        app.set_position(Some(0.0));
         pause(&mut app);
+        app.set_position(Some(100.0));
         assert_eq!(app.skip_hint(), None, "paused");
         app.set_position(Some(120.0));
         assert_eq!(app.skip_hint(), None, "a seek while paused");
@@ -494,5 +532,165 @@ mod tests {
         app.playback.as_mut().unwrap().pressed = Some(0);
 
         assert_eq!(app.skip_hint(), None);
+    }
+
+    fn seek_to_seconds(seconds: u64) -> Command {
+        Command::SeekTo(Duration::from_secs(seconds))
+    }
+
+    #[test]
+    fn press_seeks_to_the_end_of_a_recap() {
+        let mut app = at(episode_with(recap_and_intro_chapters()), 10.0);
+
+        assert_eq!(app.handle(Action::Confirm), vec![seek_to_seconds(60)]);
+    }
+
+    #[test]
+    fn press_seeks_to_the_end_of_an_intro() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+
+        assert_eq!(app.handle(Action::Confirm), vec![seek_to_seconds(170)]);
+    }
+
+    #[test]
+    fn press_seeks_to_the_end_of_inner_credits() {
+        let chapters = vec![
+            chapter("Part A", 0.0),
+            chapter("Credits", 600.0),
+            chapter("Part B", 660.0),
+        ];
+        let mut app = at(episode_with(chapters), 620.0);
+
+        assert_eq!(app.handle(Action::Confirm), vec![seek_to_seconds(660)]);
+    }
+
+    #[test]
+    fn press_without_the_playing_osd_shows_no_osd_and_does_not_pause() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        assert!(!app.osd_visible());
+
+        let commands = app.handle(Action::Confirm);
+
+        assert_eq!(commands, vec![seek_to_seconds(170)]);
+        assert!(!app.osd_visible());
+        assert!(!app.paused());
+    }
+
+    #[test]
+    fn press_with_the_playing_osd_keeps_it_and_does_not_pause() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        let _ = app.handle(Action::Right);
+        assert!(app.osd_visible());
+
+        let commands = app.handle(Action::Confirm);
+
+        assert_eq!(commands, vec![seek_to_seconds(170)]);
+        assert!(app.osd_visible());
+        assert!(!app.paused());
+    }
+
+    #[test]
+    fn press_starts_the_playing_osds_five_seconds_again() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        let _ = app.handle(Action::Right);
+        let _ = tick_at(&mut app, 4);
+        let _ = app.handle(Action::Confirm);
+
+        let _ = tick_at(&mut app, 6);
+        assert!(
+            app.osd_visible(),
+            "5 s after the Right, 2 s after the press"
+        );
+        let _ = tick_at(&mut app, 8);
+        assert!(app.osd_visible(), "4 s after the press");
+        let _ = tick_at(&mut app, 9);
+        assert!(!app.osd_visible(), "5 s after the press");
+    }
+
+    #[test]
+    fn press_without_a_showing_hint_shows_the_osd_and_then_pauses() {
+        let mut app = at(episode_with(opening_chapters()), 50.0);
+
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![Command::SubtitlePosition(USUAL_SUBTITLE_POSITION)]
+        );
+        assert!(app.osd_visible());
+        assert_eq!(app.handle(Action::Confirm), vec![Command::Pause(true)]);
+        assert!(app.paused());
+    }
+
+    #[test]
+    fn press_does_not_seek_from_the_end_hint() {
+        let chapters = vec![chapter("Part A", 0.0), chapter("Ending", 1_300.0)];
+        let mut app = at(episode_with(chapters), 1_350.0);
+        assert_eq!(app.skip_hint(), Some(osd::NEXT_EPISODE));
+
+        let commands = app.handle(Action::Confirm);
+
+        assert!(
+            !commands
+                .iter()
+                .any(|command| matches!(command, Command::SeekTo(_))),
+            "{commands:?}"
+        );
+    }
+
+    #[test]
+    fn press_keeps_the_hint_away_until_the_position_leaves_its_window() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(app.skip_hint(), None, "at the press");
+
+        app.set_position(Some(110.0));
+        let _ = tick_at(&mut app, 2);
+        assert_eq!(app.skip_hint(), None, "mpv has not seeked yet");
+        app.set_position(Some(166.9));
+        let _ = tick_at(&mut app, 3);
+        assert_eq!(app.skip_hint(), None, "just inside the window");
+        app.set_position(Some(167.0));
+        let _ = tick_at(&mut app, 4);
+        app.set_position(Some(166.9));
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO), "3 s before the end");
+    }
+
+    #[test]
+    fn press_keeps_the_hint_away_while_no_position_is_known() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        let _ = app.handle(Action::Confirm);
+
+        app.set_position(None);
+        let _ = tick_at(&mut app, 2);
+        app.set_position(Some(100.0));
+
+        assert_eq!(app.skip_hint(), None);
+    }
+
+    #[test]
+    fn press_shows_the_hint_again_after_a_seek_back() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        let _ = app.handle(Action::Confirm);
+        app.set_position(Some(170.0));
+        let _ = tick_at(&mut app, 2);
+        assert_eq!(app.skip_hint(), None, "after the skip");
+
+        app.set_position(Some(95.0));
+        let _ = tick_at(&mut app, 3);
+
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO));
+    }
+
+    #[test]
+    fn press_of_a_recap_leaves_the_hint_of_the_next_segment_showing() {
+        let mut app = at(episode_with(recap_and_intro_chapters()), 10.0);
+        let _ = app.handle(Action::Confirm);
+        app.set_position(Some(60.0));
+        let _ = tick_at(&mut app, 2);
+        assert_eq!(app.skip_hint(), None, "between the recap and the opening");
+
+        app.set_position(Some(100.0));
+        let _ = tick_at(&mut app, 3);
+
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO));
     }
 }
