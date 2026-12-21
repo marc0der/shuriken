@@ -2440,6 +2440,59 @@ fn hints_extent(tree: &ElementTree, at: &str) -> f32 {
     right(last.rect) - first.rect.x
 }
 
+/// Where the bottom panel's hints lie in one render: where each glyph and label starts, and how
+/// wide the row is.
+pub struct HintRow {
+    at: String,
+    starts: Vec<f32>,
+    width: f32,
+}
+
+impl HintRow {
+    /// The row of the bottom panel of `window`, which `tree` was read from, with `at` naming the
+    /// render in failure messages. It asserts that the row is as wide as the frame fits (006
+    /// FR-20).
+    pub fn read(window: &AppWindow, tree: &ElementTree, at: String) -> Self {
+        let hints = texts_within(tree, only_visible(tree, "BottomPanel::hint-bar", &at));
+        let width = hints_extent(tree, &at);
+        let fitted = window.get_overlay_sizes().hints_width;
+        assert!(
+            near(width, fitted),
+            "{at}: the hints are {width} wide, not the {fitted} that the frame fits"
+        );
+        Self {
+            starts: hints.iter().map(|hint| hint.rect.x).collect(),
+            width,
+            at,
+        }
+    }
+
+    /// Asserts that every glyph and label of this row starts where it starts in `first`, and that
+    /// the two rows are as wide.
+    pub fn assert_steady_with(&self, first: &Self) {
+        let at = &self.at;
+        assert!(
+            self.starts.len() == first.starts.len()
+                && self
+                    .starts
+                    .iter()
+                    .zip(&first.starts)
+                    .all(|(&start, &first)| near(start, first)),
+            "{at}: the glyphs and labels start at {:?}, not at {:?} as in {}",
+            self.starts,
+            first.starts,
+            first.at
+        );
+        assert!(
+            near(self.width, first.width),
+            "{at}: the hints are {} wide, not {} as in {}",
+            self.width,
+            first.width,
+            first.at
+        );
+    }
+}
+
 /// UT-23 of `specs/018-steady-hints.md`: the bottom panel's four rows of hints put every glyph
 /// and label in one place and are one width, the width 006 FR-20 fits (FR-2, FR-4).
 #[test]
@@ -2452,35 +2505,16 @@ fn ut23_the_bottom_panels_hints_keep_their_places_in_all_four_rows() {
         OsdState::PlayingOsdInfo,
     ];
     for profile in PROFILES {
-        let mut first: Option<(String, Vec<f32>, f32)> = None;
+        let mut first: Option<HintRow> = None;
         for state in rows {
             let (window, _) = draw(state, &library, profile);
             let tree = ElementTree::read(&window);
             let at = format!("the {} state at {}", state.name(), profile.name);
-            let hints = texts_within(&tree, only_visible(&tree, "BottomPanel::hint-bar", &at));
-            let starts: Vec<f32> = hints.iter().map(|hint| hint.rect.x).collect();
-            let width = hints_extent(&tree, &at);
-            let fitted = window.get_overlay_sizes().hints_width;
-            assert!(
-                near(width, fitted),
-                "{at}: the hints are {width} wide, not the {fitted} that the frame fits"
-            );
-
-            let (first_at, first_starts, first_width) =
-                first.get_or_insert_with(|| (at.clone(), starts.clone(), width));
-            assert!(
-                starts.len() == first_starts.len()
-                    && starts
-                        .iter()
-                        .zip(first_starts.iter())
-                        .all(|(&start, &first)| near(start, first)),
-                "{at}: the glyphs and labels start at {starts:?}, not at {first_starts:?} as in \
-                 {first_at}"
-            );
-            assert!(
-                near(width, *first_width),
-                "{at}: the hints are {width} wide, not {first_width} as in {first_at}"
-            );
+            let row = HintRow::read(&window, &tree, at);
+            match &first {
+                Some(first) => row.assert_steady_with(first),
+                None => first = Some(row),
+            }
         }
     }
 }
