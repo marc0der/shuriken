@@ -482,21 +482,27 @@ impl App {
     }
 
     /// The bottom panel's hints: the paused rows with the paused OSD, the playing rows with the
-    /// playing OSD, and none while the bottom panel is hidden.
+    /// playing OSD, and none while the bottom panel is hidden. While a skip hint shows, the playing
+    /// rows' A hint reads its label (`specs/019-skip-hints.md`, FR-17).
     #[must_use]
-    pub fn osd_hints(&self) -> &'static [Hint] {
-        let (hints, hints_with_info) = if self.paused_osd_visible() {
-            (osd::PAUSED_HINTS, osd::PAUSED_HINTS_WITH_INFO)
+    pub fn osd_hints(&self) -> Vec<Hint> {
+        let (hints, hints_with_info, skip_label) = if self.paused_osd_visible() {
+            (osd::PAUSED_HINTS, osd::PAUSED_HINTS_WITH_INFO, None)
         } else if self.osd_visible() {
-            (osd::PLAYING_HINTS, osd::PLAYING_HINTS_WITH_INFO)
+            (
+                osd::PLAYING_HINTS,
+                osd::PLAYING_HINTS_WITH_INFO,
+                self.skip_hint(),
+            )
         } else {
-            return &[];
+            return Vec::new();
         };
-        if self.info_visible() {
+        let row = if self.info_visible() {
             hints_with_info
         } else {
             hints
-        }
+        };
+        skip_label.map_or_else(|| row.to_vec(), |label| osd::with_a_label(row, label))
     }
 
     /// The heading of the played episode; empty outside playback.
@@ -1336,7 +1342,7 @@ mod tests {
         let _ = press_pause(&mut app);
 
         assert_eq!(
-            glyphs_and_labels(app.osd_hints()),
+            glyphs_and_labels(&app.osd_hints()),
             [
                 ("A", "Resume"),
                 ("◀ ▶", "10 s"),
@@ -1354,7 +1360,7 @@ mod tests {
 
         assert_eq!(app.handle(Action::ToggleInfo), Vec::new());
         assert_eq!(
-            glyphs_and_labels(app.osd_hints()),
+            glyphs_and_labels(&app.osd_hints()),
             [
                 ("A", "Resume"),
                 ("◀ ▶", "10 s"),
@@ -1365,7 +1371,7 @@ mod tests {
         );
 
         let _ = app.handle(Action::ToggleInfo);
-        assert_eq!(glyphs_and_labels(app.osd_hints())[3], ("Y", "Info"));
+        assert_eq!(glyphs_and_labels(&app.osd_hints())[3], ("Y", "Info"));
     }
 
     #[test]
@@ -1388,7 +1394,7 @@ mod tests {
 
         assert!(!app.paused());
         assert_eq!(
-            glyphs_and_labels(app.osd_hints()),
+            glyphs_and_labels(&app.osd_hints()),
             [
                 ("A", "Pause"),
                 ("◀ ▶", "10 s"),
@@ -1407,7 +1413,7 @@ mod tests {
 
         let _ = app.handle(Action::ToggleInfo);
         assert_eq!(
-            glyphs_and_labels(app.osd_hints()),
+            glyphs_and_labels(&app.osd_hints()),
             [
                 ("A", "Pause"),
                 ("◀ ▶", "10 s"),

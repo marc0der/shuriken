@@ -2526,7 +2526,10 @@ fn the_overlay_sizes_are_those_of_the_overlays_drawn() {
             draw_then(OsdState::PausedInfo, &library, profile, resume);
         assert_eq!(
             (playing_app.osd_hints(), playing_info_app.osd_hints()),
-            (osd::PLAYING_HINTS, osd::PLAYING_HINTS_WITH_INFO),
+            (
+                osd::PLAYING_HINTS.to_vec(),
+                osd::PLAYING_HINTS_WITH_INFO.to_vec()
+            ),
             "{at}: the playing OSD's two rows of hints"
         );
         let widest_hints = [&paused, &window, &playing, &playing_info]

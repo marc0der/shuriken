@@ -714,6 +714,141 @@ mod tests {
         assert_eq!(app.skip_hint(), None);
     }
 
+    /// `app` with the playing OSD showing, as a seek shows it.
+    fn with_the_playing_osd(mut app: App) -> App {
+        let _ = app.handle(Action::Right);
+        assert!(app.osd_visible());
+        assert!(!app.paused());
+        app
+    }
+
+    fn a_label_of(app: &App) -> &'static str {
+        app.osd_hints()[0].label
+    }
+
+    fn glyphs_and_labels(app: &App) -> Vec<(&'static str, &'static str)> {
+        app.osd_hints()
+            .iter()
+            .map(|hint| (hint.glyph, hint.label))
+            .collect()
+    }
+
+    #[test]
+    fn a_hint_reads_skip_recap_while_the_recap_hint_shows() {
+        let app = with_the_playing_osd(at(episode_with(recap_and_intro_chapters()), 10.0));
+
+        assert_eq!(a_label_of(&app), "Skip Recap");
+    }
+
+    #[test]
+    fn a_hint_reads_skip_intro_while_the_intro_hint_shows() {
+        let app = with_the_playing_osd(at(episode_with(opening_chapters()), 100.0));
+
+        assert_eq!(a_label_of(&app), "Skip Intro");
+    }
+
+    #[test]
+    fn a_hint_reads_skip_credits_while_the_inner_credits_hint_shows() {
+        let chapters = vec![
+            chapter("Part A", 0.0),
+            chapter("Credits", 600.0),
+            chapter("Part B", 660.0),
+        ];
+        let app = with_the_playing_osd(at(episode_with(chapters), 600.0));
+
+        assert_eq!(a_label_of(&app), "Skip Credits");
+    }
+
+    #[test]
+    fn a_hint_reads_next_episode_while_the_end_hint_shows() {
+        let app = with_the_playing_osd(at(episode_with(ending_chapters()), 1_350.0));
+
+        assert_eq!(a_label_of(&app), "Next Episode");
+    }
+
+    #[test]
+    fn a_hint_keeps_the_other_hints_of_the_row_and_the_info_label() {
+        let mut app = with_the_playing_osd(at(episode_with(opening_chapters()), 100.0));
+        assert_eq!(
+            glyphs_and_labels(&app),
+            [
+                ("A", "Skip Intro"),
+                ("◀ ▶", "10 s"),
+                ("▲ ▼", "60 s"),
+                ("Y", "Info"),
+                ("B", "Hide"),
+            ]
+        );
+
+        let _ = app.handle(Action::ToggleInfo);
+        assert_eq!(
+            glyphs_and_labels(&app),
+            [
+                ("A", "Skip Intro"),
+                ("◀ ▶", "10 s"),
+                ("▲ ▼", "60 s"),
+                ("Y", "Hide"),
+                ("B", "Hide"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_hint_reads_pause_while_no_hint_shows() {
+        let app = with_the_playing_osd(at(episode_with(opening_chapters()), 50.0));
+
+        assert_eq!(app.osd_hints(), osd::PLAYING_HINTS);
+    }
+
+    #[test]
+    fn a_hint_reads_resume_while_paused_in_a_segment() {
+        let mut app = at(episode_with(opening_chapters()), 50.0);
+        pause(&mut app);
+        app.set_position(Some(100.0));
+        assert_eq!(app.skip_hint(), None);
+
+        assert_eq!(app.osd_hints(), osd::PAUSED_HINTS);
+    }
+
+    #[test]
+    fn a_hint_reads_pause_again_when_the_position_leaves_the_segment() {
+        let mut app = with_the_playing_osd(at(episode_with(opening_chapters()), 100.0));
+        assert_eq!(a_label_of(&app), osd::SKIP_INTRO);
+
+        app.set_position(Some(170.0));
+
+        assert_eq!(app.osd_hints(), osd::PLAYING_HINTS);
+    }
+
+    #[test]
+    fn a_hint_reads_pause_again_after_a_press_while_the_osd_stays() {
+        let mut app = with_the_playing_osd(at(episode_with(opening_chapters()), 100.0));
+
+        let _ = app.handle(Action::Confirm);
+
+        assert!(app.osd_visible());
+        assert_eq!(app.osd_hints(), osd::PLAYING_HINTS);
+    }
+
+    #[test]
+    fn a_hint_reads_pause_again_after_a_dismissal_while_the_osd_stays() {
+        let mut app = with_the_playing_osd(at(episode_with(opening_chapters()), 100.0));
+
+        let _ = app.handle(Action::Back);
+
+        assert!(app.osd_visible());
+        assert_eq!(app.osd_hints(), osd::PLAYING_HINTS);
+    }
+
+    #[test]
+    fn a_hint_gives_no_bottom_panel_hints_without_the_playing_osd() {
+        let app = at(episode_with(opening_chapters()), 100.0);
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO));
+        assert!(!app.osd_visible());
+
+        assert_eq!(app.osd_hints(), Vec::new());
+    }
+
     fn seek_to_seconds(seconds: u64) -> Command {
         Command::SeekTo(Duration::from_secs(seconds))
     }
