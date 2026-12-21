@@ -312,6 +312,7 @@ impl App {
     /// has shown for `VOLUME_PILL_TIME`. The progress saves that
     /// `SAVE_INTERVAL` and the watched point call for come before that move, and the playback's
     /// `Command::SegmentsFound`, the one time its segments are worked out, comes between them.
+    /// A pressed skip hint shows again once the position has left its segment.
     #[must_use]
     pub fn tick(&mut self, now: Duration) -> Vec<Command> {
         self.now = now;
@@ -331,6 +332,7 @@ impl App {
                 playback.volume_shown_at = None;
             }
         }
+        self.release_pressed_hint();
         let mut commands: Vec<Command> = self.timed_save().into_iter().collect();
         commands.extend(self.work_out_segments());
         commands.extend(self.subtitle_move(osd_was_visible));
@@ -586,8 +588,8 @@ impl App {
 
     /// Acts on `action`. During playback, every action is input that starts the playing OSD's
     /// timeout and the idle hide's five minutes again, and the first after the idle hide only
-    /// brings the paused OSD back. When the bottom panel shows or hides, the commands end with
-    /// the subtitles' new place.
+    /// brings the paused OSD back. A press of A while a skip hint shows presses the hint. When the
+    /// bottom panel shows or hides, the commands end with the subtitles' new place.
     #[must_use]
     pub fn handle(&mut self, action: Action) -> Vec<Command> {
         let osd_was_visible = self.osd_visible();
@@ -681,8 +683,12 @@ impl App {
         vec![Command::Play(path, start)]
     }
 
-    /// Shows the playing OSD while the video plays without it, and otherwise pauses or resumes.
+    /// Presses the skip hint that shows. Otherwise shows the playing OSD while the video plays
+    /// without it, and otherwise pauses or resumes.
     fn confirm_playback(&mut self) -> Vec<Command> {
+        if let Some(seek) = self.press_hint() {
+            return vec![seek];
+        }
         let Some(playback) = &mut self.playback else {
             return Vec::new();
         };
