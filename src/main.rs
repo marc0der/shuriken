@@ -134,7 +134,10 @@ impl Shell {
         let volume_pill_was = self.app.volume_pill();
         let commands = self.app.tick(self.process_start.elapsed());
         self.apply(&commands);
-        if self.app.osd_visible() != osd_was_visible || self.app.volume_pill() != volume_pill_was {
+        if self.app.osd_visible() != osd_was_visible
+            || self.app.volume_pill() != volume_pill_was
+            || moves_a_hint(&commands)
+        {
             self.sync();
         }
     }
@@ -369,6 +372,11 @@ impl Shell {
         self.dispatch(Action::TapPausedGlyph(at), Source::Touch);
     }
 
+    fn tap_skip_hint(&mut self) {
+        let at = self.process_start.elapsed();
+        self.dispatch(Action::TapSkipHint(at), Source::Touch);
+    }
+
     fn dispatch(&mut self, action: Action, source: Source) {
         self.last_input = format!("{}:{}", source.as_str(), action.name());
         let was_playing = self.is_playing();
@@ -476,6 +484,13 @@ impl Shell {
 /// second would keep Xwayland from freeing its buffers (`rules/ui-testing.md`, RULE-008).
 fn info_rows_due(written_at: Option<Duration>, now: Duration, test_redraw: bool) -> bool {
     written_at.is_none_or(|at| !test_redraw && now.saturating_sub(at) >= INFO_REFRESH_INTERVAL)
+}
+
+/// Whether `commands` report a skip hint showing or going, which `tick_app` writes to the UI at once.
+fn moves_a_hint(commands: &[Command]) -> bool {
+    commands
+        .iter()
+        .any(|command| matches!(command, Command::Hint(_)))
 }
 
 fn probe_enabled(value: Option<&OsStr>) -> bool {
@@ -764,6 +779,8 @@ fn main() -> ExitCode {
     window.on_tap_video(move || tapped_shell.borrow_mut().tap_video());
     let glyph_shell = Rc::clone(&shell);
     window.on_tap_paused_glyph(move || glyph_shell.borrow_mut().tap_paused_glyph());
+    let hint_shell = Rc::clone(&shell);
+    window.on_tap_skip_hint(move || hint_shell.borrow_mut().tap_skip_hint());
     let panel_shell = Rc::clone(&shell);
     window.on_tap_bottom_panel(move || {
         panel_shell
@@ -1322,6 +1339,21 @@ mod tests {
         let lines = report_lines(&shell.report, data.path());
         assert_eq!(stop_lines(&lines), 0, "{lines:?}");
         assert!(!shell.playback_lines.stop());
+    }
+
+    #[test]
+    fn a_tick_that_reports_a_hint_moves_the_ui_and_one_that_does_not_leaves_it() {
+        let hint = Command::Hint(HintLine {
+            kind: HintKind::Intro,
+            action: HintAction::Shown,
+            start: Duration::from_secs(60),
+            end: Duration::from_secs(150),
+            position: Duration::from_secs(60),
+        });
+
+        assert!(moves_a_hint(&[Command::SaveProgress, hint]));
+        assert!(!moves_a_hint(&[Command::SaveProgress]));
+        assert!(!moves_a_hint(&[]));
     }
 
     #[test]

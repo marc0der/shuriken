@@ -60,6 +60,47 @@ export component BackButton inherits Rectangle {
     }
 }
 
+// The skip hint: its label in a pill with the focused button look of the quit dialog, drawn at
+// once with no animation, which presses when tapped (specs/019-skip-hints.md, FR-9 and FR-12).
+export component SkipHint inherits Rectangle {
+    in property <string> label;
+
+    callback tapped();
+
+    width: content.preferred-width;
+    height: Theme.back-height;
+    background: Theme.focus-fill;
+    border-radius: self.height / 2;
+    transform-scale: Theme.focus-scale;
+    drop-shadow-blur: Theme.focus-shadow-blur;
+    drop-shadow-offset-y: Theme.focus-shadow-y;
+    drop-shadow-color: Theme.shadow;
+
+    content := HorizontalLayout {
+        padding-left: Theme.back-padding-x;
+        padding-right: Theme.back-padding-x;
+
+        Text {
+            text: root.label;
+            color: Theme.focus-ink;
+            font-size: Theme.body-size;
+            font-weight: Theme.body-weight;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        width: max(Theme.touch-target, parent.width);
+        height: max(Theme.touch-target, parent.height);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+
+        clicked => {
+            root.tapped();
+        }
+    }
+}
+
 // The volume pill's level, in body (specs/012-natural-controls.md, FR-17).
 component VolumeLevel inherits Text {
     color: Theme.text;
