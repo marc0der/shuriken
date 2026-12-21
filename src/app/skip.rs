@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use super::next_up::{self, NextUp};
-use super::{App, Command, frame, osd};
+use super::{App, Command, USUAL_SUBTITLE_POSITION, frame, osd};
 use crate::segments::{self, File, SegmentKind};
 use crate::shows::Series;
 
@@ -213,6 +213,17 @@ impl App {
     #[must_use]
     pub fn hint_place(&self) -> frame::HintPlace {
         frame::hint_place(self.picture(), &self.overlay_sizes, self.osd_visible())
+    }
+
+    /// The `sub-pos` that draws subtitles above the top edge of the hint that shows, as a whole
+    /// percent of the window's height from its top, rounded down (FR-19). `None` while no hint
+    /// shows and while the window has no height.
+    pub(super) fn hint_lift(&self) -> Option<u32> {
+        self.showing_hint()?;
+        let window_height = self.overlay_sizes.window_height;
+        let top = self.hint_place().bottom - self.overlay_sizes.back_height;
+        (window_height > 0.0)
+            .then(|| ((100.0 * top / window_height) as u32).min(USUAL_SUBTITLE_POSITION))
     }
 
     /// Presses the hint that shows (FR-12), and gives its `Pressed` line first. A recap, an intro
@@ -2075,6 +2086,90 @@ mod tests {
                 right: 1240.0,
                 bottom: 760.0
             }
+        );
+    }
+
+    /// An episode in a 1280×800 window with its picture the window, at 100 s in the opening, so
+    /// that its hint shows. The bottom panel's lift at that size is 69.
+    fn opening_hint_in_a_window() -> App {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        app.set_overlay_sizes(frame::tests::sizes_1280_by_800());
+        let _ = app.set_subtitle_lift(69);
+        app
+    }
+
+    #[test]
+    fn lift_draws_subtitles_above_the_hint_when_the_playing_osd_shows() {
+        let mut app = opening_hint_in_a_window();
+
+        assert_eq!(
+            app.handle(Action::Right),
+            vec![Command::Seek(10), Command::SubtitlePosition(61)]
+        );
+    }
+
+    #[test]
+    fn lift_draws_subtitles_above_the_hint_alone_when_the_playing_osd_hides() {
+        let mut app = with_the_playing_osd(opening_hint_in_a_window());
+
+        assert_eq!(tick_at(&mut app, 6), vec![Command::SubtitlePosition(89)]);
+        assert!(!app.osd_visible());
+    }
+
+    #[test]
+    fn lift_draws_subtitles_above_the_higher_of_the_panel_and_the_hint() {
+        let mut app = opening_hint_in_a_window();
+        let _ = app.set_subtitle_lift(50);
+
+        assert_eq!(
+            app.handle(Action::Right),
+            vec![Command::Seek(10), Command::SubtitlePosition(50)]
+        );
+    }
+
+    #[test]
+    fn lift_follows_the_bottom_panel_alone_while_no_hint_shows() {
+        let mut app = at(episode_with(opening_chapters()), 50.0);
+        app.set_overlay_sizes(frame::tests::sizes_1280_by_800());
+        let _ = app.set_subtitle_lift(69);
+
+        assert_eq!(app.skip_hint(), None);
+        assert_eq!(
+            app.handle(Action::Right),
+            vec![Command::Seek(10), Command::SubtitlePosition(69)]
+        );
+        assert_eq!(
+            tick_at(&mut app, 6),
+            vec![Command::SubtitlePosition(USUAL_SUBTITLE_POSITION)]
+        );
+    }
+
+    #[test]
+    fn lift_ignores_the_hint_while_the_window_has_no_height() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        let _ = app.set_subtitle_lift(69);
+
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO));
+        assert_eq!(
+            app.handle(Action::Right),
+            vec![Command::Seek(10), Command::SubtitlePosition(69)]
+        );
+    }
+
+    #[test]
+    fn lift_never_exceeds_the_usual_position() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        app.set_overlay_sizes(frame::Sizes {
+            overlay_inset: -100.0,
+            picture_inset: -100.0,
+            ..frame::tests::sizes_1280_by_800()
+        });
+        let _ = app.set_subtitle_lift(69);
+        let _ = app.handle(Action::Right);
+
+        assert_eq!(
+            tick_at(&mut app, 6),
+            vec![Command::SubtitlePosition(USUAL_SUBTITLE_POSITION)]
         );
     }
 
