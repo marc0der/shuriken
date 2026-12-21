@@ -99,6 +99,19 @@ pub enum EndSource {
     None,
 }
 
+impl EndSource {
+    /// The value of `end_source` in the session report.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Chapters => "chapters",
+            Self::WatchedPoint => "watched-point",
+            Self::InnerCredits => "inner-credits",
+            Self::None => "none",
+        }
+    }
+}
+
 /// The segments of a file, how many chapters it was found from and where its end comes from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Segments {
@@ -116,6 +129,54 @@ impl Segments {
             segment.start <= position && position < segment.end - HINT_LEAD_OUT_SECONDS
         })
     }
+
+    /// What the session report says of the segments, in whole seconds.
+    #[must_use]
+    pub fn summary(&self) -> Summary {
+        let spans_of = |kind: SegmentKind| {
+            self.list
+                .iter()
+                .filter(move |segment| segment.kind == kind)
+                .map(|&segment| Span::from(segment))
+        };
+        Summary {
+            chapters: self.chapters,
+            recap: spans_of(SegmentKind::Recap).next(),
+            intro: spans_of(SegmentKind::Intro).next(),
+            credits: spans_of(SegmentKind::Credits).collect(),
+            end: spans_of(SegmentKind::End).next().map(|span| span.start),
+            end_source: self.end_source,
+        }
+    }
+}
+
+/// A part of a file in whole seconds from its start, each time rounded down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub start: u32,
+    pub end: u32,
+}
+
+impl From<Segment> for Span {
+    fn from(segment: Segment) -> Self {
+        Self {
+            start: segment.start as u32,
+            end: segment.end as u32,
+        }
+    }
+}
+
+/// The values of the `segments` line of the session report (`specs/019-skip-hints.md`, FR-20).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Summary {
+    pub chapters: usize,
+    pub recap: Option<Span>,
+    pub intro: Option<Span>,
+    /// The inner credits segments, in order of their start.
+    pub credits: Vec<Span>,
+    /// Where the end starts.
+    pub end: Option<u32>,
+    pub end_source: EndSource,
 }
 
 /// Chapters shorter than this are left out before kinds and runs are worked out.
@@ -1874,5 +1935,138 @@ mod tests {
                 EndSource::WatchedPoint
             )
         );
+    }
+
+    mod summary_cases {
+        use super::*;
+
+        #[test]
+        fn every_segment_found_is_given_as_a_range_and_the_end_as_its_start() {
+            let chapters = [
+                ("Previously On", 0.0),
+                ("Part A", 40.0),
+                ("Opening", 60.0),
+                ("Part B", 150.0),
+                ("Ending", 600.0),
+                ("Epilogue", 690.0),
+                ("End Credits", 1200.0),
+            ];
+
+            let summary = found_in(&chapters, EPISODE).summary();
+
+            assert_eq!(
+                summary,
+                Summary {
+                    chapters: 7,
+                    recap: Some(Span { start: 0, end: 40 }),
+                    intro: Some(Span {
+                        start: 60,
+                        end: 150
+                    }),
+                    credits: vec![Span {
+                        start: 600,
+                        end: 690
+                    }],
+                    end: Some(1200),
+                    end_source: EndSource::Chapters,
+                }
+            );
+        }
+
+        #[test]
+        fn nothing_found_is_given_as_absent_with_the_count_of_chapters() {
+            let chapters = [("Chapter 01", 0.0), ("Chapter 02", 600.0)];
+
+            let summary = found_in(&chapters, FILE).summary();
+
+            assert_eq!(
+                summary,
+                Summary {
+                    chapters: 2,
+                    recap: None,
+                    intro: None,
+                    credits: Vec::new(),
+                    end: None,
+                    end_source: EndSource::None,
+                }
+            );
+        }
+
+        #[test]
+        fn two_inner_credits_are_listed_in_order_of_their_start() {
+            let chapters = [
+                ("Part A", 0.0),
+                ("Ending", 300.0),
+                ("Part B", 400.0),
+                ("Ending", 1100.0),
+                ("Part C", 1320.0),
+            ];
+
+            let summary = found_in(&chapters, EPISODE).summary();
+
+            assert_eq!(
+                summary.credits,
+                [
+                    Span {
+                        start: 300,
+                        end: 400
+                    },
+                    Span {
+                        start: 1100,
+                        end: 1320
+                    }
+                ]
+            );
+            assert_eq!(summary.end, Some(1320));
+            assert_eq!(summary.end_source, EndSource::InnerCredits);
+        }
+
+        #[test]
+        fn every_time_is_rounded_down_to_a_whole_second() {
+            let found = segments_found(
+                vec![
+                    segment(SegmentKind::Recap, 0.9, 40.99),
+                    segment(SegmentKind::Intro, 60.5, 150.01),
+                    segment(SegmentKind::Credits, 600.999, 690.5),
+                    segment(SegmentKind::End, 1296.99, 1440.0),
+                ],
+                4,
+                EndSource::WatchedPoint,
+            );
+
+            let summary = found.summary();
+
+            assert_eq!(summary.recap, Some(Span { start: 0, end: 40 }));
+            assert_eq!(
+                summary.intro,
+                Some(Span {
+                    start: 60,
+                    end: 150
+                })
+            );
+            assert_eq!(
+                summary.credits,
+                [Span {
+                    start: 600,
+                    end: 690
+                }]
+            );
+            assert_eq!(summary.end, Some(1296));
+            assert_eq!(summary.end_source, EndSource::WatchedPoint);
+        }
+
+        #[test]
+        fn the_end_source_is_named_as_the_report_names_it() {
+            let names = [
+                (EndSource::Chapters, "chapters"),
+                (EndSource::WatchedPoint, "watched-point"),
+                (EndSource::InnerCredits, "inner-credits"),
+                (EndSource::None, "none"),
+            ];
+
+            for (end_source, name) in names {
+                assert_eq!(end_source.as_str(), name);
+            }
+        }
     }
 }
