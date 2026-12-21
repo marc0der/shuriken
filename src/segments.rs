@@ -17,7 +17,7 @@ pub struct Chapter {
 /// What a chapter's title says it is (`specs/019-skip-hints.md`, FR-1). A title of none of these
 /// kinds has no kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
+enum Kind {
     Intro,
     Credits,
     Recap,
@@ -53,12 +53,120 @@ static PATTERNS: LazyLock<Vec<(Kind, Regex)>> = LazyLock::new(|| {
 
 /// The kind of a chapter title, ignoring case: the first of intro, credits, recap and preview
 /// whose pattern matches anywhere in it (`specs/019-skip-hints.md`, FR-1).
-#[must_use]
-pub fn kind_of(title: &str) -> Option<Kind> {
+fn kind_of(title: &str) -> Option<Kind> {
     PATTERNS
         .iter()
         .find(|(_, regex)| regex.is_match(title).unwrap_or(false))
         .map(|&(kind, _)| kind)
+}
+
+/// What a hint skips (`specs/019-skip-hints.md`, Terms, 'Segment').
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SegmentKind {
+    Recap,
+    Intro,
+    Credits,
+    End,
+}
+
+/// A part of a file that gets a hint, in seconds from the start of the file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Segment {
+    pub kind: SegmentKind,
+    pub start: f64,
+    pub end: f64,
+}
+
+/// What `find` needs to know of a file besides its chapters.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct File {
+    /// Seconds; above 0.
+    pub duration: f64,
+    /// Whether the file is in Movies, where a film has no next episode.
+    pub movies: bool,
+    pub has_next: bool,
+}
+
+/// The segments of a file, and how many chapters it was found from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Segments {
+    pub list: Vec<Segment>,
+    pub chapters: usize,
+}
+
+/// Chapters shorter than this are left out before kinds and runs are worked out.
+const MIN_CHAPTER_SECONDS: f64 = 1.0;
+const MIN_SEGMENT_SECONDS: f64 = 20.0;
+const MAX_RECAP_OR_INTRO_SECONDS: f64 = 120.0;
+
+/// One chapter, or adjacent chapters of one kind taken together
+/// (`specs/019-skip-hints.md`, FR-2).
+struct Run {
+    kind: Option<Kind>,
+    start: f64,
+    end: f64,
+}
+
+impl Run {
+    fn seconds(&self) -> f64 {
+        self.end - self.start
+    }
+}
+
+/// The runs of a file, in order of their start. A chapter of no kind is a run of its own.
+fn runs(chapters: &[Chapter], duration: f64) -> Vec<Run> {
+    let mut sorted: Vec<&Chapter> = chapters.iter().collect();
+    sorted.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let ends = sorted
+        .iter()
+        .skip(1)
+        .map(|chapter| chapter.start)
+        .chain(std::iter::once(duration));
+
+    let mut runs: Vec<Run> = Vec::new();
+    for (chapter, end) in sorted.iter().zip(ends) {
+        if end - chapter.start < MIN_CHAPTER_SECONDS {
+            continue;
+        }
+        let kind = kind_of(&chapter.title);
+        match runs.last_mut() {
+            Some(run) if kind.is_some() && run.kind == kind => run.end = end,
+            _ => runs.push(Run {
+                kind,
+                start: chapter.start,
+                end,
+            }),
+        }
+    }
+    runs
+}
+
+/// The segments that a file's chapters give (`specs/019-skip-hints.md`, FR-2 and FR-3).
+#[must_use]
+pub fn find(chapters: &[Chapter], file: File) -> Segments {
+    let runs = runs(chapters, file.duration);
+    let list = [
+        (Kind::Recap, SegmentKind::Recap),
+        (Kind::Intro, SegmentKind::Intro),
+    ]
+    .into_iter()
+    .filter_map(|(kind, segment_kind)| {
+        let run = runs.iter().find(|run| {
+            run.kind == Some(kind)
+                && (MIN_SEGMENT_SECONDS..=MAX_RECAP_OR_INTRO_SECONDS).contains(&run.seconds())
+        })?;
+        Some(Segment {
+            kind: segment_kind,
+            start: run.start,
+            end: run.end,
+        })
+    })
+    .collect();
+
+    Segments {
+        list,
+        chapters: chapters.len(),
+    }
 }
 
 #[cfg(test)]
@@ -269,6 +377,293 @@ mod tests {
         assert_eq!(
             kinds,
             [Kind::Intro, Kind::Credits, Kind::Recap, Kind::Preview]
+        );
+    }
+
+    const FILE: File = File {
+        duration: 1440.0,
+        movies: false,
+        has_next: true,
+    };
+
+    fn chapter(title: &str, start: f64) -> Chapter {
+        Chapter {
+            title: title.to_string(),
+            start,
+        }
+    }
+
+    fn segment(kind: SegmentKind, start: f64, end: f64) -> Segment {
+        Segment { kind, start, end }
+    }
+
+    /// The segments of a file whose only titled chapter is `title`, lasting `seconds`.
+    fn found_from_one_chapter(title: &str, seconds: f64) -> Vec<Segment> {
+        let chapters = [
+            chapter("Prologue", 0.0),
+            chapter(title, 100.0),
+            chapter("Part A", 100.0 + seconds),
+        ];
+        find(&chapters, FILE).list
+    }
+
+    #[test]
+    fn find_gives_the_recap_and_the_intro_from_their_chapters() {
+        let chapters = [
+            chapter("Previously On", 0.0),
+            chapter("Prologue", 40.0),
+            chapter("Opening", 60.0),
+            chapter("Part A", 150.0),
+            chapter("Ending", 1200.0),
+        ];
+
+        let found = find(&chapters, FILE);
+
+        assert_eq!(
+            found.list,
+            [
+                segment(SegmentKind::Recap, 0.0, 40.0),
+                segment(SegmentKind::Intro, 60.0, 150.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn find_gives_nothing_for_a_file_without_chapters() {
+        let found = find(&[], FILE);
+
+        assert_eq!(found.list, []);
+        assert_eq!(found.chapters, 0);
+    }
+
+    #[test]
+    fn find_gives_nothing_for_numbered_and_unnamed_chapters() {
+        let chapters = [
+            chapter("Chapter 01", 0.0),
+            chapter("", 300.0),
+            chapter("Scene 4", 600.0),
+        ];
+
+        assert_eq!(find(&chapters, FILE).list, []);
+    }
+
+    #[test]
+    fn find_counts_every_chapter_it_was_given_including_those_left_out() {
+        let chapters = [
+            chapter("Opening", 0.0),
+            chapter("Part A", 60.0),
+            chapter("Part B", 60.0),
+        ];
+
+        assert_eq!(find(&chapters, FILE).chapters, 3);
+    }
+
+    #[test]
+    fn find_joins_adjacent_intro_chapters_into_one_intro() {
+        let chapters = [
+            chapter("Opening Credits", 10.0),
+            chapter("Title Sequence", 25.0),
+            chapter("Part A", 40.0),
+        ];
+
+        let found = find(&chapters, FILE);
+
+        assert_eq!(found.list, [segment(SegmentKind::Intro, 10.0, 40.0)]);
+    }
+
+    #[test]
+    fn find_does_not_join_intro_chapters_that_a_chapter_of_no_kind_parts() {
+        let chapters = [
+            chapter("Opening", 0.0),
+            chapter("Part A", 15.0),
+            chapter("Opening", 30.0),
+            chapter("Part B", 45.0),
+        ];
+
+        assert_eq!(find(&chapters, FILE).list, []);
+    }
+
+    #[test]
+    fn find_does_not_join_chapters_of_different_kinds() {
+        let chapters = [
+            chapter("Recap", 0.0),
+            chapter("Opening", 30.0),
+            chapter("Part A", 60.0),
+        ];
+
+        let found = find(&chapters, FILE);
+
+        assert_eq!(
+            found.list,
+            [
+                segment(SegmentKind::Recap, 0.0, 30.0),
+                segment(SegmentKind::Intro, 30.0, 60.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn find_runs_a_chapter_to_the_start_of_the_next_whatever_the_order_of_the_list() {
+        let chapters = [
+            chapter("Part A", 150.0),
+            chapter("Opening", 60.0),
+            chapter("Prologue", 0.0),
+        ];
+
+        let found = find(&chapters, FILE);
+
+        assert_eq!(found.list, [segment(SegmentKind::Intro, 60.0, 150.0)]);
+    }
+
+    #[test]
+    fn find_runs_the_last_chapter_to_the_end_of_the_file() {
+        let file = File {
+            duration: 100.0,
+            ..FILE
+        };
+        let chapters = [chapter("Opening", 0.0)];
+
+        let found = find(&chapters, file);
+
+        assert_eq!(found.list, [segment(SegmentKind::Intro, 0.0, 100.0)]);
+    }
+
+    #[test]
+    fn find_lets_the_later_of_two_chapters_with_equal_starts_run_on() {
+        let intro_second = [
+            chapter("Prologue", 0.0),
+            chapter("Part A", 60.0),
+            chapter("Opening", 60.0),
+            chapter("Part B", 120.0),
+        ];
+        let intro_first = [
+            chapter("Prologue", 0.0),
+            chapter("Opening", 60.0),
+            chapter("Part A", 60.0),
+            chapter("Part B", 120.0),
+        ];
+
+        assert_eq!(
+            find(&intro_second, FILE).list,
+            [segment(SegmentKind::Intro, 60.0, 120.0)]
+        );
+        assert_eq!(find(&intro_first, FILE).list, []);
+    }
+
+    #[test]
+    fn runs_keep_adjacent_chapters_of_no_kind_apart() {
+        let chapters = [
+            chapter("Part A", 0.0),
+            chapter("Part B", 30.0),
+            chapter("Opening", 60.0),
+            chapter("Opening Theme", 90.0),
+        ];
+
+        let found: Vec<_> = runs(&chapters, 120.0)
+            .iter()
+            .map(|run| (run.kind, run.start, run.end))
+            .collect();
+
+        assert_eq!(
+            found,
+            [
+                (None, 0.0, 30.0),
+                (None, 30.0, 60.0),
+                (Some(Kind::Intro), 60.0, 120.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn find_leaves_out_a_chapter_under_one_second_and_joins_its_neighbours() {
+        let chapters = [
+            chapter("Opening", 0.0),
+            chapter("Part A", 15.0),
+            chapter("Title Sequence", 15.9),
+            chapter("Part B", 30.0),
+        ];
+
+        let found = find(&chapters, FILE);
+
+        assert_eq!(found.list, [segment(SegmentKind::Intro, 0.0, 30.0)]);
+    }
+
+    #[test]
+    fn find_keeps_a_chapter_of_one_second_between_two_intro_chapters() {
+        let chapters = [
+            chapter("Opening", 0.0),
+            chapter("Part A", 15.0),
+            chapter("Title Sequence", 16.0),
+            chapter("Part B", 30.0),
+        ];
+
+        assert_eq!(find(&chapters, FILE).list, []);
+    }
+
+    #[test]
+    fn find_leaves_out_a_chapter_mark_at_the_end_of_the_file() {
+        let file = File {
+            duration: 100.0,
+            ..FILE
+        };
+        let chapters = [chapter("Opening", 0.0), chapter("Opening", 99.5)];
+
+        let found = find(&chapters, file);
+
+        assert_eq!(found.list, [segment(SegmentKind::Intro, 0.0, 99.5)]);
+    }
+
+    #[test]
+    fn find_gives_an_intro_only_from_20_to_120_seconds() {
+        let found = [19.9, 20.0, 120.0, 120.1]
+            .map(|seconds| found_from_one_chapter("Opening", seconds).len());
+
+        assert_eq!(found, [0, 1, 1, 0]);
+    }
+
+    #[test]
+    fn find_gives_a_recap_only_from_20_to_120_seconds() {
+        let found = [19.9, 20.0, 120.0, 120.1]
+            .map(|seconds| found_from_one_chapter("Recap", seconds).len());
+
+        assert_eq!(found, [0, 1, 1, 0]);
+    }
+
+    #[test]
+    fn find_takes_the_first_run_that_fits_when_an_earlier_one_is_a_short_title_card() {
+        let chapters = [
+            chapter("Intro", 0.0),
+            chapter("Part A", 10.0),
+            chapter("Opening", 300.0),
+            chapter("Part B", 390.0),
+        ];
+
+        let found = find(&chapters, FILE);
+
+        assert_eq!(found.list, [segment(SegmentKind::Intro, 300.0, 390.0)]);
+    }
+
+    #[test]
+    fn find_gives_at_most_one_recap_and_one_intro() {
+        let chapters = [
+            chapter("Recap", 0.0),
+            chapter("Part A", 30.0),
+            chapter("Recap", 100.0),
+            chapter("Part B", 140.0),
+            chapter("Opening", 200.0),
+            chapter("Part C", 260.0),
+            chapter("Opening", 400.0),
+            chapter("Part D", 460.0),
+        ];
+
+        let found = find(&chapters, FILE);
+
+        assert_eq!(
+            found.list,
+            [
+                segment(SegmentKind::Recap, 0.0, 30.0),
+                segment(SegmentKind::Intro, 200.0, 260.0),
+            ]
         );
     }
 }
