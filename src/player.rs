@@ -889,6 +889,7 @@ fn mpv_commands(command: &Command) -> Vec<Vec<OsString>> {
         | Command::ProgressStopped(_)
         | Command::ProgressMarked(_)
         | Command::SegmentsFound(_)
+        | Command::Hint(_)
         | Command::Quit => Vec::new(),
     }
 }
@@ -965,6 +966,7 @@ pub fn mpv_error_text(code: c_int) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::{HintAction, HintKind, HintLine};
     use crate::progress::{Mark, Stopped};
     use crate::segments::{EndSource, Summary};
     use std::cell::RefCell;
@@ -1297,6 +1299,19 @@ mod tests {
         };
 
         assert!(mpv_commands(&Command::SegmentsFound(summary)).is_empty());
+    }
+
+    #[test]
+    fn hint_sends_nothing_to_mpv() {
+        let line = HintLine {
+            kind: HintKind::Intro,
+            action: HintAction::Pressed,
+            start: Duration::from_secs(90),
+            end: Duration::from_secs(170),
+            position: Duration::from_secs(100),
+        };
+
+        assert!(mpv_commands(&Command::Hint(line)).is_empty());
     }
 
     #[test]

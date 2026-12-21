@@ -8,6 +8,73 @@ use super::{App, Command, osd};
 use crate::segments::{self, File, SegmentKind};
 use crate::shows::Series;
 
+/// What a skip hint offers: the `kind` of its report line (FR-21).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HintKind {
+    Recap,
+    Intro,
+    Credits,
+    /// The end hint of an episode that has a next one.
+    Next,
+    /// The end hint of a last episode and of a film.
+    Leave,
+}
+
+impl HintKind {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Recap => "recap",
+            Self::Intro => "intro",
+            Self::Credits => "credits",
+            Self::Next => "next",
+            Self::Leave => "leave",
+        }
+    }
+
+    /// The label the hint shows (FR-9).
+    fn label(self) -> &'static str {
+        match self {
+            Self::Recap => osd::SKIP_RECAP,
+            Self::Intro => osd::SKIP_INTRO,
+            Self::Credits | Self::Leave => osd::SKIP_CREDITS,
+            Self::Next => osd::NEXT_EPISODE,
+        }
+    }
+}
+
+/// What happened to a skip hint: the `action` of its report line (FR-21).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HintAction {
+    Shown,
+    Hidden,
+    Pressed,
+    Dismissed,
+}
+
+impl HintAction {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Shown => "shown",
+            Self::Hidden => "hidden",
+            Self::Pressed => "pressed",
+            Self::Dismissed => "dismissed",
+        }
+    }
+}
+
+/// A `hint` line of the report (FR-21): a hint, what happened to it, its segment's start and end
+/// and the position, each as a time from the start of the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HintLine {
+    pub kind: HintKind,
+    pub action: HintAction,
+    pub start: Duration,
+    pub end: Duration,
+    pub position: Duration,
+}
+
 impl App {
     /// The played episode's series and its place in it.
     fn played_series(&self) -> Option<(&Series, NextUp)> {
@@ -59,34 +126,57 @@ impl App {
         (!away).then_some(index)
     }
 
+    /// What the hint of a segment of `kind` offers. The end offers the next episode when the
+    /// played episode has one, and else to leave.
+    fn hint_kind(&self, kind: SegmentKind) -> HintKind {
+        match kind {
+            SegmentKind::Recap => HintKind::Recap,
+            SegmentKind::Intro => HintKind::Intro,
+            SegmentKind::Credits => HintKind::Credits,
+            SegmentKind::End if self.episode_after_played().is_some() => HintKind::Next,
+            SegmentKind::End => HintKind::Leave,
+        }
+    }
+
+    /// The report line of the hint of segment `index` at the position. `None` when the playback
+    /// has no such segment or position, or a time is not a point in the file.
+    fn hint_line(&self, index: usize, action: HintAction) -> Option<HintLine> {
+        let playback = self.playback.as_ref()?;
+        let segment = playback.segments.as_ref()?.list.get(index)?;
+        Some(HintLine {
+            kind: self.hint_kind(segment.kind),
+            action,
+            start: Duration::try_from_secs_f64(segment.start).ok()?,
+            end: Duration::try_from_secs_f64(segment.end).ok()?,
+            position: Duration::try_from_secs_f64(playback.position?).ok()?,
+        })
+    }
+
     /// The label of the skip hint that shows (FR-9), `None` while none shows. The end reads
     /// `Next Episode` when the played episode has a next one, and `Skip Credits` when it has not.
     #[must_use]
     pub fn skip_hint(&self) -> Option<&'static str> {
         let index = self.showing_hint()?;
         let segment = self.playback.as_ref()?.segments.as_ref()?.list.get(index)?;
-        Some(match segment.kind {
-            SegmentKind::Recap => osd::SKIP_RECAP,
-            SegmentKind::Intro => osd::SKIP_INTRO,
-            SegmentKind::Credits => osd::SKIP_CREDITS,
-            SegmentKind::End if self.episode_after_played().is_some() => osd::NEXT_EPISODE,
-            SegmentKind::End => osd::SKIP_CREDITS,
-        })
+        Some(self.hint_kind(segment.kind).label())
     }
 
-    /// Presses the hint that shows (FR-12). A recap, an intro or inner credits hint seeks to the
-    /// end of its segment and stays away until the position has left it (FR-14). The end hint
-    /// plays the next episode, or leaves playback when there is none. `None` when no hint shows.
+    /// Presses the hint that shows (FR-12), and gives its `Pressed` line first. A recap, an intro
+    /// or inner credits hint seeks to the end of its segment and stays away until the position has
+    /// left it (FR-14). The end hint plays the next episode, or leaves playback when there is
+    /// none. `None` when no hint shows.
     pub(super) fn press_hint(&mut self) -> Option<Vec<Command>> {
         let index = self.showing_hint()?;
-        let playback = self.playback.as_mut()?;
-        let segment = playback.segments.as_ref()?.list.get(index).copied()?;
-        if segment.kind == SegmentKind::End {
-            return Some(self.press_end_hint());
+        let line = self.hint_line(index, HintAction::Pressed)?;
+        let mut commands = vec![Command::Hint(line)];
+        match line.kind {
+            HintKind::Next | HintKind::Leave => commands.extend(self.press_end_hint()),
+            HintKind::Recap | HintKind::Intro | HintKind::Credits => {
+                self.playback.as_mut()?.pressed = Some(index);
+                commands.push(Command::SeekTo(line.end));
+            }
         }
-        let end = Duration::try_from_secs_f64(segment.end).ok()?;
-        playback.pressed = Some(index);
-        Some(vec![Command::SeekTo(end)])
+        Some(commands)
     }
 
     /// Counts the played episode as played to its end (FR-15, FR-16). Then plays the episode after
@@ -109,15 +199,12 @@ impl App {
     }
 
     /// Dismisses the hint that shows: it stays away for its segment until the file closes, whatever
-    /// the position does (FR-13). `false` when no hint shows.
-    pub(super) fn dismiss_hint(&mut self) -> bool {
-        let Some(index) = self.showing_hint() else {
-            return false;
-        };
-        if let Some(playback) = self.playback.as_mut() {
-            playback.dismissed.push(index);
-        }
-        true
+    /// the position does (FR-13). Gives its `Dismissed` line, `None` when no hint shows.
+    pub(super) fn dismiss_hint(&mut self) -> Option<Command> {
+        let index = self.showing_hint()?;
+        let line = self.hint_line(index, HintAction::Dismissed)?;
+        self.playback.as_mut()?.dismissed.push(index);
+        Some(Command::Hint(line))
     }
 
     /// Lets a pressed hint show again once a known position lies outside the hint window of its
@@ -583,18 +670,58 @@ mod tests {
         Command::SeekTo(Duration::from_secs(seconds))
     }
 
+    /// The `hint` line of a hint whose segment runs from `start` to `end` seconds, at `position`.
+    fn hint_line(
+        kind: HintKind,
+        action: HintAction,
+        (start, end): (u64, u64),
+        position: f64,
+    ) -> Command {
+        Command::Hint(HintLine {
+            kind,
+            action,
+            start: Duration::from_secs(start),
+            end: Duration::from_secs(end),
+            position: Duration::from_secs_f64(position),
+        })
+    }
+
+    /// The `Pressed` line of the opening of `opening_chapters`, at `position`.
+    fn pressed_opening(position: f64) -> Command {
+        hint_line(HintKind::Intro, HintAction::Pressed, (90, 170), position)
+    }
+
+    /// The `Dismissed` line of the opening of `opening_chapters`, at `position`.
+    fn dismissed_opening(position: f64) -> Command {
+        hint_line(HintKind::Intro, HintAction::Dismissed, (90, 170), position)
+    }
+
+    /// The `Pressed` line of the ending of `ending_chapters`, at 1350 s, of the given kind.
+    fn pressed_ending(kind: HintKind) -> Command {
+        hint_line(kind, HintAction::Pressed, (1_300, 1_440), 1_350.0)
+    }
+
     #[test]
     fn press_seeks_to_the_end_of_a_recap() {
         let mut app = at(episode_with(recap_and_intro_chapters()), 10.0);
 
-        assert_eq!(app.handle(Action::Confirm), vec![seek_to_seconds(60)]);
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![
+                hint_line(HintKind::Recap, HintAction::Pressed, (0, 60), 10.0),
+                seek_to_seconds(60)
+            ]
+        );
     }
 
     #[test]
     fn press_seeks_to_the_end_of_an_intro() {
         let mut app = at(episode_with(opening_chapters()), 100.0);
 
-        assert_eq!(app.handle(Action::Confirm), vec![seek_to_seconds(170)]);
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![pressed_opening(100.0), seek_to_seconds(170)]
+        );
     }
 
     #[test]
@@ -606,7 +733,13 @@ mod tests {
         ];
         let mut app = at(episode_with(chapters), 620.0);
 
-        assert_eq!(app.handle(Action::Confirm), vec![seek_to_seconds(660)]);
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![
+                hint_line(HintKind::Credits, HintAction::Pressed, (600, 660), 620.0),
+                seek_to_seconds(660)
+            ]
+        );
     }
 
     #[test]
@@ -616,7 +749,7 @@ mod tests {
 
         let commands = app.handle(Action::Confirm);
 
-        assert_eq!(commands, vec![seek_to_seconds(170)]);
+        assert_eq!(commands, vec![pressed_opening(100.0), seek_to_seconds(170)]);
         assert!(!app.osd_visible());
         assert!(!app.paused());
     }
@@ -629,7 +762,7 @@ mod tests {
 
         let commands = app.handle(Action::Confirm);
 
-        assert_eq!(commands, vec![seek_to_seconds(170)]);
+        assert_eq!(commands, vec![pressed_opening(100.0), seek_to_seconds(170)]);
         assert!(app.osd_visible());
         assert!(!app.paused());
     }
@@ -741,7 +874,15 @@ mod tests {
     /// The recap hint of `recap_and_intro_chapters`, dismissed, in the file's first seconds.
     fn dismissed_recap() -> App {
         let mut app = at(episode_with(recap_and_intro_chapters()), 10.0);
-        assert_eq!(app.handle(Action::Back), Vec::new());
+        assert_eq!(
+            app.handle(Action::Back),
+            vec![hint_line(
+                HintKind::Recap,
+                HintAction::Dismissed,
+                (0, 60),
+                10.0
+            )]
+        );
         app
     }
 
@@ -752,7 +893,11 @@ mod tests {
         assert!(app.osd_visible());
         assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO));
 
-        assert_eq!(app.handle(Action::Back), Vec::new(), "the hint");
+        assert_eq!(
+            app.handle(Action::Back),
+            vec![dismissed_opening(100.0)],
+            "the hint"
+        );
         assert_eq!(app.skip_hint(), None);
         assert!(app.osd_visible());
         assert_eq!(app.screen(), Screen::Playing);
@@ -775,7 +920,11 @@ mod tests {
         let mut app = at(episode_with(opening_chapters()), 100.0);
         assert!(!app.osd_visible());
 
-        assert_eq!(app.handle(Action::Back), Vec::new(), "the hint");
+        assert_eq!(
+            app.handle(Action::Back),
+            vec![dismissed_opening(100.0)],
+            "the hint"
+        );
         assert_eq!(app.skip_hint(), None);
         assert_eq!(app.screen(), Screen::Playing);
         assert!(!app.paused());
@@ -832,7 +981,15 @@ mod tests {
 
         app.set_position(Some(120.0));
         assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO), "the opening");
-        assert_eq!(app.handle(Action::Back), Vec::new());
+        assert_eq!(
+            app.handle(Action::Back),
+            vec![hint_line(
+                HintKind::Intro,
+                HintAction::Dismissed,
+                (100, 180),
+                120.0
+            )]
+        );
         assert_eq!(app.skip_hint(), None, "the dismissed opening");
 
         app.set_position(Some(10.0));
@@ -844,7 +1001,15 @@ mod tests {
         let mut app = at(episode_with(ending_chapters()), 1_350.0);
         assert_eq!(app.skip_hint(), Some(osd::NEXT_EPISODE));
 
-        assert_eq!(app.handle(Action::Back), Vec::new());
+        assert_eq!(
+            app.handle(Action::Back),
+            vec![hint_line(
+                HintKind::Next,
+                HintAction::Dismissed,
+                (1_300, 1_440),
+                1_350.0
+            )]
+        );
 
         assert_eq!(app.skip_hint(), None);
         assert_eq!(app.screen(), Screen::Playing);
@@ -873,7 +1038,10 @@ mod tests {
     fn tap_presses_the_hint() {
         let mut app = at(episode_with(opening_chapters()), 100.0);
 
-        assert_eq!(hint_tap_at(&mut app, 1_000), vec![seek_to_seconds(170)]);
+        assert_eq!(
+            hint_tap_at(&mut app, 1_000),
+            vec![pressed_opening(100.0), seek_to_seconds(170)]
+        );
         assert_eq!(app.skip_hint(), None);
     }
 
@@ -887,7 +1055,11 @@ mod tests {
 
             let commands = hint_tap_at(&mut app, 1_000);
 
-            assert_eq!(commands, vec![seek_to_seconds(170)], "osd {with_osd}");
+            assert_eq!(
+                commands,
+                vec![pressed_opening(100.0), seek_to_seconds(170)],
+                "osd {with_osd}"
+            );
             assert_eq!(app.osd_visible(), with_osd);
             assert!(!app.paused());
             assert!(!app.info_visible());
@@ -925,7 +1097,10 @@ mod tests {
     #[test]
     fn tap_twice_presses_the_hint_once() {
         let mut app = at(episode_with(opening_chapters()), 100.0);
-        assert_eq!(hint_tap_at(&mut app, 1_000), vec![seek_to_seconds(170)]);
+        assert_eq!(
+            hint_tap_at(&mut app, 1_000),
+            vec![pressed_opening(100.0), seek_to_seconds(170)]
+        );
 
         assert_eq!(hint_tap_at(&mut app, 1_100), Vec::new());
     }
@@ -1009,6 +1184,7 @@ mod tests {
         assert_eq!(
             commands,
             vec![
+                pressed_ending(HintKind::Next),
                 Command::SaveProgress,
                 watched_at(1_350),
                 play_of(SECOND_EPISODE, None)
@@ -1066,6 +1242,7 @@ mod tests {
         assert_eq!(
             commands,
             vec![
+                pressed_ending(HintKind::Next),
                 Command::SaveProgress,
                 watched_at(1_350),
                 play_of(SECOND_EPISODE, None)
@@ -1149,7 +1326,12 @@ mod tests {
 
         assert_eq!(
             commands,
-            vec![Command::Stop, Command::SaveProgress, watched_at(1_350)]
+            vec![
+                pressed_ending(HintKind::Leave),
+                Command::Stop,
+                Command::SaveProgress,
+                watched_at(1_350)
+            ]
         );
         assert_eq!(app.screen(), Screen::Browse);
         assert!(entry_of(&app, FIRST_EPISODE).watched);
@@ -1171,8 +1353,9 @@ mod tests {
 
         let commands = pressed.handle(Action::Confirm);
 
-        assert_eq!(commands, ended.playback_ended());
-        assert_eq!(commands.first(), Some(&Command::Stop));
+        assert_eq!(commands.first(), Some(&pressed_ending(HintKind::Leave)));
+        assert_eq!(commands[1..], ended.playback_ended());
+        assert_eq!(commands.get(1), Some(&Command::Stop));
         assert_eq!(pressed.screen(), Screen::Browse);
         assert_eq!(
             (pressed.selected_season(), pressed.card()),
@@ -1198,6 +1381,12 @@ mod tests {
         assert_eq!(
             commands,
             vec![
+                hint_line(
+                    HintKind::Leave,
+                    HintAction::Pressed,
+                    (6_600, 7_200),
+                    6_700.0
+                ),
                 Command::Stop,
                 Command::SaveProgress,
                 Command::ProgressStopped(Stopped {
@@ -1211,5 +1400,167 @@ mod tests {
         assert_eq!(app.screen(), Screen::Browse);
         assert_eq!((app.zone(), app.card()), (Some(Zone::Grid), Some(0)));
         assert!(entry_of(&app, "Movies/Akira (1988).mkv").watched);
+    }
+
+    #[test]
+    fn line_of_a_pressed_recap_holds_its_segment_and_the_position() {
+        let mut app = at(episode_with(recap_and_intro_chapters()), 10.5);
+
+        let commands = app.handle(Action::Confirm);
+
+        assert_eq!(
+            commands.first(),
+            Some(&hint_line(
+                HintKind::Recap,
+                HintAction::Pressed,
+                (0, 60),
+                10.5
+            ))
+        );
+    }
+
+    #[test]
+    fn line_of_a_pressed_intro_holds_a_position_to_the_hundredth() {
+        let mut app = at(episode_with(opening_chapters()), 100.25);
+
+        let commands = app.handle(Action::Confirm);
+
+        assert_eq!(commands.first(), Some(&pressed_opening(100.25)));
+    }
+
+    #[test]
+    fn line_of_pressed_inner_credits_is_of_kind_credits() {
+        let chapters = vec![
+            chapter("Part A", 0.0),
+            chapter("Credits", 600.0),
+            chapter("Part B", 660.0),
+        ];
+        let mut app = at(episode_with(chapters), 620.0);
+
+        let commands = app.handle(Action::Confirm);
+
+        assert_eq!(
+            commands.first(),
+            Some(&hint_line(
+                HintKind::Credits,
+                HintAction::Pressed,
+                (600, 660),
+                620.0
+            ))
+        );
+    }
+
+    #[test]
+    fn line_of_a_pressed_end_with_a_next_episode_is_of_kind_next() {
+        let mut app = started_at(episode_with(ending_chapters()), 1_350.0);
+
+        let commands = app.handle(Action::Confirm);
+
+        assert_eq!(commands.first(), Some(&pressed_ending(HintKind::Next)));
+    }
+
+    #[test]
+    fn line_of_a_pressed_end_of_a_last_episode_is_of_kind_leave() {
+        let mut app = last_of_three();
+
+        let commands = app.handle(Action::Confirm);
+
+        assert_eq!(commands.first(), Some(&pressed_ending(HintKind::Leave)));
+    }
+
+    #[test]
+    fn line_of_a_pressed_end_of_a_film_is_of_kind_leave() {
+        let mut app = playing_film();
+        app.set_chapters(vec![chapter("Film", 0.0), chapter("End Credits", 6_600.0)]);
+        app.set_duration(Some(7_200.0));
+        let mut app = started_at(app, 6_700.0);
+
+        let commands = app.handle(Action::Confirm);
+
+        assert_eq!(
+            commands.first(),
+            Some(&hint_line(
+                HintKind::Leave,
+                HintAction::Pressed,
+                (6_600, 7_200),
+                6_700.0
+            ))
+        );
+    }
+
+    #[test]
+    fn line_of_a_tap_on_the_hint_is_a_pressed_line() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+
+        let commands = hint_tap_at(&mut app, 1_000);
+
+        assert_eq!(commands.first(), Some(&pressed_opening(100.0)));
+    }
+
+    #[test]
+    fn line_of_a_dismissed_hint_holds_its_segment_and_the_position() {
+        let mut app = at(episode_with(opening_chapters()), 120.5);
+
+        let commands = app.handle(Action::Back);
+
+        assert_eq!(commands, vec![dismissed_opening(120.5)]);
+    }
+
+    #[test]
+    fn line_is_not_given_for_a_dismissal_of_a_pressed_hint() {
+        let mut app = at(episode_with(opening_chapters()), 100.0);
+        let _ = app.handle(Action::Confirm);
+
+        let commands = app.handle(Action::Back);
+
+        assert!(
+            !commands
+                .iter()
+                .any(|command| matches!(command, Command::Hint(_))),
+            "{commands:?}"
+        );
+    }
+
+    #[test]
+    fn line_is_not_given_without_a_showing_hint() {
+        let mut app = at(episode_with(opening_chapters()), 50.0);
+
+        let mut commands = hint_tap_at(&mut app, 1_000);
+        commands.extend(app.handle(Action::Confirm));
+        commands.extend(app.handle(Action::Back));
+        commands.extend(app.handle(Action::Back));
+
+        assert!(
+            !commands
+                .iter()
+                .any(|command| matches!(command, Command::Hint(_))),
+            "{commands:?}"
+        );
+    }
+
+    #[test]
+    fn line_names_are_the_values_of_the_report() {
+        let kinds = [
+            HintKind::Recap,
+            HintKind::Intro,
+            HintKind::Credits,
+            HintKind::Next,
+            HintKind::Leave,
+        ];
+        let actions = [
+            HintAction::Shown,
+            HintAction::Hidden,
+            HintAction::Pressed,
+            HintAction::Dismissed,
+        ];
+
+        assert_eq!(
+            kinds.map(HintKind::as_str),
+            ["recap", "intro", "credits", "next", "leave"]
+        );
+        assert_eq!(
+            actions.map(HintAction::as_str),
+            ["shown", "hidden", "pressed", "dismissed"]
+        );
     }
 }

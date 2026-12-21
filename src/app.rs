@@ -18,6 +18,8 @@ pub mod osd;
 mod skip;
 mod watch;
 
+pub use skip::{HintAction, HintKind, HintLine};
+
 use browse::{Browse, Hint, Layout, QuitChoice};
 use osd::{Chips, Heading, Scrubber};
 
@@ -177,6 +179,8 @@ pub enum Command {
     ProgressMarked(Mark),
     /// The played file's segments were worked out: the shell writes its `segments` line.
     SegmentsFound(Summary),
+    /// A moment of a skip hint for the report: the shell writes its `hint` line.
+    Hint(HintLine),
     Quit,
 }
 
@@ -602,8 +606,8 @@ impl App {
     /// Acts on `action`. During playback, every action is input that starts the playing OSD's
     /// timeout and the idle hide's five minutes again, and the first after the idle hide only
     /// brings the paused OSD back. While a skip hint shows, A and a tap on it press it, and B
-    /// dismisses it. When the bottom panel shows or hides, the commands end with the subtitles'
-    /// new place.
+    /// dismisses it, each with a `Command::Hint` line first. When the bottom panel shows or hides,
+    /// the commands end with the subtitles' new place.
     #[must_use]
     pub fn handle(&mut self, action: Action) -> Vec<Command> {
         let osd_was_visible = self.osd_visible();
@@ -790,8 +794,8 @@ impl App {
     /// Dismisses the skip hint that shows, then hides the playing OSD while it shows, and
     /// otherwise leaves playback.
     fn back_from_playback(&mut self) -> Vec<Command> {
-        if self.dismiss_hint() {
-            return Vec::new();
+        if let Some(line) = self.dismiss_hint() {
+            return vec![line];
         }
         if let Some(playback) = self
             .playback
