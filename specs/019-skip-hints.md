@@ -33,18 +33,21 @@ in `ui/theme.slint`.
 This spec overrides:
 
 - `specs/006-playback-overlays.md`: it amends FR-14: subtitles are also lifted above the skip
-  hint, and stay lifted while it shows after the bottom panel hides (FR-19).
+  hint, and stay lifted while it shows after the bottom panel hides (FR-19), and FR-3: a tap on
+  the hint never reaches the video, and a tap on the video within 300 ms of a press on the hint
+  is ignored (FR-12, Errors and edge cases).
 - `specs/007-watch-progress.md`: it replaces the out-of-scope items "Anything new on the playback
   screen: no 'resumed at' notice, no up-next card, no auto-play of the next episode", for the
   skip hint alone (a resume notice, an up-next card and auto-play stay out of scope), and
   "Detecting intros and outros from chapters or content", for chapters (FR-1 to FR-8). It amends
   its decision "Percent thresholds, not chapters": the thresholds of FR-3 stand, and chapters now
-  place the hints. It amends FR-3: pressing `Next Episode` or `Skip Credits` counts as the file
-  playing to its end (FR-14, FR-15).
+  place the hints. It amends FR-3: pressing `Next Episode`, or the `Skip Credits` of the end,
+  counts as the file playing to its end (FR-15, FR-16).
 - `specs/012-natural-controls.md`: it amends FR-1 and FR-2 (A while a hint shows presses it,
   FR-12), FR-5 (the A hint's label while a hint shows, FR-17) and FR-7 (B dismisses a hint
   first, FR-13), and the A, Enter, Space and B, Esc, Backspace rows of its Controls by screen
-  table (Controls by screen below).
+  table (Controls by screen below), and its decision 'B peels one layer': B first dismisses a
+  showing hint (FR-13).
 - `specs/018-steady-hints.md`: it amends Terms, 'Widest label of a slot': in the bottom panel
   rows, A's widest label is the widest of Resume, Pause and the four hint labels (FR-17).
 
@@ -77,7 +80,8 @@ This spec overrides:
 
 - **Chapter:** a part of a file as mpv reports it: a title, possibly empty, and a start time.
   Chapters are taken in order of their start. Each runs from its start to the next chapter's
-  start, and the last to the end of the file.
+  start, and the last to the end of the file. A chapter that lasts under 1 s is left out before
+  kinds and runs are worked out.
 - **Kind:** what a chapter's title says it is, by the vocabulary of FR-1: recap, intro, credits,
   preview, or none.
 - **Run:** one chapter, or adjacent chapters of the same kind taken together (FR-2).
@@ -102,8 +106,8 @@ This spec overrides:
 | FR-3 | Recap, intro | The recap is the first recap run, and the intro the first intro run, that lasts at least 20 s and at most 120 s. A file has at most one of each. |
 | FR-4 | Inner credits | A credits run that lasts at least 20 s and at most 450 s, or 900 s in Movies, and that is followed by a chapter of no kind or by an intro or recap, is an inner credits segment. A file may have several. |
 | FR-5 | End, chapters | The end run is the file's last chapters, taken back from the last one for as long as each is a credits or a preview chapter. When it holds at least one credits chapter, or is a single preview run, and lasts at least 20 s and at most 450 s, or 900 s in Movies, the end starts where the end run starts. A preview between credits chapters is part of the end run. Credits followed by a chapter of no kind are not: the chapter after them plays, and they are an inner credits segment when FR-4 allows. |
-| FR-6 | End, fallback | An episode outside Movies with no end by FR-5 has its end at the watched point, once its duration is known, or at the end of its last inner credits segment (FR-4) when that is later, so a scene after the credits is never skipped. A film in Movies with no end by FR-5 has none. An episode with no known duration has none. |
-| FR-7 | When | The segments are worked out once per file, when its chapters and duration are both known, and never change while it plays. A file with no chapters has only the end of FR-6. |
+| FR-6 | End, fallback | An episode outside Movies that has a next episode and no end by FR-5 has its end at the watched point, once its duration is known, or, when that is later, at the start of the last chapter of no kind that comes after a credits chapter, whatever the length of those credits and whether a preview lies between them, so a scene after the credits is never skipped. A film in Movies with no end by FR-5 has none. An episode with no known duration has none. |
+| FR-7 | When | The segments are worked out once per file, once its chapter list has been read after `file-loaded` and its duration is known, and never change while it plays. A file with no chapters has only the end of FR-6. |
 | FR-8 | Order | When two segments overlap, the later-starting one ends the earlier one, so at most one hint applies at any position. |
 
 ### The hint
@@ -118,7 +122,7 @@ This spec overrides:
 | FR-14 | Skip | Pressing `Skip Recap`, `Skip Intro` or the `Skip Credits` of an inner credits segment seeks to the segment's end, and the hint goes. When the playing OSD shows, it stays and its timeout starts again. |
 | FR-15 | Next | Pressing `Next Episode` marks the playing episode watched as if it had played to its end (007 FR-3): its saved position is cleared and it becomes last played. Then the next episode plays, as if chosen in the grid: from its saved position by 007 FR-8, with its tracks chosen by 002, and the info panel and the OSD hidden. Back from it returns to the browse screen as 005 FR-10 and 007 FR-15 say for that episode. |
 | FR-16 | Leave | Pressing the `Skip Credits` of the end does what the end of the file does: the episode or film is marked watched, and the browse screen returns with the focus of 007 FR-14 and FR-15. |
-| FR-17 | A hint | Amends 012 FR-5: while a skip hint shows and the playing OSD shows, the bottom panel's A hint reads the skip hint's label, such as `A Skip Intro`, in place of `A Pause`. Amends 018, Terms: the A slot's widest label is the widest of Resume, Pause, Skip Recap, Skip Intro, Skip Credits and Next Episode, so no hint moves when it changes (018 FR-2). |
+| FR-17 | A hint | Amends 012 FR-5: while a skip hint shows and the playing OSD shows, the bottom panel's A hint reads the skip hint's label, such as `A Skip Intro`, in place of `A Pause`. Amends 018, Terms: the A slot's widest label is the widest of Resume, Pause, Skip Recap, Skip Intro, Skip Credits and Next Episode, so no glyph or label of the bottom panel's hints moves when it changes (018 FR-2). |
 | FR-18 | End of file | With or without a hint, an episode that plays to its end returns to the browse screen as 007 FR-15 says. Nothing plays by itself. |
 | FR-19 | Subtitles | While the hint shows, subtitles that mpv places at the bottom of the picture are drawn above the hint's top edge, as 006 FR-14 lifts them above the bottom panel, and return when it goes. While both show, they sit above the higher of the two. |
 
@@ -126,8 +130,8 @@ This spec overrides:
 
 | ID | Area | Requirement |
 | --- | --- | --- |
-| FR-20 | Segments | When a file's segments are worked out (FR-7), the report records a `segments` line with `chapters=<n>`, `recap=<s>-<e>`, `intro=<s>-<e>` and `credits=<s>-<e>[,<s>-<e>…]` for the inner credits segments, `end=<s>`, each `none` when absent, and `end_source=chapters`, `end_source=watched-point` or `end_source=none`. Times are whole seconds. |
-| FR-21 | Hints | Each press and each dismissal records a `hint` line with `kind=recap`, `kind=intro`, `kind=credits`, `kind=next` or `kind=leave`, `action=pressed` or `action=dismissed`, and `position=<s>`. |
+| FR-20 | Segments | When a file's segments are worked out (FR-7), the report records a `segments` line with `chapters=<n>`, `recap=<s>-<e>`, `intro=<s>-<e>` and `credits=<s>-<e>[,<s>-<e>…]` for the inner credits segments, `end=<s>`, each `none` when absent, and `end_source=chapters` (FR-5), `end_source=watched-point` (FR-6, at the watched point), `end_source=inner-credits` (FR-6, at the end of the last inner credits segment) or `end_source=none`. Times are whole seconds. |
+| FR-21 | Hints | Each press and each dismissal records a `hint` line with `kind=recap`, `kind=intro`, `kind=credits`, `kind=next` or `kind=leave`, `action=pressed` or `action=dismissed`, and `position=<s>`. Each time a hint shows or goes, the report records a `hint` line with `action=shown` or `action=hidden`, the segment's start or end, and `position` to a hundredth of a second. |
 
 ### Controls by screen
 
@@ -148,6 +152,7 @@ unchanged.
 | A title card shorter than 20 s | No intro (FR-3). |
 | A credits chapter shorter than 20 s | No inner credits segment. The end comes from the later chapters, or from the watched point. |
 | Two chapters that start at the same time | Each chapter runs to the next one's start (Terms), so the first of them lasts no time and the second runs on. A chapter that overlaps the next one ends where the next one starts. |
+| A chapter mark at or just before the file's end | Left out (Terms); the end run is taken from the chapters before it. |
 | Credits, a preview, then credits again | One end run: the end starts at the first credits chapter (FR-5). |
 | A preview alone at the end | It is the end when it lasts 20 s or more (FR-5); a shorter one leaves the end at the watched point. |
 | A scene after the credits, before the file ends (a mid- or post-credits scene) | The credits before it are inner credits when FR-4 allows, and `Skip Credits` lands on the scene. The end comes from the chapters after the scene, or else from the watched point, but never before the scene starts (FR-6). |
@@ -162,7 +167,7 @@ unchanged.
 | A press of `Next Episode` while the info panel shows | The next episode starts with the info panel hidden, as any new playback (`rules/ui.md`, RULE-004). |
 | The next episode fails to play | As for any episode chosen in the grid (005, Errors and edge cases). The pressed episode stays watched. |
 | The last episode of a series, or a film | The end's hint reads `Skip Credits` and leaves playback (FR-16). No wrap to the first episode. |
-| A series with one video | It has no next episode: `Skip Credits`. |
+| A series with one video | It has no next episode: `Skip Credits` only from a credits chapter (FR-5). |
 | The duration is unknown | No hint shows until mpv reports it (FR-7). A file whose duration never comes, such as a stream, has no segments. |
 | A hint shows while the paused OSD's idle hide would act | Cannot happen: no hint shows while paused (FR-11). |
 | A volume press while a hint shows | The volume changes as 012 FR-16 says; the hint stays. |
@@ -231,8 +236,9 @@ For the owner, outside the change: a mockup of the hint, alone and above the bot
 
 **Automated** (`cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo xtask ui-check`)
 
-- UT-26 to UT-29 pass, and `cargo xtask ui-evidence` gives the new states at every profile,
-  opened and recorded as `rules/ui-testing.md`, RULE-002 and RULE-003 require.
+- UT-26 to UT-29 pass, and `cargo xtask ui-evidence` gives the screenshots of 005, 006, 007 and
+  012 at every profile, opened and recorded as `rules/ui-testing.md`, RULE-002 and RULE-003
+  require. No step shows a hint; UT-26 to UT-28 and the device checks cover it.
 - FR-1 is tested with every title Intro Skipper's documentation gives as a match or a miss
   (`Opening Credits`, `Opening Night`, `Photo Op`, `Happy Ending`, `Ed Gein`), with each title
   of the chapter survey (Decisions), and with an empty title.
@@ -254,8 +260,12 @@ For the owner, outside the change: a mockup of the hint, alone and above the bot
   to the browse screen with the focus of 007 FR-14 and FR-15; the end of the file without a
   press does the same as before.
 - The bottom panel's A hint reads the skip hint's label while both show (FR-17).
+- Through `App::handle` and `App::tick`, with positions driven by the test: the subtitles move
+  above the hint when it shows, stay there when the playing OSD hides, sit above the hint while
+  both show, and return to their usual place, or to the bottom panel's lift, when the hint goes
+  (FR-19).
 - The `segments` and `hint` lines of FR-20 and FR-21 are tested, with every key on every line.
-- mpv's chapter list is among the observed properties (the existing observation tests).
+- The chapter list is read at `file-loaded`, and a list from an earlier load is dropped.
 
 **On a device** (verified by the owner)
 
@@ -271,14 +281,14 @@ For the owner, outside the change: a mockup of the hint, alone and above the bot
 - B dismisses, a seek back into the intro keeps it dismissed, and the OSD's A hint reads
   `A Skip Intro` while the OSD and hint show together.
 - A subtitle at the bottom of the picture is lifted above the hint while it shows.
-- NFR-1 to NFR-3 hold in the session report and by eye.
+- NFR-1 holds in the `hint` lines; NFR-2 and NFR-3 hold in the playback lines.
 
 ## Decisions
 
 - **Chapters first, names only.** A chapter named `Opening` says what it is; a chapter named
   `Chapter 01` only says where it is, and a 90 s cold open looks the same as a 90 s opening song.
   A wrong skip throws away story, while a missing hint costs nothing that today does not. 002
-  found the same when chapter layouts misfired as an anime signal. A library with numbered
+  found chapter names unreliable for a different question, whether a file is anime. A library with numbered
   chapters can be fixed once in the files (owner, 21 Dec 2026).
 - **Intro Skipper's vocabulary.** A name list built from one library would fit that library. The
   chapter analyzer of Jellyfin's Intro Skipper plugin (`intro-skipper/intro-skipper`, version
@@ -347,7 +357,8 @@ For the owner, outside the change: a mockup of the hint, alone and above the bot
   keeps them whole. Assumption: the lift is acceptable for the length of an intro or the end.
 - **Chapters from mpv.** Assumption: mpv reports a file's chapters, each with a title and a start
   time and no end, in order of their start (its `chapter-list` property, mpv 0.42, 21 Dec 2026),
-  and reports them to observers once the file has loaded. A chapter that overlaps the next one
+  and Shuriken reads the list when mpv reports `file-loaded` for that file, off the UI thread,
+  as 002 reads the tracks, and drops a list read for an earlier load. A chapter that overlaps the next one
   then ends where the next one starts, so it can fall below a minimum and get no hint.
 - **No audio matching yet.** Jellyfin's Intro Skipper and Plex find intros by comparing the audio
   of a season's episodes. That finds intros with no chapters at all, but needs the audio of every
