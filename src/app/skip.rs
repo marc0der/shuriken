@@ -123,10 +123,13 @@ impl App {
     }
 
     /// The index into the segments of the hint that shows: the segment the position is in, from
-    /// its start until 3 s before its end, while the video plays, unless B dismissed that hint or
-    /// a press skipped it (FR-11).
+    /// its start until 3 s before its end, while the video plays from its first frame on, unless
+    /// B dismissed that hint or a press skipped it (FR-11).
     fn showing_hint(&self) -> Option<usize> {
-        let playback = self.playback.as_ref().filter(|playback| !playback.paused)?;
+        let playback = self
+            .playback
+            .as_ref()
+            .filter(|playback| playback.started && !playback.paused)?;
         let index = playback.segments.as_ref()?.hint_at(playback.position?)?;
         let away = playback.dismissed.contains(&index) || playback.pressed == Some(index);
         (!away).then_some(index)
@@ -198,8 +201,9 @@ impl App {
         }
     }
 
-    /// The label of the skip hint that shows (FR-9), `None` while none shows. The end reads
-    /// `Next Episode` when the played episode has a next one, and `Skip Credits` when it has not.
+    /// The label of the skip hint that shows (FR-9), `None` while none shows, as before the
+    /// file's first frame. The end reads `Next Episode` when the played episode has a next one,
+    /// and `Skip Credits` when it has not.
     #[must_use]
     pub fn skip_hint(&self) -> Option<&'static str> {
         let index = self.showing_hint()?;
@@ -535,11 +539,12 @@ mod tests {
         );
     }
 
-    /// `app` with its segments worked out and the video at `position`, which a tick has seen: the
-    /// `Shown` line of a hint that shows there is behind it.
+    /// `app` with its segments worked out and the video started at `position`, which a tick has
+    /// seen: the `Shown` line of a hint that shows there is behind it.
     fn at(mut app: App, position: f64) -> App {
         let _ = tick_at(&mut app, 1);
         app.set_position(Some(position));
+        let _ = app.playback_started();
         let _ = app.hint_moves();
         app
     }
@@ -628,6 +633,25 @@ mod tests {
         let _ = tick_at(&mut app, 1);
 
         assert_eq!(app.skip_hint(), None);
+    }
+
+    #[test]
+    fn shows_no_hint_before_the_first_frame() {
+        let mut app = episode_with(ending_chapters());
+        let _ = tick_at(&mut app, 1);
+        app.set_position(Some(1_350.0));
+        assert_eq!(app.skip_hint(), None, "before the first frame");
+
+        let commands = app.handle(Action::Confirm);
+
+        assert!(
+            !commands
+                .iter()
+                .any(|command| matches!(command, Command::Play(..))),
+            "{commands:?}"
+        );
+        let _ = app.playback_started();
+        assert_eq!(app.skip_hint(), Some(osd::NEXT_EPISODE), "after it");
     }
 
     #[test]
@@ -1014,7 +1038,10 @@ mod tests {
             vec![Command::SubtitlePosition(USUAL_SUBTITLE_POSITION)]
         );
         assert!(app.osd_visible());
-        assert_eq!(app.handle(Action::Confirm), vec![Command::Pause(true)]);
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![Command::Pause(true), Command::SaveProgress]
+        );
         assert!(app.paused());
     }
 
@@ -1356,13 +1383,6 @@ mod tests {
     const FIRST_EPISODE: &str = "Show/Show - 01.mkv";
     const SECOND_EPISODE: &str = "Show/Show - 02.mkv";
 
-    /// `at`, with the first frame shown, so that the playback records its stop.
-    fn started_at(app: App, position: f64) -> App {
-        let mut app = at(app, position);
-        let _ = app.playback_started();
-        app
-    }
-
     fn entry_of(app: &App, key: &str) -> Entry {
         app.progress_snapshot()
             .get(key)
@@ -1384,9 +1404,19 @@ mod tests {
         })
     }
 
+    /// The `progress` line of a stop that left an episode of 1440 s unwatched at `position`.
+    fn unwatched_at(position: u32, unfinished: bool) -> Command {
+        Command::ProgressStopped(Stopped {
+            watched: false,
+            unfinished,
+            position: Some(position),
+            duration: Some(1_440),
+        })
+    }
+
     #[test]
     fn next_counts_the_episode_as_played_and_plays_the_next_one() {
-        let mut app = started_at(episode_with(ending_chapters()), 1_350.0);
+        let mut app = at(episode_with(ending_chapters()), 1_350.0);
         assert_eq!(app.skip_hint(), Some(osd::NEXT_EPISODE));
 
         let commands = app.handle(Action::Confirm);
@@ -1416,7 +1446,7 @@ mod tests {
     #[test]
     fn next_marks_an_episode_watched_before_its_watched_point() {
         let chapters = vec![chapter("Part A", 0.0), chapter("Ending", 1_000.0)];
-        let mut app = started_at(episode_with(chapters), 1_100.0);
+        let mut app = at(episode_with(chapters), 1_100.0);
         assert_eq!(app.skip_hint(), Some(osd::NEXT_EPISODE));
 
         let commands = app.handle(Action::Confirm);
@@ -1437,7 +1467,7 @@ mod tests {
             ..Entry::default()
         };
         app.set_progress(store);
-        let mut app = started_at(app, 1_350.0);
+        let mut app = at(app, 1_350.0);
 
         let commands = app.handle(Action::Confirm);
 
@@ -1449,7 +1479,7 @@ mod tests {
 
     #[test]
     fn next_by_a_tap_on_the_hint_plays_the_next_episode() {
-        let mut app = started_at(episode_with(ending_chapters()), 1_350.0);
+        let mut app = at(episode_with(ending_chapters()), 1_350.0);
 
         let commands = hint_tap_at(&mut app, 1_000);
 
@@ -1467,7 +1497,7 @@ mod tests {
 
     #[test]
     fn next_crosses_a_season() {
-        let mut app = started_at(season_one_ending(), 1_350.0);
+        let mut app = at(season_one_ending(), 1_350.0);
 
         let commands = app.handle(Action::Confirm);
 
@@ -1490,7 +1520,7 @@ mod tests {
         });
         app.set_chapters(ending_chapters());
         app.set_duration(Some(EPISODE_SECONDS));
-        let mut app = started_at(app, 1_350.0);
+        let mut app = at(app, 1_350.0);
         assert_eq!((app.card(), app.first_row()), (Some(1), 0));
 
         let _ = app.handle(Action::Confirm);
@@ -1500,7 +1530,7 @@ mod tests {
 
     #[test]
     fn next_starts_with_the_info_panel_and_the_osd_hidden() {
-        let mut app = started_at(episode_with(ending_chapters()), 1_350.0);
+        let mut app = at(episode_with(ending_chapters()), 1_350.0);
         let _ = app.handle(Action::ToggleInfo);
         let _ = app.handle(Action::Right);
         assert!(app.info_visible() && app.osd_visible());
@@ -1517,7 +1547,7 @@ mod tests {
 
     #[test]
     fn next_then_back_returns_to_the_browse_screen_with_the_next_episode_focused() {
-        let mut app = started_at(episode_with(ending_chapters()), 1_350.0);
+        let mut app = at(episode_with(ending_chapters()), 1_350.0);
         let _ = app.handle(Action::Confirm);
         let _ = app.playback_started();
 
@@ -1534,7 +1564,7 @@ mod tests {
         let mut app = playing_card(1, 0);
         app.set_chapters(ending_chapters());
         app.set_duration(Some(EPISODE_SECONDS));
-        let mut app = started_at(app, 1_350.0);
+        let mut app = at(app, 1_350.0);
         assert_eq!(app.skip_hint(), Some(osd::SKIP_CREDITS));
 
         let commands = app.handle(Action::Confirm);
@@ -1558,7 +1588,7 @@ mod tests {
         let mut app = playing_card(3, 2);
         app.set_chapters(ending_chapters());
         app.set_duration(Some(EPISODE_SECONDS));
-        started_at(app, 1_350.0)
+        at(app, 1_350.0)
     }
 
     #[test]
@@ -1589,7 +1619,7 @@ mod tests {
         let mut app = playing_film();
         app.set_chapters(vec![chapter("Film", 0.0), chapter("End Credits", 6_600.0)]);
         app.set_duration(Some(7_200.0));
-        let mut app = started_at(app, 6_700.0);
+        let mut app = at(app, 6_700.0);
         assert_eq!(app.skip_hint(), Some(osd::SKIP_CREDITS));
 
         let commands = app.handle(Action::Confirm);
@@ -1669,7 +1699,7 @@ mod tests {
 
     #[test]
     fn line_of_a_pressed_end_with_a_next_episode_is_of_kind_next() {
-        let mut app = started_at(episode_with(ending_chapters()), 1_350.0);
+        let mut app = at(episode_with(ending_chapters()), 1_350.0);
 
         let commands = app.handle(Action::Confirm);
 
@@ -1690,7 +1720,7 @@ mod tests {
         let mut app = playing_film();
         app.set_chapters(vec![chapter("Film", 0.0), chapter("End Credits", 6_600.0)]);
         app.set_duration(Some(7_200.0));
-        let mut app = started_at(app, 6_700.0);
+        let mut app = at(app, 6_700.0);
 
         let commands = app.handle(Action::Confirm);
 
@@ -1778,8 +1808,13 @@ mod tests {
     fn moves_give_a_shown_line_at_the_tick_that_reaches_the_start_of_a_segment() {
         let mut app = episode_with(opening_chapters());
         let _ = tick_at(&mut app, 1);
+        let _ = app.playback_started();
 
-        assert_eq!(moved_to(&mut app, 89.9, 2), Vec::new(), "just before");
+        assert_eq!(
+            moved_to(&mut app, 89.9, 2),
+            vec![Command::SaveProgress],
+            "just before"
+        );
         assert_eq!(
             moved_to(&mut app, 90.0, 3),
             vec![opening_line(HintAction::Shown, 90.0)],
@@ -1834,6 +1869,7 @@ mod tests {
         assert_eq!(
             moved_to(&mut app, 120.0, 2),
             vec![
+                Command::SaveProgress,
                 hint_line(HintKind::Recap, HintAction::Hidden, (0, 60), 120.0),
                 hint_line(HintKind::Intro, HintAction::Shown, (100, 180), 120.0)
             ]
@@ -1864,6 +1900,7 @@ mod tests {
     fn moves_follow_the_segments_line_in_the_tick_that_works_the_segments_out() {
         let mut app = episode_with(opening_chapters());
         app.set_position(Some(100.0));
+        let _ = app.playback_started();
 
         assert_eq!(
             tick_at(&mut app, 1),
@@ -1922,6 +1959,7 @@ mod tests {
         let mut app = episode_with(opening_chapters());
         let _ = tick_at(&mut app, 1);
         app.set_position(Some(100.0));
+        let _ = app.playback_started();
 
         assert_eq!(
             app.handle(Action::Confirm),
@@ -1940,7 +1978,12 @@ mod tests {
 
         assert_eq!(
             app.playback_ended(),
-            vec![Command::Stop, opening_line(HintAction::Hidden, 110.0)]
+            vec![
+                Command::Stop,
+                Command::SaveProgress,
+                watched_at(110),
+                opening_line(HintAction::Hidden, 110.0)
+            ]
         );
         assert_eq!(tick_at(&mut app, 3), Vec::new(), "once");
     }
@@ -1952,7 +1995,12 @@ mod tests {
 
         assert_eq!(
             app.playback_failed("unsupported"),
-            vec![Command::Stop, opening_line(HintAction::Hidden, 110.0)]
+            vec![
+                Command::Stop,
+                Command::SaveProgress,
+                unwatched_at(110, true),
+                opening_line(HintAction::Hidden, 110.0)
+            ]
         );
     }
 
@@ -1976,7 +2024,14 @@ mod tests {
     fn moves_give_a_hidden_line_for_a_hint_that_shows_when_the_session_ends() {
         let mut app = at(episode_with(opening_chapters()), 100.0);
         assert_eq!(moved_to(&mut app, 110.0, 2), Vec::new());
-        assert_eq!(app.handle(Action::Quit), vec![Command::Quit]);
+        assert_eq!(
+            app.handle(Action::Quit),
+            vec![
+                Command::SaveProgress,
+                unwatched_at(110, true),
+                Command::Quit
+            ]
+        );
 
         assert_eq!(
             app.end_session(),
@@ -1992,7 +2047,11 @@ mod tests {
 
         assert_eq!(
             app.end_session(),
-            vec![opening_line(HintAction::Hidden, 120.0)]
+            vec![
+                Command::SaveProgress,
+                unwatched_at(120, true),
+                opening_line(HintAction::Hidden, 120.0)
+            ]
         );
     }
 
@@ -2000,7 +2059,10 @@ mod tests {
     fn moves_give_no_hidden_line_when_the_session_ends_with_no_hint_showing() {
         let mut app = at(episode_with(opening_chapters()), 50.0);
 
-        assert_eq!(app.end_session(), Vec::new());
+        assert_eq!(
+            app.end_session(),
+            vec![Command::SaveProgress, unwatched_at(50, false)]
+        );
     }
 
     /// A 2:1 picture in a 1280×800 window: 80 px bars above and below.
@@ -2194,7 +2256,11 @@ mod tests {
     fn subtitles_rise_above_a_hint_at_the_tick_that_shows_it() {
         let mut app = before_the_opening_in_a_window();
 
-        assert_eq!(moved_to(&mut app, 89.9, 2), Vec::new(), "just before");
+        assert_eq!(
+            moved_to(&mut app, 89.9, 2),
+            vec![Command::SaveProgress],
+            "just before"
+        );
         assert_eq!(
             moved_to(&mut app, 90.0, 3),
             vec![
@@ -2296,7 +2362,7 @@ mod tests {
 
     #[test]
     fn subtitles_start_a_playback_at_their_usual_place_after_a_press_of_next_episode() {
-        let mut app = started_at(episode_with(ending_chapters()), 1_350.0);
+        let mut app = at(episode_with(ending_chapters()), 1_350.0);
         app.set_overlay_sizes(frame::tests::sizes_1280_by_800());
         assert!(
             tick_at(&mut app, 2).contains(&Command::SubtitlePosition(89)),
