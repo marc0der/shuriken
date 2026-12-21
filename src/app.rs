@@ -264,6 +264,9 @@ pub struct App {
     /// The time of the last tap on the skip hint, which mutes taps on the video just after it,
     /// also in the playback that a press of `Next Episode` starts.
     hint_tap: Option<Duration>,
+    /// The hint last reported as shown, with the last position seen while it showed; `None` while
+    /// no reported hint shows.
+    hint_shown: Option<HintLine>,
     /// The `sub-pos` that draws subtitles above the bottom panel while it shows.
     subtitle_lift: u32,
     /// Where mpv last reported the picture; kept through playbacks, as mpv reports only changes.
@@ -296,6 +299,7 @@ impl App {
             error: None,
             now: Duration::ZERO,
             hint_tap: None,
+            hint_shown: None,
             subtitle_lift: USUAL_SUBTITLE_POSITION,
             picture: None,
             overlay_sizes: frame::Sizes::default(),
@@ -323,7 +327,8 @@ impl App {
     /// has shown for `VOLUME_PILL_TIME`. The progress saves that
     /// `SAVE_INTERVAL` and the watched point call for come before that move, and the playback's
     /// `Command::SegmentsFound`, the one time its segments are worked out, comes between them.
-    /// A pressed skip hint shows again once the position has left its segment.
+    /// A pressed skip hint shows again once the position has left its segment. The `Command::Hint`
+    /// lines of a hint that shows or goes come last.
     #[must_use]
     pub fn tick(&mut self, now: Duration) -> Vec<Command> {
         self.now = now;
@@ -347,6 +352,7 @@ impl App {
         let mut commands: Vec<Command> = self.timed_save().into_iter().collect();
         commands.extend(self.work_out_segments());
         commands.extend(self.subtitle_move(osd_was_visible));
+        commands.extend(self.hint_moves());
         commands
     }
 
@@ -570,10 +576,12 @@ impl App {
     /// from 0:00 instead.
     #[must_use]
     pub fn playback_ended(&mut self) -> Vec<Command> {
-        if let Some(restart) = self.restart_after_resuming_past_the_end() {
-            return restart;
-        }
-        self.end_playback()
+        let mut commands = match self.restart_after_resuming_past_the_end() {
+            Some(restart) => restart,
+            None => self.end_playback(),
+        };
+        commands.extend(self.hint_moves());
+        commands
     }
 
     /// Records the played file as played to its end and returns to the browse screen with the
@@ -590,6 +598,12 @@ impl App {
     /// The played file could not be loaded or played: keep its card focused and show why.
     #[must_use]
     pub fn playback_failed(&mut self, reason: &str) -> Vec<Command> {
+        let mut commands = self.fail_playback(reason);
+        commands.extend(self.hint_moves());
+        commands
+    }
+
+    fn fail_playback(&mut self, reason: &str) -> Vec<Command> {
         let recorded = self.record_stop(false);
         let Some(playback) = self.playback.take() else {
             return Vec::new();
@@ -607,12 +621,16 @@ impl App {
     /// timeout and the idle hide's five minutes again, and the first after the idle hide only
     /// brings the paused OSD back. While a skip hint shows, A and a tap on it press it, and B
     /// dismisses it, each with a `Command::Hint` line first. When the bottom panel shows or hides,
-    /// the commands end with the subtitles' new place.
+    /// the commands end with the subtitles' new place. A hint that the position brought since the
+    /// last tick has its `Shown` line before the action's commands, and a hint that went has its
+    /// `Hidden` line after them.
     #[must_use]
     pub fn handle(&mut self, action: Action) -> Vec<Command> {
         let osd_was_visible = self.osd_visible();
-        let mut commands = self.act(action);
+        let mut commands = self.hint_moves();
+        commands.extend(self.act(action));
         commands.extend(self.subtitle_move(osd_was_visible));
+        commands.extend(self.hint_moves());
         commands
     }
 
