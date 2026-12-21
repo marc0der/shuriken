@@ -98,6 +98,15 @@ pub struct Segment {
     pub end: f64,
 }
 
+impl Segment {
+    /// Whether the hint of this segment shows at a position in seconds: from its start until
+    /// `HINT_LEAD_OUT_SECONDS` before its end (`specs/019-skip-hints.md`, FR-11).
+    #[must_use]
+    pub fn shows_hint_at(&self, position: f64) -> bool {
+        self.start <= position && position < self.end - HINT_LEAD_OUT_SECONDS
+    }
+}
+
 /// What `find` needs to know of a file besides its chapters.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct File {
@@ -140,13 +149,12 @@ pub struct Segments {
 }
 
 impl Segments {
-    /// The index in `list` of the segment whose hint shows at a position in seconds: from its
-    /// start until `HINT_LEAD_OUT_SECONDS` before its end (`specs/019-skip-hints.md`, FR-11).
+    /// The index in `list` of the segment whose hint shows at a position in seconds.
     #[must_use]
     pub fn hint_at(&self, position: f64) -> Option<usize> {
-        self.list.iter().position(|segment| {
-            segment.start <= position && position < segment.end - HINT_LEAD_OUT_SECONDS
-        })
+        self.list
+            .iter()
+            .position(|segment| segment.shows_hint_at(position))
     }
 
     /// What the session report says of the segments, in whole seconds.
