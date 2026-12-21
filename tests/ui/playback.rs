@@ -26,12 +26,12 @@ use crate::reference::{self, assert_matches_reference};
 use crate::screens::{self, TestLibrary, press, select_series};
 use crate::tree::{ElementTree, Node, Rect};
 
-const FRIEREN: &str = "葬送のフリーレン";
+pub const FRIEREN: &str = "葬送のフリーレン";
 const FRIEREN_FIRST_EPISODE: &str = "葬送のフリーレン 第01話 冒険の終わり";
 
-const EPISODE_SECONDS: f64 = 1440.0;
+pub const EPISODE_SECONDS: f64 = 1440.0;
 const LONG_EPISODE_SECONDS: f64 = 5025.0;
-const POSITION_SECONDS: f64 = 30.0;
+pub const POSITION_SECONDS: f64 = 30.0;
 
 /// How long the paused OSD shows without input before it hides (FR-15).
 const IDLE_HIDE: Duration = Duration::from_secs(300);
@@ -224,7 +224,7 @@ fn tracks_playing(rule: Rule, audio_language: &str, subtitle_title: &str) -> Tra
 }
 
 /// 002's Japanese example: `jpn` FLAC 2.0 audio and `eng` subtitles titled `Full Subtitles`.
-fn japanese_tracks() -> TracksPlaying {
+pub fn japanese_tracks() -> TracksPlaying {
     tracks_playing(Rule::Japanese, "jpn", "Full Subtitles")
 }
 
@@ -277,11 +277,21 @@ fn draw_then(
     profile: &Profile,
     then: impl FnOnce(&mut App),
 ) -> (AppWindow, App) {
-    let mut app = App::new(&library.folder, Some(library.home.path()));
-    let window = screens::browse(&mut app, profile, |app| {
+    draw_driven(library, profile, |app| {
         state.drive(app, library, profile);
         then(app);
-    });
+    })
+}
+
+/// The window of an `App` made for `library` at `profile`, once `drive` has acted on the `App`,
+/// with the video stand-in on and the info panel's rows filled in, and that `App`.
+pub fn draw_driven(
+    library: &TestLibrary,
+    profile: &Profile,
+    drive: impl FnOnce(&mut App),
+) -> (AppWindow, App) {
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let window = screens::browse(&mut app, profile, drive);
     window.set_video_stand_in(true);
     ui::show_info_rows(&window, &info_rows(&app));
     (window, app)
@@ -463,15 +473,20 @@ fn each_state_draws_its_picture_at_the_aspect_the_spec_table_gives() {
 
     for (state, aspect) in aspects {
         let (_, app) = draw(state, &library, deck_lcd);
-        let picture = app.picture();
-        let drawn =
-            f64::from(picture.right - picture.left) / f64::from(picture.bottom - picture.top);
+        let drawn = picture_aspect(&app);
         assert!(
             (drawn - aspect).abs() < 0.01,
-            "the {} state at deck-lcd draws a {drawn} picture, not {aspect}: {picture:?}",
-            state.name()
+            "the {} state at deck-lcd draws a {drawn} picture, not {aspect}: {:?}",
+            state.name(),
+            app.picture()
         );
     }
+}
+
+/// The width over the height of the picture `app` reports.
+pub fn picture_aspect(app: &App) -> f64 {
+    let picture = app.picture();
+    f64::from(picture.right - picture.left) / f64::from(picture.bottom - picture.top)
 }
 
 /// The texts `app` hands the playback overlays that must fit whole where they show
@@ -907,7 +922,7 @@ fn the_overlays_sit_where_the_core_places_them_for_the_picture() {
 
 /// The margins mpv reports for a picture of `aspect`, its width over its height, centred in the
 /// window of `profile` and as large as the window allows.
-fn picture_margins(profile: &Profile, aspect: f64) -> frame::Margins {
+pub fn picture_margins(profile: &Profile, aspect: f64) -> frame::Margins {
     let (width, height) = (i64::from(profile.width), i64::from(profile.height));
     let (picture_width, picture_height) = if aspect >= width as f64 / height as f64 {
         (width, (width as f64 / aspect).round() as i64)
