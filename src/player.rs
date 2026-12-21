@@ -2822,6 +2822,41 @@ mod tests {
         );
     }
 
+    /// Polls `player` until it gives `PlayerEvent::Started`, waiting on `client` between polls,
+    /// and returns every event it gave.
+    fn events_up_to_the_first_frame(player: &mut Player, client: &OtherClient) -> Vec<PlayerEvent> {
+        let mut events = Vec::new();
+        for _ in 0..100 {
+            events.extend(player.poll());
+            if events.contains(&PlayerEvent::Started) {
+                return events;
+            }
+            client.waits_for(|_| true);
+        }
+        panic!("no first frame in {events:?}");
+    }
+
+    #[test]
+    fn a_play_over_a_playing_file_gives_its_times_and_first_frame() {
+        let folder = tempfile::tempdir().unwrap();
+        let sound = folder.path().join("silence.wav");
+        std::fs::write(&sound, silent_wav(10)).unwrap();
+        let mut player = test_player();
+        player.mpv.set_property("ao", "null").unwrap();
+        let client = OtherClient::of(&player);
+        let play = Command::Play(sound, None);
+        player.apply(&play).unwrap();
+        events_up_to_the_first_frame(&mut player, &client);
+        player.apply(&play).unwrap();
+        let second = events_up_to_the_first_frame(&mut player, &client);
+        let has = |wanted: fn(&PlayerEvent) -> bool| second.iter().any(wanted);
+        assert!(
+            has(|event| matches!(event, PlayerEvent::Duration(Some(_))))
+                && has(|event| matches!(event, PlayerEvent::Position(Some(_)))),
+            "no duration or no position in {second:?}"
+        );
+    }
+
     #[test]
     fn poll_reports_a_seek_with_nothing_loaded_as_command_failed() {
         let mut player = test_player();
