@@ -20,11 +20,11 @@ jobs:
       # shell.nix provides libmpv and rustup, as it does locally.
       - uses: cachix/install-nix-action@v32
         with:
-          nix_path: nixpkgs=channel:nixos-unstable
+          nix_path: nixpkgs=https://github.com/NixOS/nixpkgs/archive/23bf3288d87fd6d46b0f2ef6e7050b770839f5d6.tar.gz
 
       # Build scripts in target/ load glibc from the Nix store path they were linked against, which
-      # is gone once nixos-unstable moves on. The C toolchain's store path names that build, so the
-      # cache is only reused within it.
+      # changes when the pin moves. The C toolchain's store path names that build, so the cache is
+      # only reused within it.
       - name: Name the Nix toolchain
         id: nix-cc
         run: echo "hash=$(nix-shell --run 'printenv NIX_CC' | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
