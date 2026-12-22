@@ -59,8 +59,8 @@ fn must_fit_as_drawn(tree: &ElementTree) -> Vec<String> {
 }
 
 /// Runs every layout check on `window`, which `app` drew at `profile`, with the fit rules of
-/// `specs/005-browse-screen.md` and `also_must_fit`, and compares the render with the reference
-/// image named `name`.
+/// `specs/005-browse-screen.md` and `also_must_fit`, and compares the render with the recorded
+/// pixel hash of `name`.
 pub fn check_drawn(
     name: &str,
     window: &AppWindow,
