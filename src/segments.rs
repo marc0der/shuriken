@@ -217,6 +217,7 @@ const HINT_LEAD_OUT_SECONDS: f64 = 3.0;
 
 /// One chapter, or adjacent chapters of one kind taken together
 /// (`specs/019-skip-hints.md`, FR-2).
+#[derive(Debug)]
 struct Run {
     kind: Option<Kind>,
     start: f64,
@@ -2120,6 +2121,7 @@ mod tests {
 
     /// The `chapter-list` of an mpv that reports each chapter's optional title and time; a
     /// `None` count reports no `chapter-list/count`.
+    #[derive(Debug)]
     struct ListedChapters {
         count: Option<i64>,
         chapters: Vec<(Option<&'static str>, Option<f64>)>,

@@ -2442,6 +2442,7 @@ fn hints_extent(tree: &ElementTree, at: &str) -> f32 {
 
 /// Where the bottom panel's hints lie in one render: the texts of its glyphs and labels, where
 /// each starts, and how wide the row is.
+#[derive(Debug)]
 pub struct HintRow {
     at: String,
     texts: Vec<String>,
