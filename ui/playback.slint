@@ -60,6 +60,14 @@ export component BackButton inherits Rectangle {
     }
 }
 
+// The skip hint's label, in body, which the hint draws once in each of its two colours
+// (specs/022-skip-countdown.md, FR-3).
+component SkipLabel inherits Text {
+    font-size: Theme.body-size;
+    font-weight: Theme.body-weight;
+    vertical-alignment: center;
+}
+
 // The skip hint: its label in a pill with the focused button look of the quit dialog, drawn at
 // once with no animation, which presses when tapped (specs/019-skip-hints.md, FR-9 and FR-12).
 export component SkipHint inherits Rectangle {
@@ -81,12 +89,9 @@ export component SkipHint inherits Rectangle {
         padding-left: Theme.back-padding-x;
         padding-right: Theme.back-padding-x;
 
-        Text {
+        SkipLabel {
             text: root.label;
             color: Theme.focus-ink;
-            font-size: Theme.body-size;
-            font-weight: Theme.body-weight;
-            vertical-alignment: center;
         }
     }
 
