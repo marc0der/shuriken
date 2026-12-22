@@ -127,6 +127,7 @@ pub fn check_out(root: &Path, base: &str) -> Result<PathBuf, UiDiffError> {
         )
         .map_err(step_failed)?;
     }
+    share_objects(root, &folder).map_err(step_failed)?;
     // Without them, git skips a `.git` that is no repository and checks out the repository above.
     run_git(
         &folder,
@@ -141,6 +142,28 @@ pub fn check_out(root: &Path, base: &str) -> Result<PathBuf, UiDiffError> {
     )
     .map_err(step_failed)?;
     Ok(folder)
+}
+
+/// Points the checkout at the objects of the repository at `root` when the clone did not, as
+/// `git clone --shared` does not for a shallow repository, so a later base is found in the
+/// checkout too.
+fn share_objects(root: &Path, checkout: &Path) -> Result<(), String> {
+    let alternates = checkout.join(".git/objects/info/alternates");
+    if alternates.exists() {
+        return Ok(());
+    }
+    let objects = run_git(
+        root,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "objects",
+        ],
+    )?;
+    fs::create_dir_all(checkout.join(".git/objects/info"))
+        .and_then(|()| fs::write(&alternates, format!("{objects}\n")))
+        .map_err(|source| format!("cannot write {}: {source}", alternates.display()))
 }
 
 /// What one cargo command does for one side of the comparison.
@@ -557,6 +580,33 @@ mod tests {
         assert_eq!(step, "check out the base");
         assert_eq!(repository_state(path), before);
         assert_eq!(fs::read_to_string(path.join("a.txt")).unwrap(), "edited");
+    }
+
+    #[test]
+    fn a_shallow_repository_checks_out_a_base_made_after_the_clone() {
+        let repository = scratch_repository();
+        commit_file(repository.path(), "a.txt", "one");
+        commit_file(repository.path(), "a.txt", "two");
+        let clones = TempDir::new().expect("a temporary folder");
+        let url = format!("file://{}", repository.path().display());
+        git(
+            clones.path(),
+            &["clone", "--quiet", "--depth", "1", &url, "shallow"],
+        );
+        let shallow = clones.path().join("shallow");
+        let is_shallow = git(&shallow, &["rev-parse", "--is-shallow-repository"]);
+        assert_eq!(is_shallow.trim(), "true");
+        let first = git(&shallow, &["rev-parse", "HEAD"]).trim().to_owned();
+        let folder = check_out(&shallow, &first).unwrap();
+        let later = commit_file(&shallow, "b.txt", "made after the clone");
+
+        assert_eq!(check_out(&shallow, &later).unwrap(), folder);
+
+        assert_eq!(
+            fs::read_to_string(folder.join("b.txt")).unwrap(),
+            "made after the clone"
+        );
+        assert_eq!(git(&folder, &["rev-parse", "HEAD"]).trim(), later);
     }
 
     #[test]
