@@ -216,11 +216,12 @@ cargo test --workspace && cargo xtask ui-check`)
   and moving the pin is reviewed as a Slint upgrade is (Errors and edge cases).
   `rules/ui-testing.md`, RULE-103's tolerance was a margin no render ever used, and a hash cannot
   be compared within a margin (owner, 22 Dec 2026).
-- **The first pin.** FR-15's pin starts at nixos-unstable commit
-  `23bf3288d87fd6d46b0f2ef6e7050b770839f5d6` (22 Dec 2026, glibc 2.44). Under it, all 390
-  states drew images byte for byte the same as the committed ones on the development machine,
-  whose own nixpkgs (`dd3cfca`, 3 Dec 2026) also has glibc 2.44 and drew them (owner, 22 Dec
-  2026).
+- **The first pin.** FR-15's pin starts at commit `dd3cfcafd3168dacca0c76edcb40f60247041ade`
+  of the stable branch `nixos-26.11` (3 Dec 2026, glibc 2.44): the development machine's own
+  nixpkgs, which drew every committed image, so pinning it moves nothing there. The owner runs
+  stable, and CI follows the pin from now on, not `nixos-unstable`. nixos-unstable commit
+  `23bf3288` (22 Dec 2026), also glibc 2.44, drew the 390 images byte for byte the same, so
+  either would have done (owner, 22 Dec 2026).
 - **SHA-256.** It is in the Rust ecosystem's common crates, and a collision between two renders is
   out of the question. The width and height go into the hash, so two images with the same bytes
   and different shapes differ.
