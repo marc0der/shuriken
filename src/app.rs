@@ -366,8 +366,10 @@ impl App {
         let mut commands: Vec<Command> = self.timed_save().into_iter().collect();
         commands.extend(self.work_out_segments());
         commands.extend(self.subtitle_move(osd_was_visible));
-        commands.extend(self.hint_moves());
-        commands.extend(self.edge_move());
+        let hint_lines = self.hint_moves();
+        let hint_moved = !hint_lines.is_empty();
+        commands.extend(hint_lines);
+        commands.extend(self.edge_move(hint_moved));
         commands
     }
 
