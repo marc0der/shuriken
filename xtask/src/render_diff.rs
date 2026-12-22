@@ -213,10 +213,8 @@ pub fn drawn_differently(hashes: &Path, before: &Path) -> Result<Vec<StateId>, D
 fn recorded_lines(hashes: &Path) -> Result<Vec<(StateId, String)>, DiffError> {
     let mut files = BTreeMap::new();
     for path in list(hashes)? {
-        let is_txt = path.extension().is_some_and(|extension| extension == "txt");
-        if let (true, true, Some(profile)) = (
-            path.is_file(),
-            is_txt,
+        if let (true, Some(profile)) = (
+            hash_file::is_hash_file(&path),
             path.file_stem().and_then(|stem| stem.to_str()),
         ) {
             files.insert(profile.to_owned(), path);
