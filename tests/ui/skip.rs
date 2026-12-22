@@ -21,16 +21,20 @@ use crate::reference::assert_matches_reference;
 use crate::screens::{self, TestLibrary, press, select_series};
 use crate::tree::{ElementTree, Node};
 
+/// Where the preview starts, so that `IN_PREVIEW` is 0.75 of its count: the count ends 3 s before
+/// the episode does, at 1437 s.
+const PREVIEW_START: f64 = 1437.0 - 97.0 / 0.75;
+
 /// The chapters of the first episode, which hold a recap, an intro, an inner credits segment and
 /// a preview that is the end: a name and a start in seconds each.
 const CHAPTERS: [(&str, f64); 7] = [
     ("Recap", 0.0),
     ("Prologue", 40.0),
     ("Opening", 60.0),
-    ("Part A", 150.0),
+    ("Part A", 83.0),
     ("Ending", 1200.0),
     ("Part C", 1290.0),
-    ("Preview", 1330.0),
+    ("Preview", PREVIEW_START),
 ];
 
 /// A position inside the recap, the opening, the ending and the preview.
@@ -86,8 +90,22 @@ impl HintState {
     fn position(self) -> f64 {
         match self {
             Self::SkipIntro | Self::SkipIntroOsd => IN_OPENING,
-            Self::SkipCreditsScope => IN_ENDING,
-            Self::NextEpisode | Self::NextEpisodeLetterbox | Self::NextEpisodeInfo => IN_PREVIEW,
+            Self::SkipCreditsScope => 1265.25,
+            Self::NextEpisode => PREVIEW_START,
+            Self::NextEpisodeLetterbox => 1436.99,
+            Self::NextEpisodeInfo => IN_PREVIEW,
+        }
+    }
+
+    /// The time left the spec's table gives the state (`specs/022-skip-countdown.md`, States). The
+    /// letterbox state's 0 is only approached: it plays just before the count's end.
+    fn time_left(self) -> f64 {
+        match self {
+            Self::NextEpisode => 1.0,
+            Self::NextEpisodeInfo => 0.75,
+            Self::SkipIntro | Self::SkipIntroOsd => 0.5,
+            Self::SkipCreditsScope => 0.25,
+            Self::NextEpisodeLetterbox => 0.0,
         }
     }
 
@@ -234,6 +252,33 @@ fn hint_states_match_the_spec_table() {
             "the {name} state at deck-lcd draws a {drawn} picture, not {aspect}: {:?}",
             app.picture()
         );
+    }
+}
+
+#[test]
+fn hint_states_show_their_time_left() {
+    const WITHIN: f64 = 0.000_001;
+    let deck_lcd = profile("deck-lcd").unwrap();
+    let library = screens::test_library();
+    for state in HintState::ALL {
+        let (_, app) = draw(state, &library, deck_lcd);
+        let shown = f64::from(app.hint_time_left().unwrap_or_else(|| {
+            panic!("the {} state shows no time left", state.name());
+        }));
+        if state == HintState::NextEpisodeLetterbox {
+            assert!(
+                shown > 0.0 && shown < 0.001,
+                "the {} state shows a time left of {shown}, not just above 0",
+                state.name()
+            );
+        } else {
+            assert!(
+                (shown - state.time_left()).abs() < WITHIN,
+                "the {} state shows a time left of {shown}, not {}",
+                state.name(),
+                state.time_left()
+            );
+        }
     }
 }
 
