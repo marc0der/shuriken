@@ -19,6 +19,7 @@ use run::RunError;
 use steel_thread::CheckFailure;
 use xtask::profiles::{self, DEFAULT_PROFILE, Profile};
 use xtask::steps;
+use xtask::ui_diff::{self, Job};
 
 const UI_CHECK: &str = "ui-check";
 const UI_EVIDENCE: &str = "ui-evidence";
@@ -27,6 +28,7 @@ const FLATPAK: &str = "flatpak";
 const RELEASE_ENTRY: &str = "release-entry";
 const DEMO_LIBRARY: &str = "demo-library";
 const DEMO: &str = "demo";
+const UI_DIFF: &str = "ui-diff";
 
 const USAGE: &str = "\
 usage: cargo xtask <command>
@@ -34,6 +36,8 @@ usage: cargo xtask <command>
 commands:
   ui-check                   run the steel-thread steps in headless Gamescope at the default profile
   ui-evidence [<profile>...] take screenshots of every step at the named profiles, or at all of them
+  ui-diff [<commit>]         draw every Layer A state at <commit>, or where the branch left main, and
+                             at the working tree, and print what changed
   flatpak-sources            write the Flatpak crate list flatpak/cargo-sources.json from Cargo.lock
   flatpak                    build the Flatpak bundle of the checked-out commit and print its path
   release-entry <version> <date>
@@ -61,7 +65,32 @@ fn main() -> ExitCode {
             }
         };
     }
-    // No handler here, so SIGINT and SIGTERM end xtask at once while `ffmpeg` or a Flatpak tool runs.
+    // No handler here, so SIGINT and SIGTERM end xtask at once while `ffmpeg`, a Flatpak tool or
+    // the `cargo` of `ui-diff` runs.
+    if command == UI_DIFF {
+        let root = match Path::new(flatpak::REPOSITORY_ROOT).canonicalize() {
+            Ok(root) => root,
+            Err(error) => {
+                eprintln!(
+                    "{command}: cannot find the repository at {}: {error}",
+                    flatpak::REPOSITORY_ROOT
+                );
+                return ExitCode::FAILURE;
+            }
+        };
+        let cargo = run::cargo_program(env::var_os("CARGO"));
+        let commit = profiles.first().map(String::as_str);
+        return match ui_diff::run(&root, commit, &cargo_job(&cargo)) {
+            Ok(summary) => {
+                print!("{summary}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("{command}: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if command == DEMO_LIBRARY {
         let folder = demo_library::folder_named(profiles, env::var_os("HOME"));
         let on_made = |path: &Path| println!("made {}", path.display());
@@ -129,9 +158,10 @@ fn main() -> ExitCode {
 }
 
 /// The command `arguments` name and the profiles they pass it (for `release-entry`, its version
-/// and date, for `demo-library` and `demo`, their folder), or `None` when they name no command,
-/// pass `ui-check`, `flatpak-sources` or `flatpak` anything, pass `release-entry` other than two
-/// values, or pass `demo-library` or `demo` more than one folder.
+/// and date, for `demo-library` and `demo`, their folder, for `ui-diff`, its commit), or `None`
+/// when they name no command, pass `ui-check`, `flatpak-sources` or `flatpak` anything, pass
+/// `release-entry` other than two values, pass `demo-library` or `demo` more than one folder, or
+/// pass `ui-diff` more than one commit.
 fn parse_command(arguments: &[String]) -> Option<(&'static str, &[String])> {
     match arguments.split_first()? {
         (command, []) if command == UI_CHECK => Some((UI_CHECK, &[])),
@@ -145,7 +175,16 @@ fn parse_command(arguments: &[String]) -> Option<(&'static str, &[String])> {
             Some((DEMO_LIBRARY, arguments))
         }
         (command, arguments @ ([] | [_])) if command == DEMO => Some((DEMO, arguments)),
+        (command, arguments @ ([] | [_])) if command == UI_DIFF => Some((UI_DIFF, arguments)),
         _ => None,
+    }
+}
+
+/// The step `ui_diff::run` runs each [`Job`] with: the command of that job for `cargo`, shown as
+/// it runs, which gives its failure as text.
+fn cargo_job(cargo: &Path) -> impl Fn(&Job) -> Result<(), String> {
+    move |job| {
+        tool::run_visibly(ui_diff::job_command(job, cargo)).map_err(|error| error.to_string())
     }
 }
 
@@ -400,6 +439,84 @@ mod tests {
     }
 
     #[test]
+    fn ui_diff_parses_with_no_commit_or_one() {
+        let no_commit = arguments(&["ui-diff"]);
+        assert_eq!(parse_command(&no_commit), Some((UI_DIFF, &[][..])));
+        let one_commit = arguments(&["ui-diff", "HEAD~3"]);
+        assert_eq!(
+            parse_command(&one_commit),
+            Some((UI_DIFF, &one_commit[1..]))
+        );
+        assert_eq!(
+            parse_command(&arguments(&["ui-diff", "HEAD~3", "main"])),
+            None
+        );
+    }
+
+    /// What `cargo_job` gives for a job of `stage` in `folder`, drawing to `renders`, when the
+    /// `cargo` it is given is a script with the `body`.
+    fn run_cargo_job(
+        body: &str,
+        stage: ui_diff::Stage,
+        folder: &Path,
+        renders: &Path,
+    ) -> Result<(), String> {
+        let cargo = tool::tests::write_script(folder, "cargo", body);
+        let job = Job {
+            stage,
+            folder: folder.to_owned(),
+            renders: renders.to_owned(),
+            target: None,
+        };
+
+        cargo_job(&cargo)(&job)
+    }
+
+    #[test]
+    fn a_job_runs_as_its_command_of_the_given_cargo_in_its_folder() {
+        let folder = TempDir::new().unwrap();
+        let renders = TempDir::new().unwrap();
+
+        run_cargo_job(
+            r#"printf '%s\n' "$(pwd -P)" "$*" "$SHURIKEN_UI_RENDERS" > ran.txt"#,
+            ui_diff::Stage::Draw,
+            folder.path(),
+            renders.path(),
+        )
+        .unwrap();
+
+        let ran = std::fs::read_to_string(folder.path().join("ran.txt")).unwrap();
+        assert_eq!(
+            ran.lines().collect::<Vec<_>>(),
+            [
+                folder.path().canonicalize().unwrap().to_str().unwrap(),
+                "test --package shuriken --test ui",
+                renders.path().to_str().unwrap(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_job_whose_cargo_fails_gives_its_command_and_status() {
+        let folder = TempDir::new().unwrap();
+        let renders = TempDir::new().unwrap();
+
+        let reason = run_cargo_job(
+            "exit 3",
+            ui_diff::Stage::Build,
+            folder.path(),
+            renders.path(),
+        )
+        .unwrap_err();
+
+        assert!(
+            reason.contains("cargo test --package shuriken --test ui --no-run"),
+            "{reason}"
+        );
+        assert!(reason.contains("exit status: 3"), "{reason}");
+    }
+
+    #[test]
     fn usage_names_ui_check_and_ui_evidence() {
         assert!(USAGE.contains("ui-check"));
         assert!(USAGE.contains("ui-evidence"));
@@ -423,5 +540,10 @@ mod tests {
     #[test]
     fn usage_names_demo() {
         assert!(USAGE.contains("\n  demo [<folder>] "));
+    }
+
+    #[test]
+    fn usage_names_ui_diff() {
+        assert!(USAGE.contains("\n  ui-diff [<commit>] "));
     }
 }

@@ -1227,7 +1227,7 @@ fn selected_profiles(names: &[String]) -> Result<Vec<&'static Profile>, UnknownP
 }
 
 /// The `cargo` that runs this command, as `cargo run` sets `CARGO`, else the one on `PATH`.
-fn cargo_program(cargo_variable: Option<OsString>) -> PathBuf {
+pub(crate) fn cargo_program(cargo_variable: Option<OsString>) -> PathBuf {
     cargo_variable
         .filter(|value| !value.is_empty())
         .map_or_else(|| PathBuf::from("cargo"), PathBuf::from)

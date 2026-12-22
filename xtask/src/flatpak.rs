@@ -8,7 +8,7 @@ use std::process::Command;
 use crate::tool::{self, ToolError};
 
 /// The repository root, which every path of the Flatpak commands is relative to.
-const REPOSITORY_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+pub(crate) const REPOSITORY_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 
 const APP_ID: &str = "io.github.marc0der.Shuriken";
 const MANIFEST: &str = "flatpak/io.github.marc0der.Shuriken.yaml";
