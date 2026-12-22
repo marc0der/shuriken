@@ -1,7 +1,7 @@
 ---
 id: "021"
 title: "Pixel Hashes"
-status: draft
+status: implemented
 created: 2026-12-22
 amends: ["003"]
 ---
