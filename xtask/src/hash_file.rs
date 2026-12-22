@@ -1,9 +1,10 @@
 //! The hash files that record the pixel hash of each state of a profile in place of its image: where
-//! they live and how they are read (`specs/021-pixel-hashes.md`, FR-1).
+//! they live, how they are read and how one line is recorded (`specs/021-pixel-hashes.md`, FR-1,
+//! FR-4, FR-5).
 
 use std::collections::BTreeMap;
-use std::fs;
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
 const HASH_LENGTH: usize = 64;
@@ -90,9 +91,59 @@ pub fn read(file: &Path) -> Result<BTreeMap<String, String>, HashFileError> {
     }
 }
 
+/// The text of a hash file that holds `lines`, a state and its hash per line, sorted by state.
+#[must_use]
+pub fn render(lines: &BTreeMap<String, String>) -> String {
+    lines
+        .iter()
+        .map(|(state, hash)| format!("{state} {hash}\n"))
+        .collect()
+}
+
+/// Sets the pixel hash of `state` in the hash file `file`, adding the line when it is missing and
+/// keeping every other line, and creates the file and its folders when they do not exist.
+///
+/// Concurrent calls from threads each hold the file's exclusive lock while they read and write
+/// it, so none loses another's line (FR-5).
+///
+/// # Errors
+///
+/// Returns [`HashFileError::Io`] when the file cannot be opened, locked, read or written, and
+/// [`HashFileError::Line`] when its text, or the line to record, breaks the rules of
+/// [`parse`]. The file keeps its text in that case.
+pub fn record(file: &Path, state: &str, hash: &str) -> Result<(), HashFileError> {
+    let io_error = |source: io::Error| HashFileError::Io {
+        file: file.to_owned(),
+        source,
+    };
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder).map_err(io_error)?;
+    }
+    let mut handle = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(file)
+        .map_err(io_error)?;
+    handle.lock().map_err(io_error)?;
+    let mut text = String::new();
+    handle.read_to_string(&mut text).map_err(io_error)?;
+    let mut lines = parse(&text, file)?;
+    lines.insert(state.to_owned(), hash.to_owned());
+    let updated = render(&lines);
+    // Refuses a state or hash that `read` would reject, before the file is truncated.
+    parse(&updated, file)?;
+    handle.set_len(0).map_err(io_error)?;
+    handle.rewind().map_err(io_error)?;
+    handle.write_all(updated.as_bytes()).map_err(io_error)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Barrier;
+    use std::thread;
 
     const FILE: &str = "tests/snapshots/tv-720.txt";
     const HASH_A: &str = "08bdd2476193f2d7d7a363e4f46ca51c272e31fec7d1be729a831909ccc7674e";
@@ -248,5 +299,183 @@ mod tests {
         for line in lines {
             assert_eq!(failing_line(&format!("{line}\n")), 1, "{line:?}");
         }
+    }
+
+    const HASH_C: &str = "2222222222222222222222222222222222222222222222222222222222222222";
+
+    fn eight_states() -> Vec<(String, String)> {
+        (0..8)
+            .map(|index| (format!("state-{index}"), format!("{index:x}").repeat(64)))
+            .collect()
+    }
+
+    fn recorded_one_at_a_time(file: &Path, states: &[(String, String)]) -> String {
+        for (state, hash) in states {
+            record(file, state, hash).unwrap();
+        }
+        fs::read_to_string(file).unwrap()
+    }
+
+    fn recorded_at_the_same_moment(file: &Path, states: &[(String, String)]) -> String {
+        let start = Barrier::new(states.len());
+        thread::scope(|scope| {
+            for (state, hash) in states {
+                scope.spawn(|| {
+                    start.wait();
+                    record(file, state, hash).unwrap();
+                });
+            }
+        });
+        fs::read_to_string(file).unwrap()
+    }
+
+    #[test]
+    fn a_hash_file_renders_a_line_per_state_sorted_by_name() {
+        let lines = BTreeMap::from([
+            ("seasons".to_owned(), HASH_B.to_owned()),
+            ("library".to_owned(), HASH_A.to_owned()),
+        ]);
+
+        assert_eq!(
+            render(&lines),
+            format!("library {HASH_A}\nseasons {HASH_B}\n")
+        );
+        assert_eq!(render(&BTreeMap::new()), "");
+    }
+
+    #[test]
+    fn a_rendered_hash_file_parses_back_to_its_lines() {
+        let lines = BTreeMap::from([
+            ("library".to_owned(), HASH_A.to_owned()),
+            ("seasons".to_owned(), HASH_B.to_owned()),
+        ]);
+
+        assert_eq!(parse(&render(&lines), Path::new(FILE)).unwrap(), lines);
+    }
+
+    #[test]
+    fn eight_threads_recording_give_the_file_of_one_thread() {
+        let states = eight_states();
+        for round in 0..40 {
+            let folder = tempfile::tempdir().unwrap();
+            let one_thread = recorded_one_at_a_time(&folder.path().join("one.txt"), &states);
+
+            let eight_threads =
+                recorded_at_the_same_moment(&folder.path().join("eight.txt"), &states);
+
+            assert_eq!(eight_threads, one_thread, "round {round}");
+            assert_eq!(eight_threads.lines().count(), 8, "round {round}");
+        }
+    }
+
+    #[test]
+    fn recording_one_state_keeps_the_other_lines() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("tv-720.txt");
+        fs::write(
+            &file,
+            format!("episodes {HASH_A}\nlibrary {HASH_A}\nseasons {HASH_A}\n"),
+        )
+        .unwrap();
+
+        record(&file, "library", HASH_B).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            format!("episodes {HASH_A}\nlibrary {HASH_B}\nseasons {HASH_A}\n")
+        );
+    }
+
+    #[test]
+    fn recording_a_new_state_adds_its_line_in_sorted_place() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("tv-720.txt");
+        fs::write(&file, format!("episodes {HASH_A}\nseasons {HASH_A}\n")).unwrap();
+
+        record(&file, "library", HASH_B).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            format!("episodes {HASH_A}\nlibrary {HASH_B}\nseasons {HASH_A}\n")
+        );
+    }
+
+    #[test]
+    fn recording_a_state_twice_keeps_the_last_hash_only() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("tv-720.txt");
+
+        record(&file, "library", HASH_A).unwrap();
+        record(&file, "library", HASH_B).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            format!("library {HASH_B}\n")
+        );
+    }
+
+    #[test]
+    fn recording_creates_the_file_and_its_folders() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder
+            .path()
+            .join("tests")
+            .join("snapshots")
+            .join("tv-720.txt");
+
+        record(&file, "library", HASH_A).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            format!("library {HASH_A}\n")
+        );
+    }
+
+    #[test]
+    fn recording_into_a_misordered_file_fails_and_leaves_it_unchanged() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("tv-720.txt");
+        let misordered = format!("seasons {HASH_A}\nlibrary {HASH_B}\n");
+        fs::write(&file, &misordered).unwrap();
+
+        let error = record(&file, "episodes", HASH_C).unwrap_err();
+
+        assert!(
+            matches!(&error, HashFileError::Line { file: named, line: 2, .. } if *named == file),
+            "{error}"
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), misordered);
+    }
+
+    #[test]
+    fn recording_a_line_that_would_not_read_back_fails_and_leaves_the_file_unchanged() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("tv-720.txt");
+        let before = format!("library {HASH_A}\n");
+        fs::write(&file, &before).unwrap();
+
+        for (state, hash) in [("sea sons", HASH_B), ("seasons", "abc"), ("", HASH_B)] {
+            let error = record(&file, state, hash).unwrap_err();
+
+            assert!(
+                matches!(&error, HashFileError::Line { file: named, .. } if *named == file),
+                "{state:?} {hash:?}: {error}"
+            );
+            assert_eq!(fs::read_to_string(&file).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn recording_into_a_hash_file_that_cannot_be_opened_fails_naming_its_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("tv-720.txt");
+        fs::create_dir(&file).unwrap();
+
+        let error = record(&file, "library", HASH_A).unwrap_err();
+
+        assert!(
+            matches!(&error, HashFileError::Io { file: named, .. } if *named == file),
+            "{error}"
+        );
     }
 }
