@@ -213,8 +213,14 @@ cargo test --workspace && cargo xtask ui-check`)
 - **Exact, not close.** 003 NFR-2 asks for the same pixels on every machine, and the spike found
   them. Exact matching also needs one C library everywhere, because Slint draws path arcs with
   libm's trigonometry. `shell.nix` pins one nixpkgs commit, CI's `nix_path` uses the same pin,
-  and moving the pin is reviewed as a Slint upgrade is (Errors and edge cases). `rules/ui-testing.md`, RULE-103's tolerance was a margin no render ever used, and a hash
-  cannot be compared within a margin (owner, 22 Dec 2026).
+  and moving the pin is reviewed as a Slint upgrade is (Errors and edge cases).
+  `rules/ui-testing.md`, RULE-103's tolerance was a margin no render ever used, and a hash cannot
+  be compared within a margin (owner, 22 Dec 2026).
+- **The first pin.** FR-15's pin starts at nixos-unstable commit
+  `23bf3288d87fd6d46b0f2ef6e7050b770839f5d6` (22 Dec 2026, glibc 2.44). Under it, all 390
+  states drew images byte for byte the same as the committed ones on the development machine,
+  whose own nixpkgs (`dd3cfca`, 3 Dec 2026) also has glibc 2.44 and drew them (owner, 22 Dec
+  2026).
 - **SHA-256.** It is in the Rust ecosystem's common crates, and a collision between two renders is
   out of the question. The width and height go into the hash, so two images with the same bytes
   and different shapes differ.
