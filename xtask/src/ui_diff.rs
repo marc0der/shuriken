@@ -20,7 +20,7 @@ const CHECKOUT_FOLDER: &str = "target/ui-diff-base/checkout";
 const BASE_BUILD_FOLDER: &str = "target/ui-diff-base/target";
 const OUTPUT_FOLDER: &str = "target/ui-diff";
 const WORKING_TREE: &str = "the working tree";
-const RENDERS_VARIABLE: &str = "SHURIKEN_UI_RENDERS";
+pub const RENDERS_VARIABLE: &str = "SHURIKEN_UI_RENDERS";
 const UPDATE_VARIABLE: &str = "SHURIKEN_UPDATE_SNAPSHOTS";
 const TARGET_VARIABLE: &str = "CARGO_TARGET_DIR";
 
