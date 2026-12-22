@@ -7,6 +7,8 @@ use std::io::{BufReader, BufWriter, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use slint::{Rgba8Pixel, SharedPixelBuffer};
+use xtask::hash_file::{self, HashFileError};
+use xtask::pixel_hash;
 use xtask::profiles::Profile;
 
 pub type Image = SharedPixelBuffer<Rgba8Pixel>;
@@ -31,6 +33,25 @@ pub struct Mismatch {
     pub diff: PathBuf,
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum HashFailure {
+    #[error(
+        "the {screen} screen at {profile} does not match its recorded pixel hash: recorded {}, \
+         actual {actual_hash}; actual image {}; run `cargo xtask ui-diff` to see the difference",
+        .recorded.as_deref().unwrap_or("none (the state has no line)"),
+        .actual.display()
+    )]
+    Mismatch {
+        profile: String,
+        screen: String,
+        recorded: Option<String>,
+        actual_hash: String,
+        actual: PathBuf,
+    },
+    #[error(transparent)]
+    File(#[from] HashFileError),
+}
+
 /// Panics with the [`Mismatch`] when `image`, the `screen` drawn at `profile`, does not match its
 /// reference `tests/snapshots/<profile>/<screen>.png`. Writes the actual and difference images to
 /// `ui-snapshots` in `CARGO_TARGET_TMPDIR`. With `SHURIKEN_UPDATE_SNAPSHOTS=1`, writes `image` as
@@ -51,6 +72,53 @@ pub fn assert_matches_reference(image: &Image, profile: &Profile, screen: &str) 
 /// references. Only `1` does.
 fn update_requested(value: Option<&OsStr>) -> bool {
     value.is_some_and(|value| value == "1")
+}
+
+/// The pixel hash of `image` (`specs/021-pixel-hashes.md`, FR-2).
+pub fn hash_of(image: &Image) -> String {
+    pixel_hash::pixel_hash(image.width(), image.height(), image.as_bytes())
+}
+
+/// Compares the pixel hash of `image`, the `screen` drawn at `profile`, with the line of `screen`
+/// in the hash file `hashes`. With `update`, records the hash as that line instead. When the line
+/// is missing or differs, writes `<screen>.actual.png` to `<output>/<profile>/`.
+///
+/// # Errors
+///
+/// Returns [`HashFailure::Mismatch`] when the line is missing or differs, and
+/// [`HashFailure::File`] when the hash file cannot be read or recorded.
+///
+/// # Panics
+///
+/// Panics when the actual image cannot be written.
+pub fn compare_hash(
+    image: &Image,
+    profile: &Profile,
+    screen: &str,
+    hashes: &Path,
+    output: &Path,
+    update: bool,
+) -> Result<(), HashFailure> {
+    let actual_hash = hash_of(image);
+    if update {
+        return Ok(hash_file::record(hashes, screen, &actual_hash)?);
+    }
+    let recorded = hash_file::read(hashes)?.remove(screen);
+    if recorded.as_deref() == Some(actual_hash.as_str()) {
+        return Ok(());
+    }
+    let actual = output
+        .join(profile.name)
+        .join(format!("{screen}.actual.png"));
+    pixel_hash::write_png(image.width(), image.height(), image.as_bytes(), &actual)
+        .unwrap_or_else(|error| panic!("{error}"));
+    Err(HashFailure::Mismatch {
+        profile: profile.name.to_owned(),
+        screen: screen.to_owned(),
+        recorded,
+        actual_hash,
+        actual,
+    })
 }
 
 /// Compares `image`, the `screen` drawn at `profile`, with the reference at `reference`. With
@@ -348,6 +416,54 @@ mod tests {
             mismatch.problem.contains("2 of 1000 pixels differ"),
             "{mismatch}"
         );
+    }
+
+    #[test]
+    fn a_state_with_no_line_fails_naming_no_recorded_hash() {
+        let folder = tempfile::tempdir().unwrap();
+        let hashes = hash_file::path(folder.path(), "tv-720");
+        let image = grey(3, 2);
+
+        let failure = compare_hash(
+            &image,
+            profile("tv-720").unwrap(),
+            "grey",
+            &hashes,
+            folder.path(),
+            false,
+        )
+        .unwrap_err();
+
+        let HashFailure::Mismatch {
+            recorded, actual, ..
+        } = &failure
+        else {
+            panic!("not a mismatch: {failure}");
+        };
+        assert_eq!(*recorded, None, "{failure}");
+        assert!(
+            failure.to_string().contains("the state has no line"),
+            "{failure}"
+        );
+        assert!(actual.is_file(), "{failure}");
+    }
+
+    #[test]
+    fn update_records_the_hash_in_place_of_comparing() {
+        let folder = tempfile::tempdir().unwrap();
+        let hashes = hash_file::path(folder.path(), "tv-720");
+        let tv_720 = profile("tv-720").unwrap();
+        let image = grey(3, 2);
+        let other = with_pixels_off_by_one(&image, 1);
+        compare_hash(&other, tv_720, "grey", &hashes, folder.path(), true).unwrap();
+
+        compare_hash(&image, tv_720, "grey", &hashes, folder.path(), true).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(&hashes).unwrap(),
+            format!("grey {}\n", hash_of(&image))
+        );
+        assert!(!folder.path().join("tv-720").exists());
     }
 
     #[test]
