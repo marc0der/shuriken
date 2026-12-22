@@ -7,6 +7,10 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
+mod common;
+
+use common::{has_line, step_script};
+
 const SHELL_NIX: &str = include_str!("../shell.nix");
 const CI_WORKFLOW: &str = include_str!("../.github/workflows/ci.yml");
 
@@ -44,11 +48,6 @@ fn shell_nix_and_ci_pin_one_nixpkgs_revision() {
     assert!(!CI_WORKFLOW.contains("channel:"));
 }
 
-/// Whether the text has a line that, without its indent, is the given line.
-fn has_line(text: &str, line: &str) -> bool {
-    text.lines().any(|candidate| candidate.trim() == line)
-}
-
 /// The lines of the block whose first line, without its indent, is `header`, up to the next line
 /// at the block's indent or less, which starts the next block, a comment above it or the next job.
 fn block_headed<'a>(workflow: &'a str, header: &str) -> Vec<&'a str> {
@@ -73,21 +72,6 @@ fn job_named<'a>(workflow: &'a str, id: &str) -> Vec<&'a str> {
 fn offset_of_step(text: &str, name: &str) -> usize {
     text.find(&format!("- name: {name}\n"))
         .unwrap_or_else(|| panic!("no step named {name} in\n{text}"))
-}
-
-/// The script of the step's `run: |` block, without the block's indent.
-fn run_script(step: &[&str]) -> String {
-    let start = step
-        .iter()
-        .position(|line| line.trim() == "run: |")
-        .expect("the step has a `run: |` block")
-        + 1;
-    let indent = step[start].len() - step[start].trim_start().len();
-    let lines: Vec<&str> = step[start..]
-        .iter()
-        .map(|line| line.get(indent..).unwrap_or(""))
-        .collect();
-    lines.join("\n") + "\n"
 }
 
 #[test]
@@ -181,19 +165,6 @@ fn job_named_stops_at_the_next_job_and_at_a_comment_above_it() {
 }
 
 #[test]
-fn run_script_is_the_block_without_its_indent() {
-    let step = [
-        "      - name: A",
-        "        run: |",
-        "          if true; then",
-        "            echo a",
-        "          fi",
-        "",
-    ];
-    assert_eq!(run_script(&step), "if true; then\n  echo a\nfi\n\n");
-}
-
-#[test]
 fn the_ui_diff_job_draws_changed_hash_files_only() {
     let hashes = job_named(CI_WORKFLOW, "hashes").join("\n");
     for line in [
@@ -266,7 +237,7 @@ fn the_ui_diff_job_draws_changed_hash_files_only() {
 #[test]
 fn the_hashes_job_reports_a_change_only_when_git_diff_exits_1() {
     let hashes = job_named(CI_WORKFLOW, "hashes").join("\n");
-    let script = run_script(&step_named(&hashes, "Look for a changed hash file"));
+    let script = step_script(&hashes, "Look for a changed hash file");
 
     let folder = TempDir::new().expect("a temporary folder");
     let git = folder.path().join("git");

@@ -7,6 +7,10 @@ use std::process::{Command, Output};
 
 use tempfile::TempDir;
 
+mod common;
+
+use common::{has_line, step_script};
+
 const METAINFO: &str = include_str!("../flatpak/io.github.marc0der.Shuriken.metainfo.xml");
 const DEVEL_ENTRY_SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/flatpak/devel-entry.sh");
 
@@ -210,11 +214,6 @@ fn triggers(workflow: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Whether the text has a line that, without its indent, is the given line.
-fn has_line(text: &str, line: &str) -> bool {
-    text.lines().any(|candidate| candidate.trim() == line)
-}
-
 #[test]
 fn triggers_reads_only_the_keys_directly_below_on() {
     let workflow = "name: X
@@ -405,34 +404,6 @@ fn the_app_reads_the_variable_the_devel_build_sets() {
     ] {
         assert!(BUILD_WORKFLOW.contains(env_line), "{env_line}");
     }
-}
-
-/// The script of the named step of a workflow: the lines of its `run: |` block, without their
-/// indent.
-fn step_script(workflow: &str, name: &str) -> String {
-    let indent = |line: &str| line.len() - line.trim_start().len();
-    let heading = format!("- name: {name}");
-    let mut lines = workflow
-        .lines()
-        .skip_while(|line| line.trim() != heading)
-        .skip_while(|line| line.trim() != "run: |");
-    let Some(run) = lines.next() else {
-        return String::new();
-    };
-    let block: Vec<&str> = lines
-        .take_while(|line| line.trim().is_empty() || indent(line) > indent(run))
-        .collect();
-    let block_indent = block
-        .iter()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| indent(line))
-        .min()
-        .unwrap_or(0);
-    block
-        .iter()
-        .map(|line| line.get(block_indent..).unwrap_or(""))
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 /// Runs the script of the Repository workflow's step `Download the devel bundle` as GitHub runs
