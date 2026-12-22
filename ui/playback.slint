@@ -64,6 +64,7 @@ export component BackButton inherits Rectangle {
 // once with no animation, which presses when tapped (specs/019-skip-hints.md, FR-9 and FR-12).
 export component SkipHint inherits Rectangle {
     in property <string> label;
+    in property <float> time-left;
 
     callback tapped();
 
