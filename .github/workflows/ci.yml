@@ -56,8 +56,22 @@ jobs:
       - name: Clippy
         run: nix-shell --run "cargo clippy --workspace --all-targets -- -D warnings"
 
+      # The cargo cache restores target/, which may hold the actual images of an earlier failed run.
+      - name: Clear the old actual images
+        run: rm -rf target/tmp/ui-snapshots
+
       - name: Test
+        id: test
         run: nix-shell --run "cargo test --workspace"
+
+      # The images that FR-3 of specs/021-pixel-hashes.md writes when a render does not match.
+      - name: Upload the actual images
+        if: failure() && steps.test.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-actual
+          path: target/tmp/ui-snapshots/**/*.actual.png
+          retention-days: 14
 
       # No `cargo xtask ui-check` here: Gamescope under lavapipe needs /dev/udmabuf, which the
       # hosted runners' Azure kernel lacks, so it aborts. Run it locally (AGENTS.md, Verify).
