@@ -264,6 +264,12 @@ in `docs/design/`. Until then, this spec wins.
   the pill is tall; a straight edge clipped to the pill shrinks to nothing (owner, 22 Dec 2026).
 - **The focus look stays.** The hint still holds A, so it keeps the scale and shadow that say so
   (019, 'A presses the hint, always') (owner, 22 Dec 2026).
+- **The shadow follows the pill's own fill.** Slint casts a drop shadow from the fill of the
+  element itself, at that fill's opacity, and nothing drawn inside the element adds to it. The
+  pill's own fill is the dark of FR-2 at every time left, with the white part drawn inside it, so
+  its shadow is lighter than a white button's, by `overlay`'s 78 %, and does not change as the
+  count runs. The shadow's tokens are those of 019 FR-9. Assumption: under a pill that is no
+  longer all white, the lighter shadow still reads as the focus look of FR-4 (plan, 22 Dec 2026).
 - **One pixel, not every frame.** The edge of a long end moves under a pixel a second; updating
   the UI at every frame would redraw for changes nobody sees. Updating whenever the edge moves a
   pixel looks continuous at every count. Assumption: 006 NFR-1's render cost holds at that rate,
