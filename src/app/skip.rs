@@ -223,10 +223,12 @@ impl App {
 
     /// Gives `Command::HintEdge` once the skip hint's time left is a physical pixel or more from
     /// the one last handed over (`specs/022-skip-countdown.md`, FR-6), and takes the new one. A
-    /// hint that shows or goes starts the count again, as the UI redraws for it anyway.
-    pub(super) fn edge_move(&mut self) -> Option<Command> {
+    /// hint that shows, goes or gives way to another (`hint_moved`) starts the count again, as
+    /// the UI redraws for it anyway.
+    pub(super) fn edge_move(&mut self, hint_moved: bool) -> Option<Command> {
         let left = self.hint_time_left();
-        let (Some(left), Some(shown)) = (left, self.edge_shown) else {
+        let shown = self.edge_shown.filter(|_| !hint_moved);
+        let (Some(left), Some(shown)) = (left, shown) else {
             self.edge_shown = left;
             return None;
         };
@@ -937,6 +939,33 @@ mod tests {
         assert!(
             !moved_to(&mut app, 119.25, 5).contains(&Command::HintEdge),
             "the hint shows again"
+        );
+    }
+
+    #[test]
+    fn hint_edge_restarts_when_another_hint_shows() {
+        let mut app = at(episode_with(recap_and_intro_chapters()), 0.0);
+        app.set_hint_pixels(240.0, 1.0);
+        let recap_seconds_per_pixel = 57.0 / 240.0;
+        let intro_seconds_per_pixel = 77.0 / 240.0;
+
+        assert!(
+            !moved_to(&mut app, 0.5 * recap_seconds_per_pixel, 2).contains(&Command::HintEdge),
+            "half a pixel into the recap"
+        );
+        assert!(
+            !moved_to(&mut app, 100.0, 3).contains(&Command::HintEdge),
+            "the start of the intro"
+        );
+        assert!(
+            !moved_to(&mut app, 100.0 + 0.7 * intro_seconds_per_pixel, 4)
+                .contains(&Command::HintEdge),
+            "0.7 pixel into the intro"
+        );
+        assert!(
+            moved_to(&mut app, 100.0 + 1.1 * intro_seconds_per_pixel, 5)
+                .contains(&Command::HintEdge),
+            "1.1 pixels into the intro"
         );
     }
 
