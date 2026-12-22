@@ -890,6 +890,7 @@ fn mpv_commands(command: &Command) -> Vec<Vec<OsString>> {
         | Command::ProgressMarked(_)
         | Command::SegmentsFound(_)
         | Command::Hint(_)
+        | Command::HintEdge
         | Command::Quit => Vec::new(),
     }
 }
@@ -1312,6 +1313,11 @@ mod tests {
         };
 
         assert!(mpv_commands(&Command::Hint(line)).is_empty());
+    }
+
+    #[test]
+    fn hint_edge_sends_nothing_to_mpv() {
+        assert!(mpv_commands(&Command::HintEdge).is_empty());
     }
 
     #[test]
