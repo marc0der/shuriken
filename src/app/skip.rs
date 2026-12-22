@@ -231,9 +231,9 @@ impl App {
     }
 
     /// Presses the hint that shows (FR-12), and gives its `Pressed` line first. A recap, an intro
-    /// or inner credits hint seeks to the end of its segment and stays away until the position has
-    /// left it (FR-14). The end hint plays the next episode, or leaves playback when there is
-    /// none. `None` when no hint shows.
+    /// or inner credits hint seeks to the end of its segment and stays away until the position lies
+    /// outside the segment's hint window (FR-14). The end hint plays the next episode, or leaves
+    /// playback when there is none. `None` when no hint shows.
     pub(super) fn press_hint(&mut self) -> Option<Vec<Command>> {
         let index = self.showing_hint()?;
         let line = self.hint_line(index, HintAction::Pressed)?;
