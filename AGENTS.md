@@ -71,6 +71,9 @@ Run `cargo xtask ui-evidence`, open every image under `target/ui-evidence/`, com
 specs and rules, fix what is wrong and run it again. Record what you looked at in the progress
 log. How is in `rules/ui-testing.md`.
 
+When a Layer A comparison fails, or before you update a pixel hash, run `cargo xtask ui-diff` and
+open the images under `target/ui-diff/`.
+
 ## Rules
 
 The rules directory is `rules/`. Read every file there before you change anything:
