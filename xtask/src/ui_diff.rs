@@ -1,16 +1,24 @@
 //! `cargo xtask ui-diff`: the comparison of the base commit's Layer A renders with the working
-//! tree's (`specs/021-pixel-hashes.md`, FR-7 to FR-12). This part finds the base, checks it out
-//! and draws one side through a cargo step it is given.
+//! tree's (`specs/021-pixel-hashes.md`, FR-7 to FR-12). This part finds the base, checks it out,
+//! draws each side through a cargo step it is given and compares the two.
 
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use tempfile::TempDir;
 
+use crate::hash_file;
+use crate::render_diff::{self, DiffError};
+
 const REMOTE_MAIN_REF: &str = "refs/remotes/origin/main";
 
 // Relative, so `git` runs in the repository and no path has to be turned into text.
 const CHECKOUT_FOLDER: &str = "target/ui-diff-base/checkout";
+const BASE_BUILD_FOLDER: &str = "target/ui-diff-base/target";
+const OUTPUT_FOLDER: &str = "target/ui-diff";
+const WORKING_TREE: &str = "the working tree";
 
 #[derive(Debug, thiserror::Error)]
 pub enum UiDiffError {
@@ -180,15 +188,102 @@ pub fn draw(
     Ok(renders)
 }
 
+/// Draws the Layer A states of the base and of the working tree at `root`, uncommitted changes
+/// included, compares them and returns the text of the summary, which it also writes to
+/// `<root>/target/ui-diff/summary.md` beside the images of each changed state (FR-7 to FR-12).
+/// The base is `commit`, or where the branch left `origin/main`. `cargo` runs each [`Job`] and
+/// gives its failure as text.
+///
+/// It first deletes `<root>/target/ui-diff/`, so no image of an earlier run stays. A base with no
+/// hash files holds its renders as images, which are its before images, and is not drawn (FR-10).
+/// Otherwise the base is built in a folder of its own, kept between runs (FR-11), and the states
+/// whose render differs from the base's recorded hash are listed (FR-9).
+///
+/// # Errors
+///
+/// Returns the step `clear the earlier images` for the working tree when `target/ui-diff/` cannot
+/// be deleted, and the step of [`base`], [`check_out`] or [`draw`] that fails. Returns the step
+/// `compare the renders` or `write the summary` for the base when the renders cannot be compared
+/// or the summary cannot be written.
+pub fn run(
+    root: &Path,
+    commit: Option<&str>,
+    cargo: &dyn Fn(&Job) -> Result<(), String>,
+) -> Result<String, UiDiffError> {
+    let output = root.join(OUTPUT_FOLDER);
+    clear(&output)?;
+    let base_commit = base(root, commit)?;
+    let checkout = check_out(root, &base_commit)?;
+    let compare_failed = |error: DiffError| {
+        UiDiffError::step(&base_commit, "compare the renders", error.to_string())
+    };
+
+    let base_hashes = hash_file::folder(&checkout);
+    let drawn_base: TempDir;
+    let (before, drawn_differently) = if holds_hash_files(&base_hashes) {
+        drawn_base = draw(
+            cargo,
+            &checkout,
+            Some(&root.join(BASE_BUILD_FOLDER)),
+            "the base",
+            &base_commit,
+        )?;
+        let differing = render_diff::drawn_differently(&base_hashes, drawn_base.path())
+            .map_err(compare_failed)?;
+        (drawn_base.path(), differing)
+    } else {
+        (base_hashes.as_path(), Vec::new())
+    };
+    let working_tree = draw(cargo, root, None, WORKING_TREE, WORKING_TREE)?;
+
+    let mut report =
+        render_diff::compare(before, working_tree.path(), &output).map_err(compare_failed)?;
+    report.undrawn = render_diff::undrawn(&hash_file::folder(root), working_tree.path())
+        .map_err(compare_failed)?;
+    report.drawn_differently = drawn_differently;
+    let summary = report.summary(&base_commit);
+    let file = output.join("summary.md");
+    fs::create_dir_all(&output)
+        .and_then(|()| fs::write(&file, &summary))
+        .map_err(|source| {
+            let reason = format!("cannot write {}: {source}", file.display());
+            UiDiffError::step(&base_commit, "write the summary", reason)
+        })?;
+    Ok(summary)
+}
+
+fn clear(output: &Path) -> Result<(), UiDiffError> {
+    match fs::remove_dir_all(output) {
+        Err(source) if source.kind() != io::ErrorKind::NotFound => {
+            let reason = format!("cannot delete {}: {source}", output.display());
+            Err(UiDiffError::step(
+                WORKING_TREE,
+                "clear the earlier images",
+                reason,
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
+// A folder that cannot be listed counts as holding none: comparing it then fails naming the folder.
+fn holds_hash_files(hashes: &Path) -> bool {
+    fs::read_dir(hashes).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            let path = entry.path();
+            path.is_file() && path.extension().is_some_and(|extension| extension == "txt")
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
-    use std::fs;
 
     use tempfile::TempDir;
 
     use super::*;
-    use crate::pixel_hash::{read_png, write_png};
+    use crate::pixel_hash::{pixel_hash, read_png, write_png};
 
     /// The standard output of a Git command in the given repository, which must pass.
     fn git(repository: &Path, arguments: &[&str]) -> String {
@@ -598,6 +693,216 @@ mod tests {
             let renders = renders.into_inner().expect("cargo ran");
             assert!(!renders.exists(), "the folder of renders stays behind");
         }
+    }
+
+    fn grey_pixel(grey: u8) -> [u8; 4] {
+        [grey, grey, grey, 255]
+    }
+
+    fn write_grey(repository: &Path, relative: &str, grey: u8) {
+        write_png(1, 1, &grey_pixel(grey), &repository.join(relative)).unwrap();
+    }
+
+    /// Writes the hash file of `profile`, with the hash of a 1x1 grey render for each state.
+    fn write_hash_lines(repository: &Path, profile: &str, lines: &[(&str, u8)]) {
+        let lines = lines
+            .iter()
+            .map(|(state, grey)| ((*state).to_owned(), pixel_hash(1, 1, &grey_pixel(*grey))))
+            .collect();
+        let file = hash_file::path(repository, profile);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, hash_file::render(&lines)).unwrap();
+    }
+
+    /// Commits `paths`, written beforehand, and returns the new commit.
+    fn commit_paths(repository: &Path, paths: &[&str]) -> String {
+        git(repository, &[&["add", "--"], paths].concat());
+        git(
+            repository,
+            &["commit", "--quiet", "--message", "commit the paths"],
+        );
+        git(repository, &["rev-parse", "HEAD"]).trim().to_owned()
+    }
+
+    type Recorded = RefCell<Vec<(Stage, PathBuf, Option<PathBuf>)>>;
+
+    fn record(recorded: &Recorded, job: &Job) {
+        recorded
+            .borrow_mut()
+            .push((job.stage, job.folder.clone(), job.target.clone()));
+    }
+
+    #[test]
+    fn run_takes_the_images_of_a_base_without_hash_files() {
+        let repository = scratch_repository();
+        let path = repository.path();
+        fs::write(path.join(".gitignore"), "/target/\n").unwrap();
+        write_grey(path, "tests/snapshots/tv-720/seasons.png", 10);
+        write_grey(path, "tests/snapshots/tv-720/empty.png", 50);
+        write_grey(path, "tests/snapshots/tv-720/gone.png", 90);
+        let base = commit_paths(path, &[".gitignore", "tests/snapshots"]);
+        fs::write(
+            path.join("states.txt"),
+            "tv-720 seasons 10\ntv-720 empty 60\ntv-720 new 5\n",
+        )
+        .unwrap();
+        write_hash_lines(
+            path,
+            "tv-720",
+            &[("empty", 60), ("new", 5), ("seasons", 10), ("stale", 1)],
+        );
+        let jobs = Recorded::default();
+        let cargo_of_the_working_tree = |job: &Job| {
+            record(&jobs, job);
+            if job.folder == path {
+                fake_cargo(job)
+            } else {
+                Err(format!("cargo ran in {}", job.folder.display()))
+            }
+        };
+
+        let summary = run(path, Some(&base), &cargo_of_the_working_tree).unwrap();
+
+        let expected = format!(
+            "# ui-diff against {base}
+
+## drawn differently on this machine (003 NFR-2)
+
+none
+
+## changed
+
+- tv-720/empty: 1 of 1 pixels, 100.00%
+
+## added
+
+- tv-720/new
+
+## removed
+
+- tv-720/gone
+
+## lines no state drew
+
+- tv-720/stale
+"
+        );
+        assert_eq!(summary, expected);
+        let output = path.join("target/ui-diff");
+        assert_eq!(
+            fs::read_to_string(output.join("summary.md")).unwrap(),
+            summary
+        );
+        assert_eq!(grey_of(&output, "tv-720", "empty.before"), grey_pixel(50));
+        assert_eq!(grey_of(&output, "tv-720", "empty.after"), grey_pixel(60));
+        assert_eq!(grey_of(&output, "tv-720", "empty.diff"), [255, 0, 0, 255]);
+        assert_eq!(grey_of(&output, "tv-720", "new.after"), grey_pixel(5));
+        assert_eq!(grey_of(&output, "tv-720", "gone.before"), grey_pixel(90));
+        assert!(!output.join("tv-720/seasons.after.png").exists());
+        assert_eq!(
+            jobs.into_inner(),
+            [
+                (Stage::Build, path.to_owned(), None),
+                (Stage::Draw, path.to_owned(), None)
+            ],
+            "the base is not drawn"
+        );
+    }
+
+    #[test]
+    fn run_builds_a_base_with_hash_files_in_a_folder_of_its_own() {
+        let repository = scratch_repository();
+        let path = repository.path();
+        fs::write(path.join(".gitignore"), "/target/\n").unwrap();
+        fs::write(path.join("states.txt"), "tv-720 seasons 10\n").unwrap();
+        write_hash_lines(path, "tv-720", &[("seasons", 10)]);
+        let base = commit_paths(path, &[".gitignore", "states.txt", "tests/snapshots"]);
+        let jobs = Recorded::default();
+        let recording = |job: &Job| {
+            record(&jobs, job);
+            fake_cargo(job)
+        };
+
+        let summary = run(path, Some(&base), &recording).unwrap();
+
+        let checkout = path.join("target/ui-diff-base/checkout");
+        let base_build_folder = Some(path.join("target/ui-diff-base/target"));
+        assert_eq!(
+            jobs.into_inner(),
+            [
+                (Stage::Build, checkout.clone(), base_build_folder.clone()),
+                (Stage::Draw, checkout, base_build_folder),
+                (Stage::Build, path.to_owned(), None),
+                (Stage::Draw, path.to_owned(), None),
+            ]
+        );
+        let empty_lists = summary.lines().filter(|line| *line == "none").count();
+        assert_eq!(empty_lists, 5, "{summary}");
+    }
+
+    #[test]
+    fn run_names_the_commit_and_step_of_a_hash_file_that_does_not_parse() {
+        let repository = scratch_repository();
+        let path = repository.path();
+        fs::write(path.join(".gitignore"), "/target/\n").unwrap();
+        write_grey(path, "tests/snapshots/tv-720/seasons.png", 10);
+        let base = commit_paths(path, &[".gitignore", "tests/snapshots"]);
+        fs::write(path.join("states.txt"), "tv-720 seasons 10\n").unwrap();
+        fs::write(hash_file::path(path, "tv-720"), "seasons not-a-hash\n").unwrap();
+
+        let error = run(path, Some(&base), &fake_cargo).unwrap_err();
+
+        let text = error.to_string();
+        let (commit, step, reason) = step_error(error);
+        assert_eq!(commit, base);
+        assert_eq!(step, "compare the renders");
+        assert!(reason.contains("tv-720.txt, line 1"), "{reason}");
+        assert!(text.contains("compare the renders"), "{text}");
+        assert!(!path.join("target/ui-diff/summary.md").exists());
+    }
+
+    #[test]
+    fn run_names_the_step_of_images_it_cannot_delete() {
+        let repository = TempDir::new().expect("a temporary folder");
+        let path = repository.path();
+        fs::create_dir_all(path.join("target")).unwrap();
+        fs::write(path.join("target/ui-diff"), "not a folder").unwrap();
+        let jobs = Recorded::default();
+        let recording = |job: &Job| {
+            record(&jobs, job);
+            Ok(())
+        };
+
+        let error = run(path, None, &recording).unwrap_err();
+
+        let (commit, step, reason) = step_error(error);
+        assert_eq!(commit, "the working tree");
+        assert_eq!(step, "clear the earlier images");
+        assert!(reason.contains("target/ui-diff"), "{reason}");
+        assert!(jobs.into_inner().is_empty());
+    }
+
+    #[test]
+    fn run_names_the_commit_and_step_of_a_summary_it_cannot_write() {
+        let repository = scratch_repository();
+        let path = repository.path();
+        fs::write(path.join(".gitignore"), "/target/\n").unwrap();
+        write_grey(path, "tests/snapshots/tv-720/seasons.png", 10);
+        let base = commit_paths(path, &[".gitignore", "tests/snapshots"]);
+        fs::write(path.join("states.txt"), "tv-720 seasons 10\n").unwrap();
+        write_hash_lines(path, "tv-720", &[("seasons", 10)]);
+        let blocking = |job: &Job| {
+            fs::create_dir_all(path.join("target")).unwrap();
+            fs::write(path.join("target/ui-diff"), "not a folder").unwrap();
+            fake_cargo(job)
+        };
+
+        let error = run(path, Some(&base), &blocking).unwrap_err();
+
+        let (commit, step, reason) = step_error(error);
+        assert_eq!(commit, base);
+        assert_eq!(step, "write the summary");
+        assert!(reason.contains("summary.md"), "{reason}");
     }
 
     #[test]
