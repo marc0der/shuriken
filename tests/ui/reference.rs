@@ -55,8 +55,13 @@ pub enum HashFailure {
 /// Panics with the [`Mismatch`] when `image`, the `screen` drawn at `profile`, does not match its
 /// reference `tests/snapshots/<profile>/<screen>.png`. Writes the actual and difference images to
 /// `ui-snapshots` in `CARGO_TARGET_TMPDIR`. With `SHURIKEN_UPDATE_SNAPSHOTS=1`, writes `image` as
-/// the reference instead.
+/// the reference instead. With `SHURIKEN_UI_RENDERS` set to a folder, writes `image` there as
+/// `<profile>/<screen>.png` and neither compares nor updates (`cargo xtask ui-diff`).
 pub fn assert_matches_reference(image: &Image, profile: &Profile, screen: &str) {
+    let renders = std::env::var_os("SHURIKEN_UI_RENDERS");
+    if write_render_if_requested(image, profile, screen, renders.as_deref()) {
+        return;
+    }
     let reference = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/snapshots")
         .join(profile.name)
@@ -72,6 +77,38 @@ pub fn assert_matches_reference(image: &Image, profile: &Profile, screen: &str) 
 /// references. Only `1` does.
 fn update_requested(value: Option<&OsStr>) -> bool {
     value.is_some_and(|value| value == "1")
+}
+
+/// The folder `value`, the value of `SHURIKEN_UI_RENDERS`, asks to write renders to. An unset or
+/// empty value asks for none.
+fn renders_folder(value: Option<&OsStr>) -> Option<PathBuf> {
+    value.filter(|value| !value.is_empty()).map(PathBuf::from)
+}
+
+/// Writes `image`, the `screen` drawn at `profile`, to `<folder>/<profile>/<screen>.png`.
+///
+/// # Panics
+///
+/// Panics when the image cannot be written.
+fn write_render(image: &Image, profile: &Profile, screen: &str, folder: &Path) {
+    let path = folder.join(profile.name).join(format!("{screen}.png"));
+    pixel_hash::write_png(image.width(), image.height(), image.as_bytes(), &path)
+        .unwrap_or_else(|error| panic!("{error}"));
+}
+
+/// Writes the render with [`write_render`] when `value`, the value of `SHURIKEN_UI_RENDERS`,
+/// names a folder, and says whether it did.
+fn write_render_if_requested(
+    image: &Image,
+    profile: &Profile,
+    screen: &str,
+    value: Option<&OsStr>,
+) -> bool {
+    let Some(folder) = renders_folder(value) else {
+        return false;
+    };
+    write_render(image, profile, screen, &folder);
+    true
 }
 
 /// The pixel hash of `image` (`specs/021-pixel-hashes.md`, FR-2).
@@ -358,6 +395,65 @@ mod tests {
         assert!(update_requested(Some(OsStr::new("1"))));
         assert!(!update_requested(Some(OsStr::new("0"))));
         assert!(!update_requested(None));
+    }
+
+    #[test]
+    fn renders_are_requested_by_a_folder_alone() {
+        assert_eq!(renders_folder(None), None);
+        assert_eq!(renders_folder(Some(OsStr::new(""))), None);
+        assert_eq!(
+            renders_folder(Some(OsStr::new("target/renders"))),
+            Some(PathBuf::from("target/renders"))
+        );
+        assert_eq!(
+            renders_folder(Some(OsStr::new("1"))),
+            Some(PathBuf::from("1"))
+        );
+    }
+
+    #[test]
+    fn a_render_is_written_as_profile_and_state() {
+        let folder = tempfile::tempdir().unwrap();
+        let image = with_pixels_off_by_one(&grey(3, 2), 1);
+
+        write_render(&image, profile("tv-720").unwrap(), "grey", folder.path());
+
+        let written = pixel_hash::read_png(&folder.path().join("tv-720").join("grey.png")).unwrap();
+        assert_eq!((written.width, written.height), (3, 2));
+        assert_eq!(written.hash(), hash_of(&image));
+    }
+
+    #[test]
+    fn a_requested_render_is_written_and_reported() {
+        let folder = tempfile::tempdir().unwrap();
+
+        let written = write_render_if_requested(
+            &grey(3, 2),
+            profile("tv-720").unwrap(),
+            "grey",
+            Some(folder.path().as_os_str()),
+        );
+
+        assert!(written);
+        assert!(folder.path().join("tv-720").join("grey.png").is_file());
+    }
+
+    #[test]
+    fn no_render_is_written_without_a_folder() {
+        let written = write_render_if_requested(
+            &grey(3, 2),
+            profile("tv-720").unwrap(),
+            "grey",
+            Some(OsStr::new("")),
+        );
+
+        assert!(!written);
+        assert!(!write_render_if_requested(
+            &grey(3, 2),
+            profile("tv-720").unwrap(),
+            "grey",
+            None
+        ));
     }
 
     #[test]
