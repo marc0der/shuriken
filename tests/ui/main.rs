@@ -223,6 +223,39 @@ fn ht6_a_render_keeps_its_hash_through_a_png_and_a_second_draw() {
     assert_eq!(reference::hash_of(&second_draw), reference::hash_of(&image));
 }
 
+#[test]
+fn a_requested_render_replaces_the_comparison() {
+    let renders = tempfile::tempdir().unwrap();
+
+    let output = std::process::Command::new(std::env::current_exe().expect("the test executable"))
+        .args(["--ignored", "--exact", SQUARE_FOR_ITS_PARENT_TEST])
+        .env(xtask::ui_diff::RENDERS_VARIABLE, renders.path())
+        .env_remove("SHURIKEN_UPDATE_SNAPSHOTS")
+        .output()
+        .expect("the test executable runs");
+
+    assert!(output.status.success(), "{output:?}");
+    let render = renders.path().join("tv-720/no-recorded-line.png");
+    assert!(render.is_file(), "{output:?}");
+    let (square, _) = square_and_changed_copy(0);
+    assert_eq!(
+        xtask::pixel_hash::read_png(&render).unwrap().hash(),
+        reference::hash_of(&square)
+    );
+}
+
+const SQUARE_FOR_ITS_PARENT_TEST: &str = "a_square_for_its_parent_test";
+
+/// Checks the white square at `tv-720` as a state that no hash file holds, so it fails unless
+/// `SHURIKEN_UI_RENDERS` replaces the comparison. Only the test before it runs it.
+#[test]
+#[ignore = "run by a_requested_render_replaces_the_comparison, in a process of its own"]
+fn a_square_for_its_parent_test() {
+    let (square, _) = square_and_changed_copy(0);
+
+    reference::assert_matches_reference(&square, profile("tv-720").unwrap(), "no-recorded-line");
+}
+
 const RECORDED_HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 /// A 2x1 image whose pixels no other `shade` shares.
