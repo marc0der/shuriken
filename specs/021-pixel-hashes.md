@@ -244,3 +244,15 @@ cargo test --workspace && cargo xtask ui-check`)
 - **Where the hashes live.** Amends 003, Decisions, 'Where the harness lives': the hash files are
   `tests/snapshots/<profile>.txt`. Assumption: the base's checkout for `cargo xtask ui-diff` is
   `target/ui-diff-base/`, which the edge cases name.
+- **How ui-diff draws.** `cargo xtask ui-diff` runs the Layer A tests of each side with
+  `SHURIKEN_UI_RENDERS` set to a folder. With it set, each test writes its render there as
+  `<profile>/<state>.png` and neither compares nor updates, so a changed render does not stop a
+  test at its first profile. Assumption: under `target/ui-diff-base/`, the checkout is
+  `checkout/`, a clone that shares the repository's objects and so adds nothing to the
+  repository, not even a worktree entry, and the build folder is `target/`.
+- **The summary's lists.** The summary holds five lists, in FR-9's order: drawn differently on
+  this machine, changed, added, removed, and lines no state drew. Each entry is
+  `<profile>/<state>`, sorted by profile, then by state. Assumption: only a changed state carries
+  a share, the count of its differing pixels out of the after image's pixels; an added or removed
+  state has one image and nothing to compare it with. The line of FR-12 is the first line of
+  `summary.md` too, so the file and the printed lines stay the same.
