@@ -1,7 +1,7 @@
 ---
 id: "019"
 title: "Skip Hints"
-status: draft
+status: implemented
 created: 2026-12-21
 amends: ["005", "006", "007", "012", "018"]
 ---
