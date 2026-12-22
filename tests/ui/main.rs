@@ -13,7 +13,10 @@ mod skip;
 mod steady;
 mod tree;
 
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Barrier;
+use std::thread;
 
 use layout::{
     Check, FocusGrowth, REFERENCE_HEIGHT, TOLERANCE, Violation, assert_layout, check_layout,
@@ -288,6 +291,153 @@ fn ht6_a_render_keeps_its_hash_through_a_png_and_a_second_draw() {
 
     assert_eq!(through_a_png, reference::hash_of(&image));
     assert_eq!(reference::hash_of(&second_draw), reference::hash_of(&image));
+}
+
+const RECORDED_HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+/// A 2x1 image whose pixels no other `shade` shares.
+fn image_of_shade(shade: u8) -> reference::Image {
+    let mut image = reference::Image::new(2, 1);
+    image
+        .make_mut_slice()
+        .fill(Rgba8Pixel::new(shade, 0, 0, 255));
+    image
+}
+
+fn eight_states() -> Vec<(String, reference::Image)> {
+    (0..8)
+        .map(|shade| (format!("state-{shade}"), image_of_shade(shade)))
+        .collect()
+}
+
+/// Writes `text` as the hash file of `tv-720` under `root`, and gives its path.
+fn write_hash_file(root: &Path, text: &str) -> PathBuf {
+    let hashes = xtask::hash_file::path(root, "tv-720");
+    fs::create_dir_all(hashes.parent().unwrap()).unwrap();
+    fs::write(&hashes, text).unwrap();
+    hashes
+}
+
+fn update_state(root: &Path, state: &str, image: &reference::Image) {
+    let tv_720 = profile("tv-720").unwrap();
+    let hashes = xtask::hash_file::path(root, tv_720.name);
+    reference::compare_hash(image, tv_720, state, &hashes, root, true).unwrap();
+}
+
+fn hash_file_text(root: &Path) -> String {
+    fs::read_to_string(xtask::hash_file::path(root, "tv-720")).unwrap()
+}
+
+fn updated_one_at_a_time(root: &Path, states: &[(String, reference::Image)]) -> String {
+    for (state, image) in states {
+        update_state(root, state, image);
+    }
+    hash_file_text(root)
+}
+
+fn updated_at_the_same_moment(root: &Path, states: &[(String, reference::Image)]) -> String {
+    let start = Barrier::new(states.len());
+    thread::scope(|scope| {
+        for (state, image) in states {
+            scope.spawn(|| {
+                start.wait();
+                update_state(root, state, image);
+            });
+        }
+    });
+    hash_file_text(root)
+}
+
+#[test]
+fn ht7_threads_updating_give_the_file_of_one_thread() {
+    let states = eight_states();
+    for round in 0..40 {
+        let folder = tempfile::tempdir().unwrap();
+        let one_thread = updated_one_at_a_time(&folder.path().join("one"), &states);
+
+        let eight_threads = updated_at_the_same_moment(&folder.path().join("eight"), &states);
+
+        assert_eq!(eight_threads, one_thread, "round {round}");
+        assert_eq!(eight_threads.lines().count(), 8, "round {round}");
+    }
+}
+
+#[test]
+fn ht7_updating_one_state_leaves_the_other_lines_unchanged() {
+    let folder = tempfile::tempdir().unwrap();
+    let (before, after) = (image_of_shade(1), image_of_shade(2));
+    let (before_hash, after_hash) = (reference::hash_of(&before), reference::hash_of(&after));
+    assert_ne!(before_hash, after_hash);
+    let hashes = write_hash_file(
+        folder.path(),
+        &format!("library {RECORDED_HASH}\nseasons {before_hash}\nsettings {RECORDED_HASH}\n"),
+    );
+
+    update_state(folder.path(), "seasons", &after);
+
+    assert_eq!(
+        fs::read_to_string(hashes).unwrap(),
+        format!("library {RECORDED_HASH}\nseasons {after_hash}\nsettings {RECORDED_HASH}\n")
+    );
+}
+
+/// Asserts that comparing with, and updating, the hash file holding `text` fails naming the file
+/// and `line`, and leaves the file as it was.
+fn assert_hash_file_fails_at_line(text: &str, line: usize) {
+    let folder = tempfile::tempdir().unwrap();
+    let hashes = write_hash_file(folder.path(), text);
+    let tv_720 = profile("tv-720").unwrap();
+    let image = image_of_shade(1);
+    for update in [false, true] {
+        let failure =
+            reference::compare_hash(&image, tv_720, "library", &hashes, folder.path(), update)
+                .unwrap_err();
+
+        let message = failure.to_string();
+        assert!(
+            matches!(
+                failure,
+                reference::HashFailure::File(xtask::hash_file::HashFileError::Line { .. })
+            ),
+            "update {update}: {message}"
+        );
+        assert!(
+            message.contains(&format!("{}, line {line}:", hashes.display())),
+            "update {update}: {message}"
+        );
+        assert_eq!(
+            fs::read_to_string(&hashes).unwrap(),
+            text,
+            "update {update}"
+        );
+    }
+}
+
+#[test]
+fn ht8_a_line_out_of_order_fails_naming_the_file_and_line() {
+    assert_hash_file_fails_at_line(
+        &format!("library {RECORDED_HASH}\nseasons {RECORDED_HASH}\nepisodes {RECORDED_HASH}\n"),
+        3,
+    );
+}
+
+#[test]
+fn ht8_a_hash_of_the_wrong_length_fails_naming_the_file_and_line() {
+    assert_hash_file_fails_at_line(
+        &format!(
+            "library {RECORDED_HASH}\nseasons {}\n",
+            &RECORDED_HASH[..63]
+        ),
+        2,
+    );
+}
+
+#[test]
+fn ht8_a_line_with_other_content_fails_naming_the_file_and_line() {
+    assert_hash_file_fails_at_line(
+        &format!("library {RECORDED_HASH}\nseasons {RECORDED_HASH} and more\n"),
+        2,
+    );
 }
 
 #[test]
