@@ -518,6 +518,29 @@ mod tests {
     }
 
     #[test]
+    fn a_wider_state_of_two_rows_is_red_past_the_before_image() {
+        let folders = Folders::new();
+        let before = render(1, 2, &[GREY, WHITE]);
+        let after = render(2, 2, &[GREY, WHITE, WHITE, GREY]);
+        folders.draw_both("seasons", &before, &after);
+
+        let report = folders.compare();
+
+        assert_eq!(
+            report.changed,
+            [Change {
+                id: state_id(PROFILE, "seasons"),
+                differing: 2,
+                total: 4,
+            }]
+        );
+        assert_eq!(
+            folders.image("seasons", "diff"),
+            render(2, 2, &[BLACK, RED, BLACK, RED])
+        );
+    }
+
+    #[test]
     fn a_narrower_state_with_the_same_pixels_is_changed_with_no_red() {
         let folders = Folders::new();
         let before = render(2, 1, &[GREY, WHITE]);
