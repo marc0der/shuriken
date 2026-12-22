@@ -157,6 +157,28 @@ mod tests {
     }
 
     #[test]
+    fn the_snapshots_folder_holds_hash_files_alone() {
+        let snapshots = hash_file::folder(Path::new(env!("CARGO_MANIFEST_DIR")));
+
+        let entries: Vec<_> = fs::read_dir(&snapshots)
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+
+        assert!(!entries.is_empty(), "{}", snapshots.display());
+        for entry in entries {
+            let path = entry.path();
+            assert!(entry.file_type().unwrap().is_file(), "{}", path.display());
+            assert_eq!(
+                path.extension(),
+                Some(OsStr::new("txt")),
+                "{}",
+                path.display()
+            );
+        }
+    }
+
+    #[test]
     fn update_is_requested_by_1_alone() {
         assert!(update_requested(Some(OsStr::new("1"))));
         assert!(!update_requested(Some(OsStr::new("0"))));
