@@ -285,8 +285,9 @@ fn hint_states_show_their_time_left() {
 }
 
 /// Runs every layout check on `tree`, drawn from `app` at `profile` as `screen`, with the fit
-/// rules of `specs/019-skip-hints.md`: what `app` hands the playback overlays and the skip hint's
-/// label fit whole, and the hint's shadow may be cut.
+/// rules of `specs/019-skip-hints.md` and `specs/022-skip-countdown.md`: what `app` hands the
+/// playback overlays and the skip hint's label fit whole, the hint's shadow may be cut, and so
+/// may the white part's copy of the pill and of the label.
 fn assert_hint_layout(tree: &ElementTree, profile: &Profile, screen: &str, app: &App) {
     let mut texts = must_fit_of(app);
     texts.extend(app.skip_hint().map(String::from));
@@ -296,7 +297,7 @@ fn assert_hint_layout(tree: &ElementTree, profile: &Profile, screen: &str, app: 
         profile,
         screen,
         &must_fit,
-        &[],
+        &["SkipHint::white-fill", "SkipHint::white-label"],
         FocusGrowth::NO_SHADOW,
     );
 }
