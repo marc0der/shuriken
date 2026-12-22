@@ -1,6 +1,7 @@
 //! `cargo xtask ui-diff`: the comparison of the base commit's Layer A renders with the working
 //! tree's (`specs/021-pixel-hashes.md`, FR-7 to FR-12). This part finds the base, checks it out,
-//! draws each side through a cargo step it is given and compares the two.
+//! draws each side through a cargo step it is given and compares the two. It also builds the cargo
+//! command of each step.
 
 use std::fs;
 use std::io;
@@ -19,6 +20,9 @@ const CHECKOUT_FOLDER: &str = "target/ui-diff-base/checkout";
 const BASE_BUILD_FOLDER: &str = "target/ui-diff-base/target";
 const OUTPUT_FOLDER: &str = "target/ui-diff";
 const WORKING_TREE: &str = "the working tree";
+const RENDERS_VARIABLE: &str = "SHURIKEN_UI_RENDERS";
+const UPDATE_VARIABLE: &str = "SHURIKEN_UPDATE_SNAPSHOTS";
+const TARGET_VARIABLE: &str = "CARGO_TARGET_DIR";
 
 #[derive(Debug, thiserror::Error)]
 pub enum UiDiffError {
@@ -188,6 +192,34 @@ pub fn draw(
     Ok(renders)
 }
 
+/// The command that runs `job` with `cargo`, in the folder of the job: the Layer A tests of the
+/// `shuriken` package. A [`Stage::Build`] compiles them and runs none. A [`Stage::Draw`] runs them
+/// with `SHURIKEN_UI_RENDERS` set to the folder of renders. A job with a build folder sets
+/// `CARGO_TARGET_DIR` to it (FR-11). The command drops `SHURIKEN_UPDATE_SNAPSHOTS`, so a run never
+/// changes a hash file, and sends its standard output to standard error, which leaves the
+/// standard output to the summary.
+#[must_use]
+pub fn job_command(job: &Job, cargo: &Path) -> Command {
+    let mut command = Command::new(cargo);
+    command
+        .args(["test", "--package", "shuriken", "--test", "ui"])
+        .current_dir(&job.folder)
+        .env_remove(UPDATE_VARIABLE)
+        .stdout(io::stderr());
+    match job.stage {
+        Stage::Build => {
+            command.arg("--no-run");
+        }
+        Stage::Draw => {
+            command.env(RENDERS_VARIABLE, &job.renders);
+        }
+    }
+    if let Some(target) = &job.target {
+        command.env(TARGET_VARIABLE, target);
+    }
+    command
+}
+
 /// Draws the Layer A states of the base and of the working tree at `root`, uncommitted changes
 /// included, compares them and returns the text of the summary, which it also writes to
 /// `<root>/target/ui-diff/summary.md` beside the images of each changed state (FR-7 to FR-12).
@@ -279,6 +311,8 @@ fn holds_hash_files(hashes: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
+    use std::env;
+    use std::ffi::OsStr;
 
     use tempfile::TempDir;
 
@@ -1121,5 +1155,143 @@ none
             .collect();
         dropped.sort();
         assert_eq!(dropped, ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"]);
+    }
+
+    const CARGO: &str = "/nix/store/rust/bin/cargo";
+    const TEST_ARGUMENTS: [&str; 5] = ["test", "--package", "shuriken", "--test", "ui"];
+
+    fn job_of(stage: Stage, target: Option<&str>) -> Job {
+        Job {
+            stage,
+            folder: PathBuf::from("/checkout"),
+            renders: PathBuf::from("/renders"),
+            target: target.map(PathBuf::from),
+        }
+    }
+
+    fn arguments_of(command: &Command) -> Vec<&str> {
+        command
+            .get_args()
+            .map(|argument| argument.to_str().expect("an argument in UTF-8"))
+            .collect()
+    }
+
+    /// What `command` does to the variable `name`: nothing, set to a value, or removed.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Variable<'a> {
+        Untouched,
+        Set(&'a OsStr),
+        Removed,
+    }
+
+    fn variable_of<'a>(command: &'a Command, name: &str) -> Variable<'a> {
+        match command.get_envs().find(|(key, _)| *key == name) {
+            None => Variable::Untouched,
+            Some((_, Some(value))) => Variable::Set(value),
+            Some((_, None)) => Variable::Removed,
+        }
+    }
+
+    #[test]
+    fn job_command_builds_without_running() {
+        let job = job_of(Stage::Build, None);
+
+        let command = job_command(&job, Path::new(CARGO));
+
+        assert_eq!(command.get_program(), CARGO);
+        let mut expected = TEST_ARGUMENTS.to_vec();
+        expected.push("--no-run");
+        assert_eq!(arguments_of(&command), expected);
+        assert_eq!(command.get_current_dir(), Some(Path::new("/checkout")));
+        assert_eq!(
+            variable_of(&command, "SHURIKEN_UI_RENDERS"),
+            Variable::Untouched
+        );
+    }
+
+    #[test]
+    fn job_command_draws_into_the_renders_folder() {
+        let job = job_of(Stage::Draw, None);
+
+        let command = job_command(&job, Path::new(CARGO));
+
+        assert_eq!(command.get_program(), CARGO);
+        assert_eq!(arguments_of(&command), TEST_ARGUMENTS);
+        assert_eq!(command.get_current_dir(), Some(Path::new("/checkout")));
+        assert_eq!(
+            variable_of(&command, "SHURIKEN_UI_RENDERS"),
+            Variable::Set(OsStr::new("/renders"))
+        );
+    }
+
+    #[test]
+    fn job_command_sets_the_build_folder_of_the_base() {
+        for stage in [Stage::Build, Stage::Draw] {
+            let base = job_of(stage, Some("/base/target"));
+            let working_tree = job_of(stage, None);
+
+            assert_eq!(
+                variable_of(&job_command(&base, Path::new(CARGO)), "CARGO_TARGET_DIR"),
+                Variable::Set(OsStr::new("/base/target")),
+                "{stage:?}"
+            );
+            assert_eq!(
+                variable_of(
+                    &job_command(&working_tree, Path::new(CARGO)),
+                    "CARGO_TARGET_DIR"
+                ),
+                Variable::Untouched,
+                "{stage:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_job_drops_the_request_to_update_hashes() {
+        for stage in [Stage::Build, Stage::Draw] {
+            let command = job_command(&job_of(stage, None), Path::new(CARGO));
+
+            assert_eq!(
+                variable_of(&command, "SHURIKEN_UPDATE_SNAPSHOTS"),
+                Variable::Removed,
+                "{stage:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_job_prints_its_standard_output_on_standard_error() {
+        let output = Command::new(env::current_exe().expect("the test executable"))
+            .args(["--ignored", "--exact", ECHOING_JOB_TEST])
+            .output()
+            .expect("the test executable runs");
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{output:?}");
+        assert!(
+            stderr.contains("test --package shuriken --test ui --no-run"),
+            "standard error: {stderr}"
+        );
+        assert!(!stdout.contains("--package"), "standard output: {stdout}");
+    }
+
+    const ECHOING_JOB_TEST: &str = "ui_diff::tests::an_echoing_job_for_its_parent_test";
+
+    /// Runs the command of a job with `echo` for cargo. Only the test before it runs it, in a
+    /// process whose standard output and standard error it can tell apart.
+    #[test]
+    #[ignore = "run by a_job_prints_its_standard_output_on_standard_error, in a process of its own"]
+    fn an_echoing_job_for_its_parent_test() {
+        let job = Job {
+            folder: PathBuf::from("."),
+            ..job_of(Stage::Build, None)
+        };
+
+        let status = job_command(&job, Path::new("echo"))
+            .status()
+            .expect("echo runs");
+
+        assert!(status.success());
     }
 }
