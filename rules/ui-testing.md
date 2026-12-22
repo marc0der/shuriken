@@ -103,7 +103,7 @@ Fixed: row text overlapped the next row at legion-go-2, legion-go-s, ally and le
 ```text
 PROGRESS.md
 UI updated. Tests pass. Looks good.          <- no profiles, nothing looked at
-SHURIKEN_UPDATE_SNAPSHOTS=1 cargo test        <- reference images replaced to silence a failure
+SHURIKEN_UPDATE_SNAPSHOTS=1 cargo test        <- hashes replaced to silence a failure
 ```
 
 ## Decision Framework
@@ -134,10 +134,11 @@ SHURIKEN_UPDATE_SNAPSHOTS=1 cargo test        <- reference images replaced to si
 
 - *Automated checks:* `cargo test` (Layer A) and `cargo xtask ui-check` (Layer B at the default profile) in
   the full verification command.
-- *Code review focus:* a UI change without an evidence entry naming every profile; reference
-  images changed without a reason in the progress log; profile values outside the one definition.
+- *Code review focus:* a UI change without an evidence entry naming every profile; hash lines
+  changed without a reason in the progress log; profile values outside the one definition.
 - *Testing requirements:* reviewers run `cargo xtask ui-evidence` themselves and open the images, and
-  file findings against what they see, citing the profile and step.
+  file findings against what they see, citing the profile and step. For a pull request that changes
+  a hash, they also open the `ui-diff` artifact.
 
 ## Related Rules
 
@@ -158,7 +159,7 @@ SHURIKEN_UPDATE_SNAPSHOTS=1 cargo test        <- reference images replaced to si
 *Critical Rules:*
 - Must run `cargo xtask ui-evidence` and open every image after a UI change
 - Must list the profiles looked at in the progress log
-- Must not refresh reference images without looking at the difference
+- Must not update a pixel hash without opening its before, after and difference image
 
 *Quick Decision Guide:*
 When in doubt: open the screenshot at `legion-go-2` and at `tv-4k`.

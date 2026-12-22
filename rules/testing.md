@@ -90,7 +90,7 @@ fn hardware_decoding_works() {
 - rules/architecture.md - the testable core these tests drive
 - rules/platform.md - the device checks that replace unit tests for hardware
 - rules/diagnostics.md - the session report used on devices
-- rules/ui-testing.md - UI renders, reference images and screenshot evidence
+- rules/ui-testing.md - UI renders, pixel hashes and screenshot evidence
 
 ---
 
