@@ -1,5 +1,5 @@
-//! Compares renders with reference images kept in the repository, within the tolerance of
-//! `rules/ui-testing.md`, RULE-103 (`specs/003-ui-test-harness.md`, FR-6 and FR-7).
+//! Compares renders with the pixel hashes kept in the repository, exactly
+//! (`specs/021-pixel-hashes.md`, FR-3 and FR-4).
 
 use std::ffi::OsStr;
 use std::fs::{self, File};
@@ -52,29 +52,26 @@ pub enum HashFailure {
     File(#[from] HashFileError),
 }
 
-/// Panics with the [`Mismatch`] when `image`, the `screen` drawn at `profile`, does not match its
-/// reference `tests/snapshots/<profile>/<screen>.png`. Writes the actual and difference images to
-/// `ui-snapshots` in `CARGO_TARGET_TMPDIR`. With `SHURIKEN_UPDATE_SNAPSHOTS=1`, writes `image` as
-/// the reference instead. With `SHURIKEN_UI_RENDERS` set to a folder, writes `image` there as
-/// `<profile>/<screen>.png` and neither compares nor updates (`cargo xtask ui-diff`).
+/// Panics with the [`HashFailure`] when the pixel hash of `image`, the `screen` drawn at
+/// `profile`, is not the line of `screen` in `tests/snapshots/<profile>.txt`. Writes the actual
+/// image to `ui-snapshots` in `CARGO_TARGET_TMPDIR`. With `SHURIKEN_UPDATE_SNAPSHOTS=1`, records
+/// the hash as that line instead. With `SHURIKEN_UI_RENDERS` set to a folder, writes `image` there
+/// as `<profile>/<screen>.png` and neither compares nor updates (`cargo xtask ui-diff`).
 pub fn assert_matches_reference(image: &Image, profile: &Profile, screen: &str) {
     let renders = std::env::var_os("SHURIKEN_UI_RENDERS");
     if write_render_if_requested(image, profile, screen, renders.as_deref()) {
         return;
     }
-    let reference = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/snapshots")
-        .join(profile.name)
-        .join(format!("{screen}.png"));
+    let hashes = hash_file::path(Path::new(env!("CARGO_MANIFEST_DIR")), profile.name);
     let output = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ui-snapshots");
     let update = update_requested(std::env::var_os("SHURIKEN_UPDATE_SNAPSHOTS").as_deref());
-    if let Err(mismatch) = compare(image, profile, screen, &reference, &output, update) {
-        panic!("{mismatch}");
+    if let Err(failure) = compare_hash(image, profile, screen, &hashes, &output, update) {
+        panic!("{failure}");
     }
 }
 
-/// Whether `value`, the value of `SHURIKEN_UPDATE_SNAPSHOTS`, asks to write renders as their
-/// references. Only `1` does.
+/// Whether `value`, the value of `SHURIKEN_UPDATE_SNAPSHOTS`, asks to record the pixel hash of
+/// renders as their lines. Only `1` does.
 fn update_requested(value: Option<&OsStr>) -> bool {
     value.is_some_and(|value| value == "1")
 }
