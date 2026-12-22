@@ -1,9 +1,11 @@
 //! The comparison of two folders of Layer A renders, each holding `<profile>/<state>.png`: which
 //! states changed, were added or were removed between them, and the images of each
 //! (`specs/021-pixel-hashes.md`, FR-8). Also the two checks of a folder of renders against the hash
-//! files: the lines no state drew and the renders that differ from their line (FR-9).
+//! files: the lines no state drew and the renders that differ from their line (FR-9), and the
+//! summary text of what all of them found (FR-9, FR-12).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -13,12 +15,21 @@ use crate::pixel_hash::{PngError, Render, read_png, write_png};
 
 const SAME: [u8; 4] = [0, 0, 0, 255];
 const DIFFERENT: [u8; 4] = [255, 0, 0, 255];
+const DRAWN_DIFFERENTLY_WARNING: &str =
+    "This machine does not draw the base as recorded (003 NFR-2).";
 
-/// One state: a screen in one state at one profile, such as `seasons` at `tv-1080`.
+/// One state: a screen in one state at one profile, such as `seasons` at `tv-1080`. Its text is
+/// `<profile>/<state>`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct StateId {
     pub profile: String,
     pub state: String,
+}
+
+impl fmt::Display for StateId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}/{}", self.profile, self.state)
+    }
 }
 
 /// A state whose render differs between the two folders: how many of the after image's pixels
@@ -28,6 +39,22 @@ pub struct Change {
     pub id: StateId,
     pub differing: u64,
     pub total: u64,
+}
+
+/// Reads `<profile>/<state>: <differing> of <total> pixels, <share>%`, the share with two decimals.
+impl fmt::Display for Change {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let share = if self.total == 0 {
+            0.0
+        } else {
+            self.differing as f64 * 100.0 / self.total as f64
+        };
+        write!(
+            formatter,
+            "{}: {} of {} pixels, {share:.2}%",
+            self.id, self.differing, self.total
+        )
+    }
 }
 
 /// What differs between two folders of renders: the states both hold whose render differs, the
@@ -43,6 +70,43 @@ pub struct Report {
     pub removed: Vec<StateId>,
     pub undrawn: Vec<StateId>,
     pub drawn_differently: Vec<StateId>,
+}
+
+impl Report {
+    /// The text of `summary.md` for a comparison with `base`: the heading, then the five lists in
+    /// FR-9's order, each entry as `- <profile>/<state>` and an empty list as `none`. A changed
+    /// entry ends with its differing pixels and their share. When `drawn_differently` holds a
+    /// state, the first line says this machine does not draw the base as recorded (FR-12).
+    #[must_use]
+    pub fn summary(&self, base: &str) -> String {
+        let mut blocks = Vec::new();
+        if !self.drawn_differently.is_empty() {
+            blocks.push(DRAWN_DIFFERENTLY_WARNING.to_owned());
+        }
+        blocks.push(format!("# ui-diff against {base}"));
+        blocks.push(section(
+            "drawn differently on this machine (003 NFR-2)",
+            &self.drawn_differently,
+        ));
+        blocks.push(section("changed", &self.changed));
+        blocks.push(section("added", &self.added));
+        blocks.push(section("removed", &self.removed));
+        blocks.push(section("lines no state drew", &self.undrawn));
+        blocks.join("\n\n") + "\n"
+    }
+}
+
+fn section(heading: &str, entries: &[impl fmt::Display]) -> String {
+    let lines = if entries.is_empty() {
+        "none".to_owned()
+    } else {
+        entries
+            .iter()
+            .map(|entry| format!("- {entry}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    format!("## {heading}\n\n{lines}")
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -895,5 +959,155 @@ mod tests {
             "{error}"
         );
         assert!(error.to_string().contains("seasons.png"), "{error}");
+    }
+
+    fn change(profile: &str, state: &str, differing: u64, total: u64) -> Change {
+        Change {
+            id: state_id(profile, state),
+            differing,
+            total,
+        }
+    }
+
+    #[test]
+    fn summary_reads_none_for_each_empty_list() {
+        let summary = Report::default().summary("2e84ffe");
+
+        assert_eq!(
+            summary,
+            "# ui-diff against 2e84ffe\n\
+             \n\
+             ## drawn differently on this machine (003 NFR-2)\n\
+             \n\
+             none\n\
+             \n\
+             ## changed\n\
+             \n\
+             none\n\
+             \n\
+             ## added\n\
+             \n\
+             none\n\
+             \n\
+             ## removed\n\
+             \n\
+             none\n\
+             \n\
+             ## lines no state drew\n\
+             \n\
+             none\n"
+        );
+    }
+
+    #[test]
+    fn summary_warns_first() {
+        let report = Report {
+            drawn_differently: vec![state_id("ally", "seasons"), state_id(PROFILE, "empty")],
+            ..Report::default()
+        };
+
+        let summary = report.summary("2e84ffe");
+
+        assert_eq!(
+            summary,
+            "This machine does not draw the base as recorded (003 NFR-2).\n\
+             \n\
+             # ui-diff against 2e84ffe\n\
+             \n\
+             ## drawn differently on this machine (003 NFR-2)\n\
+             \n\
+             - ally/seasons\n\
+             - tv-720/empty\n\
+             \n\
+             ## changed\n\
+             \n\
+             none\n\
+             \n\
+             ## added\n\
+             \n\
+             none\n\
+             \n\
+             ## removed\n\
+             \n\
+             none\n\
+             \n\
+             ## lines no state drew\n\
+             \n\
+             none\n"
+        );
+    }
+
+    #[test]
+    fn summary_gives_a_share() {
+        let report = Report {
+            changed: vec![
+                change("ally", "quarter", 1, 4),
+                change("ally", "third", 1, 3),
+                change("ally", "two-thirds", 2, 3),
+                change("ally", "whole", 4, 4),
+                change("ally", "none-of-none", 0, 0),
+                change("tv-4k", "of-a-4k-screen", 1, 8_294_400),
+            ],
+            ..Report::default()
+        };
+
+        let summary = report.summary("2e84ffe");
+
+        let changed: Vec<_> = summary
+            .lines()
+            .skip_while(|line| *line != "## changed")
+            .skip(2)
+            .take_while(|line| !line.is_empty())
+            .collect();
+        assert_eq!(
+            changed,
+            [
+                "- ally/quarter: 1 of 4 pixels, 25.00%",
+                "- ally/third: 1 of 3 pixels, 33.33%",
+                "- ally/two-thirds: 2 of 3 pixels, 66.67%",
+                "- ally/whole: 4 of 4 pixels, 100.00%",
+                "- ally/none-of-none: 0 of 0 pixels, 0.00%",
+                "- tv-4k/of-a-4k-screen: 1 of 8294400 pixels, 0.00%",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_report_names_each_state_under_its_own_list() {
+        let report = Report {
+            changed: vec![change(PROFILE, "seasons", 3, 12)],
+            added: vec![state_id(PROFILE, "episodes"), state_id("tv-4k", "episodes")],
+            removed: vec![state_id("ally", "old")],
+            undrawn: vec![state_id("ally", "stale")],
+            ..Report::default()
+        };
+
+        let summary = report.summary("main");
+
+        assert_eq!(
+            summary,
+            "# ui-diff against main\n\
+             \n\
+             ## drawn differently on this machine (003 NFR-2)\n\
+             \n\
+             none\n\
+             \n\
+             ## changed\n\
+             \n\
+             - tv-720/seasons: 3 of 12 pixels, 25.00%\n\
+             \n\
+             ## added\n\
+             \n\
+             - tv-720/episodes\n\
+             - tv-4k/episodes\n\
+             \n\
+             ## removed\n\
+             \n\
+             - ally/old\n\
+             \n\
+             ## lines no state drew\n\
+             \n\
+             - ally/stale\n"
+        );
     }
 }
