@@ -1,6 +1,10 @@
 # Development shell for Shuriken on NixOS.
 # Rust comes from rustup (pinned by rust-toolchain.toml), not from Nix.
-{ pkgs ? import <nixpkgs> { } }:
+{ pkgs ? import (fetchTarball {
+    url = "https://github.com/NixOS/nixpkgs/archive/23bf3288d87fd6d46b0f2ef6e7050b770839f5d6.tar.gz";
+    sha256 = "0cggrqwjrvj94v1wdg914z9qcs055ikcm8wygdiv11gxyrvbh59p";
+  }) { }
+}:
 
 let
   # Loaded at runtime with dlopen by winit, Slint and gilrs, so they must be
