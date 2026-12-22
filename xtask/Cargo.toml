@@ -11,6 +11,8 @@ publish = false
 ctrlc = { version = "3.5.4", features = ["termination"] }
 # rules/rust.md, RULE-106: reads each step's screenshot size (FR-15); Slint already locks this version.
 png = "0.18.1"
+# rules/rust.md, RULE-106: hashes each Layer A render's pixels (specs/021-pixel-hashes.md, FR-2); the standard library has no SHA-256.
+sha2 = "0.11.3"
 # rules/rust.md, RULE-106: each Layer B run needs private folders that go away when it ends (FR-16).
 tempfile = "3.27.0"
 thiserror = "2.0.21"
