@@ -238,7 +238,7 @@ fn tile_labels_shown(app: &App) -> Vec<String> {
 
 /// Draws `state` at every profile, runs every layout check with the fit rules of
 /// `specs/005-browse-screen.md` and each tile label as a text that must fit whole, and compares
-/// the render with its reference image (UT-13).
+/// the render with its recorded pixel hash (UT-13).
 fn check_state(state: ProgressState) {
     let library = screens::test_library();
     for profile in PROFILES {

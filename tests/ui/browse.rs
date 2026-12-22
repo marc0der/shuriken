@@ -99,7 +99,7 @@ pub fn check_drawn(
 }
 
 /// Draws `state` at every profile, runs every layout check with the fit rules of
-/// `specs/005-browse-screen.md`, and compares the render with its reference image (UT-1).
+/// `specs/005-browse-screen.md`, and compares the render with its recorded pixel hash (UT-1).
 fn check_state(state: State) {
     let library = screens::test_library();
     for profile in PROFILES {
@@ -162,7 +162,7 @@ fn quit_dialog_texts() -> Vec<String> {
 
 /// Draws `state`, which shows the quit dialog, at every profile, runs every layout check with the
 /// fit rules of `specs/005-browse-screen.md` and `specs/012-natural-controls.md`, and compares the
-/// render with its reference image (UT-15).
+/// render with its recorded pixel hash (UT-15).
 fn check_quit_state(state: State) {
     let library = screens::test_library();
     for profile in PROFILES {

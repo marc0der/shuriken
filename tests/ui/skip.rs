@@ -255,8 +255,8 @@ fn assert_hint_layout(tree: &ElementTree, profile: &Profile, screen: &str, app: 
 }
 
 /// Draws `state` at every profile, runs every layout check with the fit rules of
-/// `specs/019-skip-hints.md` and compares the render with its reference image (UT-26). A focused
-/// hint grows by its scale alone, as the window may cut its shadow.
+/// `specs/019-skip-hints.md` and compares the render with its recorded pixel hash (UT-26). A
+/// focused hint grows by its scale alone, as the window may cut its shadow.
 fn check_state(state: HintState) {
     let library = screens::test_library();
     for profile in PROFILES {
