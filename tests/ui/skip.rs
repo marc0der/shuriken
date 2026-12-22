@@ -4,9 +4,9 @@
 use std::time::Duration;
 
 use shuriken::app::osd;
-use shuriken::app::{Action, App};
+use shuriken::app::{Action, App, Command};
 use shuriken::segments::Chapter;
-use shuriken::ui::{AppWindow, Theme};
+use shuriken::ui::{self, AppWindow, BrowseModels, Theme};
 use slint::{ComponentHandle, LogicalPosition};
 use xtask::profiles::{PROFILES, Profile, profile};
 
@@ -409,6 +409,63 @@ fn the_window_takes_the_time_left_of_each_state() {
                 "{at}: Theme.skip-hint-width is {width}, not 240 reference pixels, {expected}"
             );
         },
+    );
+}
+
+/// FR-6 of `specs/022-skip-countdown.md` at `legion-go-2`, whose scale factor of 2.6667 makes a
+/// physical pixel a fraction of a logical one: the window redraws only on `Command::HintEdge`.
+#[test]
+fn fr6_the_window_follows_the_edge_within_a_physical_pixel() {
+    const LAST_POSITION: f64 = 79.9;
+    const INTRO_COUNT_SECONDS: f64 = 20.0;
+    const STEP_PIXELS: f64 = 0.3;
+    let legion_go_2 = profile("legion-go-2").unwrap();
+    let library = screens::test_library();
+    let (window, mut app) = draw(HintState::SkipIntro, &library, legion_go_2);
+    app.set_hint_pixels(
+        ui::hint_drawn_width(&window),
+        window.window().scale_factor(),
+    );
+    let theme = window.global::<Theme>();
+    let physical_width = f64::from(theme.get_skip_hint_width() * theme.get_focus_scale())
+        * f64::from(legion_go_2.scale());
+    let step_seconds = STEP_PIXELS * INTRO_COUNT_SECONDS / physical_width;
+
+    let (mut ticks, mut edges) = (0_u32, 0_u32);
+    for step in 1_u32.. {
+        let position = HintState::SkipIntro.position() + f64::from(step) * step_seconds;
+        if position > LAST_POSITION {
+            break;
+        }
+        app.set_position(Some(position));
+        let commands = app.tick(Duration::from_millis(u64::from(step)));
+        ticks += 1;
+        if commands.contains(&Command::HintEdge) {
+            edges += 1;
+            ui::sync(&window, &app, &BrowseModels::default());
+        }
+
+        let at = format!("{position} s, tick {step}");
+        let time_left = app
+            .hint_time_left()
+            .unwrap_or_else(|| panic!("{at}: no hint shows"));
+        let lag = f64::from(window.get_skip_hint_time_left() - time_left).abs() * physical_width;
+        assert!(
+            lag <= 1.0,
+            "{at}: the window shows {}, {lag} physical pixels from {time_left}",
+            window.get_skip_hint_time_left()
+        );
+    }
+
+    assert!(
+        edges > 0,
+        "no tick of {ticks} returns {:?}",
+        Command::HintEdge
+    );
+    assert!(
+        edges * 2 < ticks,
+        "{edges} of {ticks} ticks return {:?}, not a minority",
+        Command::HintEdge
     );
 }
 
