@@ -105,6 +105,18 @@ impl Segment {
     pub fn shows_hint_at(&self, position: f64) -> bool {
         self.start <= position && position < self.end - HINT_LEAD_OUT_SECONDS
     }
+
+    /// The share of the count still to play at a position in seconds: 1 at the segment's start,
+    /// 0 `HINT_LEAD_OUT_SECONDS` before its end (`specs/022-skip-countdown.md`, Terms).
+    #[must_use]
+    pub fn time_left_at(&self, position: f64) -> f64 {
+        let count_end = self.end - HINT_LEAD_OUT_SECONDS;
+        let count_length = count_end - self.start;
+        if count_length <= 0.0 {
+            return 0.0;
+        }
+        ((count_end - position) / count_length).clamp(0.0, 1.0)
+    }
 }
 
 /// What `find` needs to know of a file besides its chapters.
@@ -1361,6 +1373,51 @@ mod tests {
     #[test]
     fn segments_hint_at_gives_no_index_when_there_are_no_segments() {
         assert_eq!(segments_of(vec![]).hint_at(10.0), None);
+    }
+
+    /// An intro whose count runs from 60 s to 150 s, 3 s before its end.
+    const COUNTED_INTRO: Segment = Segment {
+        kind: SegmentKind::Intro,
+        start: 60.0,
+        end: 153.0,
+    };
+
+    #[test]
+    fn time_left_at_is_1_at_the_start_of_the_segment() {
+        assert_eq!(COUNTED_INTRO.time_left_at(60.0), 1.0);
+    }
+
+    #[test]
+    fn time_left_at_is_a_half_halfway_through_the_count() {
+        assert_eq!(COUNTED_INTRO.time_left_at(105.0), 0.5);
+    }
+
+    #[test]
+    fn time_left_at_is_0_at_the_end_of_the_count() {
+        assert_eq!(COUNTED_INTRO.time_left_at(150.0), 0.0);
+    }
+
+    #[test]
+    fn time_left_at_is_never_above_1_before_the_segment() {
+        assert_eq!(COUNTED_INTRO.time_left_at(30.0), 1.0);
+    }
+
+    #[test]
+    fn time_left_at_is_never_below_0_after_the_count() {
+        assert_eq!(COUNTED_INTRO.time_left_at(152.0), 0.0);
+    }
+
+    #[test]
+    fn time_left_at_is_0_for_a_segment_of_3_seconds_or_less() {
+        let found = [
+            (103.0, 100.0),
+            (103.0, 101.0),
+            (102.0, 100.0),
+            (102.0, 101.0),
+        ]
+        .map(|(end, position)| segment(SegmentKind::End, 100.0, end).time_left_at(position));
+
+        assert_eq!(found, [0.0; 4]);
     }
 
     #[test]
