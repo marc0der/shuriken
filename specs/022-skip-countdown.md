@@ -3,7 +3,7 @@ id: "022"
 title: "Skip Countdown"
 status: draft
 created: 2026-12-22
-amends: ["019"]
+amends: ["016", "019"]
 ---
 
 # 022: Skip Countdown
@@ -27,7 +27,20 @@ and the count shows only how much of the part you might skip is left.
 It needs `specs/019-skip-hints.md` implemented first. The look follows `rules/design.md` and the
 tokens in `ui/theme.slint`.
 
+So the owner can watch the count by hand, the demo library gains a series, `Gantz`, of three
+full-length episodes whose named chapters give each one an intro and an end, as a real
+anime episode's do. Its subtitles name the chapter playing, so each skip point is easy to see
+(FR-8 to FR-11).
+
 This spec overrides:
+
+- `specs/016-demo-library.md`: it amends FR-1: the demo library holds the demo series besides
+  the test library's list (FR-8). It amends FR-5: a demo series episode's subtitle track holds
+  one cue for each chapter (FR-10). It amends FR-6: a demo series episode has its own length and
+  its natural size (FR-8). It amends FR-7: a demo series episode is kept when it is in place
+  (FR-11). It amends its Scope, out-of-scope item 'Any change to Shuriken itself, to the test
+  library's list, or to Layer A or Layer B': the test library's list and both layers stay as they
+  are, and the demo library alone gains the demo series.
 
 - `specs/019-skip-hints.md`: it amends FR-9: the hint has one fixed width, and its fill and its
   label's colour follow the time left in its segment (FR-1 to FR-5). It amends the Fit rules of
@@ -43,6 +56,7 @@ This spec overrides:
 **In scope**
 
 - The hint's width, its fill, the colour of its label, and how the fill follows the position.
+- The demo series in the demo library of `specs/016-demo-library.md` (FR-8 to FR-11).
 
 **Out of scope**
 
@@ -54,6 +68,10 @@ This spec overrides:
 - The subtitle lift (019 FR-19): the hint keeps its height.
 - The session report: no new line or key.
 - Any animation of the fill other than following the position.
+- The test library's list, its UI tests and Layer B: the demo series is in the demo library
+  alone.
+- Any real media in the demo series: its picture, sound and chapters are generated, as the rest
+  of the demo library's (`rules/testing.md`, RULE-003).
 
 ## Terms
 
@@ -64,6 +82,8 @@ This spec overrides:
   or above 1.
 - **Edge:** the vertical line in the pill between the dark part on its left and the white part on
   its right.
+- **Demo series:** the folder `Gantz` at the top of the demo library (016, Terms) and the three
+  episodes FR-8 puts in it.
 
 ## Functional requirements
 
@@ -76,6 +96,10 @@ This spec overrides:
 | FR-5 | Follows the position | The time left comes from the playback position, never from a timer started when the hint shows. A hint that shows partway through its count, after a resume (007 FR-8), a seek or a resume from pause (019 FR-11), shows the time left at that position at once. A seek within the count moves the edge at once. The edge never animates. |
 | FR-6 | Smoothness | While the video plays and a hint shows, the edge is never more than one physical pixel from where the position puts it, so it moves without visible steps. |
 | FR-7 | Every hint | FR-1 to FR-6 apply to every hint of 019 FR-9: `Skip Recap` and `Skip Intro` count to the end of the recap or intro, where the episode goes on; the `Skip Credits` of an inner credits segment to the scene after it; `Next Episode` and the `Skip Credits` of the end to the end of the file, a preview after the credits included. |
+| FR-8 | Demo series | Amends 016 FR-1 and FR-6: `cargo xtask demo-library` also builds `Gantz/Gantz - S01E01.mkv`, `Gantz/Gantz - S01E02.mkv` and `Gantz/Gantz - S01E03.mkv` in the demo library, each 1372 s (22:52) long and of the size its encoding gives it. Each has the picture, sound and tracks of 016 FR-2 to FR-4. |
+| FR-9 | Chapters | Each demo series episode has five chapters, at whole seconds: `Opening` from 0 to 90 s, `Part A` from 90 s to its break, `Part B` from its break to 1265 s, `Ending` from 1265 s to 1355 s and `Preview` from 1355 s to the end. The break is at 674 s in S01E01, 640 s in S01E02 and 717 s in S01E03. By 019, each has an intro from 0 to 90 s and an end at 1265 s, its end run `Ending` and `Preview`; S01E01 and S01E02 show `Next Episode` there, and S01E03, the last, `Skip Credits`. |
+| FR-10 | Subtitles | Amends 016 FR-5: a demo series episode's subtitle track, tagged and titled as 016 FR-5 says, holds one cue for each chapter, for the whole of that chapter, reading the file's name without its extension, a middle dot and the chapter's title, such as `Gantz - S01E01 · Opening`. |
+| FR-11 | Build again | Amends 016 FR-7: run again, the command keeps a demo series episode that an earlier run made and that is at its path, whatever its size, and makes it only when it is missing. Everything else in 016 FR-7 holds for the demo series: it never touches a file it did not make, and removes its own unfinished files. |
 
 ## Errors and edge cases
 
@@ -91,6 +115,8 @@ This spec overrides:
 | The window or the picture changes size while a hint shows | The pill takes its new size from the tokens and keeps its time left. |
 | The info panel or the volume pill draws over the hint | As 019 FR-10 says; the fill goes on beneath them. |
 | The label at the smallest profile | It fits whole inside the pill (UI tests, Fit rules): the width and the type scale together. |
+| The demo library already holds a `Gantz` folder the command did not make, such as real episodes copied there by hand | The command stops before writing anything, as 016 says for any file it did not make. The owner moves that folder out first. |
+| A demo series episode deleted by hand | The next run makes it again (FR-11). |
 
 ## Non-functional requirements
 
@@ -98,6 +124,7 @@ This spec overrides:
 | --- | --- | --- |
 | NFR-1 | Render cost | 006 NFR-1 holds with a hint showing and its edge moving, with and without the playing OSD. |
 | NFR-2 | Responsiveness | Following the position for the hint keeps `ui_ticks/s` at 100 or more (001 NFR-3). |
+| NFR-4 | Demo library | 016 NFR-1 and NFR-2 still hold with the demo series: a first `cargo xtask demo-library` finishes within 5 minutes, and the demo library takes at most 2 GB of disk. |
 | NFR-3 | UI check | 019 NFR-4 still holds: `cargo xtask ui-check` takes under 75 s on a warm build, and `cargo xtask ui-evidence` finishes all 10 profiles within 6 minutes. |
 
 ## UI tests
@@ -150,6 +177,8 @@ Made in the same change as the implementation:
   naming this spec.
 - **`README.md`:** the "Skips intros and credits" line under What it does adds 'The hint counts
   down what is left of the part it skips.'
+- **`AGENTS.md`:** the paragraph on `cargo xtask demo-library` says it also builds three
+  full-length episodes with named chapters, for trying the skip hints by hand.
 
 For the owner, outside the change: a mockup of the counting hint, all white, half and all dark,
 in `docs/design/`. Until then, this spec wins.
@@ -169,6 +198,20 @@ in `docs/design/`. Until then, this spec wins.
 - Through `App::tick`, with the window at a scale factor other than 1, such as legion-go-2's
   2.6667: while a hint shows and the video plays, the time left the UI shows is updated whenever
   the position moves the edge by one physical pixel or more (FR-6).
+- Tests of `demo-library`, with a stand-in `ffmpeg` and a temporary folder as in 016, check that
+  it makes the three demo series episodes at their paths, each 1372 s long with the chapters of
+  FR-9 and the cues of FR-10; that the files of the test library's list are made as before; that
+  a second run keeps a demo series episode in place whatever its size and makes a deleted one
+  again; and that a `Gantz` file the command did not make stops the run before anything is
+  written.
+
+**By the owner, on the laptop, in `nix-shell`**
+
+- `cargo xtask demo-library` finishes within NFR-4's time, and `du -sh ~/Videos/Demo` prints at
+  most 2 GB.
+- In `cargo xtask demo`, `Gantz - S01E01` shows `Skip Intro` through the `Opening` cue, all
+  white at its start and all dark as it goes at 87 s; `Next Episode` shows at 1265 s, as the
+  `Ending` cue starts, and counts down to the end; `Gantz - S01E03` shows `Skip Credits` there.
 
 **On a device** (verified by the owner)
 
@@ -225,3 +268,20 @@ in `docs/design/`. Until then, this spec wins.
   the UI at every frame would redraw for changes nobody sees. Updating whenever the edge moves a
   pixel looks continuous at every count. Assumption: 006 NFR-1's render cost holds at that rate,
   as it does for the scrubber while the bottom panel shows.
+- **A demo series for the count.** No file of the demo library has chapters, so none shows a
+  hint but the fallback end, and the count of an intro cannot be tried by hand. Three episodes
+  modelled on a real Gantz release show an intro, `Next Episode` and the `Skip Credits` of a last
+  episode. Chosen over adding chapters to the test library's list, which would change its UI
+  tests, and over all 26 episodes of that release, which would take about 750 MB and bring the
+  demo library near 016's 2 GB (owner, 22 Dec 2026).
+- **Full length.** At 22:52 the episodes have a real episode's intro, break and end, so the
+  count moves at the speed it will on a device. One shared encoding of that length costs about
+  a minute and 28 MB a file (plan, 22 Dec 2026).
+- **Named chapters only.** The release they copy names its chapters `Chapter 11` and the like in
+  most episodes, and ends some with a chapter of under a second after `Preview`. Both would hide
+  the intro and the chapter end of 019, so the demo series names every chapter and ends with
+  `Preview` (owner, 22 Dec 2026).
+- **Natural size.** A demo series episode has no listed size to match, so it keeps the size its
+  encoding gives it, and a run keeps it when it is in place (owner, 22 Dec 2026).
+- **A cue for each chapter.** The subtitle names the chapter playing, so the owner sees where a
+  segment starts and ends against the hint (owner, 22 Dec 2026).
