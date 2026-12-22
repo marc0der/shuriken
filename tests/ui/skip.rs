@@ -12,7 +12,8 @@ use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
 use crate::layout::{
-    Check, FocusGrowth, REFERENCE_HEIGHT, assert_layout, check_layout, intersect, near,
+    Check, FocusGrowth, REFERENCE_HEIGHT, TOLERANCE, assert_layout, check_layout, intersect, near,
+    same_rect,
 };
 use crate::playback::{
     self, EPISODE_SECONDS, FRIEREN, HintRow, OsdState, POSITION_SECONDS, Taps, bottom, centre,
@@ -21,7 +22,7 @@ use crate::playback::{
 };
 use crate::reference::assert_matches_reference;
 use crate::screens::{self, TestLibrary, press, select_series};
-use crate::tree::{ElementTree, Node};
+use crate::tree::{ElementTree, Node, Rect};
 
 /// Where the preview starts, so that `IN_PREVIEW` is 0.75 of its count: the count ends 3 s before
 /// the episode does, at 1437 s.
@@ -350,6 +351,12 @@ fn ut26_skip_credits_scope() {
 /// The skip hint's pill in `ui/app.slint`.
 const HINT_PILL: &str = "::hint-pill";
 
+/// The parts of the skip hint's pill in `ui/playback.slint`.
+const TOUCH_AREA: &str = "SkipHint::touch";
+const WHITE_PART: &str = "SkipHint::white-part";
+const DARK_LABEL: &str = "SkipHint::dark-label";
+const WHITE_LABEL: &str = "SkipHint::white-label";
+
 /// One state drawn at one profile: its window and `App`, the window's element tree, and a name for
 /// the render in failure messages.
 struct Drawn {
@@ -386,6 +393,22 @@ fn laid_out_pill<'a>(tree: &'a ElementTree, at: &str) -> &'a Node {
         .collect();
     assert_eq!(pills.len(), 1, "{at} lays out one {HINT_PILL}: {pills:#?}");
     pills[0]
+}
+
+/// The part of the pill that ends with `suffix`, laid out even when it draws nothing. Slint gives
+/// an element that clips a second node of its name, which must hold the same rect.
+fn laid_out_part<'a>(tree: &'a ElementTree, suffix: &'a str, at: &str) -> &'a Node {
+    let mut parts = tree.named(suffix);
+    let part = parts
+        .next()
+        .unwrap_or_else(|| panic!("{at} lays out no {suffix}"));
+    for other in parts {
+        assert!(
+            same_rect(part.rect, other.rect),
+            "{at}: the nodes of {suffix} differ: {part:?}, {other:?}"
+        );
+    }
+    part
 }
 
 #[test]
@@ -471,6 +494,103 @@ fn fr6_the_window_follows_the_edge_within_a_physical_pixel() {
 }
 
 #[test]
+fn ut31_the_hint_is_skip_hint_width_wide_and_back_height_tall() {
+    for_each_state_and_profile(
+        |Drawn {
+             window, tree, at, ..
+         }| {
+            let pill = laid_out_pill(tree, at).rect;
+            let theme = window.global::<Theme>();
+            let (width, height) = (theme.get_skip_hint_width(), theme.get_back_height());
+            assert!(
+                near(pill.width, width) && near(pill.height, height),
+                "{at}: the hint is {} by {} px, not Theme.skip-hint-width by Theme.back-height, \
+                 {width} by {height} px",
+                pill.width,
+                pill.height
+            );
+
+            let touch = only_visible(tree, TOUCH_AREA, at).rect;
+            assert!(
+                touch.width >= pill.width - TOLERANCE && touch.height >= pill.height - TOLERANCE,
+                "{at}: {TOUCH_AREA}, {touch:?}, is smaller than the pill, {pill:?}"
+            );
+        },
+    );
+}
+
+#[test]
+fn ut31_the_white_part_starts_at_the_time_lefts_place() {
+    for_each_state_and_profile(
+        |Drawn {
+             window,
+             app,
+             tree,
+             at,
+         }| {
+            let pill = laid_out_pill(tree, at).rect;
+            let white = laid_out_part(tree, WHITE_PART, at).rect;
+            let time_left = app
+                .hint_time_left()
+                .unwrap_or_else(|| panic!("{at}: the core hands no time left"));
+
+            let place = right(pill) - time_left * pill.width;
+            let one_physical_pixel = 1.0 / window.window().scale_factor();
+            assert!(
+                (white.x - place).abs() <= one_physical_pixel,
+                "{at}: the white part starts at {}, not {place}, {time_left} of the pill's width \
+                 from its right, {}",
+                white.x,
+                right(pill)
+            );
+            assert!(
+                near(right(white), right(pill))
+                    && near(white.y, pill.y)
+                    && near(white.height, pill.height),
+                "{at}: the white part, {white:?}, does not end at the pill's right and have its \
+                 height, {pill:?}"
+            );
+        },
+    );
+}
+
+#[test]
+fn ut31_each_label_copy_fits_inside_the_padding() {
+    for_each_state_and_profile(
+        |Drawn {
+             window, tree, at, ..
+         }| {
+            let pill = laid_out_pill(tree, at).rect;
+            let padding = window.global::<Theme>().get_back_padding_x();
+            let label_box = Rect {
+                x: pill.x + padding,
+                y: pill.y,
+                width: pill.width - 2.0 * padding,
+                height: pill.height,
+            };
+
+            for name in [DARK_LABEL, WHITE_LABEL] {
+                let copy = laid_out_part(tree, name, at);
+                assert!(
+                    same_rect(copy.rect, label_box),
+                    "{at}: {name} is at {:?}, not in {label_box:?}, Theme.back-padding-x, \
+                     {padding}, inside the pill, {pill:?}",
+                    copy.rect
+                );
+                let natural = copy
+                    .natural_size
+                    .unwrap_or_else(|| panic!("{at}: {name} is no text"));
+                assert!(
+                    natural.width <= label_box.width + TOLERANCE
+                        && natural.height <= label_box.height + TOLERANCE,
+                    "{at}: {name} needs {natural:?}, more than its box, {label_box:?}"
+                );
+            }
+        },
+    );
+}
+
+#[test]
 fn ut27_the_hint_sits_where_the_core_places_it() {
     for_each_state_and_profile(|Drawn { app, tree, at, .. }| {
         let pill = laid_out_pill(tree, at).rect;
@@ -520,7 +640,6 @@ fn ut27_the_hint_ends_info_gap_above_the_bottom_panel_and_never_meets_it() {
 
 #[test]
 fn ut27_the_hints_touch_area_is_a_touch_target_centred_on_the_pill() {
-    const TOUCH_AREA: &str = "SkipHint::touch";
     for_each_state_and_profile(|Drawn { tree, at, .. }| {
         let touch = only_visible(tree, TOUCH_AREA, at);
         let pill = laid_out_pill(tree, at);
