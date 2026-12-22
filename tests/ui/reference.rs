@@ -36,7 +36,7 @@ pub enum HashFailure {
 /// the hash as that line instead. With `SHURIKEN_UI_RENDERS` set to a folder, writes `image` there
 /// as `<profile>/<screen>.png` and neither compares nor updates (`cargo xtask ui-diff`).
 pub fn assert_matches_reference(image: &Image, profile: &Profile, screen: &str) {
-    let renders = std::env::var_os("SHURIKEN_UI_RENDERS");
+    let renders = std::env::var_os(xtask::ui_diff::RENDERS_VARIABLE);
     if write_render_if_requested(image, profile, screen, renders.as_deref()) {
         return;
     }
