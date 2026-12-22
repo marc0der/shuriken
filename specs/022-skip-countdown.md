@@ -132,7 +132,7 @@ label that FR-3 draws in one colour, provided the copies together draw the label
 | ID | Layer | Test |
 | --- | --- | --- |
 | UT-31 | A | In every state above, at every profile, the hint is `skip-hint-width` wide and `back-height` tall before `focus-scale`, whatever its label; its white part starts at the time left's place across it, to within one physical pixel; and the label fits whole. |
-| UT-32 | A | 019's UT-26 to UT-29 still pass. Every reference image of the six states changes, and only at the hint; each changed image is opened and justified as `rules/ui-testing.md`, RULE-005 requires. No other reference image changes. |
+| UT-32 | A | 019's UT-26 to UT-29 still pass. The pixel hash of every one of the six states changes, at every profile, and `cargo xtask ui-diff` shows each render changed only at the hint; its before, after and difference images are opened and each new render justified in the progress log, as `rules/ui-testing.md`, RULE-005 requires. No other pixel hash changes. |
 
 ## Changes to other documents
 
