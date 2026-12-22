@@ -68,30 +68,64 @@ component SkipLabel inherits Text {
     vertical-alignment: center;
 }
 
-// The skip hint: its label in a pill with the focused button look of the quit dialog, drawn at
-// once with no animation, which presses when tapped (specs/019-skip-hints.md, FR-9 and FR-12).
+// The skip hint: its label in one wide pill that counts down. The pill's right part, the time left
+// of its width, is white with the label in focus ink over it; the rest is dark with the label in
+// text, split at the edge. It has the scale and shadow of a focused button, is drawn at once with no
+// animation, and presses when tapped (specs/019-skip-hints.md, FR-9 and FR-12, and
+// specs/022-skip-countdown.md, FR-1 to FR-4).
 export component SkipHint inherits Rectangle {
     in property <string> label;
     in property <float> time-left;
 
     callback tapped();
 
-    width: content.preferred-width;
+    width: Theme.skip-hint-width;
     height: Theme.back-height;
-    background: Theme.focus-fill;
+    background: Theme.overlay;
     border-radius: self.height / 2;
     transform-scale: Theme.focus-scale;
     drop-shadow-blur: Theme.focus-shadow-blur;
     drop-shadow-offset-y: Theme.focus-shadow-y;
     drop-shadow-color: Theme.shadow;
 
-    content := HorizontalLayout {
-        padding-left: Theme.back-padding-x;
-        padding-right: Theme.back-padding-x;
+    dark-fill := Rectangle {
+        width: root.width;
+        height: root.height;
+        background: Theme.overlay-chip;
+        border-radius: root.border-radius;
+    }
 
-        SkipLabel {
+    dark-label := SkipLabel {
+        x: Theme.back-padding-x;
+        width: root.width - 2 * Theme.back-padding-x;
+        height: root.height;
+        text: root.label;
+        color: Theme.text;
+        horizontal-alignment: center;
+    }
+
+    // Clips straight at the edge; its fill and label are the pill's own shape, shifted back.
+    white-part := Rectangle {
+        x: root.width - self.width;
+        width: root.time-left * root.width;
+        height: root.height;
+        clip: true;
+
+        white-fill := Rectangle {
+            x: -white-part.x;
+            width: root.width;
+            height: root.height;
+            background: Theme.focus-fill;
+            border-radius: root.border-radius;
+        }
+
+        white-label := SkipLabel {
+            x: Theme.back-padding-x - white-part.x;
+            width: root.width - 2 * Theme.back-padding-x;
+            height: root.height;
             text: root.label;
             color: Theme.focus-ink;
+            horizontal-alignment: center;
         }
     }
 
