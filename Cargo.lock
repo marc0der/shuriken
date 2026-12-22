@@ -3900,7 +3900,6 @@ dependencies = [
  "i-slint-core",
  "libmpv2",
  "libmpv2-sys",
- "png",
  "proptest",
  "serde",
  "serde_json",

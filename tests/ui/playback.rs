@@ -520,7 +520,7 @@ pub fn must_fit_of(app: &App) -> Vec<String> {
 }
 
 /// Draws `state` at every profile, runs every layout check with the fit rules of
-/// `specs/006-playback-overlays.md`, and compares the render with its reference image (UT-6).
+/// `specs/006-playback-overlays.md`, and compares the render with its recorded pixel hash (UT-6).
 fn check_state(state: OsdState) {
     let library = screens::test_library();
     for profile in PROFILES {
