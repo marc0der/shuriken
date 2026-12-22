@@ -21,12 +21,16 @@ pub enum HashFileError {
     Io { file: PathBuf, source: io::Error },
 }
 
+/// The folder of the hash files under the repository at `root`.
+#[must_use]
+pub fn folder(root: &Path) -> PathBuf {
+    root.join("tests").join("snapshots")
+}
+
 /// The hash file of `profile` under the repository at `root`.
 #[must_use]
 pub fn path(root: &Path, profile: &str) -> PathBuf {
-    root.join("tests")
-        .join("snapshots")
-        .join(format!("{profile}.txt"))
+    folder(root).join(format!("{profile}.txt"))
 }
 
 /// The pixel hash of each state in the text of the hash file `file`, by state name.
@@ -162,6 +166,14 @@ mod tests {
             "{error}"
         );
         *line
+    }
+
+    #[test]
+    fn the_hash_files_are_in_tests_snapshots() {
+        assert_eq!(
+            folder(Path::new("/repository")),
+            Path::new("/repository/tests/snapshots")
+        );
     }
 
     #[test]
