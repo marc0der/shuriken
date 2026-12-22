@@ -127,7 +127,19 @@ pub fn check_out(root: &Path, base: &str) -> Result<PathBuf, UiDiffError> {
         )
         .map_err(step_failed)?;
     }
-    run_git(&folder, &["checkout", "--force", "--detach", base]).map_err(step_failed)?;
+    // Without them, git skips a `.git` that is no repository and checks out the repository above.
+    run_git(
+        &folder,
+        &[
+            "--git-dir=.git",
+            "--work-tree=.",
+            "checkout",
+            "--force",
+            "--detach",
+            base,
+        ],
+    )
+    .map_err(step_failed)?;
     Ok(folder)
 }
 
@@ -525,6 +537,24 @@ mod tests {
 
         check_out(path, &base).unwrap();
 
+        assert_eq!(repository_state(path), before);
+        assert_eq!(fs::read_to_string(path.join("a.txt")).unwrap(), "edited");
+    }
+
+    #[test]
+    fn a_checkout_that_is_no_repository_leaves_the_repository_as_it_was() {
+        let repository = scratch_repository();
+        let path = repository.path();
+        commit_file(path, ".gitignore", "/target/\n");
+        let first = commit_file(path, "a.txt", "one");
+        commit_file(path, "a.txt", "two");
+        fs::write(path.join("a.txt"), "edited").unwrap();
+        fs::create_dir_all(path.join("target/ui-diff-base/checkout/.git")).unwrap();
+        let before = repository_state(path);
+
+        let (_, step, _) = step_error(check_out(path, &first).unwrap_err());
+
+        assert_eq!(step, "check out the base");
         assert_eq!(repository_state(path), before);
         assert_eq!(fs::read_to_string(path.join("a.txt")).unwrap(), "edited");
     }
