@@ -214,7 +214,7 @@ struct Playback {
     /// The indexes into the segments of the hints that B dismissed, away until the file closes.
     dismissed: Vec<usize>,
     /// The index into the segments of the hint that a press skipped, away until the position
-    /// has left its segment.
+    /// lies outside the segment's hint window.
     pressed: Option<usize>,
     /// The position the episode was saved at when this playback began; `None` when it had none.
     resumed_from: Option<u32>,
@@ -330,9 +330,9 @@ impl App {
     /// has shown for `VOLUME_PILL_TIME`. The progress saves that
     /// `SAVE_INTERVAL` and the watched point call for come before that move, and the playback's
     /// `Command::SegmentsFound`, the one time its segments are worked out, comes between them.
-    /// A pressed skip hint shows again once the position has left its segment. The subtitles also
-    /// move above a skip hint that shows and back when it goes. The `Command::Hint` lines of a
-    /// hint that shows or goes come last.
+    /// A pressed skip hint shows again once the position lies outside its hint window. The
+    /// subtitles also move above a skip hint that shows and back when it goes. The
+    /// `Command::Hint` lines of a hint that shows or goes come last.
     #[must_use]
     pub fn tick(&mut self, now: Duration) -> Vec<Command> {
         self.now = now;

@@ -107,8 +107,7 @@ impl HintState {
 }
 
 /// Brings `app`, made for `library` and not yet scanned, to the first episode of Frieren playing
-/// at `position`, with the chapters of `CHAPTERS`. A position past the watched point at the first
-/// frame would count the episode as played, so the first frame comes earlier.
+/// at `position`, with the chapters of `CHAPTERS`.
 fn play_at(app: &mut App, library: &TestLibrary, position: f64) {
     app.finish_scan(library.videos.clone());
     select_series(app, FRIEREN);

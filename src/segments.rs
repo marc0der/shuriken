@@ -274,8 +274,8 @@ fn longest_credits_seconds(movies: bool) -> f64 {
     }
 }
 
-/// The credits runs that a chapter other than a preview follows: a preview after credits makes
-/// them part of the end, and credits at the end of the file are the end itself.
+/// The credits runs that last from `MIN_SEGMENT_SECONDS` up to the longest credits and that a run
+/// other than a preview follows (`specs/019-skip-hints.md`, FR-4).
 fn inner_credits(runs: &[Run], movies: bool) -> impl Iterator<Item = Segment> + '_ {
     let longest = longest_credits_seconds(movies);
     runs.iter()
