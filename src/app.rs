@@ -181,6 +181,9 @@ pub enum Command {
     SegmentsFound(Summary),
     /// A moment of a skip hint for the report: the shell writes its `hint` line.
     Hint(HintLine),
+    /// The edge of the skip hint moved a physical pixel or more: the shell syncs the UI
+    /// (`specs/022-skip-countdown.md`, FR-6).
+    HintEdge,
     Quit,
 }
 
@@ -267,6 +270,10 @@ pub struct App {
     /// The hint last reported as shown, with the last position seen while it showed; `None` while
     /// no reported hint shows.
     hint_shown: Option<HintLine>,
+    /// The skip hint's drawn width in physical pixels, as the UI last measured it; 0 until then.
+    hint_pixels: f32,
+    /// The time left the shell last drew the skip hint at; `None` while no hint shows.
+    edge_shown: Option<f32>,
     /// The `sub-pos` that draws subtitles above the bottom panel while it shows.
     subtitle_lift: u32,
     /// The `sub-pos` the player has the subtitles at; a new playback starts at the usual one.
@@ -302,6 +309,8 @@ impl App {
             now: Duration::ZERO,
             hint_tap: None,
             hint_shown: None,
+            hint_pixels: 0.0,
+            edge_shown: None,
             subtitle_lift: USUAL_SUBTITLE_POSITION,
             subtitles_at: USUAL_SUBTITLE_POSITION,
             picture: None,
@@ -332,7 +341,8 @@ impl App {
     /// `Command::SegmentsFound`, the one time its segments are worked out, comes between them.
     /// A pressed skip hint shows again once the position lies outside its hint window. The
     /// subtitles also move above a skip hint that shows and back when it goes. The
-    /// `Command::Hint` lines of a hint that shows or goes come last.
+    /// `Command::Hint` lines of a hint that shows or goes come next to last, and the
+    /// `Command::HintEdge` of a hint whose edge moved a physical pixel comes last.
     #[must_use]
     pub fn tick(&mut self, now: Duration) -> Vec<Command> {
         self.now = now;
@@ -357,7 +367,14 @@ impl App {
         commands.extend(self.work_out_segments());
         commands.extend(self.subtitle_move(osd_was_visible));
         commands.extend(self.hint_moves());
+        commands.extend(self.edge_move());
         commands
+    }
+
+    /// Takes the width the skip hint is drawn at, times the window's scale factor: its width in
+    /// physical pixels, which sets how far the position moves its edge before the UI redraws it.
+    pub fn set_hint_pixels(&mut self, drawn_width: f32, scale_factor: f32) {
+        self.hint_pixels = drawn_width * scale_factor;
     }
 
     /// Takes the `sub-pos` that draws subtitles above the bottom panel's top edge, capped at

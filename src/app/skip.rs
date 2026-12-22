@@ -221,6 +221,22 @@ impl App {
         Some(segment.time_left_at(playback.position?) as f32)
     }
 
+    /// Gives `Command::HintEdge` once the skip hint's time left is a physical pixel or more from
+    /// the one last handed over (`specs/022-skip-countdown.md`, FR-6), and takes the new one. A
+    /// hint that shows or goes starts the count again, as the UI redraws for it anyway.
+    pub(super) fn edge_move(&mut self) -> Option<Command> {
+        let left = self.hint_time_left();
+        let (Some(left), Some(shown)) = (left, self.edge_shown) else {
+            self.edge_shown = left;
+            return None;
+        };
+        if (left - shown).abs() * self.hint_pixels < 1.0 {
+            return None;
+        }
+        self.edge_shown = Some(left);
+        Some(Command::HintEdge)
+    }
+
     /// Where the skip hint sits (FR-10): above the bottom panel while that shows, else in the
     /// frame's bottom right corner. It depends on the picture, the window and the bottom panel,
     /// never on whether a hint shows.
@@ -852,6 +868,76 @@ mod tests {
         assert_eq!(app.hint_time_left(), None, "a seek while paused");
         let _ = app.handle(Action::Confirm);
         assert_eq!(app.hint_time_left(), Some(0.5), "resumed");
+    }
+
+    /// The intro of `recap_and_intro_chapters`, counted from 100 s to 177 s, at its start, with
+    /// the tick that takes its time left behind it.
+    fn counting_intro(drawn_width: f32, scale_factor: f32) -> App {
+        let mut app = at(episode_with(recap_and_intro_chapters()), 100.0);
+        app.set_hint_pixels(drawn_width, scale_factor);
+        let _ = moved_to(&mut app, 100.0, 2);
+        app
+    }
+
+    #[test]
+    fn hint_edge_follows_each_physical_pixel() {
+        let mut app = counting_intro(143.1, 32.0 / 12.0);
+        let physical_width = 143.1 * 32.0 / 12.0;
+        let seconds_per_pixel = 77.0 / physical_width;
+
+        let edges: Vec<bool> = (1..=9_u32)
+            .map(|step| {
+                let position = 100.0 + f64::from(step) * 0.4 * seconds_per_pixel;
+                moved_to(&mut app, position, 2 + u64::from(step)).contains(&Command::HintEdge)
+            })
+            .collect();
+
+        assert_eq!(
+            edges,
+            [false, false, true, false, false, true, false, false, true]
+        );
+    }
+
+    #[test]
+    fn hint_edge_follows_a_seek_within_a_segment_at_once() {
+        let mut app = counting_intro(240.0, 1.0);
+
+        assert!(
+            moved_to(&mut app, 138.5, 3).contains(&Command::HintEdge),
+            "a seek forward"
+        );
+        assert!(
+            moved_to(&mut app, 119.25, 4).contains(&Command::HintEdge),
+            "a seek back"
+        );
+    }
+
+    #[test]
+    fn hint_edge_is_not_given_before_the_pixels_of_the_hint_are_known() {
+        let mut app = at(episode_with(recap_and_intro_chapters()), 100.0);
+        let _ = moved_to(&mut app, 100.0, 2);
+
+        assert!(!moved_to(&mut app, 170.0, 3).contains(&Command::HintEdge));
+    }
+
+    #[test]
+    fn hint_edge_is_not_given_for_a_hint_that_shows_or_goes() {
+        let mut app = at(episode_with(recap_and_intro_chapters()), 80.0);
+        app.set_hint_pixels(240.0, 1.0);
+        let _ = moved_to(&mut app, 80.0, 2);
+
+        assert!(
+            !moved_to(&mut app, 138.5, 3).contains(&Command::HintEdge),
+            "the hint shows"
+        );
+        assert!(
+            !moved_to(&mut app, 80.0, 4).contains(&Command::HintEdge),
+            "the hint goes"
+        );
+        assert!(
+            !moved_to(&mut app, 119.25, 5).contains(&Command::HintEdge),
+            "the hint shows again"
+        );
     }
 
     #[test]
