@@ -87,6 +87,86 @@ jobs:
             target
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
+  # Drawing the base costs a second build, so only a pull request that changes a hash file draws it
+  # (specs/021-pixel-hashes.md, FR-13). Checkout merges the pull request into main, and the first
+  # parent of that merge commit is main as it stood.
+  hashes:
+    name: Hash files
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Look for a changed hash file
+        id: diff
+        run: |
+          status=0
+          git diff --quiet HEAD^1 HEAD -- 'tests/snapshots/*.txt' || status=$?
+          case "$status" in
+            0) echo "changed=false" >> "$GITHUB_OUTPUT" ;;
+            1) echo "changed=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$status" ;;
+          esac
+
+  ui-diff:
+    name: UI diff
+    needs: hashes
+    if: needs.hashes.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # shell.nix provides libmpv and rustup, as it does locally.
+      - uses: cachix/install-nix-action@v32
+        with:
+          nix_path: nixpkgs=https://github.com/NixOS/nixpkgs/archive/23bf3288d87fd6d46b0f2ef6e7050b770839f5d6.tar.gz
+
+      # Build scripts in target/ load glibc from the Nix store path they were linked against, which
+      # changes when the pin moves. The C toolchain's store path names that build, so the cache is
+      # only reused within it.
+      - name: Name the Nix toolchain
+        id: nix-cc
+        run: echo "hash=$(nix-shell --run 'printenv NIX_CC' | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      # Restore only: the Check job saves this cache.
+      - name: Restore the cargo cache
+        id: cargo-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.rustup
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ steps.nix-cc.outputs.hash }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-${{ steps.nix-cc.outputs.hash }}-
+
+      - name: Draw the changed states
+        run: nix-shell --run "cargo xtask ui-diff HEAD^1"
+
+      - name: Add the summary to the run
+        if: always()
+        run: |
+          if [ -f target/ui-diff/summary.md ]; then
+            cat target/ui-diff/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the images
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-diff
+          path: target/ui-diff/
+          retention-days: 14
+
   # The steps live in flatpak.yml, which the Release workflow builds its bundle with too
   # (specs/010-versioned-releases.md, FR-4). Only a release is on stable; this bundle is on devel,
   # so it installs next to a release instead of over it (specs/013-devel-builds.md, FR-2).
