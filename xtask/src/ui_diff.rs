@@ -1,9 +1,11 @@
 //! `cargo xtask ui-diff`: the comparison of the base commit's Layer A renders with the working
-//! tree's (`specs/021-pixel-hashes.md`, FR-7 to FR-12). This part finds the base and checks it
-//! out.
+//! tree's (`specs/021-pixel-hashes.md`, FR-7 to FR-12). This part finds the base, checks it out
+//! and draws one side through a cargo step it is given.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use tempfile::TempDir;
 
 const REMOTE_MAIN_REF: &str = "refs/remotes/origin/main";
 
@@ -117,13 +119,76 @@ pub fn check_out(root: &Path, base: &str) -> Result<PathBuf, UiDiffError> {
     Ok(folder)
 }
 
+/// What one cargo command does for one side of the comparison.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    /// Compile the Layer A tests and run none of them.
+    Build,
+    /// Run the Layer A tests, each writing its render to [`Job::renders`] (FR-7).
+    Draw,
+}
+
+impl Stage {
+    fn step(self, side: &str) -> String {
+        match self {
+            Self::Build => format!("build {side}"),
+            Self::Draw => format!("draw {side}"),
+        }
+    }
+}
+
+/// One cargo command of [`draw`]: what it does, the folder it runs in, the folder the renders go
+/// to and the build folder of the side, when it keeps one apart (FR-11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Job {
+    pub stage: Stage,
+    pub folder: PathBuf,
+    pub renders: PathBuf,
+    pub target: Option<PathBuf>,
+}
+
+/// Builds the Layer A tests in `folder`, then runs them to draw every state into a new temporary
+/// folder, which it returns (FR-7). `cargo` runs each of the two [`Job`]s and gives its failure as
+/// text. `side` is `the base` or `the working tree`, and `commit` names what `folder` holds. The
+/// folder of renders goes away with the returned value.
+///
+/// # Errors
+///
+/// Returns the step `build <side>` or `draw <side>` for `commit`, with the text `cargo` gave, when
+/// that job fails. A failed build draws nothing. Returns the step `draw <side>` when the folder of
+/// renders cannot be created.
+pub fn draw(
+    cargo: &dyn Fn(&Job) -> Result<(), String>,
+    folder: &Path,
+    target: Option<&Path>,
+    side: &str,
+    commit: &str,
+) -> Result<TempDir, UiDiffError> {
+    let renders = TempDir::new().map_err(|source| {
+        let reason = format!("cannot create a folder for the renders: {source}");
+        UiDiffError::step(commit, &Stage::Draw.step(side), reason)
+    })?;
+    for stage in [Stage::Build, Stage::Draw] {
+        let job = Job {
+            stage,
+            folder: folder.to_owned(),
+            renders: renders.path().to_owned(),
+            target: target.map(Path::to_owned),
+        };
+        cargo(&job).map_err(|reason| UiDiffError::step(commit, &stage.step(side), reason))?;
+    }
+    Ok(renders)
+}
+
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::fs;
 
     use tempfile::TempDir;
 
     use super::*;
+    use crate::pixel_hash::{read_png, write_png};
 
     /// The standard output of a Git command in the given repository, which must pass.
     fn git(repository: &Path, arguments: &[&str]) -> String {
@@ -360,6 +425,179 @@ mod tests {
         assert_eq!(step, "check out the base");
         assert!(reason.contains("clone"), "{reason}");
         assert!(!folder.path().join("target").exists());
+    }
+
+    /// Stands in for cargo: a `Draw` writes a 1x1 render for each `<profile> <state> <grey>` line
+    /// of `states.txt` in the job's folder, and a `Build` does nothing.
+    fn fake_cargo(job: &Job) -> Result<(), String> {
+        if job.stage == Stage::Build {
+            return Ok(());
+        }
+        let states = fs::read_to_string(job.folder.join("states.txt"))
+            .map_err(|source| format!("cannot read states.txt: {source}"))?;
+        for line in states.lines() {
+            let [profile, state, grey] = line.split_whitespace().collect::<Vec<_>>()[..] else {
+                return Err(format!("not `<profile> <state> <grey>`: {line}"));
+            };
+            let grey: u8 = grey.parse().map_err(|source| format!("{line}: {source}"))?;
+            let path = job.renders.join(profile).join(format!("{state}.png"));
+            write_png(1, 1, &[grey, grey, grey, 255], &path).map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+
+    fn folder_with_states(states: &str) -> TempDir {
+        let folder = TempDir::new().expect("a temporary folder");
+        fs::write(folder.path().join("states.txt"), states).expect("states.txt is written");
+        folder
+    }
+
+    fn grey_of(renders: &Path, profile: &str, state: &str) -> Vec<u8> {
+        let path = renders.join(profile).join(format!("{state}.png"));
+        read_png(&path).unwrap().rgba
+    }
+
+    #[test]
+    fn draw_writes_the_renders_of_the_folder() {
+        let folder = folder_with_states("tv-720 seasons 10\ntv-720 empty 200\nally seasons 77\n");
+        let target = Path::new("/somewhere/target");
+        let jobs = RefCell::new(Vec::new());
+        let recording = |job: &Job| {
+            jobs.borrow_mut().push(job.clone());
+            fake_cargo(job)
+        };
+
+        let renders = draw(
+            &recording,
+            folder.path(),
+            Some(target),
+            "the base",
+            "abc123",
+        )
+        .unwrap();
+
+        assert_eq!(
+            grey_of(renders.path(), "tv-720", "seasons"),
+            [10, 10, 10, 255]
+        );
+        assert_eq!(
+            grey_of(renders.path(), "tv-720", "empty"),
+            [200, 200, 200, 255]
+        );
+        assert_eq!(
+            grey_of(renders.path(), "ally", "seasons"),
+            [77, 77, 77, 255]
+        );
+        let job = |stage| Job {
+            stage,
+            folder: folder.path().to_owned(),
+            renders: renders.path().to_owned(),
+            target: Some(target.to_owned()),
+        };
+        assert_eq!(
+            jobs.into_inner(),
+            [job(Stage::Build), job(Stage::Draw)],
+            "the build comes first, then the draw"
+        );
+    }
+
+    #[test]
+    fn a_side_with_no_build_folder_gives_its_jobs_none() {
+        let folder = folder_with_states("tv-720 seasons 10\n");
+        let targets = RefCell::new(Vec::new());
+        let recording = |job: &Job| {
+            targets.borrow_mut().push(job.target.clone());
+            fake_cargo(job)
+        };
+
+        draw(
+            &recording,
+            folder.path(),
+            None,
+            "the working tree",
+            "the working tree",
+        )
+        .unwrap();
+
+        assert_eq!(targets.into_inner(), [None, None]);
+    }
+
+    #[test]
+    fn each_draw_gets_a_folder_of_its_own() {
+        let folder = folder_with_states("tv-720 seasons 10\n");
+
+        let first = draw(&fake_cargo, folder.path(), None, "the base", "abc123").unwrap();
+        let second = draw(&fake_cargo, folder.path(), None, "the base", "abc123").unwrap();
+
+        assert_ne!(first.path(), second.path());
+        assert!(first.path().join("tv-720/seasons.png").is_file());
+        assert!(second.path().join("tv-720/seasons.png").is_file());
+    }
+
+    #[test]
+    fn draw_names_the_commit_and_step_of_a_failed_build() {
+        let folder = folder_with_states("tv-720 seasons 10\n");
+        for (side, commit) in [
+            ("the base", "abc123"),
+            ("the working tree", "the working tree"),
+        ] {
+            let jobs = RefCell::new(Vec::new());
+            let failing_build = |job: &Job| {
+                jobs.borrow_mut().push(job.clone());
+                match job.stage {
+                    Stage::Build => Err("error[E0432]: unresolved import".to_owned()),
+                    Stage::Draw => fake_cargo(job),
+                }
+            };
+
+            let error = draw(&failing_build, folder.path(), None, side, commit).unwrap_err();
+
+            let text = error.to_string();
+            let (named, step, reason) = step_error(error);
+            assert_eq!(named, commit);
+            assert_eq!(step, format!("build {side}"));
+            assert_eq!(reason, "error[E0432]: unresolved import");
+            assert!(text.contains(commit), "{text}");
+            assert!(text.contains(&format!("build {side}")), "{text}");
+            assert!(text.contains("unresolved import"), "{text}");
+            let jobs = jobs.into_inner();
+            assert_eq!(jobs.len(), 1, "a failed build draws nothing");
+            assert!(
+                !jobs[0].renders.exists(),
+                "the folder of renders stays behind"
+            );
+        }
+    }
+
+    #[test]
+    fn draw_names_the_commit_and_step_of_a_failed_draw() {
+        let folder = folder_with_states("tv-720 seasons 10\n");
+        for (side, commit) in [
+            ("the base", "abc123"),
+            ("the working tree", "the working tree"),
+        ] {
+            let renders = RefCell::new(None);
+            let failing_draw = |job: &Job| {
+                *renders.borrow_mut() = Some(job.renders.clone());
+                match job.stage {
+                    Stage::Build => Ok(()),
+                    Stage::Draw => Err("test browse::ut1_empty failed".to_owned()),
+                }
+            };
+
+            let error = draw(&failing_draw, folder.path(), None, side, commit).unwrap_err();
+
+            let text = error.to_string();
+            let (named, step, reason) = step_error(error);
+            assert_eq!(named, commit);
+            assert_eq!(step, format!("draw {side}"));
+            assert_eq!(reason, "test browse::ut1_empty failed");
+            assert!(text.contains(commit), "{text}");
+            assert!(text.contains(&format!("draw {side}")), "{text}");
+            assert!(text.contains("ut1_empty"), "{text}");
+            let renders = renders.into_inner().expect("cargo ran");
+            assert!(!renders.exists(), "the folder of renders stays behind");
+        }
     }
 
     #[test]
