@@ -87,13 +87,19 @@ This spec overrides:
 | ID | Area | Requirement |
 | --- | --- | --- |
 | FR-7 | Command | `cargo xtask ui-diff [<commit>]` draws every state at the base and at the working tree, uncommitted changes included. The base is `<commit>` when given, or else the merge base of `HEAD` and `origin/main`, or of `HEAD` and `main` when there is no `origin/main`. |
-| FR-8 | Images | For each state whose pixels differ between the base and the working tree, it writes `<state>.before.png`, `<state>.after.png` and `<state>.diff.png` to `target/ui-diff/<profile>/`, replacing the previous run's folder. The difference image is the after image's size: each pixel that differs in any channel is red, each other pixel black. A state drawn only at the base or only at the working tree gets its one image. |
-| FR-9 | Summary | It writes `target/ui-diff/summary.md` and prints the same lines. The summary names the base commit and lists, per profile, the states changed, added and removed, with the share of pixels changed in each, and the lines of the working tree's hash files that no state drew. An empty list reads `none`. |
+| FR-8 | Images | For each state whose pixels differ between the base and the working tree, it writes `<state>.before.png`, `<state>.after.png` and `<state>.diff.png` to `target/ui-diff/<profile>/`, after deleting the previous run's whole `target/ui-diff/`, so no image of an earlier run survives. The difference image is the after image's size: each pixel that differs in any channel is red, each other pixel black. A state drawn only at the base or only at the working tree gets its one image. |
+| FR-9 | Summary | It writes `target/ui-diff/summary.md` and prints the same lines. The summary names the base commit and lists, per profile, the states changed, added and removed, with the share of pixels changed in each, and the lines of the working tree's hash files that no state drew, and, listed first, the states whose render at the base differs from the base's recorded hash, under "drawn differently on this machine (003 NFR-2)". An empty list reads `none`. |
 | FR-10 | Base before 021 | When the base predates this spec, its committed reference images are its before images, and the command does not draw the base. |
 | FR-11 | Isolation | The command never changes the working tree, the index, the branch or another worktree. It draws the base from its own checkout under `target/`, with its own build folder kept between runs so a later run builds only what changed. |
-| FR-12 | Evidence | It exits 0 when it has drawn both sides, whatever changed, and non-zero when it cannot: the base does not exist, or does not build, or a test fails while drawing. Its error names the commit and the step that failed. |
-| FR-13 | CI | For each pull request that changes a hash file, CI runs `cargo xtask ui-diff` against the pull request's base, uploads `target/ui-diff/` as the artifact `ui-diff`, kept for 14 days, and adds the summary to the run's summary page. This job fails only when the command does (FR-12). Pull requests that change no hash file skip it. |
+| FR-12 | Evidence | It exits 0 when it has drawn both sides, whatever changed, and non-zero when it cannot: the base does not exist, or does not build, or a test fails while drawing. Its error names the commit and the step that failed. When the list of states drawn differently on this machine (FR-9) is not `none`, its first printed line says this machine does not draw the base as recorded. |
+| FR-13 | CI | For each pull request that changes a hash file, CI runs `cargo xtask ui-diff` on GitHub's merge of the pull request into `main`, against that merge commit's first parent, so the images show the pull request's own changes and nothing merged to `main` since it branched, uploads `target/ui-diff/` as the artifact `ui-diff`, kept for 14 days, and adds the summary to the run's summary page. This job fails only when the command does (FR-12). Pull requests that change no hash file skip it. |
 | FR-14 | CI failure | When the CI test step fails, CI uploads the `.actual.png` images written by FR-3 as the artifact `ui-actual`, kept for 14 days. |
+
+### Toolchain
+
+| ID | Area | Requirement |
+| --- | --- | --- |
+| FR-15 | Toolchain | CI and `shell.nix` build and test with one pinned nixpkgs revision. |
 
 ## Errors and edge cases
 
@@ -104,9 +110,10 @@ This spec overrides:
 | A removed test | Its lines stay until removed by hand, and `cargo xtask ui-diff` lists them (FR-9). |
 | A new profile | Its hash file is new. Every state at that profile is added (FR-9). |
 | Two tests update states of the same profile at the same moment | Both lines are written, and neither is lost (FR-5). |
-| A Slint upgrade or a font change moves every pixel | Every state changes. `cargo xtask ui-diff` draws them all, and each is reviewed as any other change (`rules/ui-testing.md`, RULE-005). |
+| Two branches change neighbouring lines of a hash file | Git reports a conflict. Take either side's file whole, then run `SHURIKEN_UPDATE_SNAPSHOTS=1 cargo test` and review with `cargo xtask ui-diff` (RULE-005). |
+| A Slint upgrade, a font change or a new nixpkgs pin moves pixels | Every state changes. `cargo xtask ui-diff` draws them all, and each is reviewed as any other change (`rules/ui-testing.md`, RULE-005). |
 | A render that differs on one machine | The machine's test fails with both hashes, and CI uploads the actual image (FR-14). That breaks 003 NFR-2 and is a fault to fix, not a hash to update. |
-| `cargo xtask ui-diff` on `main` with no changes | The base is `HEAD`, nothing differs, and every list reads `none`. |
+| `cargo xtask ui-diff` on `main` with no changes | The base is `HEAD`, nothing differs, and the changed, added and removed lists read `none`; the list of lines no state drew shows any lines left on `main` by hand. |
 | The base's build folder is stale or broken | The command fails naming the base (FR-12). Deleting `target/ui-diff-base/` starts it afresh. |
 | A pull request from a fork | The `ui-diff` job runs as for any pull request. It needs no secret. |
 | A screenshot for the metainfo or the docs | Taken from `target/ui-diff/` or `target/ui-evidence/` and linked at a fixed commit, as the metainfo's screenshot is today. History keeps that link working (Decisions, 'History stays'). |
@@ -139,7 +146,8 @@ Shuriken's screens.
     `cargo xtask ui-diff` to the commands.
   - RULE-005 becomes: 'Never update a pixel hash to make a failing test pass without running
     `cargo xtask ui-diff`, opening the before, after and difference image of every changed state,
-    and saying in the progress log why each new render is correct.'
+    and saying in the progress log why each new render is correct. Never update the hash of a
+    state that ui-diff lists as drawn differently on this machine.'
   - RULE-007: 'a reference image' becomes 'a recorded pixel hash'.
   - RULE-103 becomes: 'A render matches its state when its pixel hash equals the recorded one,
     exactly. Layer A draws the same pixels on every machine, so a difference is a change to
@@ -169,6 +177,10 @@ cargo test --workspace && cargo xtask ui-check`)
   working tree, index and branch are unchanged afterwards (FR-11).
 - FR-10 is tested with a base that holds reference images and no hash files.
 - `git ls-files 'tests/snapshots/*.png'` prints nothing (FR-6).
+- On a scratch repository, `cargo xtask ui-diff` takes the merge base with `origin/main` when
+  `origin/main` is ahead of `main`, with `main` when there is no `origin/main`, and `<commit>`
+  when one is given (FR-7). A missing base, a base that does not build, and a failing test each
+  exit non-zero, naming the commit and the step (FR-12).
 
 **Once, in the change that brings this spec**
 
@@ -177,6 +189,8 @@ cargo test --workspace && cargo xtask ui-check`)
   change.
 - `cargo xtask ui-diff` against the commit before the change reports no changed, added or removed
   state, using FR-10.
+- A CI run with one hash line edited by hand uploads `ui-actual`, holding that state's actual
+  image (FR-14).
 
 **By the owner**
 
@@ -193,9 +207,13 @@ cargo test --workspace && cargo xtask ui-check`)
   Intel Core Ultra 7 165U and on GitHub runners with AMD EPYC 9V74 and 9V45 processors, the
   latter two with AVX-512, which the first lacks. They also had the same pixels with one test
   thread and with `target-cpu=native`. 55 of the PNG files the runners wrote had different bytes
-  from the committed ones. A hash of the file would fail where nothing changed.
+  from the committed ones. A hash of the file would fail where nothing changed. The spike did not
+  vary the nixpkgs revision on purpose: the development machine used its system's nixpkgs, with
+  glibc 2.44, and the runners nixos-unstable of that day, which may or may not have differed.
 - **Exact, not close.** 003 NFR-2 asks for the same pixels on every machine, and the spike found
-  them. `rules/ui-testing.md`, RULE-103's tolerance was a margin no render ever used, and a hash
+  them. Exact matching also needs one C library everywhere, because Slint draws path arcs with
+  libm's trigonometry. `shell.nix` pins one nixpkgs commit, CI's `nix_path` uses the same pin,
+  and moving the pin is reviewed as a Slint upgrade is (Errors and edge cases). `rules/ui-testing.md`, RULE-103's tolerance was a margin no render ever used, and a hash
   cannot be compared within a margin (owner, 22 Dec 2026).
 - **SHA-256.** It is in the Rust ecosystem's common crates, and a collision between two renders is
   out of the question. The width and height go into the hash, so two images with the same bytes
