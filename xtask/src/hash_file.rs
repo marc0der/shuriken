@@ -33,6 +33,12 @@ pub fn path(root: &Path, profile: &str) -> PathBuf {
     folder(root).join(format!("{profile}.txt"))
 }
 
+/// Whether `path` is a hash file: a regular file with the extension `txt`.
+#[must_use]
+pub fn is_hash_file(path: &Path) -> bool {
+    path.is_file() && path.extension().is_some_and(|extension| extension == "txt")
+}
+
 /// The pixel hash of each state in the text of the hash file `file`, by state name.
 ///
 /// # Errors
@@ -166,6 +172,22 @@ mod tests {
             "{error}"
         );
         *line
+    }
+
+    #[test]
+    fn only_a_regular_txt_file_is_a_hash_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let hash_file = folder.path().join("tv-720.txt");
+        let other_file = folder.path().join("notes.md");
+        let folder_named_txt = folder.path().join("ally.txt");
+        fs::write(&hash_file, "").unwrap();
+        fs::write(&other_file, "").unwrap();
+        fs::create_dir(&folder_named_txt).unwrap();
+
+        assert!(is_hash_file(&hash_file));
+        assert!(!is_hash_file(&other_file));
+        assert!(!is_hash_file(&folder_named_txt));
+        assert!(!is_hash_file(&folder.path().join("missing.txt")));
     }
 
     #[test]

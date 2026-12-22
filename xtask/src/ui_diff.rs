@@ -336,10 +336,9 @@ fn clear(output: &Path) -> Result<(), UiDiffError> {
 // A folder that cannot be listed counts as holding none: comparing it then fails naming the folder.
 fn holds_hash_files(hashes: &Path) -> bool {
     fs::read_dir(hashes).is_ok_and(|entries| {
-        entries.flatten().any(|entry| {
-            let path = entry.path();
-            path.is_file() && path.extension().is_some_and(|extension| extension == "txt")
-        })
+        entries
+            .flatten()
+            .any(|entry| hash_file::is_hash_file(&entry.path()))
     })
 }
 
