@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use xtask::hash_file::{self, HashFileError};
 use xtask::pixel_hash;
-use xtask::profiles::Profile;
+use xtask::profiles::{PROFILES, Profile};
 
 pub type Image = SharedPixelBuffer<Rgba8Pixel>;
 
@@ -557,6 +557,32 @@ mod tests {
             format!("grey {}\n", hash_of(&image))
         );
         assert!(!folder.path().join("tv-720").exists());
+    }
+
+    #[test]
+    fn every_committed_image_has_its_recorded_hash() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut checked = 0;
+        let mut differing = Vec::new();
+        for profile in PROFILES {
+            let lines = hash_file::read(&hash_file::path(root, profile.name)).unwrap();
+            for (state, recorded) in lines {
+                let image = root
+                    .join("tests/snapshots")
+                    .join(profile.name)
+                    .join(format!("{state}.png"));
+                if pixel_hash::read_png(&image).unwrap().hash() != recorded {
+                    differing.push(format!("{}/{state}", profile.name));
+                }
+                checked += 1;
+            }
+        }
+
+        assert_eq!(checked, 390);
+        assert!(
+            differing.is_empty(),
+            "images with another hash than their line: {differing:?}"
+        );
     }
 
     #[test]
