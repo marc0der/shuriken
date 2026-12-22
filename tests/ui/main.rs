@@ -164,6 +164,132 @@ fn ht1_a_missing_reference_fails_the_comparison() {
     assert!(mismatch.actual.is_file(), "{message}");
 }
 
+/// The white square drawn at `tv-720` in a window one pixel wider than the profile's.
+fn square_in_a_window_one_pixel_wider() -> reference::Image {
+    harness::init();
+    let tv_720 = profile("tv-720").unwrap();
+    let square = WhiteSquare::new().unwrap();
+    harness::show_at(&square, tv_720);
+    square
+        .window()
+        .set_size(slint::PhysicalSize::new(tv_720.width + 1, tv_720.height));
+    harness::snapshot(&square)
+}
+
+/// Compares `image` with the pixel hash of the `square` state at `tv-720`, after recording the
+/// hash of `recorded` there when given. The hash file and the output go to `folder`.
+fn compare_square_hash(
+    image: &reference::Image,
+    recorded: Option<&reference::Image>,
+    folder: &Path,
+) -> Result<(), reference::HashFailure> {
+    let tv_720 = profile("tv-720").unwrap();
+    let hashes = xtask::hash_file::path(folder, tv_720.name);
+    if let Some(recorded) = recorded {
+        reference::compare_hash(recorded, tv_720, "square", &hashes, folder, true)?;
+    }
+    reference::compare_hash(image, tv_720, "square", &hashes, folder, false)
+}
+
+#[test]
+fn ht5_a_pixel_off_by_1_fails_and_writes_its_actual_image() {
+    let (image, changed) = square_and_changed_copy(1);
+    let folder = tempfile::tempdir().unwrap();
+
+    let failure = compare_square_hash(&changed, Some(&image), folder.path()).unwrap_err();
+
+    let message = failure.to_string();
+    let reference::HashFailure::Mismatch {
+        profile,
+        screen,
+        recorded,
+        actual_hash,
+        actual,
+    } = &failure
+    else {
+        panic!("not a mismatch: {message}");
+    };
+    let recorded_hash = reference::hash_of(&image);
+    assert_eq!(
+        recorded.as_deref(),
+        Some(recorded_hash.as_str()),
+        "{message}"
+    );
+    assert_eq!(*actual_hash, reference::hash_of(&changed), "{message}");
+    assert_ne!(*actual_hash, recorded_hash, "{message}");
+    assert_eq!(actual, &folder.path().join("tv-720/square.actual.png"));
+    let written = xtask::pixel_hash::read_png(actual).unwrap();
+    assert_eq!(
+        (written.width, written.height),
+        (changed.width(), changed.height())
+    );
+    assert_eq!(written.rgba, changed.as_bytes());
+    for named in [
+        profile,
+        screen,
+        &recorded_hash,
+        actual_hash,
+        &actual.display().to_string(),
+        "cargo xtask ui-diff",
+    ] {
+        assert!(message.contains(named), "{message}");
+    }
+}
+
+#[test]
+fn ht5_an_unchanged_window_passes() {
+    let (image, _) = square_and_changed_copy(0);
+    let folder = tempfile::tempdir().unwrap();
+    let (second_draw, _) = square_and_changed_copy(0);
+
+    compare_square_hash(&second_draw, Some(&image), folder.path()).unwrap();
+
+    assert!(!folder.path().join("tv-720").exists());
+}
+
+#[test]
+fn ht5_a_window_one_pixel_wider_fails() {
+    let (image, _) = square_and_changed_copy(0);
+    let wider = square_in_a_window_one_pixel_wider();
+    assert_eq!(
+        (wider.width(), wider.height()),
+        (image.width() + 1, image.height())
+    );
+    let row = image.width() as usize;
+    for (narrow, wide) in image
+        .as_slice()
+        .chunks(row)
+        .zip(wider.as_slice().chunks(row + 1))
+    {
+        assert_eq!(narrow, &wide[..row], "the wider window draws other pixels");
+    }
+    let folder = tempfile::tempdir().unwrap();
+
+    let failure = compare_square_hash(&wider, Some(&image), folder.path()).unwrap_err();
+
+    let reference::HashFailure::Mismatch { actual, .. } = &failure else {
+        panic!("not a mismatch: {failure}");
+    };
+    assert_eq!(
+        xtask::pixel_hash::read_png(actual).unwrap().width,
+        image.width() + 1
+    );
+}
+
+#[test]
+fn ht6_a_render_keeps_its_hash_through_a_png_and_a_second_draw() {
+    let (image, _) = square_and_changed_copy(0);
+    let folder = tempfile::tempdir().unwrap();
+    let png = folder.path().join("square.png");
+    xtask::pixel_hash::write_png(image.width(), image.height(), image.as_bytes(), &png).unwrap();
+    let (second_draw, _) = square_and_changed_copy(0);
+
+    let through_a_png = xtask::pixel_hash::read_png(&png).unwrap().hash();
+
+    assert_eq!(through_a_png, reference::hash_of(&image));
+    assert_eq!(reference::hash_of(&second_draw), reference::hash_of(&image));
+}
+
 #[test]
 fn ht3_the_scale_reaches_the_render() {
     harness::init();
