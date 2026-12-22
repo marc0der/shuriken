@@ -133,11 +133,10 @@ fn ht5_a_pixel_off_by_1_fails_and_writes_its_actual_image() {
 
     let message = failure.to_string();
     let reference::HashFailure::Mismatch {
-        profile,
-        screen,
         recorded,
         actual_hash,
         actual,
+        ..
     } = &failure
     else {
         panic!("not a mismatch: {message}");
@@ -157,9 +156,8 @@ fn ht5_a_pixel_off_by_1_fails_and_writes_its_actual_image() {
         (changed.width(), changed.height())
     );
     assert_eq!(written.rgba, changed.as_bytes());
+    assert!(message.contains("the square screen at tv-720"), "{message}");
     for named in [
-        profile,
-        screen,
         &recorded_hash,
         actual_hash,
         &actual.display().to_string(),
