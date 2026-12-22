@@ -1,12 +1,14 @@
 //! The comparison of two folders of Layer A renders, each holding `<profile>/<state>.png`: which
 //! states changed, were added or were removed between them, and the images of each
-//! (`specs/021-pixel-hashes.md`, FR-8).
+//! (`specs/021-pixel-hashes.md`, FR-8). Also the two checks of a folder of renders against the hash
+//! files: the lines no state drew and the renders that differ from their line (FR-9).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::hash_file::{self, HashFileError};
 use crate::pixel_hash::{PngError, Render, read_png, write_png};
 
 const SAME: [u8; 4] = [0, 0, 0, 255];
@@ -31,11 +33,16 @@ pub struct Change {
 /// What differs between two folders of renders: the states both hold whose render differs, the
 /// states the after folder alone holds, and the states the before folder alone holds. Each list
 /// is sorted by profile, then by state.
+///
+/// [`compare`] fills the first three lists. [`undrawn`] fills `undrawn` and [`drawn_differently`]
+/// fills `drawn_differently`: they compare with the hash files, not with the other folder.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Report {
     pub changed: Vec<Change>,
     pub added: Vec<StateId>,
     pub removed: Vec<StateId>,
+    pub undrawn: Vec<StateId>,
+    pub drawn_differently: Vec<StateId>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -44,6 +51,8 @@ pub enum DiffError {
     List { folder: PathBuf, source: io::Error },
     #[error(transparent)]
     Png(#[from] PngError),
+    #[error(transparent)]
+    HashFile(#[from] HashFileError),
 }
 
 /// Compares the states of `before` and `after`. For each state both hold whose size or pixels
@@ -97,6 +106,71 @@ pub fn compare(before: &Path, after: &Path, output: &Path) -> Result<Report, Dif
         report.removed.push(id.clone());
     }
     Ok(report)
+}
+
+/// The states with a line in a hash file of `hashes` that no render in `after` draws, sorted by
+/// profile, then by state. `hashes` is a folder of `<profile>.txt` hash files, such as
+/// `tests/snapshots`, and `after` a folder of `<profile>/<state>.png` renders.
+///
+/// # Errors
+///
+/// Returns [`DiffError::List`] when `hashes` cannot be listed, and [`DiffError::HashFile`] when a
+/// hash file cannot be read.
+pub fn undrawn(hashes: &Path, after: &Path) -> Result<Vec<StateId>, DiffError> {
+    Ok(recorded_lines(hashes)?
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|id| !render_path(after, id).is_file())
+        .collect())
+}
+
+/// The states whose render in `before` has another pixel hash than its line in a hash file of
+/// `hashes`, sorted by profile, then by state. A render with no line, and a line with no render,
+/// are skipped. `hashes` is a folder of `<profile>.txt` hash files, such as `tests/snapshots`, and
+/// `before` a folder of `<profile>/<state>.png` renders.
+///
+/// # Errors
+///
+/// Returns [`DiffError::List`] when `hashes` cannot be listed, [`DiffError::HashFile`] when a hash
+/// file cannot be read, and [`DiffError::Png`] when a render with a line cannot be read.
+pub fn drawn_differently(hashes: &Path, before: &Path) -> Result<Vec<StateId>, DiffError> {
+    let mut differing = Vec::new();
+    for (id, recorded) in recorded_lines(hashes)? {
+        let path = render_path(before, &id);
+        if path.is_file() && read_png(&path)?.hash() != recorded {
+            differing.push(id);
+        }
+    }
+    Ok(differing)
+}
+
+/// Every line of every `<profile>.txt` hash file in `hashes`, as its state and recorded hash,
+/// sorted by profile, then by state.
+fn recorded_lines(hashes: &Path) -> Result<Vec<(StateId, String)>, DiffError> {
+    let mut files = BTreeMap::new();
+    for path in list(hashes)? {
+        let is_txt = path.extension().is_some_and(|extension| extension == "txt");
+        if let (true, true, Some(profile)) = (
+            path.is_file(),
+            is_txt,
+            path.file_stem().and_then(|stem| stem.to_str()),
+        ) {
+            files.insert(profile.to_owned(), path);
+        }
+    }
+    let mut lines = Vec::new();
+    for (profile, file) in files {
+        for (state, hash) in hash_file::read(&file)? {
+            lines.push((
+                StateId {
+                    profile: profile.clone(),
+                    state,
+                },
+                hash,
+            ));
+        }
+    }
+    Ok(lines)
 }
 
 fn image_path(output: &Path, id: &StateId, kind: &str) -> PathBuf {
@@ -231,6 +305,20 @@ mod tests {
         files
     }
 
+    /// Writes the hash file of `profile` in `hashes`, with the pixel hash of each render as the line
+    /// of its state.
+    fn write_hash_file(hashes: &Path, profile: &str, lines: &[(&str, &Render)]) {
+        let lines = lines
+            .iter()
+            .map(|(state, render)| ((*state).to_owned(), render.hash()))
+            .collect();
+        fs::write(
+            hashes.join(format!("{profile}.txt")),
+            hash_file::render(&lines),
+        )
+        .unwrap();
+    }
+
     struct Folders {
         before: tempfile::TempDir,
         after: tempfile::TempDir,
@@ -282,8 +370,7 @@ mod tests {
                     differing: 1,
                     total: 4,
                 }],
-                added: vec![],
-                removed: vec![],
+                ..Report::default()
             }
         );
         assert_eq!(
@@ -470,9 +557,8 @@ mod tests {
         assert_eq!(
             report,
             Report {
-                changed: vec![],
                 added: vec![state_id(PROFILE, "episodes")],
-                removed: vec![],
+                ..Report::default()
             }
         );
         assert_eq!(
@@ -496,9 +582,8 @@ mod tests {
         assert_eq!(
             report,
             Report {
-                changed: vec![],
-                added: vec![],
                 removed: vec![state_id(PROFILE, "episodes")],
+                ..Report::default()
             }
         );
         assert_eq!(
@@ -638,6 +723,172 @@ mod tests {
             folders.output.path(),
         )
         .unwrap_err();
+
+        assert!(
+            matches!(error, DiffError::Png(PngError::Decode { .. })),
+            "{error}"
+        );
+        assert!(error.to_string().contains("seasons.png"), "{error}");
+    }
+
+    #[test]
+    fn a_line_no_state_drew_is_listed() {
+        let hashes = tempfile::tempdir().unwrap();
+        let after = tempfile::tempdir().unwrap();
+        let grey = render(1, 1, &[GREY]);
+        write_hash_file(
+            hashes.path(),
+            PROFILE,
+            &[("empty", &grey), ("seasons", &grey), ("zebra", &grey)],
+        );
+        write_hash_file(
+            hashes.path(),
+            "ally",
+            &[("episodes", &grey), ("seasons", &grey)],
+        );
+        draw(after.path(), PROFILE, "seasons", &grey);
+        draw(after.path(), "ally", "seasons", &grey);
+        draw(after.path(), PROFILE, "has-no-line", &grey);
+        draw(after.path(), "tv-4k", "seasons", &grey);
+
+        let undrawn = undrawn(hashes.path(), after.path()).unwrap();
+
+        assert_eq!(
+            undrawn,
+            [
+                state_id("ally", "episodes"),
+                state_id(PROFILE, "empty"),
+                state_id(PROFILE, "zebra"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_base_render_that_differs_from_its_line_is_listed() {
+        let hashes = tempfile::tempdir().unwrap();
+        let before = tempfile::tempdir().unwrap();
+        let grey = render(1, 1, &[GREY]);
+        let white = render(1, 1, &[WHITE]);
+        let tall = render(1, 2, &[GREY, WHITE]);
+        let wide = render(2, 1, &[GREY, WHITE]);
+        write_hash_file(
+            hashes.path(),
+            PROFILE,
+            &[
+                ("empty", &grey),
+                ("gone", &grey),
+                ("seasons", &grey),
+                ("shape", &wide),
+            ],
+        );
+        write_hash_file(hashes.path(), "ally", &[("seasons", &grey)]);
+        draw(before.path(), PROFILE, "empty", &white);
+        draw(before.path(), PROFILE, "seasons", &grey);
+        draw(before.path(), PROFILE, "shape", &tall);
+        draw(before.path(), PROFILE, "has-no-line", &white);
+        draw(before.path(), "ally", "seasons", &white);
+        draw(before.path(), "tv-4k", "seasons", &white);
+
+        let differing = drawn_differently(hashes.path(), before.path()).unwrap();
+
+        assert_eq!(
+            differing,
+            [
+                state_id("ally", "seasons"),
+                state_id(PROFILE, "empty"),
+                state_id(PROFILE, "shape"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_render_whose_pixels_match_its_line_is_not_drawn_differently() {
+        let hashes = tempfile::tempdir().unwrap();
+        let before = tempfile::tempdir().unwrap();
+        let grey = render(2, 1, &[GREY, WHITE]);
+        write_hash_file(hashes.path(), PROFILE, &[("seasons", &grey)]);
+        draw(before.path(), PROFILE, "seasons", &grey);
+
+        assert_eq!(
+            drawn_differently(hashes.path(), before.path()).unwrap(),
+            Vec::<StateId>::new()
+        );
+        assert_eq!(
+            undrawn(hashes.path(), before.path()).unwrap(),
+            Vec::<StateId>::new()
+        );
+    }
+
+    #[test]
+    fn only_txt_files_are_hash_files() {
+        let hashes = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let grey = render(1, 1, &[GREY]);
+        write_hash_file(hashes.path(), PROFILE, &[("seasons", &grey)]);
+        fs::write(hashes.path().join("notes.md"), "not a hash file\n").unwrap();
+        fs::create_dir_all(hashes.path().join("ally.txt")).unwrap();
+
+        assert_eq!(
+            undrawn(hashes.path(), folder.path()).unwrap(),
+            [state_id(PROFILE, "seasons")]
+        );
+        assert_eq!(
+            drawn_differently(hashes.path(), folder.path()).unwrap(),
+            Vec::<StateId>::new()
+        );
+    }
+
+    #[test]
+    fn a_hash_file_that_does_not_parse_fails_naming_the_file_and_line() {
+        let hashes = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let grey = render(1, 1, &[GREY]);
+        let line = format!("empty {}\nseasons short\n", grey.hash());
+        fs::write(hashes.path().join("tv-720.txt"), line).unwrap();
+        let errors = [
+            undrawn(hashes.path(), folder.path()).unwrap_err(),
+            drawn_differently(hashes.path(), folder.path()).unwrap_err(),
+        ];
+
+        for error in errors {
+            assert!(
+                matches!(error, DiffError::HashFile(HashFileError::Line { .. })),
+                "{error}"
+            );
+            let text = error.to_string();
+            assert!(text.contains("tv-720.txt, line 2"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_missing_hashes_folder_fails_naming_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let missing = folder.path().join("no-such-folder");
+        let errors = [
+            undrawn(&missing, folder.path()).unwrap_err(),
+            drawn_differently(&missing, folder.path()).unwrap_err(),
+        ];
+
+        for error in errors {
+            assert!(matches!(error, DiffError::List { .. }), "{error}");
+            assert!(error.to_string().contains("no-such-folder"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_base_render_with_a_line_that_is_not_a_png_fails_naming_its_path() {
+        let hashes = tempfile::tempdir().unwrap();
+        let before = tempfile::tempdir().unwrap();
+        let grey = render(1, 1, &[GREY]);
+        write_hash_file(hashes.path(), PROFILE, &[("seasons", &grey)]);
+        fs::create_dir_all(before.path().join(PROFILE)).unwrap();
+        fs::write(
+            before.path().join(PROFILE).join("seasons.png"),
+            "not an image",
+        )
+        .unwrap();
+
+        let error = drawn_differently(hashes.path(), before.path()).unwrap_err();
 
         assert!(
             matches!(error, DiffError::Png(PngError::Decode { .. })),
