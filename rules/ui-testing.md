@@ -6,8 +6,9 @@ the two layers of UI tests, and how agents gather and use screenshot evidence. I
 
 ## Context
 
-*Applies to:* `ui/*.slint`, the `ui` module, code that hands state to the UI, UI tests, reference
-images, and the `xtask` commands `cargo xtask ui-check` and `cargo xtask ui-evidence`
+*Applies to:* `ui/*.slint`, the `ui` module, code that hands state to the UI, UI tests, the hash
+files of Layer A renders, and the `xtask` commands `cargo xtask ui-check`,
+`cargo xtask ui-evidence` and `cargo xtask ui-diff`
 *Level:* Tactical
 *Audience:* Developers and coding agents
 
@@ -34,13 +35,14 @@ images, and the `xtask` commands `cargo xtask ui-check` and `cargo xtask ui-evid
   what was wrong and fixed. "Looks fine" without a list of profiles is not evidence.
 - *RULE-004:* Layer A tests run inside `cargo test` and keep `rules/testing.md`, RULE-001: no
   display, GPU, Gamescope or system fonts.
-- *RULE-005:* Never update a reference image to make a failing test pass without opening the
-  actual and difference images first, and saying in the progress log why the new render is
-  correct.
+- *RULE-005:* Never update a pixel hash to make a failing test pass without running
+  `cargo xtask ui-diff`, opening the before, after and difference image of every changed state,
+  and saying in the progress log why each new render is correct. Never update the hash of a
+  state that ui-diff lists as drawn differently on this machine.
 - *RULE-006:* Layer B screenshots are evidence of what a screen looks like. They never prove
   Gamescope behaviour, hardware decoding or frame timing (`rules/testing.md`, RULE-005).
-- *RULE-007:* A screen added or changed by a spec gets Layer A layout checks and a reference
-  image at every profile that spec says the screen must support.
+- *RULE-007:* A screen added or changed by a spec gets Layer A layout checks and a recorded
+  pixel hash at every profile that spec says the screen must support.
 - *RULE-008:* A Layer B step sends its keys one per `xdotool key` call, then waits
   `BUFFER_EXPIRY_TIME` (1.5 s). It then waits until the session report holds a `first_frame`
   line for each `tracks` line, and when a `first_frame` line came since its keys, waits
@@ -72,8 +74,9 @@ images, and the `xtask` commands `cargo xtask ui-check` and `cargo xtask ui-evid
 - *RULE-102:* Compare profiles with each other, not only one at a time. A screen that breaks at
   one profile and not at another of the same aspect ratio usually has a size that does not come
   from `Theme`.
-- *RULE-103:* A render matches its reference when no colour channel of any pixel differs by more
-  than 2 and at most 0.1% of the pixels differ at all.
+- *RULE-103:* A render matches its state when its pixel hash equals the recorded one, exactly.
+  Layer A draws the same pixels on every machine, so a difference is a change to review, never
+  noise to allow.
 - *RULE-104:* Name must-fit texts in layout checks explicitly: titles, labels and hints that lose
   meaning when cut short.
 - *RULE-105:* Keep Layer B steps short and named for what they show (`move-down`, not `step3`).
