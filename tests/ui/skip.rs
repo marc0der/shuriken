@@ -11,7 +11,9 @@ use slint::{ComponentHandle, LogicalPosition};
 use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
-use crate::layout::{Check, FocusGrowth, assert_layout, check_layout, intersect, near};
+use crate::layout::{
+    Check, FocusGrowth, REFERENCE_HEIGHT, assert_layout, check_layout, intersect, near,
+};
 use crate::playback::{
     self, EPISODE_SECONDS, FRIEREN, HintRow, OsdState, POSITION_SECONDS, Taps, bottom, centre,
     draw_driven, drawn_span, japanese_tracks, must_fit_of, only_visible, picture_aspect,
@@ -383,6 +385,31 @@ fn laid_out_pill<'a>(tree: &'a ElementTree, at: &str) -> &'a Node {
         .collect();
     assert_eq!(pills.len(), 1, "{at} lays out one {HINT_PILL}: {pills:#?}");
     pills[0]
+}
+
+#[test]
+fn the_window_takes_the_time_left_of_each_state() {
+    for_each_state_and_profile(
+        |Drawn {
+             window,
+             app,
+             tree,
+             at,
+         }| {
+            let time_left = app
+                .hint_time_left()
+                .unwrap_or_else(|| panic!("{at}: the core hands no time left"));
+            assert_eq!(window.get_skip_hint_time_left(), time_left, "{at}");
+
+            let window_height = tree.nodes.first().expect("the tree has a root").rect.height;
+            let width = window.global::<Theme>().get_skip_hint_width();
+            let expected = 240.0 * window_height / REFERENCE_HEIGHT;
+            assert!(
+                near(width, expected),
+                "{at}: Theme.skip-hint-width is {width}, not 240 reference pixels, {expected}"
+            );
+        },
+    );
 }
 
 #[test]

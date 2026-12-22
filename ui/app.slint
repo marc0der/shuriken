@@ -94,9 +94,11 @@ export component AppWindow inherits Window {
     // frame's left and right, which the pill is centred on (specs/012-natural-controls.md, FR-17).
     in property <string> volume-level;
     in property <length> volume-centre;
-    // The skip hint's label, empty while no hint shows, and the right and bottom edges the core puts
-    // it by (specs/019-skip-hints.md, FR-9 and FR-10).
+    // The skip hint's label, empty while no hint shows, its time left, 0 then too, and the right and
+    // bottom edges the core puts it by (specs/019-skip-hints.md, FR-9 and FR-10, and
+    // specs/022-skip-countdown.md, FR-5).
     in property <string> skip-hint;
+    in property <float> skip-hint-time-left;
     in property <length> hint-right;
     in property <length> hint-bottom;
     // Layer A's stand-in for the video, which mpv draws in the app: black bars with the picture
@@ -315,6 +317,7 @@ export component AppWindow inherits Window {
         x: root.hint-right - self.width;
         y: root.hint-bottom - self.height;
         label: root.skip-hint;
+        time-left: root.skip-hint-time-left;
 
         tapped => {
             root.tap-skip-hint();
