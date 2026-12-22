@@ -1,0 +1,498 @@
+//! The comparison of two folders of Layer A renders, each holding `<profile>/<state>.png`: which
+//! states changed between them, and the before, after and difference image of each
+//! (`specs/021-pixel-hashes.md`, FR-8).
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use crate::pixel_hash::{PngError, Render, read_png, write_png};
+
+const SAME: [u8; 4] = [0, 0, 0, 255];
+const DIFFERENT: [u8; 4] = [255, 0, 0, 255];
+
+/// One state: a screen in one state at one profile, such as `seasons` at `tv-1080`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct StateId {
+    pub profile: String,
+    pub state: String,
+}
+
+/// A state whose render differs between the two folders: how many of the after image's pixels
+/// differ from the before image, or have no pixel there, out of all of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    pub id: StateId,
+    pub differing: u64,
+    pub total: u64,
+}
+
+/// What differs between two folders of renders.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    pub changed: Vec<Change>,
+    pub added: Vec<StateId>,
+    pub removed: Vec<StateId>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum DiffError {
+    #[error("cannot list the renders in {}: {source}", folder.display())]
+    List { folder: PathBuf, source: io::Error },
+    #[error(transparent)]
+    Png(#[from] PngError),
+}
+
+/// Compares the states that `before` and `after` both hold. For each one whose size or pixels
+/// differ, writes `<state>.before.png`, `<state>.after.png` and `<state>.diff.png` to
+/// `<output>/<profile>/`. The difference image is the size of the after image: red where a pixel
+/// differs in any channel or the before image has no pixel, black elsewhere.
+///
+/// # Errors
+///
+/// Returns [`DiffError::List`] when a folder cannot be listed, and [`DiffError::Png`] when a
+/// render cannot be read or an image cannot be written.
+pub fn compare(before: &Path, after: &Path, output: &Path) -> Result<Report, DiffError> {
+    let before_states = states(before)?;
+    let after_states = states(after)?;
+    let mut report = Report::default();
+    for id in before_states.intersection(&after_states) {
+        let before_render = read_png(&render_path(before, id))?;
+        let after_render = read_png(&render_path(after, id))?;
+        if before_render == after_render {
+            continue;
+        }
+        let (difference, differing) = difference_image(&before_render, &after_render);
+        let image_path = |kind: &str| {
+            output
+                .join(&id.profile)
+                .join(format!("{}.{kind}.png", id.state))
+        };
+        for (kind, render) in [("before", &before_render), ("after", &after_render)] {
+            write_png(render.width, render.height, &render.rgba, &image_path(kind))?;
+        }
+        write_png(
+            after_render.width,
+            after_render.height,
+            &difference,
+            &image_path("diff"),
+        )?;
+        report.changed.push(Change {
+            id: id.clone(),
+            differing,
+            total: u64::from(after_render.width) * u64::from(after_render.height),
+        });
+    }
+    Ok(report)
+}
+
+fn render_path(folder: &Path, id: &StateId) -> PathBuf {
+    folder.join(&id.profile).join(format!("{}.png", id.state))
+}
+
+fn list(folder: &Path) -> Result<Vec<PathBuf>, DiffError> {
+    let list_error = |source| DiffError::List {
+        folder: folder.to_owned(),
+        source,
+    };
+    fs::read_dir(folder)
+        .map_err(list_error)?
+        .map(|entry| entry.map(|entry| entry.path()).map_err(list_error))
+        .collect()
+}
+
+fn name_of(path: &Path) -> Option<&str> {
+    path.file_name()?.to_str()
+}
+
+/// The states of the renders `<profile>/<state>.png` under `folder`. Anything else there, such as a
+/// hash file beside the profile folders, is not a render.
+fn states(folder: &Path) -> Result<BTreeSet<StateId>, DiffError> {
+    let mut states = BTreeSet::new();
+    for profile_folder in list(folder)?.into_iter().filter(|path| path.is_dir()) {
+        let Some(profile) = name_of(&profile_folder) else {
+            continue;
+        };
+        for render in list(&profile_folder)? {
+            let is_png = render
+                .extension()
+                .is_some_and(|extension| extension == "png");
+            let state = render.file_stem().and_then(|stem| stem.to_str());
+            if let (true, true, Some(state)) = (render.is_file(), is_png, state) {
+                states.insert(StateId {
+                    profile: profile.to_owned(),
+                    state: state.to_owned(),
+                });
+            }
+        }
+    }
+    Ok(states)
+}
+
+/// The difference image of `after` against `before`, and how many of its pixels are red.
+fn difference_image(before: &Render, after: &Render) -> (Vec<u8>, u64) {
+    let mut image = Vec::with_capacity(after.rgba.len());
+    let mut differing = 0;
+    for y in 0..after.height {
+        for x in 0..after.width {
+            if pixel(before, x, y) == pixel(after, x, y) {
+                image.extend_from_slice(&SAME);
+            } else {
+                image.extend_from_slice(&DIFFERENT);
+                differing += 1;
+            }
+        }
+    }
+    (image, differing)
+}
+
+/// The red, green, blue and alpha bytes at column `x` and row `y` of `render`, if it has that pixel.
+fn pixel(render: &Render, x: u32, y: u32) -> Option<&[u8]> {
+    if x >= render.width || y >= render.height {
+        return None;
+    }
+    let start = (y as usize * render.width as usize + x as usize) * 4;
+    render.rgba.get(start..start + 4)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PROFILE: &str = "tv-720";
+    const BLACK: [u8; 4] = [0, 0, 0, 255];
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const GREY: [u8; 4] = [10, 20, 30, 255];
+    const LIGHTER_GREY: [u8; 4] = [10, 20, 31, 255];
+    const WHITE: [u8; 4] = [255, 255, 255, 255];
+
+    fn render(width: u32, height: u32, pixels: &[[u8; 4]]) -> Render {
+        assert_eq!(pixels.len(), width as usize * height as usize);
+        Render {
+            width,
+            height,
+            rgba: pixels.concat(),
+        }
+    }
+
+    fn draw(folder: &Path, profile: &str, state: &str, render: &Render) {
+        let path = folder.join(profile).join(format!("{state}.png"));
+        write_png(render.width, render.height, &render.rgba, &path).unwrap();
+    }
+
+    fn state_id(profile: &str, state: &str) -> StateId {
+        StateId {
+            profile: profile.to_owned(),
+            state: state.to_owned(),
+        }
+    }
+
+    fn files_below(folder: &Path) -> Vec<String> {
+        fn walk(folder: &Path, files: &mut Vec<String>, root: &Path) {
+            let Ok(entries) = fs::read_dir(folder) else {
+                return;
+            };
+            for entry in entries {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, files, root);
+                } else {
+                    let relative = path.strip_prefix(root).unwrap();
+                    files.push(relative.to_string_lossy().into_owned());
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(folder, &mut files, folder);
+        files.sort();
+        files
+    }
+
+    struct Folders {
+        before: tempfile::TempDir,
+        after: tempfile::TempDir,
+        output: tempfile::TempDir,
+    }
+
+    impl Folders {
+        fn new() -> Self {
+            Self {
+                before: tempfile::tempdir().unwrap(),
+                after: tempfile::tempdir().unwrap(),
+                output: tempfile::tempdir().unwrap(),
+            }
+        }
+
+        fn draw_both(&self, state: &str, before: &Render, after: &Render) {
+            draw(self.before.path(), PROFILE, state, before);
+            draw(self.after.path(), PROFILE, state, after);
+        }
+
+        fn compare(&self) -> Report {
+            compare(self.before.path(), self.after.path(), self.output.path()).unwrap()
+        }
+
+        fn image(&self, state: &str, kind: &str) -> Render {
+            let path = self
+                .output
+                .path()
+                .join(PROFILE)
+                .join(format!("{state}.{kind}.png"));
+            read_png(&path).unwrap()
+        }
+    }
+
+    #[test]
+    fn a_changed_state_gets_three_images() {
+        let folders = Folders::new();
+        let before = render(2, 2, &[GREY, GREY, GREY, GREY]);
+        let after = render(2, 2, &[GREY, LIGHTER_GREY, GREY, GREY]);
+        folders.draw_both("seasons", &before, &after);
+
+        let report = folders.compare();
+
+        assert_eq!(
+            report,
+            Report {
+                changed: vec![Change {
+                    id: state_id(PROFILE, "seasons"),
+                    differing: 1,
+                    total: 4,
+                }],
+                added: vec![],
+                removed: vec![],
+            }
+        );
+        assert_eq!(
+            files_below(folders.output.path()),
+            [
+                "tv-720/seasons.after.png",
+                "tv-720/seasons.before.png",
+                "tv-720/seasons.diff.png",
+            ]
+        );
+        assert_eq!(folders.image("seasons", "before"), before);
+        assert_eq!(folders.image("seasons", "after"), after);
+        assert_eq!(
+            folders.image("seasons", "diff"),
+            render(2, 2, &[BLACK, RED, BLACK, BLACK])
+        );
+    }
+
+    #[test]
+    fn an_equal_state_gets_no_image() {
+        let folders = Folders::new();
+        let same = render(2, 1, &[GREY, WHITE]);
+        folders.draw_both("seasons", &same, &same);
+        draw(folders.before.path(), "tv-4k", "empty", &same);
+        draw(folders.after.path(), "tv-4k", "empty", &same);
+
+        let report = folders.compare();
+
+        assert_eq!(report, Report::default());
+        assert_eq!(files_below(folders.output.path()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn only_the_changed_state_of_two_gets_images() {
+        let folders = Folders::new();
+        let same = render(1, 1, &[GREY]);
+        folders.draw_both("empty", &same, &same);
+        folders.draw_both("seasons", &same, &render(1, 1, &[WHITE]));
+
+        let report = folders.compare();
+
+        assert_eq!(
+            report.changed,
+            [Change {
+                id: state_id(PROFILE, "seasons"),
+                differing: 1,
+                total: 1,
+            }]
+        );
+        assert_eq!(
+            files_below(folders.output.path()),
+            [
+                "tv-720/seasons.after.png",
+                "tv-720/seasons.before.png",
+                "tv-720/seasons.diff.png",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_wider_state_is_red_past_the_before_image() {
+        let folders = Folders::new();
+        let before = render(2, 1, &[GREY, WHITE]);
+        let after = render(3, 1, &[GREY, WHITE, WHITE]);
+        folders.draw_both("seasons", &before, &after);
+
+        let report = folders.compare();
+
+        assert_eq!(
+            report.changed,
+            [Change {
+                id: state_id(PROFILE, "seasons"),
+                differing: 1,
+                total: 3,
+            }]
+        );
+        assert_eq!(
+            folders.image("seasons", "diff"),
+            render(3, 1, &[BLACK, BLACK, RED])
+        );
+    }
+
+    #[test]
+    fn a_narrower_state_with_the_same_pixels_is_changed_with_no_red() {
+        let folders = Folders::new();
+        let before = render(2, 1, &[GREY, WHITE]);
+        let after = render(1, 1, &[GREY]);
+        folders.draw_both("seasons", &before, &after);
+
+        let report = folders.compare();
+
+        assert_eq!(
+            report.changed,
+            [Change {
+                id: state_id(PROFILE, "seasons"),
+                differing: 0,
+                total: 1,
+            }]
+        );
+        assert_eq!(folders.image("seasons", "diff"), render(1, 1, &[BLACK]));
+    }
+
+    #[test]
+    fn the_same_bytes_in_another_shape_are_a_changed_state() {
+        let folders = Folders::new();
+        let before = render(2, 1, &[GREY, WHITE]);
+        let after = render(1, 2, &[GREY, WHITE]);
+        folders.draw_both("seasons", &before, &after);
+
+        let report = folders.compare();
+
+        assert_eq!(
+            report.changed,
+            [Change {
+                id: state_id(PROFILE, "seasons"),
+                differing: 1,
+                total: 2,
+            }]
+        );
+        assert_eq!(
+            folders.image("seasons", "diff"),
+            render(1, 2, &[BLACK, RED])
+        );
+    }
+
+    #[test]
+    fn a_pixel_that_differs_in_one_channel_alone_is_red() {
+        for channel in 0..4 {
+            let folders = Folders::new();
+            let mut other = GREY;
+            other[channel] ^= 1;
+            folders.draw_both("seasons", &render(1, 1, &[GREY]), &render(1, 1, &[other]));
+
+            let report = folders.compare();
+
+            assert_eq!(report.changed.len(), 1, "channel {channel}");
+            assert_eq!(report.changed[0].differing, 1, "channel {channel}");
+            assert_eq!(
+                folders.image("seasons", "diff"),
+                render(1, 1, &[RED]),
+                "channel {channel}"
+            );
+        }
+    }
+
+    #[test]
+    fn changed_states_come_sorted_by_profile_then_state() {
+        let folders = Folders::new();
+        let before = render(1, 1, &[GREY]);
+        let after = render(1, 1, &[WHITE]);
+        for (profile, state) in [
+            ("tv-720", "seasons"),
+            ("ally", "seasons"),
+            ("tv-720", "empty"),
+        ] {
+            draw(folders.before.path(), profile, state, &before);
+            draw(folders.after.path(), profile, state, &after);
+        }
+
+        let report = folders.compare();
+
+        let ids: Vec<_> = report.changed.into_iter().map(|change| change.id).collect();
+        assert_eq!(
+            ids,
+            [
+                state_id("ally", "seasons"),
+                state_id("tv-720", "empty"),
+                state_id("tv-720", "seasons"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_state_in_one_folder_alone_is_not_compared() {
+        let folders = Folders::new();
+        let grey = render(1, 1, &[GREY]);
+        draw(folders.before.path(), PROFILE, "removed", &grey);
+        draw(folders.after.path(), PROFILE, "added", &grey);
+        draw(folders.after.path(), "ally", "seasons", &grey);
+
+        let report = folders.compare();
+
+        assert_eq!(report, Report::default());
+        assert_eq!(files_below(folders.output.path()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn files_that_are_not_renders_are_not_compared() {
+        let folders = Folders::new();
+        let grey = render(1, 1, &[GREY]);
+        draw(folders.before.path(), PROFILE, "seasons", &grey);
+        draw(folders.after.path(), PROFILE, "seasons", &grey);
+        fs::write(folders.before.path().join("tv-720.txt"), "seasons 00\n").unwrap();
+        fs::write(folders.before.path().join(PROFILE).join("notes.md"), "").unwrap();
+        fs::write(folders.after.path().join(PROFILE).join("seasons.txt"), "").unwrap();
+
+        assert_eq!(folders.compare(), Report::default());
+    }
+
+    #[test]
+    fn a_missing_folder_fails_naming_it() {
+        let folders = Folders::new();
+        let missing = folders.before.path().join("no-such-folder");
+
+        let error = compare(&missing, folders.after.path(), folders.output.path()).unwrap_err();
+
+        assert!(matches!(error, DiffError::List { .. }), "{error}");
+        assert!(error.to_string().contains("no-such-folder"), "{error}");
+    }
+
+    #[test]
+    fn a_render_that_is_not_a_png_fails_naming_its_path() {
+        let folders = Folders::new();
+        let grey = render(1, 1, &[GREY]);
+        draw(folders.before.path(), PROFILE, "other", &grey);
+        draw(folders.after.path(), PROFILE, "other", &grey);
+        let broken = folders.before.path().join(PROFILE).join("seasons.png");
+        fs::write(&broken, "not an image").unwrap();
+        draw(folders.after.path(), PROFILE, "seasons", &grey);
+
+        let error = compare(
+            folders.before.path(),
+            folders.after.path(),
+            folders.output.path(),
+        )
+        .unwrap_err();
+
+        assert!(
+            matches!(error, DiffError::Png(PngError::Decode { .. })),
+            "{error}"
+        );
+        assert!(error.to_string().contains("seasons.png"), "{error}");
+    }
+}
