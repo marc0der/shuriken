@@ -25,12 +25,14 @@ pub struct FocusGrowth {
     pub y: f32,
     /// The id suffix of the clipping ancestors, such as `::grid-area`, that may cut a focused
     /// element's shadow, and its scaled edge at their bottom (`specs/015-steady-grid.md`, UI
-    /// tests). The window never may.
+    /// tests). The window may cut only the skip hint's shadow (`specs/019-skip-hints.md`, Fit
+    /// rules).
     pub shadow_cut_by: Option<&'static str>,
 }
 
 impl FocusGrowth {
-    /// For a window whose scaled elements draw no shadow.
+    /// For a window whose scaled elements draw no shadow, or whose skip hint draws a shadow the
+    /// window may cut (`specs/019-skip-hints.md`, Fit rules).
     pub const NO_SHADOW: Self = Self {
         blur: 0.0,
         y: 0.0,
