@@ -34,7 +34,9 @@ This spec overrides:
   its UI tests: the label fits whole inside the fixed width (UI tests, Fit rules), and its States:
   each state shows a fixed time left (UI tests, States). It amends its decision 'A focused white
   pill, without a glyph': the pill is white only for the time left, and keeps the rest of the
-  focus look (FR-4).
+  focus look (FR-4). It amends its Scope, out-of-scope item 'Auto-play: a countdown, or the next
+  episode starting by itself': a count of the time left in a segment is in scope (FR-1 to FR-7);
+  auto-play stays out.
 
 ## Scope
 
@@ -82,8 +84,8 @@ This spec overrides:
 | Resuming 60 s into a 90 s intro | `Skip Intro` shows at once with about a third of it white (FR-5). |
 | A seek back into a segment whose hint was pressed | The hint shows again, as 019 says, with the time left at the new position. |
 | A seek inside a segment while its hint shows | The edge jumps to the new position, with no animation (FR-5). |
-| A long end, such as the fallback end of an hour-long episode | The count is over 5 minutes; the edge moves under 1 px a second at the reference, and still never lags more than one pixel (FR-6). |
-| The shortest segment, 20 s (019 FR-3) | The count is 17 s; the edge crosses the pill in that time. |
+| A long end, such as the fallback end of an hour-long episode | The count is up to 297 s (897 s for a film's longest credits); the edge moves under 1 px a second at the reference, and still never lags more than one pixel (FR-6). |
+| A short segment: the fallback end of a short episode (019 FR-6), or a segment cut short by a later one (019 FR-8) | The count may be a few seconds; the edge crosses the pill in that time. |
 | A press with the pill all dark, just before it goes | It presses as at any other moment (019 FR-12). |
 | Paused inside a segment | No hint, as 019 FR-11 says; on resume it shows with the time left at the position. |
 | The window or the picture changes size while a hint shows | The pill takes its new size from the tokens and keeps its time left. |
@@ -116,12 +118,14 @@ white, all dark, and the edge through the label:
 | `skip-intro` | 0.5: the edge runs through the label. |
 | `skip-intro-osd` | 0.5 |
 | `skip-credits-scope` | 0.25 |
-| `next-episode-letterbox` | 0: all dark, as just before the hint goes. |
+| `next-episode-letterbox` | Within one physical pixel of 0, at a position just before the count's end: all dark, as just before the hint goes. |
 
 ### Fit rules
 
 Added to 019's: **Must fit whole:** each hint's label inside the pill's `skip-hint-width`, with
-at least `back-padding-x` either side.
+at least `back-padding-x` either side. **May be cut by its part of the pill:** each copy of the
+label that FR-3 draws in one colour, provided the copies together draw the label whole inside
+`skip-hint-width`.
 
 ### Tests
 
@@ -139,6 +143,9 @@ Made in the same change as the implementation:
   over the rest.'
 - **`rules/design.md`, RULE-004:** the exception becomes 'except the skip hint, which has the
   focus look of RULE-003 and is white for the time left in its segment, as it holds A'.
+- **`rules/design.md`, Core Principles 2 and TL;DR:** after 'turns white (or gains a white
+  ring)' add '; the skip hint is white only for the time left in its segment (RULE-003)', and the
+  TL;DR's 'One focus look: lift, scale, white' gains the same exception.
 - **`ui/theme.slint`:** the `skip-hint-width` token, 240 px at the reference, with a comment
   naming this spec.
 - **`README.md`:** the "Skips intros and credits" line under What it does adds 'The hint counts
@@ -155,12 +162,13 @@ in `docs/design/`. Until then, this spec wins.
   012 at every profile, opened and recorded as `rules/ui-testing.md`, RULE-002 and RULE-003
   require.
 - Through `App::handle` and `App::tick`, with positions driven by the test: the time left a hint
-  hands the UI is 1 at its segment's start, 0.5 halfway through its count, and 0 at 3 s before
-  its end, for a recap, an intro, an inner credits segment and the end; a hint that shows after a
+  hands the UI is 1 at its segment's start, 0.5 halfway through its count, and within one physical pixel of
+  0 just before 3 s before its end, where the hint goes, for a recap, an intro, an inner credits segment and the end; a hint that shows after a
   seek or a resume into its segment shows the time left at that position; a seek within the
   segment changes it at once.
-- Through `App::tick`: while a hint shows and the video plays, the time left the UI shows is
-  updated whenever the position moves the edge by a physical pixel or more (FR-6).
+- Through `App::tick`, with the window at a scale factor other than 1, such as legion-go-2's
+  2.6667: while a hint shows and the video plays, the time left the UI shows is updated whenever
+  the position moves the edge by one physical pixel or more (FR-6).
 
 **On a device** (verified by the owner)
 
