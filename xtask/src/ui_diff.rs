@@ -343,6 +343,18 @@ mod tests {
         (commit, step, reason)
     }
 
+    /// What FR-11 says stays as it was: the status, the commit, the branch, the index and the
+    /// worktrees of the repository.
+    fn repository_state(repository: &Path) -> [String; 5] {
+        [
+            git(repository, &["status", "--porcelain"]),
+            git(repository, &["rev-parse", "HEAD"]),
+            git(repository, &["symbolic-ref", "HEAD"]),
+            git(repository, &["ls-files", "--stage"]),
+            git(repository, &["worktree", "list"]),
+        ]
+    }
+
     #[test]
     fn base_prefers_origin_main_when_it_is_ahead_of_main() {
         let repository = scratch_repository();
@@ -474,21 +486,12 @@ mod tests {
         fs::write(path.join("staged.txt"), "staged").unwrap();
         git(path, &["add", "--", "staged.txt"]);
         fs::write(path.join("untracked.txt"), "untracked").unwrap();
-        let state = || {
-            [
-                git(path, &["status", "--porcelain"]),
-                git(path, &["rev-parse", "HEAD"]),
-                git(path, &["symbolic-ref", "HEAD"]),
-                git(path, &["ls-files", "--stage"]),
-                git(path, &["worktree", "list"]),
-            ]
-        };
-        let before = state();
+        let before = repository_state(path);
         assert!(before[0].contains("staged.txt"), "{}", before[0]);
 
         check_out(path, &base).unwrap();
 
-        assert_eq!(state(), before);
+        assert_eq!(repository_state(path), before);
         assert_eq!(fs::read_to_string(path.join("a.txt")).unwrap(), "edited");
     }
 
@@ -732,6 +735,93 @@ mod tests {
             .push((job.stage, job.folder.clone(), job.target.clone()));
     }
 
+    fn write_states(repository: &Path, states: &[(&str, u8)]) {
+        let text: String = states
+            .iter()
+            .map(|(state, grey)| format!("tv-720 {state} {grey}\n"))
+            .collect();
+        fs::write(repository.join("states.txt"), text).unwrap();
+    }
+
+    /// A repository whose one commit holds `.gitignore`, a `states.txt` that draws `states` at
+    /// `tv-720` and the hash file that records each state as drawn. Returns it and the commit.
+    fn repository_drawing(states: &[(&str, u8)]) -> (TempDir, String) {
+        let repository = scratch_repository();
+        let path = repository.path();
+        fs::write(path.join(".gitignore"), "/target/\n").unwrap();
+        write_states(path, states);
+        write_hash_lines(path, "tv-720", states);
+        let base = commit_paths(path, &[".gitignore", "states.txt", "tests/snapshots"]);
+        (repository, base)
+    }
+
+    /// The jobs of a run that draws the base in its checkout, then the working tree at `root`.
+    fn jobs_of_both_sides(root: &Path) -> Vec<(Stage, PathBuf, Option<PathBuf>)> {
+        let checkout = root.join("target/ui-diff-base/checkout");
+        let base_build_folder = Some(root.join("target/ui-diff-base/target"));
+        vec![
+            (Stage::Build, checkout.clone(), base_build_folder.clone()),
+            (Stage::Draw, checkout, base_build_folder),
+            (Stage::Build, root.to_owned(), None),
+            (Stage::Draw, root.to_owned(), None),
+        ]
+    }
+
+    /// The summary of a base that draws `empty` 50, `gone` 90 and `seasons` 10 at `tv-720`, and a
+    /// working tree that draws `empty` 60, `new` 5 and `seasons` 10, with a hash file that also
+    /// holds a line of `stale`.
+    fn summary_of_the_four_changes(base: &str) -> String {
+        format!(
+            "# ui-diff against {base}
+
+## drawn differently on this machine (003 NFR-2)
+
+none
+
+## changed
+
+- tv-720/empty: 1 of 1 pixels, 100.00%
+
+## added
+
+- tv-720/new
+
+## removed
+
+- tv-720/gone
+
+## lines no state drew
+
+- tv-720/stale
+"
+        )
+    }
+
+    /// Asserts that `output` holds the images that go with [`summary_of_the_four_changes`], and
+    /// none for `seasons`, which did not change.
+    fn assert_images_of_the_four_changes(output: &Path) {
+        assert_eq!(grey_of(output, "tv-720", "empty.before"), grey_pixel(50));
+        assert_eq!(grey_of(output, "tv-720", "empty.after"), grey_pixel(60));
+        assert_eq!(grey_of(output, "tv-720", "empty.diff"), [255, 0, 0, 255]);
+        assert_eq!(grey_of(output, "tv-720", "new.after"), grey_pixel(5));
+        assert_eq!(grey_of(output, "tv-720", "gone.before"), grey_pixel(90));
+        let mut images: Vec<_> = fs::read_dir(output.join("tv-720"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        images.sort();
+        assert_eq!(
+            images,
+            [
+                "empty.after.png",
+                "empty.before.png",
+                "empty.diff.png",
+                "gone.before.png",
+                "new.after.png"
+            ]
+        );
+    }
+
     #[test]
     fn run_takes_the_images_of_a_base_without_hash_files() {
         let repository = scratch_repository();
@@ -763,42 +853,13 @@ mod tests {
 
         let summary = run(path, Some(&base), &cargo_of_the_working_tree).unwrap();
 
-        let expected = format!(
-            "# ui-diff against {base}
-
-## drawn differently on this machine (003 NFR-2)
-
-none
-
-## changed
-
-- tv-720/empty: 1 of 1 pixels, 100.00%
-
-## added
-
-- tv-720/new
-
-## removed
-
-- tv-720/gone
-
-## lines no state drew
-
-- tv-720/stale
-"
-        );
-        assert_eq!(summary, expected);
+        assert_eq!(summary, summary_of_the_four_changes(&base));
         let output = path.join("target/ui-diff");
         assert_eq!(
             fs::read_to_string(output.join("summary.md")).unwrap(),
             summary
         );
-        assert_eq!(grey_of(&output, "tv-720", "empty.before"), grey_pixel(50));
-        assert_eq!(grey_of(&output, "tv-720", "empty.after"), grey_pixel(60));
-        assert_eq!(grey_of(&output, "tv-720", "empty.diff"), [255, 0, 0, 255]);
-        assert_eq!(grey_of(&output, "tv-720", "new.after"), grey_pixel(5));
-        assert_eq!(grey_of(&output, "tv-720", "gone.before"), grey_pixel(90));
-        assert!(!output.join("tv-720/seasons.after.png").exists());
+        assert_images_of_the_four_changes(&output);
         assert_eq!(
             jobs.into_inner(),
             [
@@ -811,12 +872,8 @@ none
 
     #[test]
     fn run_builds_a_base_with_hash_files_in_a_folder_of_its_own() {
-        let repository = scratch_repository();
+        let (repository, base) = repository_drawing(&[("seasons", 10)]);
         let path = repository.path();
-        fs::write(path.join(".gitignore"), "/target/\n").unwrap();
-        fs::write(path.join("states.txt"), "tv-720 seasons 10\n").unwrap();
-        write_hash_lines(path, "tv-720", &[("seasons", 10)]);
-        let base = commit_paths(path, &[".gitignore", "states.txt", "tests/snapshots"]);
         let jobs = Recorded::default();
         let recording = |job: &Job| {
             record(&jobs, job);
@@ -825,19 +882,167 @@ none
 
         let summary = run(path, Some(&base), &recording).unwrap();
 
-        let checkout = path.join("target/ui-diff-base/checkout");
-        let base_build_folder = Some(path.join("target/ui-diff-base/target"));
-        assert_eq!(
-            jobs.into_inner(),
-            [
-                (Stage::Build, checkout.clone(), base_build_folder.clone()),
-                (Stage::Draw, checkout, base_build_folder),
-                (Stage::Build, path.to_owned(), None),
-                (Stage::Draw, path.to_owned(), None),
-            ]
-        );
+        assert_eq!(jobs.into_inner(), jobs_of_both_sides(path));
         let empty_lists = summary.lines().filter(|line| *line == "none").count();
         assert_eq!(empty_lists, 5, "{summary}");
+    }
+
+    #[test]
+    fn run_lists_a_changed_an_added_and_a_removed_state_and_an_undrawn_line() {
+        let (repository, base) =
+            repository_drawing(&[("empty", 50), ("gone", 90), ("seasons", 10)]);
+        let path = repository.path();
+        git(path, &["checkout", "--quiet", "-b", "feature"]);
+        write_states(path, &[("empty", 60), ("new", 5), ("seasons", 10)]);
+        write_hash_lines(
+            path,
+            "tv-720",
+            &[("empty", 60), ("new", 5), ("seasons", 10), ("stale", 1)],
+        );
+        git(path, &["add", "--", "tests/snapshots"]);
+        let states = fs::read_to_string(path.join("states.txt")).unwrap();
+        let before = repository_state(path);
+        assert!(before[0].contains(" M states.txt"), "{}", before[0]);
+        assert!(
+            before[0].contains("M  tests/snapshots/tv-720.txt"),
+            "{}",
+            before[0]
+        );
+
+        let summary = run(path, Some(&base), &fake_cargo).unwrap();
+
+        assert_eq!(summary, summary_of_the_four_changes(&base));
+        let output = path.join("target/ui-diff");
+        assert_eq!(
+            fs::read_to_string(output.join("summary.md")).unwrap(),
+            summary
+        );
+        assert_images_of_the_four_changes(&output);
+        assert_eq!(repository_state(path), before);
+        assert_eq!(fs::read_to_string(path.join("states.txt")).unwrap(), states);
+    }
+
+    #[test]
+    fn run_names_the_commit_and_step_of_a_missing_base() {
+        let (repository, _) = repository_drawing(&[("seasons", 10)]);
+        let path = repository.path();
+        let jobs = Recorded::default();
+        let recording = |job: &Job| {
+            record(&jobs, job);
+            fake_cargo(job)
+        };
+
+        let error = run(path, Some("no-such-commit"), &recording).unwrap_err();
+
+        let text = error.to_string();
+        let (commit, step, _) = step_error(error);
+        assert_eq!(commit, "no-such-commit");
+        assert_eq!(step, "find the base");
+        assert!(text.contains("no-such-commit"), "{text}");
+        assert!(text.contains("find the base"), "{text}");
+        assert!(jobs.into_inner().is_empty());
+        assert!(!path.join("target/ui-diff-base").exists());
+        assert!(!path.join("target/ui-diff/summary.md").exists());
+    }
+
+    #[test]
+    fn run_names_the_commit_and_step_of_a_base_that_does_not_build() {
+        let (repository, base) = repository_drawing(&[("seasons", 10)]);
+        let path = repository.path();
+        let jobs = Recorded::default();
+        let base_fails_to_build = |job: &Job| {
+            record(&jobs, job);
+            match (job.stage, job.folder == path) {
+                (Stage::Build, false) => Err("error[E0432]: unresolved import".to_owned()),
+                _ => fake_cargo(job),
+            }
+        };
+
+        let error = run(path, Some(&base), &base_fails_to_build).unwrap_err();
+
+        let text = error.to_string();
+        let (commit, step, reason) = step_error(error);
+        assert_eq!(commit, base);
+        assert_eq!(step, "build the base");
+        assert_eq!(reason, "error[E0432]: unresolved import");
+        assert!(text.contains(&base), "{text}");
+        assert!(text.contains("build the base"), "{text}");
+        assert!(text.contains("unresolved import"), "{text}");
+        assert_eq!(
+            jobs.into_inner(),
+            jobs_of_both_sides(path)[..1],
+            "the working tree is not drawn"
+        );
+        assert!(!path.join("target/ui-diff/summary.md").exists());
+    }
+
+    #[test]
+    fn run_names_the_step_of_a_working_tree_that_fails_to_draw() {
+        let (repository, base) = repository_drawing(&[("seasons", 10)]);
+        let path = repository.path();
+        let jobs = Recorded::default();
+        let working_tree_fails_to_draw = |job: &Job| {
+            record(&jobs, job);
+            match (job.stage, job.folder == path) {
+                (Stage::Draw, true) => Err("test browse::ut1_empty failed".to_owned()),
+                _ => fake_cargo(job),
+            }
+        };
+
+        let error = run(path, Some(&base), &working_tree_fails_to_draw).unwrap_err();
+
+        let text = error.to_string();
+        let (commit, step, reason) = step_error(error);
+        assert_eq!(commit, "the working tree");
+        assert_eq!(step, "draw the working tree");
+        assert_eq!(reason, "test browse::ut1_empty failed");
+        assert!(text.contains("draw the working tree"), "{text}");
+        assert!(text.contains("ut1_empty"), "{text}");
+        assert_eq!(jobs.into_inner(), jobs_of_both_sides(path));
+        assert!(!path.join("target/ui-diff/summary.md").exists());
+    }
+
+    #[test]
+    fn run_deletes_the_images_of_an_earlier_run() {
+        let (repository, base) = repository_drawing(&[("empty", 50), ("seasons", 10)]);
+        let path = repository.path();
+        let output = path.join("target/ui-diff");
+        write_states(path, &[("empty", 60), ("seasons", 10)]);
+        run(path, Some(&base), &fake_cargo).unwrap();
+        assert!(output.join("tv-720/empty.diff.png").is_file());
+        fs::write(output.join("notes.txt"), "left by hand").unwrap();
+        write_states(path, &[("empty", 50), ("seasons", 10)]);
+
+        let summary = run(path, Some(&base), &fake_cargo).unwrap();
+
+        let mut left: Vec<_> = fs::read_dir(&output)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["summary.md"]);
+        let empty_lists = summary.lines().filter(|line| *line == "none").count();
+        assert_eq!(empty_lists, 5, "{summary}");
+    }
+
+    #[test]
+    fn run_warns_first_when_the_base_draws_differently() {
+        let (repository, _) = repository_drawing(&[("empty", 50), ("seasons", 10)]);
+        let path = repository.path();
+        write_hash_lines(path, "tv-720", &[("empty", 50), ("seasons", 99)]);
+        let base = commit_paths(path, &["tests/snapshots"]);
+
+        let summary = run(path, Some(&base), &fake_cargo).unwrap();
+
+        let warning = "This machine does not draw the base as recorded (003 NFR-2).";
+        assert_eq!(summary.lines().next(), Some(warning), "{summary}");
+        let file = fs::read_to_string(path.join("target/ui-diff/summary.md")).unwrap();
+        assert_eq!(file.lines().next(), Some(warning), "{file}");
+        assert!(
+            summary
+                .contains("## drawn differently on this machine (003 NFR-2)\n\n- tv-720/seasons\n"),
+            "{summary}"
+        );
     }
 
     #[test]
