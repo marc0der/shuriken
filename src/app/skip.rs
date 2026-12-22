@@ -211,6 +211,16 @@ impl App {
         Some(self.hint_kind(segment.kind).label())
     }
 
+    /// The time left of the skip hint that shows, taken from the playback position, never from a
+    /// timer (`specs/022-skip-countdown.md`, FR-5). `None` while no hint shows.
+    #[must_use]
+    pub fn hint_time_left(&self) -> Option<f32> {
+        let index = self.showing_hint()?;
+        let playback = self.playback.as_ref()?;
+        let segment = playback.segments.as_ref()?.list.get(index)?;
+        Some(segment.time_left_at(playback.position?) as f32)
+    }
+
     /// Where the skip hint sits (FR-10): above the bottom panel while that shows, else in the
     /// frame's bottom right corner. It depends on the picture, the window and the bottom panel,
     /// never on whether a hint shows.
@@ -746,6 +756,102 @@ mod tests {
         assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO), "the opening");
         app.set_position(Some(10.0));
         assert_eq!(app.skip_hint(), None, "the recap after a seek out and back");
+    }
+
+    /// A name, the chapters, and the start and the end of the count of the hint at one segment of
+    /// a recap, an intro, inner credits and the end of an episode with a next one.
+    fn counted_hints() -> Vec<(&'static str, Vec<Chapter>, f64, f64)> {
+        let inner_credits = vec![
+            chapter("Part A", 0.0),
+            chapter("Credits", 600.0),
+            chapter("Part B", 660.0),
+        ];
+        vec![
+            ("recap", recap_and_intro_chapters(), 0.0, 57.0),
+            ("intro", recap_and_intro_chapters(), 100.0, 177.0),
+            ("inner credits", inner_credits, 600.0, 657.0),
+            ("end", ending_chapters(), 1_300.0, 1_437.0),
+        ]
+    }
+
+    #[test]
+    fn hint_time_left_is_1_at_the_start_of_each_segment() {
+        for (name, chapters, start, _) in counted_hints() {
+            let app = at(episode_with(chapters), start);
+
+            assert_eq!(app.hint_time_left(), Some(1.0), "{name}");
+        }
+    }
+
+    #[test]
+    fn hint_time_left_is_a_half_halfway_through_the_count_of_each_segment() {
+        for (name, chapters, start, count_end) in counted_hints() {
+            let app = at(episode_with(chapters), (start + count_end) / 2.0);
+
+            assert_eq!(app.hint_time_left(), Some(0.5), "{name}");
+        }
+    }
+
+    #[test]
+    fn hint_time_left_is_below_a_thousandth_just_before_the_count_ends() {
+        for (name, chapters, _, count_end) in counted_hints() {
+            let app = at(episode_with(chapters), count_end - 0.001);
+
+            let left = app.hint_time_left();
+            assert!(left.is_some_and(|left| left < 0.001), "{name}: {left:?}");
+        }
+    }
+
+    #[test]
+    fn hint_time_left_is_none_at_the_end_of_the_count_where_the_hint_goes() {
+        for (name, chapters, _, count_end) in counted_hints() {
+            let app = at(episode_with(chapters), count_end);
+
+            assert_eq!(app.hint_time_left(), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn hint_time_left_is_none_outside_a_segment() {
+        let app = at(episode_with(recap_and_intro_chapters()), 80.0);
+
+        assert_eq!(app.skip_hint(), None);
+        assert_eq!(app.hint_time_left(), None);
+    }
+
+    #[test]
+    fn hint_time_left_of_a_hint_that_a_seek_brings_is_the_time_left_at_the_new_position() {
+        let mut app = at(episode_with(recap_and_intro_chapters()), 80.0);
+
+        let _ = moved_to(&mut app, 138.5, 2);
+
+        assert_eq!(app.hint_time_left(), Some(0.5));
+    }
+
+    #[test]
+    fn hint_time_left_follows_a_seek_within_a_segment_at_once() {
+        let mut app = at(episode_with(recap_and_intro_chapters()), 100.0);
+        assert_eq!(app.hint_time_left(), Some(1.0), "at the start");
+
+        let _ = moved_to(&mut app, 138.5, 2);
+        assert_eq!(app.hint_time_left(), Some(0.5), "a seek forward");
+        let _ = moved_to(&mut app, 119.25, 3);
+        assert_eq!(app.hint_time_left(), Some(0.75), "a seek back");
+    }
+
+    #[test]
+    fn hint_time_left_is_none_while_paused_and_the_time_left_of_the_position_on_resume() {
+        let mut app = at(episode_with(opening_chapters()), 90.0);
+        assert_eq!(app.hint_time_left(), Some(1.0), "playing");
+
+        app.set_position(Some(0.0));
+        pause(&mut app);
+        app.set_position(Some(90.0));
+        assert_eq!(app.hint_time_left(), None, "paused");
+        app.set_position(Some(128.5));
+        assert_eq!(app.hint_time_left(), None, "a seek while paused");
+        let _ = app.handle(Action::Confirm);
+        assert_eq!(app.hint_time_left(), Some(0.5), "resumed");
     }
 
     #[test]
