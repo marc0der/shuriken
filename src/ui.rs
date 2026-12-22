@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, GenericFamily};
-use slint::{Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::app::browse::{CardView, Hint, Layout, PillView, QuitChoice, TileView, Zone};
 use crate::app::{App, Screen, frame, osd};
@@ -122,6 +122,14 @@ impl From<&(&str, String)> for InfoRow {
 pub fn show_info_rows(window: &AppWindow, rows: &[(&str, String)]) {
     let rows: Vec<InfoRow> = rows.iter().map(InfoRow::from).collect();
     window.set_info_rows(ModelRc::new(VecModel::from(rows)));
+}
+
+/// The width the skip hint is drawn at in `window`, in logical pixels: `skip-hint-width` at
+/// `focus-scale` (`specs/022-skip-countdown.md`, FR-6).
+#[must_use]
+pub fn hint_drawn_width(window: &AppWindow) -> f32 {
+    let theme = window.global::<Theme>();
+    theme.get_skip_hint_width() * theme.get_focus_scale()
 }
 
 /// Whether the browse screen uses its grid-focused layout: series row off screen, pills beside the name.
