@@ -130,6 +130,12 @@ impl Shell {
     }
 
     fn tick_app(&mut self) {
+        if let Some(window) = self.window.upgrade() {
+            self.app.set_hint_pixels(
+                ui::hint_drawn_width(&window),
+                window.window().scale_factor(),
+            );
+        }
         let osd_was_visible = self.app.osd_visible();
         let volume_pill_was = self.app.volume_pill();
         let commands = self.app.tick(self.process_start.elapsed());
@@ -486,11 +492,12 @@ fn info_rows_due(written_at: Option<Duration>, now: Duration, test_redraw: bool)
     written_at.is_none_or(|at| !test_redraw && now.saturating_sub(at) >= INFO_REFRESH_INTERVAL)
 }
 
-/// Whether `commands` report a skip hint showing or going, which `tick_app` writes to the UI at once.
+/// Whether `commands` report a skip hint showing or going, or its edge moving a pixel, which
+/// `tick_app` writes to the UI at once.
 fn moves_a_hint(commands: &[Command]) -> bool {
     commands
         .iter()
-        .any(|command| matches!(command, Command::Hint(_)))
+        .any(|command| matches!(command, Command::Hint(_) | Command::HintEdge))
 }
 
 fn probe_enabled(value: Option<&OsStr>) -> bool {
@@ -1342,7 +1349,7 @@ mod tests {
     }
 
     #[test]
-    fn only_commands_with_a_hint_line_move_a_hint() {
+    fn only_hint_commands_move_a_hint() {
         let hint = Command::Hint(HintLine {
             kind: HintKind::Intro,
             action: HintAction::Shown,
@@ -1352,6 +1359,7 @@ mod tests {
         });
 
         assert!(moves_a_hint(&[Command::SaveProgress, hint]));
+        assert!(moves_a_hint(&[Command::SaveProgress, Command::HintEdge]));
         assert!(!moves_a_hint(&[Command::SaveProgress]));
         assert!(!moves_a_hint(&[]));
     }
@@ -1403,6 +1411,37 @@ mod tests {
             !shell.video.playing.get(),
             "a tick with the hint still shown"
         );
+    }
+
+    #[test]
+    fn a_tick_after_the_edge_moves_a_pixel_syncs_the_ui() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        play_the_first_of_two_episodes(&mut shell);
+        shell.on_player_event(PlayerEvent::Chapters(chapters_of(&[
+            ("Prologue", 0.0),
+            ("Opening", 90.0),
+            ("Part A", 170.0),
+        ])));
+        shell.on_player_event(PlayerEvent::Duration(Some(1_440.0)));
+        shell.on_player_event(PlayerEvent::Started);
+        shell.on_player_event(PlayerEvent::Position(Some(100.0)));
+        shell.app.set_hint_pixels(240.0, 1.0);
+        shell.tick_app();
+        assert!(shell.app.skip_hint().is_some());
+
+        shell.on_player_event(PlayerEvent::Position(Some(100.1)));
+        shell.video.playing.set(false);
+        shell.tick_app();
+        assert!(
+            !shell.video.playing.get(),
+            "a tick 0.1 s on, a third of a pixel"
+        );
+
+        shell.on_player_event(PlayerEvent::Position(Some(101.1)));
+        shell.video.playing.set(false);
+        shell.tick_app();
+        assert!(shell.video.playing.get(), "a tick 1 s on, three pixels");
     }
 
     #[test]
