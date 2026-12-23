@@ -109,6 +109,7 @@ static mut LAST_INPUT: String = ...; // unsynchronised global state
 
 - rules/architecture.md - where `unsafe` and FFI are allowed
 - rules/diagnostics.md - where handled errors are recorded
+- rules/code-quality.md - the lint table, numeric conversions and size limits on top of these conventions
 
 ## References
 
