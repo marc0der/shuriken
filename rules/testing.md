@@ -26,7 +26,7 @@ How Shuriken is tested: what automated tests must cover, how they stay runnable 
 
 ### Should Have (Important)
 
-- *RULE-101:* Unit tests live in the same file, in `#[cfg(test)] mod tests`. Tests that cross modules live in `tests/`.
+- *RULE-101:* Unit tests live with the module they test, in `#[cfg(test)] mod tests`, inline or in the module's own `tests.rs` once they outgrow it (`rules/code-quality.md`, RULE-105). Tests that cross modules live in `tests/`.
 - *RULE-102:* Use hand-written fakes that implement the outer traits (for example a `FakePlayer` that records commands) rather than mocking libraries.
 - *RULE-103:* Tests are fast and deterministic: no `sleep`, no wall clock. Time-based logic, such as stick auto-repeat, takes an injected clock or timestamp.
 - *RULE-104:* Use the `tempfile` crate for fixture folders, so they are removed after each test.
@@ -91,6 +91,7 @@ fn hardware_decoding_works() {
 - rules/platform.md - the device checks that replace unit tests for hardware
 - rules/diagnostics.md - the session report used on devices
 - rules/ui-testing.md - UI renders, pixel hashes and screenshot evidence
+- rules/code-quality.md - shared test support, and when tests move out of a module's file
 
 ---
 

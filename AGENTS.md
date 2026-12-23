@@ -82,6 +82,8 @@ The rules directory is `rules/`. Read every file there before you change anythin
 - `rules/specs.md`: specs as an append-only log, and how a spec names what it overrides
 - `rules/architecture.md`: modules, actions, state ownership, the testable core
 - `rules/rust.md`: language conventions, errors, `unsafe`
+- `rules/code-quality.md`: the lint table, file size limits, and the shape of state, numbers,
+  visibility and test code
 - `rules/platform.md`: mpv, Slint, OpenGL and Gamescope integration learnings
 - `rules/testing.md`: what tests cover and what only a device can prove
 - `rules/diagnostics.md`: the session report and its format

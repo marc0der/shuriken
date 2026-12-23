@@ -50,7 +50,7 @@ How Shuriken's code is divided into modules, where application state lives, how 
 
 ### Could Have (Preferred)
 
-- *RULE-201:* Keep a module in one file until it passes about 400 lines, then turn it into a folder with sub-modules.
+- *RULE-201:* Turn a module into a folder with sub-modules, split by concern, before its file passes the size limit of `rules/code-quality.md`, RULE-005.
 - *RULE-202:* Name actions after intent (`Play`, `Back`, `SeekForward`, `ToggleInfo`), never after keys (`ButtonA`).
 
 ## Patterns & Anti-Patterns
@@ -116,6 +116,7 @@ let current = window.get_current(); // the UI is not the owner
 - rules/platform.md - how the outer modules must behave on real hardware
 - rules/rust.md - language-level conventions
 - rules/testing.md - how the testable core is tested
+- rules/code-quality.md - the size limits and lints that keep each module readable
 
 ---
 
