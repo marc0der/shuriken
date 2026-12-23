@@ -12,7 +12,12 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use crate::app::browse::{CardView, Hint, Layout, PillView, QuitChoice, TileView, Zone};
 use crate::app::{App, Screen, frame, osd};
 
-slint::include_modules!();
+#[expect(unreachable_pub, reason = "Slint generates these items as `pub`")]
+mod generated {
+    slint::include_modules!();
+}
+
+pub use generated::*;
 
 const INTER: &[u8] = include_bytes!("../ui/fonts/Inter-Regular.ttf");
 const NOTO_SANS_JP: &[u8] = include_bytes!("../ui/fonts/NotoSansJP-Regular.otf");
