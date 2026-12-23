@@ -20,7 +20,7 @@ use crate::playback::{
     draw_driven, drawn_span, japanese_tracks, must_fit_of, only_visible, picture_aspect,
     picture_margins, right, same_point, taps_at, visible_named,
 };
-use crate::reference::assert_matches_reference;
+use crate::reference::{Image, assert_matches_reference};
 use crate::screens::{self, TestLibrary, press, select_series};
 use crate::tree::{ElementTree, Node, Rect};
 
@@ -588,6 +588,96 @@ fn ut31_each_label_copy_fits_inside_the_padding() {
             }
         },
     );
+}
+
+/// The hint's pill in the physical pixels of a render. Layer A's software renderer draws no
+/// `transform-scale`, so a render holds the pill at its laid-out rect, not grown by `focus-scale`.
+#[derive(Debug, Clone, Copy)]
+struct PhysicalPill {
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+}
+
+impl PhysicalPill {
+    fn of(window: &AppWindow, tree: &ElementTree, at: &str) -> Self {
+        let laid_out = laid_out_pill(tree, at).rect;
+        let scale = f64::from(window.window().scale_factor());
+        Self {
+            left: f64::from(laid_out.x) * scale,
+            top: f64::from(laid_out.y) * scale,
+            right: f64::from(right(laid_out)) * scale,
+            bottom: f64::from(bottom(laid_out)) * scale,
+        }
+    }
+}
+
+/// The red of the pixel of `image` at `column` and `row`.
+fn red_at(image: &Image, column: usize, row: usize) -> u8 {
+    image.as_slice()[row * image.width() as usize + column].r
+}
+
+/// One render of `HintState::SkipIntro`: its image, its pill, and a name for the render in failure
+/// messages.
+struct IntroRender {
+    image: Image,
+    pill: PhysicalPill,
+    at: String,
+}
+
+/// Draws `HintState::SkipIntro` at every profile, and calls `check` with each render.
+fn for_each_intro_render(mut check: impl FnMut(&IntroRender)) {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, _) = draw(HintState::SkipIntro, &library, profile);
+        let tree = ElementTree::read(&window);
+        let at = format!(
+            "the {} state at {}",
+            HintState::SkipIntro.name(),
+            profile.name
+        );
+        let pill = PhysicalPill::of(&window, &tree, &at);
+        check(&IntroRender {
+            image: harness::snapshot(&window),
+            pill,
+            at,
+        });
+    }
+}
+
+#[test]
+fn fr2_the_render_turns_white_at_the_edge() {
+    for_each_intro_render(|IntroRender { image, pill, at }| {
+        let above_the_label = pill.top + 0.15 * (pill.bottom - pill.top);
+        let row = above_the_label.floor() as usize;
+        let edge_column = ((pill.left + pill.right) / 2.0).floor() as usize;
+
+        let dark = red_at(image, edge_column - 2, row);
+        let white = red_at(image, edge_column + 1, row);
+        assert!(
+            dark < 128 && white >= 200,
+            "{at}: at row {row}, the pixel 2 left of the centre column {edge_column}, where the \
+             time left is 0.5, has red {dark}, under 128 wanted, and the pixel 1 right of it has \
+             red {white}, 200 or more wanted; {pill:?}"
+        );
+    });
+}
+
+#[test]
+fn fr2_the_white_part_is_round_at_the_pills_right_end() {
+    for_each_intro_render(|IntroRender { image, pill, at }| {
+        let row = pill.top.floor() as usize + 2;
+        let column = pill.right.floor() as usize - 2;
+
+        let red = red_at(image, column, row);
+        assert!(
+            red < 128,
+            "{at}: the pixel 2 left of and 2 below the pill's top right corner, at column \
+             {column} and row {row}, has red {red}, under 128 wanted: the white part is not \
+             round there; {pill:?}"
+        );
+    });
 }
 
 #[test]
