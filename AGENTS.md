@@ -18,13 +18,13 @@ What to build is in `specs/`, starting with `specs/001-steel-thread.md`. How to 
 The full verification command:
 
 ```bash
-cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo xtask ui-check
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo xtask ui-check && cargo xtask hygiene
 ```
 
 The build needs Rust 1.96 or newer, `pkg-config`, and the libmpv, fontconfig and libudev
 development files, which `shell.nix` provides (`nix-shell --run "<command>"`). `shell.nix` also
 provides Gamescope, `xdotool`, `ffmpeg` and Mesa, which `cargo xtask ui-check` and
-`cargo xtask ui-evidence` need.
+`cargo xtask ui-evidence` need, and `rg`, which `cargo xtask hygiene` runs.
 
 `shell.nix` also provides `flatpak-builder` for `cargo xtask flatpak`, which builds the Flatpak
 bundle. CI builds the bundle; the verification command does not. After any change to
