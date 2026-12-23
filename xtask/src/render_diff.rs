@@ -69,6 +69,10 @@ impl fmt::Display for Change {
 ///
 /// [`compare`] fills the first three lists. [`undrawn`] fills `undrawn` and [`drawn_differently`]
 /// fills `drawn_differently`: they compare with the hash files, not with the other folder.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Report {
     pub changed: Vec<Change>,
@@ -136,6 +140,10 @@ pub enum DiffError {
 ///
 /// Returns [`DiffError::List`] when a folder cannot be listed, and [`DiffError::Png`] when a
 /// render cannot be read or an image cannot be written.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 pub fn compare(before: &Path, after: &Path, output: &Path) -> Result<Report, DiffError> {
     let before_states = states(before)?;
     let after_states = states(after)?;
@@ -186,6 +194,10 @@ pub fn compare(before: &Path, after: &Path, output: &Path) -> Result<Report, Dif
 ///
 /// Returns [`DiffError::List`] when `hashes` cannot be listed, and [`DiffError::HashFile`] when a
 /// hash file cannot be read.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 pub fn undrawn(hashes: &Path, after: &Path) -> Result<Vec<StateId>, DiffError> {
     Ok(recorded_lines(hashes)?
         .into_iter()
@@ -203,6 +215,10 @@ pub fn undrawn(hashes: &Path, after: &Path) -> Result<Vec<StateId>, DiffError> {
 ///
 /// Returns [`DiffError::List`] when `hashes` cannot be listed, [`DiffError::HashFile`] when a hash
 /// file cannot be read, and [`DiffError::Png`] when a render with a line cannot be read.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 pub fn drawn_differently(hashes: &Path, before: &Path) -> Result<Vec<StateId>, DiffError> {
     let mut differing = Vec::new();
     for (id, recorded) in recorded_lines(hashes)? {

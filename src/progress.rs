@@ -174,6 +174,10 @@ pub fn apply_thresholds(
 /// Whether `position` is at or past the watched point of `duration`, where a stop marks the
 /// episode watched: `WATCHED_SHARE` of it, or `ENDING_SECONDS` before its end when that is later.
 /// A duration of 0 has no watched point.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 #[must_use]
 pub fn reaches_watched_point(position: u32, duration: u32) -> bool {
     duration > 0

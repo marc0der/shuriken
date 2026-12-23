@@ -20,6 +20,10 @@ pub struct Chapter {
 /// Reads the chapters of mpv's `chapter-list`, in the file's order. A chapter without a title is
 /// read with an empty one, and a chapter whose time is missing, not finite or below 0 is left out
 /// (`specs/019-skip-hints.md`, FR-7).
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 #[must_use]
 pub fn read_chapter_list(props: &impl TrackProps) -> Vec<Chapter> {
     let count = props.int("chapter-list/count").unwrap_or(0);

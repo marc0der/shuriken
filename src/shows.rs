@@ -94,6 +94,10 @@ pub struct Episode {
 /// themselves when they lie directly inside `root`, and each series into seasons by the folder
 /// directly inside the series folder. Series, seasons and episodes come in natural order.
 /// Reads only each video's path and size.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 #[must_use]
 pub fn group(root: &Path, videos: &[Video]) -> Shows {
     let mut shows = Shows::default();
