@@ -437,6 +437,35 @@ fn the_window_takes_the_time_left_of_each_state() {
     );
 }
 
+#[test]
+fn the_hints_drawn_width_is_its_pill_at_focus_scale() {
+    for_each_state_and_profile(
+        |Drawn {
+             window, tree, at, ..
+         }| {
+            let grown: Vec<_> = visible_named(tree, HINT_PILL)
+                .into_iter()
+                .filter(|node| node.scale > 1.0)
+                .collect();
+            assert_eq!(grown.len(), 1, "{at} grows one {HINT_PILL}: {grown:#?}");
+            let scale = grown[0].scale;
+            let focus_scale = window.global::<Theme>().get_focus_scale();
+            assert!(
+                near(scale, focus_scale),
+                "{at}: the {HINT_PILL} grows by {scale}, not Theme.focus-scale, {focus_scale}"
+            );
+
+            let pill_width = laid_out_pill(tree, at).rect.width;
+            let drawn_width = ui::hint_drawn_width(window);
+            assert!(
+                near(drawn_width, pill_width * scale),
+                "{at}: ui::hint_drawn_width is {drawn_width}, not the pill's width, {pill_width}, \
+                 times its scale, {scale}"
+            );
+        },
+    );
+}
+
 /// FR-6 of `specs/022-skip-countdown.md` at `legion-go-2`, whose scale factor of 2.6667 makes a
 /// physical pixel a fraction of a logical one: the window redraws only on `Command::HintEdge`.
 #[test]
