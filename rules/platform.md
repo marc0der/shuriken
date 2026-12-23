@@ -13,7 +13,7 @@ How Shuriken integrates with mpv, Slint, OpenGL, gamepads and Gamescope. Every r
 1. *The UI thread is sacred:* gamepad, touch and drawing share one thread; anything that blocks it makes the app feel broken.
 2. *Frames stay on the GPU:* zero-copy hardware decoding is the difference between about 13% and 35% CPU on a handheld.
 3. *Native and sharp everywhere:* the app renders at the screen's real resolution, inside Gamescope and out.
-4. *Measure on real hardware:* only the session report from a real GPU decides whether an integration works.
+4. *Measure on real hardware:* the session report from a real GPU, and on a desktop the compositor's own listing, decide whether an integration works.
 
 ## Rules
 
@@ -83,6 +83,7 @@ app.on_action(|_| { let files = scan_videos(&dir); /* ... */ });
 
 *When facing edge cases:*
 - New device or session type: run it, read the report, compare `hwdec`, CPU, `ui_ticks/s` and window size with the reference values below.
+- New desktop compositor: check the window's class, fullscreen state and size with the compositor's own tool, such as `hyprctl clients -j`, as well as the report.
 - Results from a machine without a GPU (software rendering) do not count. That environment showed black video in about half of runs, which never happened on real hardware.
 
 ## Exceptions & Waivers
@@ -98,7 +99,7 @@ app.on_action(|_| { let files = scan_videos(&dir); /* ... */ });
 
 - *Automated checks:* `rg -n "BLOCK_FOR_TARGET_TIME|ADVANCED_CONTROL" src/video*` finds both settings.
 - *Code review focus:* blocking calls on the UI thread; render-context parameters; environment handling before window creation.
-- *Testing requirements:* on a real device, the session report must show, during 1080p playback: `hwdec=vaapi` (not `vaapi-copy`) where supported, 0 dropped frames, `ui_ticks/s` of at least 100, `avg_render_ms` under 2, and the window at the screen's size.
+- *Testing requirements:* on a real device, the session report must show, during 1080p playback: `hwdec=vaapi` (not `vaapi-copy`) where supported, 0 dropped frames, `ui_ticks/s` of at least 100, `avg_render_ms` under 2, and the window at the screen's size. On a desktop compositor, the compositor's own listing shows the window fullscreen, at the monitor's size, with the app ID `io.github.marc0der.Shuriken`.
 
 ## Related Rules
 
@@ -123,6 +124,7 @@ app.on_action(|_| { let files = scan_videos(&dir); /* ... */ });
 - Must use advanced control with `BLOCK_FOR_TARGET_TIME = 0`
 - Must pass the native display to mpv
 - Must stay on X11 inside Gamescope unless asked, and size the window to the screen
+- Must state no size limits for the window
 
 *Quick Decision Guide:*
 When in doubt: run it on real hardware and let the session report decide.
