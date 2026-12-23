@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use shuriken::platform::{SizeLimits, size_limits};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, PhysicalSize, Rgba8Pixel, SharedPixelBuffer};
@@ -69,6 +70,24 @@ pub fn snapshot(component: &impl ComponentHandle) -> SharedPixelBuffer<Rgba8Pixe
         .window()
         .take_snapshot()
         .expect("the software renderer draws a shown window")
+}
+
+/// A message naming `profile`, `state` and both size limits when `component`'s window states any
+/// (`specs/023-desktop-window.md`, UT-33); `None` when it states none.
+pub fn size_limit_failure(
+    component: &impl ComponentHandle,
+    profile: &Profile,
+    state: &str,
+) -> Option<String> {
+    let limits = size_limits(component.window());
+    if limits == SizeLimits::default() {
+        return None;
+    }
+    let profile = profile.name;
+    Some(format!(
+        "the {state} state at {profile} states size limits: min {:?}, max {:?}",
+        limits.min, limits.max
+    ))
 }
 
 /// Taps `component`'s window at `position`, in logical pixels: a left press, its release, and the
