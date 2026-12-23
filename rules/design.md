@@ -13,7 +13,7 @@ content.
 ## Core Principles
 
 1. *Content is the colour:* the interface is monochrome; colour comes from series tiles today and artwork later.
-2. *One focus look:* the focused thing lifts, scales and turns white (or gains a white ring), the same way everywhere.
+2. *One focus look:* the focused thing lifts, scales and turns white (or gains a white ring); the skip hint is white only for the time left in its segment (RULE-003), the same way everywhere.
 3. *Sized from the window:* every size scales with the window's height, so 1280×800 (Steam Deck), 1920×1080 (ROG Ally, 1080p TV) and 1920×1200 (Legion Go 2) all match the reference.
 4. *Only what Slint draws well:* the design uses solid fills, rounded rectangles, drop shadows and scale, all of which femtovg renders cheaply.
 
@@ -23,8 +23,8 @@ content.
 
 - *RULE-001:* Every colour, font size, weight, spacing, radius, size and duration comes from the `Theme` global in `ui/theme.slint`. Other `.slint` files contain no colour literals and no length literals other than `0px` and `1px`. A value the design needs that `Theme` lacks is added to `Theme` first, with a comment saying where it is used.
 - *RULE-002:* `AppWindow` writes its own height to `Theme.window-height`, and nothing else does. Sizes come from `Theme`, whose values are the 1280×800 reference multiplied by `Theme.scale`; components never compute a scale of their own.
-- *RULE-003:* Focus looks the same everywhere. The focused item scales to `Theme.focus-scale` and gets a drop shadow (`focus-shadow-blur`, `focus-shadow-y`, `shadow`). Episode cards, season pills and on-screen buttons also fill with `focus-fill` and switch their text to `focus-ink` and `focus-ink-secondary`. Series tiles keep their tint and gain a `focus-ring` border in `focus-fill`, because white text on a white tile would vanish. Unfocused items have no ring, shadow or scale.
-- *RULE-004:* Anything drawn over video (OSD panel, info panel, Back button, paused glyph) is a solid `Theme.overlay` fill, except the skip hint, which has the focused button look of RULE-003, as it holds A. No blur, no gradients. *Why:* femtovg has no backdrop blur, and a solid 78 % fill reads well over any frame.
+- *RULE-003:* Focus looks the same everywhere. The focused item scales to `Theme.focus-scale` and gets a drop shadow (`focus-shadow-blur`, `focus-shadow-y`, `shadow`). Episode cards, season pills and on-screen buttons also fill with `focus-fill` and switch their text to `focus-ink` and `focus-ink-secondary`. Series tiles keep their tint and gain a `focus-ring` border in `focus-fill`, because white text on a white tile would vanish. The skip hint keeps the scale and shadow, but is white only for the time left in its segment, with its label in `focus-ink` over the white and `text` over the rest. Unfocused items have no ring, shadow or scale.
+- *RULE-004:* Anything drawn over video (OSD panel, info panel, Back button, paused glyph) is a solid `Theme.overlay` fill, except the skip hint, which has the focus look of RULE-003 and is white for the time left in its segment, as it holds A. No blur, no gradients. *Why:* femtovg has no backdrop blur, and a solid 78 % fill reads well over any frame.
 - *RULE-005:* Text is set in Inter, from `ui/fonts/`, at the roles below. Never use SF Pro or any other Apple font. *Why:* Apple licenses SF Pro for Apple platforms only and forbids embedding it.
 
   | Role | Size at 800 px | Weight | Use |
@@ -132,7 +132,7 @@ Rectangle {
 
 *Key Principles:*
 - Monochrome frame; colour comes from content.
-- One focus look: lift, scale, white.
+- One focus look: lift, scale, white; the skip hint is white only for the time left in its segment (RULE-003).
 - Everything scales from the window's height.
 
 *Critical Rules:*
