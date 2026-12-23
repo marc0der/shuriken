@@ -6,6 +6,9 @@ rust-version = "1.96"
 license = "MIT"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 # rules/rust.md, RULE-106: stops Gamescope on SIGINT and SIGTERM instead of dying with it running (FR-16).
 ctrlc = { version = "3.5.4", features = ["termination"] }
