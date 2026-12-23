@@ -10,6 +10,7 @@ use i_slint_core::layout::{Orientation, min_max_size_for_layout_constraints};
 use i_slint_core::window::WindowInner;
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+use slint::winit_030::winit::window::Fullscreen;
 
 use crate::diag::yes_no;
 
@@ -225,15 +226,20 @@ pub struct Fit {
     pub screen: slint::PhysicalSize,
     pub before: slint::PhysicalSize,
     pub fitted: bool,
+    pub fullscreen_fix: bool,
     pub scale: Option<f32>,
 }
 
 /// Sizes the window to its monitor's physical size, then requests fullscreen
 /// (`rules/platform.md`, RULE-005). `SHURIKEN_NO_FIT` skips the sizing (RULE-103).
 ///
+/// With the fullscreen fix (`wants_fullscreen_fix`), the request goes to winit directly, which
+/// Slint's own copy of winit's state does not withdraw (`specs/023-desktop-window.md`, FR-3).
+/// Otherwise it goes through `slint::Window::set_fullscreen`.
+///
 /// Returns `None`, and changes nothing, while the window has no winit window or no monitor.
 #[must_use]
-pub fn fit_to_monitor(window: &slint::Window) -> Option<Fit> {
+pub fn fit_to_monitor(window: &slint::Window, gamescope: bool) -> Option<Fit> {
     let screen = window
         .with_winit_window(|winit_window| {
             winit_window
@@ -248,11 +254,19 @@ pub fn fit_to_monitor(window: &slint::Window) -> Option<Fit> {
     if fitted {
         window.set_size(screen);
     }
-    window.set_fullscreen(true);
+    let fullscreen_fix = wants_fullscreen_fix(native_display(window).kind, gamescope);
+    if fullscreen_fix {
+        window.with_winit_window(|winit_window| {
+            winit_window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+        });
+    } else {
+        window.set_fullscreen(true);
+    }
     Some(Fit {
         screen,
         before,
         fitted,
+        fullscreen_fix,
         scale: Some(window.scale_factor()),
     })
 }
@@ -555,6 +569,7 @@ mod tests {
             screen: slint::PhysicalSize::new(2560, 1600),
             before: slint::PhysicalSize::new(1280, 800),
             fitted,
+            fullscreen_fix: false,
             scale: Some(2.0),
         }
     }

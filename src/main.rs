@@ -92,6 +92,8 @@ struct Shell {
     grid_gesture: DragGesture,
     video: Rc<VideoState>,
     window_fit: WindowFit,
+    /// Whether Gamescope runs, which keeps the fullscreen fix off.
+    gamescope: bool,
     last_input: String,
     sampled_at: Duration,
     playback_lines: diag::PlaybackLines,
@@ -227,7 +229,7 @@ impl Shell {
         };
         match self.window_fit {
             WindowFit::Pending => {
-                if let Some(fit) = platform::fit_to_monitor(window.window()) {
+                if let Some(fit) = platform::fit_to_monitor(window.window(), self.gamescope) {
                     self.window_fit = WindowFit::Fitted {
                         fit,
                         at: Instant::now(),
@@ -769,6 +771,7 @@ fn main() -> ExitCode {
         grid_gesture: DragGesture::new(TouchStrip::Grid),
         video: video_state,
         window_fit: WindowFit::Pending,
+        gamescope: wayland_switch.gamescope,
         last_input: NO_INPUT.to_owned(),
         sampled_at: Duration::ZERO,
         playback_lines: diag::PlaybackLines::default(),
@@ -1329,6 +1332,7 @@ mod tests {
             grid_gesture: DragGesture::new(TouchStrip::Grid),
             video: Rc::default(),
             window_fit: WindowFit::Pending,
+            gamescope: false,
             last_input: NO_INPUT.to_owned(),
             sampled_at: Duration::ZERO,
             playback_lines: diag::PlaybackLines::default(),
