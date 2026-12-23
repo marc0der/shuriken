@@ -16,6 +16,14 @@ pub fn words(list: &[&str]) -> Vec<OsString> {
     list.iter().map(OsString::from).collect()
 }
 
+/// One line of subtitles, shown from `start` to `end`, both in seconds from the start of the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cue {
+    pub start: u32,
+    pub end: u32,
+    pub text: String,
+}
+
 /// An ASS script of `play_width` by `play_height` that shows `text` in `font` at `font_size`,
 /// bottom centre (`Alignment` 2), from the start to `seconds`.
 #[must_use]
@@ -27,12 +35,35 @@ pub fn subtitles_script(
     seconds: u32,
     text: &str,
 ) -> String {
-    let end = format!(
-        "{}:{:02}:{:02}.00",
-        seconds / SECONDS_IN_HOUR,
-        seconds % SECONDS_IN_HOUR / SECONDS_IN_MINUTE,
-        seconds % SECONDS_IN_MINUTE,
-    );
+    let cue = Cue {
+        start: 0,
+        end: seconds,
+        text: text.to_owned(),
+    };
+    cues_script(play_width, play_height, font, font_size, &[cue])
+}
+
+/// An ASS script of `play_width` by `play_height` that shows each of `cues` in `font` at
+/// `font_size`, bottom centre (`Alignment` 2), as one `Dialogue:` line each, in the order given.
+#[must_use]
+pub fn cues_script(
+    play_width: u32,
+    play_height: u32,
+    font: &str,
+    font_size: u32,
+    cues: &[Cue],
+) -> String {
+    let dialogue_lines: String = cues
+        .iter()
+        .map(|cue| {
+            format!(
+                "Dialogue: 0,{},{},Default,,0,0,0,,{}\n",
+                timestamp(cue.start),
+                timestamp(cue.end),
+                cue.text,
+            )
+        })
+        .collect();
     format!(
         "\
 [Script Info]
@@ -46,8 +77,16 @@ Style: Default,{font},{font_size},&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-Dialogue: 0,0:00:00.00,{end},Default,,0,0,0,,{text}
-"
+{dialogue_lines}"
+    )
+}
+
+fn timestamp(seconds: u32) -> String {
+    format!(
+        "{}:{:02}:{:02}.00",
+        seconds / SECONDS_IN_HOUR,
+        seconds % SECONDS_IN_HOUR / SECONDS_IN_MINUTE,
+        seconds % SECONDS_IN_MINUTE,
     )
 }
 
@@ -100,5 +139,35 @@ Dialogue: 0,0:00:00.00,0:01:30.00,Default,,0,0,0,,The Journey's End
                 "{seconds}"
             );
         }
+    }
+
+    #[test]
+    fn cues_script_writes_one_dialogue_line_for_each_cue() {
+        let cue = |start, end, text: &str| Cue {
+            start,
+            end,
+            text: text.to_owned(),
+        };
+        let cues = [
+            cue(0, 90, "Gantz - S01E01 · Opening"),
+            cue(3661, 7322, "Part A, with a comma"),
+            cue(90, 674, "Gantz - S01E01 · Part A"),
+        ];
+
+        let script = cues_script(640, 360, "Inter", 24, &cues);
+
+        let dialogue_lines: Vec<&str> = script
+            .lines()
+            .filter(|line| line.starts_with("Dialogue:"))
+            .collect();
+        assert_eq!(
+            dialogue_lines,
+            [
+                "Dialogue: 0,0:00:00.00,0:01:30.00,Default,,0,0,0,,Gantz - S01E01 · Opening",
+                "Dialogue: 0,1:01:01.00,2:02:02.00,Default,,0,0,0,,Part A, with a comma",
+                "Dialogue: 0,0:01:30.00,0:11:14.00,Default,,0,0,0,,Gantz - S01E01 · Part A",
+            ]
+        );
+        assert!(script.ends_with(&format!("{}\n", dialogue_lines[2])));
     }
 }
