@@ -16,9 +16,10 @@ use crate::layout::{
     same_rect,
 };
 use crate::playback::{
-    self, EPISODE_SECONDS, FRIEREN, HintRow, OsdState, POSITION_SECONDS, Taps, bottom, centre,
-    draw_driven, drawn_span, japanese_tracks, must_fit_of, only_visible, picture_aspect,
-    picture_margins, right, same_point, taps_at, visible_named,
+    self, EPISODE_SECONDS, FRIEREN, HintRow, OsdState, POSITION_SECONDS, Taps, bottom,
+    brightest_pixel, centre, darkest_pixel, draw_driven, drawn_span, is_colour, japanese_tracks,
+    must_fit_of, only_visible, picture_aspect, picture_margins, right, same_point, taps_at,
+    visible_named,
 };
 use crate::reference::{Image, assert_matches_reference};
 use crate::screens::{self, TestLibrary, press, select_series};
@@ -678,6 +679,69 @@ fn fr2_the_white_part_is_round_at_the_pills_right_end() {
              round there; {pill:?}"
         );
     });
+}
+
+#[test]
+fn fr3_the_label_is_text_on_the_dark_part_and_focus_ink_on_the_white_part() {
+    let library = screens::test_library();
+    let tv_1080 = profile("tv-1080").unwrap();
+    let (window, _) = draw(HintState::SkipIntro, &library, tv_1080);
+    let tree = ElementTree::read(&window);
+    let image = harness::snapshot(&window);
+    let at = "the skip-intro state at tv-1080";
+    let scale = tv_1080.scale();
+    let theme = window.global::<Theme>();
+
+    let pill = laid_out_pill(&tree, at).rect;
+    let label_node = laid_out_part(&tree, DARK_LABEL, at);
+    let label_box = label_node.rect;
+    let natural = label_node
+        .natural_size
+        .unwrap_or_else(|| panic!("{at}: {DARK_LABEL} is no text"));
+    let label = Rect {
+        x: label_box.x + (label_box.width - natural.width) / 2.0,
+        y: label_box.y + (label_box.height - natural.height) / 2.0,
+        width: natural.width,
+        height: natural.height,
+    };
+
+    let edge = pill.x + pill.width / 2.0;
+    let physical_pixels = |count: f32| count / scale;
+    let dark_half = Rect {
+        width: edge - physical_pixels(3.0) - label.x,
+        ..label
+    };
+    let white_half = Rect {
+        x: edge + physical_pixels(3.0),
+        width: right(label) - edge - physical_pixels(3.0),
+        ..label
+    };
+    assert!(
+        dark_half.width > 0.0 && white_half.width > 0.0,
+        "{at}: the label, {label:?}, does not lie over both parts of the pill, split at {edge}"
+    );
+
+    let lightest_on_dark = brightest_pixel(&image, scale, dark_half);
+    assert!(
+        is_colour(lightest_on_dark, theme.get_text()),
+        "{at}: the label's brightest pixel left of the edge is {lightest_on_dark:?}, not Theme.text, \
+         {:?}",
+        theme.get_text().to_argb_u8()
+    );
+    let darkest_on_dark = darkest_pixel(&image, scale, dark_half);
+    assert!(
+        darkest_on_dark.r > 30,
+        "{at}: the darkest pixel left of the edge is {darkest_on_dark:?}, with red 30 or less, \
+         as dark as Theme.focus-ink, {:?}: ink drawn over the dark part",
+        theme.get_focus_ink().to_argb_u8()
+    );
+    let darkest_on_white = darkest_pixel(&image, scale, white_half);
+    assert!(
+        is_colour(darkest_on_white, theme.get_focus_ink()),
+        "{at}: the label's darkest pixel right of the edge is {darkest_on_white:?}, not \
+         Theme.focus-ink, {:?}",
+        theme.get_focus_ink().to_argb_u8()
+    );
 }
 
 #[test]
