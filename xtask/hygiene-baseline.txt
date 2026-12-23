@@ -1,0 +1,10 @@
+# The files over 500 production lines, each with its exact count (rules/code-quality.md, RULE-005).
+# Never raise a count or add a file. Lower a count when its file shrinks, and drop the line once
+# the file is at or under the limit. Format: specs/023-code-hygiene.md, FR-8.
+src/app/browse.rs 920
+src/app.rs 927
+src/diag.rs 844
+src/main.rs 921
+src/player.rs 982
+src/video.rs 536
+xtask/src/run.rs 1301

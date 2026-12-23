@@ -17,6 +17,7 @@ use demo::DemoError;
 use flatpak::FlatpakError;
 use run::RunError;
 use steel_thread::CheckFailure;
+use xtask::hygiene::{self, Failure, HygieneError};
 use xtask::profiles::{self, DEFAULT_PROFILE, Profile};
 use xtask::steps;
 use xtask::ui_diff::{self, Job};
@@ -29,6 +30,7 @@ const RELEASE_ENTRY: &str = "release-entry";
 const DEMO_LIBRARY: &str = "demo-library";
 const DEMO: &str = "demo";
 const UI_DIFF: &str = "ui-diff";
+const HYGIENE: &str = "hygiene";
 
 const USAGE: &str = "\
 usage: cargo xtask <command>
@@ -46,7 +48,9 @@ commands:
                              as short videos that play,
                              and three full-length Gantz episodes with chapters
   demo [<folder>]            build Shuriken and start it on the demo library in <folder>, or in
-                             ~/Videos/Demo, with a data folder of its own";
+                             ~/Videos/Demo, with a data folder of its own
+  hygiene                    check each source file's size against xtask/hygiene-baseline.txt,
+                             and run the rules' rg searches";
 
 #[expect(
     clippy::too_many_lines,
@@ -70,18 +74,15 @@ fn main() -> ExitCode {
             }
         };
     }
-    // No handler here, so SIGINT and SIGTERM end xtask at once while `ffmpeg`, a Flatpak tool or
-    // the `cargo` of `ui-diff` runs.
+    // No handler here, so SIGINT and SIGTERM end xtask at once while `ffmpeg`, a Flatpak tool,
+    // `rg` or the `cargo` of `ui-diff` runs.
+    if command == HYGIENE {
+        return run_hygiene();
+    }
     if command == UI_DIFF {
-        let root = match Path::new(flatpak::REPOSITORY_ROOT).canonicalize() {
+        let root = match repository_root(command) {
             Ok(root) => root,
-            Err(error) => {
-                eprintln!(
-                    "{command}: cannot find the repository at {}: {error}",
-                    flatpak::REPOSITORY_ROOT
-                );
-                return ExitCode::FAILURE;
-            }
+            Err(exit) => return exit,
         };
         let cargo = run::cargo_program(env::var_os("CARGO"));
         let commit = profiles.first().map(String::as_str);
@@ -162,17 +163,62 @@ fn main() -> ExitCode {
     ExitCode::from(exit_status(&outcome))
 }
 
+/// The repository's root as an absolute path, or, once `command` has printed why it cannot find
+/// it, the status to exit with.
+fn repository_root(command: &str) -> Result<PathBuf, ExitCode> {
+    Path::new(flatpak::REPOSITORY_ROOT)
+        .canonicalize()
+        .map_err(|error| {
+            eprintln!(
+                "{command}: cannot find the repository at {}: {error}",
+                flatpak::REPOSITORY_ROOT
+            );
+            ExitCode::FAILURE
+        })
+}
+
+/// Runs `cargo xtask hygiene` on the repository, printing each line of its report to standard
+/// error, and exits with 0 when the report is empty and 1 otherwise.
+fn run_hygiene() -> ExitCode {
+    let root = match repository_root(HYGIENE) {
+        Ok(root) => root,
+        Err(exit) => return exit,
+    };
+    let report = hygiene_report(&hygiene::check(&root));
+    for line in &report {
+        eprintln!("{line}");
+    }
+    if report.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// The lines `cargo xtask hygiene` reports for the `outcome` of its check: one for each failure,
+/// or one for the error that stopped it, each starting with `hygiene: `.
+fn hygiene_report(outcome: &Result<Vec<Failure>, HygieneError>) -> Vec<String> {
+    match outcome {
+        Ok(failures) => failures
+            .iter()
+            .map(|failure| format!("{HYGIENE}: {failure}"))
+            .collect(),
+        Err(error) => vec![format!("{HYGIENE}: {error}")],
+    }
+}
+
 /// The command `arguments` name and the profiles they pass it (for `release-entry`, its version
 /// and date, for `demo-library` and `demo`, their folder, for `ui-diff`, its commit), or `None`
-/// when they name no command, pass `ui-check`, `flatpak-sources` or `flatpak` anything, pass
-/// `release-entry` other than two values, pass `demo-library` or `demo` more than one folder, or
-/// pass `ui-diff` more than one commit.
+/// when they name no command, pass `ui-check`, `flatpak-sources`, `flatpak` or `hygiene`
+/// anything, pass `release-entry` other than two values, pass `demo-library` or `demo` more than
+/// one folder, or pass `ui-diff` more than one commit.
 fn parse_command(arguments: &[String]) -> Option<(&'static str, &[String])> {
     match arguments.split_first()? {
         (command, []) if command == UI_CHECK => Some((UI_CHECK, &[])),
         (command, profiles) if command == UI_EVIDENCE => Some((UI_EVIDENCE, profiles)),
         (command, []) if command == FLATPAK_SOURCES => Some((FLATPAK_SOURCES, &[])),
         (command, []) if command == FLATPAK => Some((FLATPAK, &[])),
+        (command, []) if command == HYGIENE => Some((HYGIENE, &[])),
         (command, arguments @ [_, _]) if command == RELEASE_ENTRY => {
             Some((RELEASE_ENTRY, arguments))
         }
@@ -398,6 +444,58 @@ mod tests {
     }
 
     #[test]
+    fn hygiene_takes_no_arguments() {
+        assert_eq!(
+            parse_command(&arguments(&["hygiene"])),
+            Some((HYGIENE, &[][..]))
+        );
+        assert_eq!(parse_command(&arguments(&["hygiene", "src"])), None);
+    }
+
+    #[test]
+    fn a_hygiene_check_without_failures_reports_nothing() {
+        assert!(hygiene_report(&Ok(Vec::new())).is_empty());
+    }
+
+    #[test]
+    fn a_hygiene_check_reports_each_failure_on_a_line_of_its_own() {
+        let failures = vec![
+            Failure::Missing {
+                file: PathBuf::from("src/gone.rs"),
+                listed: 600,
+            },
+            Failure::Search {
+                rule: "rules/design.md",
+                finding: "ui/main.slint:3:#ffffff".to_owned(),
+            },
+        ];
+
+        assert_eq!(
+            hygiene_report(&Ok(failures)),
+            [
+                "hygiene: xtask/hygiene-baseline.txt lists src/gone.rs with 600 production lines, \
+                 but no counted file has that path",
+                "hygiene: rules/design.md: ui/main.slint:3:#ffffff",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_hygiene_check_stopped_by_an_error_reports_it() {
+        let error = HygieneError::RgFailed {
+            rule: "rules/specs.md",
+            stderr: "specs: No such file or directory".to_owned(),
+        };
+
+        assert_eq!(
+            hygiene_report(&Err(error)),
+            [
+                "hygiene: rg failed on the search of rules/specs.md: specs: No such file or directory"
+            ]
+        );
+    }
+
+    #[test]
     fn release_entry_parses_with_its_version_and_date_only() {
         let words = arguments(&["release-entry", "0.1.1", "2026-12-20"]);
         assert_eq!(parse_command(&words), Some((RELEASE_ENTRY, &words[1..])));
@@ -560,5 +658,10 @@ mod tests {
     #[test]
     fn usage_names_ui_diff() {
         assert!(USAGE.contains("\n  ui-diff [<commit>] "));
+    }
+
+    #[test]
+    fn usage_names_hygiene() {
+        assert!(USAGE.contains("\n  hygiene "));
     }
 }
