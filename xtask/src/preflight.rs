@@ -113,6 +113,10 @@ mod tests {
         folder
     }
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "debt: return the `OsString` unwrapped"
+    )]
     fn icd_in(folder: &TempDir) -> Option<OsString> {
         Some(folder.path().join("lvp_icd.x86_64.json").into_os_string())
     }

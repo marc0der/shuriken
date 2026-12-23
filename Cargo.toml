@@ -26,6 +26,8 @@ too_many_lines = "warn"
 too_many_arguments = "warn"
 struct_excessive_bools = "warn"
 fn_params_excessive_bools = "warn"
+needless_pass_by_value = "warn"
+unnecessary_wraps = "warn"
 
 [lints]
 workspace = true

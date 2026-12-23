@@ -2183,6 +2183,10 @@ mod tests {
 
     const THIRD: &str = "Show/Show - 03.mkv";
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "debt: return the `NextUp` unwrapped"
+    )]
     fn next_up_at(episode: usize) -> Option<NextUp> {
         Some(NextUp { season: 0, episode })
     }
