@@ -40,10 +40,11 @@ are verified by the owner on a device, from the session report (`rules/platform.
 Gates). Never claim them as verified from a test run.
 
 `cargo xtask demo-library` and `cargo xtask demo` let the owner try Shuriken by hand
-(`specs/016-demo-library.md`). The first builds a library of short playable videos, the second
-starts Shuriken on it with a data folder of its own. They need `shell.nix` and are no part of the
-verification command. Agents never run them unless the owner asks, because `demo-library` writes to
-the owner's home folder, `~/Videos/Demo` by default.
+(`specs/016-demo-library.md`). The first builds a library of short playable videos, and also three
+full-length episodes with named chapters, for trying the skip hints by hand
+(`specs/022-skip-countdown.md`). The second starts Shuriken on it with a data folder of its own.
+They need `shell.nix` and are no part of the verification command. Agents never run them unless the
+owner asks, because `demo-library` writes to the owner's home folder, `~/Videos/Demo` by default.
 
 ## Release
 
