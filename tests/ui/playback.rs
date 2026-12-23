@@ -526,6 +526,7 @@ fn check_state(state: OsdState) {
     for profile in PROFILES {
         let (window, app) = draw(state, &library, profile);
         let image = harness::snapshot(&window);
+        harness::assert_no_size_limits(&window, profile, state.name());
         let tree = ElementTree::read(&window);
 
         let texts = must_fit_of(&app);

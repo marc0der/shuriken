@@ -69,6 +69,7 @@ pub fn check_drawn(
     also_must_fit: &[String],
 ) {
     let image = harness::snapshot(window);
+    harness::assert_no_size_limits(window, profile, name);
     let tree = ElementTree::read(window);
 
     let drawn = must_fit_as_drawn(&tree);

@@ -90,6 +90,14 @@ pub fn size_limit_failure(
     ))
 }
 
+/// Panics with the message of `size_limit_failure` when `component`'s window states any size
+/// limit (`specs/023-desktop-window.md`, UT-33).
+pub fn assert_no_size_limits(component: &impl ComponentHandle, profile: &Profile, state: &str) {
+    if let Some(failure) = size_limit_failure(component, profile, state) {
+        panic!("{failure}");
+    }
+}
+
 /// Taps `component`'s window at `position`, in logical pixels: a left press, its release, and the
 /// pointer leaving the window.
 pub fn tap(component: &impl ComponentHandle, position: LogicalPosition) {
