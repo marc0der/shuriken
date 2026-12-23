@@ -48,6 +48,10 @@ commands:
   demo [<folder>]            build Shuriken and start it on the demo library in <folder>, or in
                              ~/Videos/Demo, with a data folder of its own";
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "debt: split each command's run into a function of its own"
+)]
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
     let Some((command, profiles)) = parse_command(&arguments) else {

@@ -298,6 +298,10 @@ pub(crate) fn draw_driven(
 }
 
 /// What the playback overlays show of a state, as its `App` reports it.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "debt: an enum of overlay phases, once App reports one in place of its flags"
+)]
 #[derive(Debug, Clone, PartialEq)]
 struct Shown {
     paused: bool,
@@ -341,6 +345,10 @@ fn chips(audio: &str, subtitles: &str) -> Chips {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "walks the spec's state table row by row"
+)]
 fn osd_states_match_the_spec_table() {
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();
@@ -1714,6 +1722,10 @@ fn time_width(tree: &ElementTree) -> f32 {
 #[expect(
     clippy::cast_possible_truncation,
     reason = "debt: a named helper that narrows f64 to f32 and says how it rounds"
+)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "debt: split the panel's time, title and hint checks into tests of their own"
 )]
 fn the_bottom_panel_shows_both_times_and_the_hints() {
     let library = screens::test_library();

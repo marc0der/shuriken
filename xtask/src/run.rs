@@ -1062,6 +1062,10 @@ fn run_until_playback_passes(
 /// headless Gamescope at `profile`, waits for the `startup` and `window` lines of its session
 /// report, takes `steps` and quits it. Gamescope is stopped on every exit path, keeping the run's
 /// logs and screenshots in `evidence`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "debt: a struct for the run's paths: shuriken, clip, lavapipe_icd and evidence"
+)]
 fn run_profile(
     profile: &'static Profile,
     shuriken: &Path,

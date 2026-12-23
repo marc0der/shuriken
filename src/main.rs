@@ -659,6 +659,10 @@ fn open_window(report: &Report) -> Result<AppWindow, slint::PlatformError> {
     AppWindow::new()
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "debt: split startup, the window's callbacks and the event loop into functions of their own"
+)]
 fn main() -> ExitCode {
     let wayland_switch = platform::switch_to_gamescope_wayland();
     let probe_enabled = probe_enabled(env::var_os(PROBE_VARIABLE).as_deref());

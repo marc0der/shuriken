@@ -405,6 +405,10 @@ impl App {
         self.scroll_focus_into_view();
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "debt: split the match into one method per zone"
+    )]
     pub(super) fn handle_browse(&mut self, action: Action) -> Vec<Command> {
         let action = match action {
             Action::MoveUp => Action::Up,

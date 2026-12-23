@@ -27,6 +27,10 @@ pub struct Cue {
 
 /// An ASS script of `play_width` by `play_height` that shows `text` in `font` at `font_size`,
 /// bottom centre (`Alignment` 2), from the start to `seconds`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "debt: a struct for the play size and one for the font and its size"
+)]
 #[must_use]
 pub fn subtitles_script(
     play_width: u32,

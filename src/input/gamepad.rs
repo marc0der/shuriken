@@ -252,6 +252,10 @@ impl<Id: Copy + PartialEq> Roster<Id> {
         )
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "debt: a struct for the device's name, kind and ignored flag"
+    )]
     fn add(
         &mut self,
         id: Id,
