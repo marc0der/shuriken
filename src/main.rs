@@ -1581,6 +1581,47 @@ mod tests {
     }
 
     #[test]
+    fn the_window_line_holds_what_the_window_has_when_written() {
+        draw_off_screen();
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        let window = open_window(&shell.report).expect("an off-screen window");
+        let screen = profile("legion-go-2").expect("a known profile");
+        show_at(&window, screen);
+        shell.window = window.as_weak();
+        let screen_size = PhysicalSize::new(screen.width, screen.height);
+        shell.window_fit = WindowFit::Fitted {
+            fit: Fit {
+                screen: screen_size,
+                before: screen_size,
+                fitted: true,
+                fullscreen_fix: false,
+            },
+            at: Instant::now()
+                .checked_sub(WINDOW_REPORT_DELAY)
+                .expect("the clock is older than the report delay"),
+        };
+
+        window
+            .window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.5 });
+        shell.fit_window();
+
+        let lines = report_lines(&shell.report, data.path());
+        let window_line = lines
+            .iter()
+            .find(|line| line.contains("  window: "))
+            .unwrap_or_else(|| panic!("no window line in {lines:?}"));
+        assert!(
+            window_line.ends_with(concat!(
+                " scale=1.5 test_redraw=no min_size=none max_size=none fullscreen=no",
+                " fullscreen_fix=no app_id=io.github.marc0der.Shuriken"
+            )),
+            "{window_line}"
+        );
+    }
+
+    #[test]
     fn a_chapters_event_reaches_the_segments_line() {
         let data = tempfile::tempdir().expect("a temp folder");
         let mut shell = shell_without_a_window(data.path());
