@@ -5,6 +5,9 @@ use std::env;
 use std::ffi::{OsStr, c_void};
 use std::ptr::NonNull;
 
+use i_slint_core::item_tree::ItemTreeRc;
+use i_slint_core::layout::{Orientation, min_max_size_for_layout_constraints};
+use i_slint_core::window::WindowInner;
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
@@ -146,6 +149,32 @@ pub fn wants_vsync_off(kind: DisplayKind) -> bool {
 
 fn decide_vsync_off(kind: DisplayKind, shuriken_vsync: Option<&OsStr>) -> bool {
     kind == DisplayKind::X11 && !is_set(shuriken_vsync)
+}
+
+/// The minimum and maximum size, in logical pixels, that Slint derives from a window's layout
+/// and its winit backend states to the windowing system; `None` for a limit it does not state
+/// (`specs/023-desktop-window.md`, FR-1).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SizeLimits {
+    pub min: Option<slint::LogicalSize>,
+    pub max: Option<slint::LogicalSize>,
+}
+
+/// Reads the size limits Slint derives from the layout of `window`'s component, as its winit
+/// backend does (`specs/023-desktop-window.md`, FR-10).
+///
+/// Returns no limits while the window has no component.
+#[must_use]
+pub fn size_limits(window: &slint::Window) -> SizeLimits {
+    let Some(component) = WindowInner::from_pub(window).try_component() else {
+        return SizeLimits::default();
+    };
+    let component = ItemTreeRc::borrow_pin(&component);
+    let (min, max) = min_max_size_for_layout_constraints(
+        component.as_ref().layout_info(Orientation::Horizontal),
+        component.as_ref().layout_info(Orientation::Vertical),
+    );
+    SizeLimits { min, max }
 }
 
 /// The monitor size, the window size before `fit_to_monitor` ran and the window's scale factor,
