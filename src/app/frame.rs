@@ -160,6 +160,10 @@ pub fn frame(picture: Rect, sizes: &Sizes) -> Frame {
 /// window's lengths: the Back button by its left and top, the info panel by its right and top, the
 /// bottom panel by its left, right and bottom, and the volume pill by its centre, with the Back
 /// button's top (`specs/012-natural-controls.md`, FR-17).
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Places {
     pub back_x: f32,
@@ -235,6 +239,10 @@ pub struct HintPlace {
 /// the frame's, and its bottom `info_gap` above the bottom panel while that shows
 /// (`above_panel`), else on the frame's bottom, moved clear of the picture's bottom edge as the
 /// bottom panel is.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 #[must_use]
 pub fn hint_place(picture: Rect, sizes: &Sizes, above_panel: bool) -> HintPlace {
     let places = places(picture, sizes);

@@ -119,6 +119,10 @@ pub fn base(root: &Path, commit: Option<&str>) -> Result<String, UiDiffError> {
 /// # Errors
 ///
 /// Returns the step `check out the base` for `base`, when the clone or the checkout fails.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 pub fn check_out(root: &Path, base: &str) -> Result<PathBuf, UiDiffError> {
     let folder = root.join(CHECKOUT_FOLDER);
     let step_failed = |reason| UiDiffError::step(base, "check out the base", reason);
@@ -206,6 +210,10 @@ pub struct Job {
 /// Returns the step `build <side>` or `draw <side>` for `commit`, with the text `cargo` gave, when
 /// that job fails. A failed build draws nothing. Returns the step `draw <side>` when the folder of
 /// renders cannot be created.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 pub fn draw(
     cargo: &dyn Fn(&Job) -> Result<(), String>,
     folder: &Path,
@@ -235,6 +243,10 @@ pub fn draw(
 /// `CARGO_TARGET_DIR` to it (FR-11). The command drops `SHURIKEN_UPDATE_SNAPSHOTS`, so a run never
 /// changes a hash file, and sends its standard output to standard error, which leaves the
 /// standard output to the summary.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 #[must_use]
 pub fn job_command(job: &Job, cargo: &Path) -> Command {
     let mut command = Command::new(cargo);
@@ -274,6 +286,10 @@ pub fn job_command(job: &Job, cargo: &Path) -> Command {
 /// be deleted, and the step of [`base`], [`check_out`] or [`draw`] that fails. Returns the step
 /// `compare the renders` or `write the summary` for the base when the renders cannot be compared
 /// or the summary cannot be written.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 pub fn run(
     root: &Path,
     commit: Option<&str>,

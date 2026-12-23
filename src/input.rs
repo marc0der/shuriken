@@ -70,6 +70,10 @@ pub enum PadButton {
 /// Maps a gamepad button pressed on `screen` to its action, per the gamepad column of
 /// `rules/ui.md`. The bumpers page on the browse screen and change the volume during playback
 /// (`specs/012-natural-controls.md`, FR-16).
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 #[must_use]
 pub fn map_pad(button: PadButton, screen: Screen) -> Action {
     match (button, screen) {
@@ -196,6 +200,10 @@ pub enum TouchStrip {
 /// Turns pointer positions on a strip into taps, drags and, on the grid, long presses. Positions
 /// are in item pitches from the strip's first visible item: `along` the strip's scroll
 /// direction, and `across` it.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 #[derive(Debug)]
 pub struct DragGesture {
     strip: TouchStrip,

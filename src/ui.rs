@@ -195,6 +195,10 @@ impl From<OverlaySizes> for frame::Sizes {
 /// showed last. `sync` changes their rows in place, so Slint keeps each tile and card and animates
 /// its focus instead of re-creating it. A new `pill-line-key` makes Slint create the pill line and
 /// its pills again.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 #[derive(Default)]
 pub struct BrowseModels {
     tiles: Rc<VecModel<TileData>>,
@@ -266,6 +270,10 @@ fn update_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>
 /// skip hint's label and time left, what `AppWindow` measures the overlays with, and where the
 /// overlays, the skip hint and the picture lie, from `app` into `window`, with the tiles, pills and
 /// cards going into `models`.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 #[expect(
     clippy::cast_precision_loss,
     reason = "debt: a named helper that turns a Slint row index into an f32 scroll"

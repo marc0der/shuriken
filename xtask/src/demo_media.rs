@@ -58,6 +58,10 @@ const BEEPS: &str = r"aevalsrc=if(lt(mod(t\,10)\,0.1)\,0.5*sin(2*PI*1000*t)\,0):
 /// seconds for a film and 180 for an episode. A film is a file at the top of the library or in a
 /// folder whose name ends in a year in brackets, such as `Spirited Away (2001)`. A demo series
 /// episode lasts [`SERIES_SECONDS`] instead.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 #[must_use]
 pub fn seconds(path: &Path) -> u32 {
     if is_film(path) {
@@ -148,6 +152,10 @@ impl SeriesEpisode {
 /// The ASS script of a demo series episode: one cue for each of its chapters, for the whole of
 /// that chapter, reading the file's name without its extension, a middle dot and the chapter's
 /// title, bottom centre, in Noto Sans JP.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 #[must_use]
 pub fn series_subtitles(episode: &SeriesEpisode) -> String {
     let name = Path::new(episode.path)
@@ -199,6 +207,10 @@ pub fn master_file(seconds: u32) -> String {
 /// The arguments that make `ffmpeg` encode `seconds` of [`PICTURE`] in H.264 with a keyframe
 /// every second, and [`BEEPS`] in AAC, into [`master_file`]. The demo files of one length share
 /// this encoding, the slow part of the build.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 #[must_use]
 pub fn master_arguments(seconds: u32) -> Vec<OsString> {
     [
@@ -218,6 +230,10 @@ pub fn master_arguments(seconds: u32) -> Vec<OsString> {
 /// The arguments that make `ffmpeg` copy the picture and sound of [`master_file`], tagged `jpn`,
 /// and add [`SUBTITLES_FILE`] as the default subtitles, tagged `eng` and titled `Full Subtitles`,
 /// with Noto Sans JP attached, into `output`.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 #[must_use]
 pub fn mux_arguments(seconds: u32, output: &Path) -> Vec<OsString> {
     mux_words(seconds, output, &[], &[])
@@ -312,6 +328,10 @@ pub fn record_made(folder: &Path, path: &Path) -> io::Result<()> {
 ///
 /// Returns the error of reading a folder or an entry of the walk, except that `folder` itself
 /// missing is no error.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 pub fn foreign_file(folder: &Path, made: &HashSet<PathBuf>) -> io::Result<Option<PathBuf>> {
     foreign_file_below(folder, Path::new(""), made)
 }

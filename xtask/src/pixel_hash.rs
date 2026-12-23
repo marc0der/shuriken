@@ -11,6 +11,10 @@ use sha2::{Digest, Sha256};
 /// The pixel hash of a render of `width` by `height` pixels whose red, green, blue and alpha bytes
 /// are `rgba`, row by row from the top left: 64 lower-case hexadecimal characters of the SHA-256
 /// over `width` and `height`, each as four bytes with the most significant first, then `rgba`.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 #[must_use]
 pub fn pixel_hash(width: u32, height: u32, rgba: &[u8]) -> String {
     let mut hasher = Sha256::new();

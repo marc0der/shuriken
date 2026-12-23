@@ -415,6 +415,10 @@ fn draw_video(
 /// # Errors
 ///
 /// Returns the `SetRenderingNotifierError` when the window takes no rendering notifier.
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "debt: cut the first paragraph to one sentence under 200 characters"
+)]
 pub fn install<C: ComponentHandle + 'static>(
     component: &C,
     mpv: *mut mpv_handle,
