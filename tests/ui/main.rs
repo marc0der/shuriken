@@ -887,7 +887,10 @@ fn ut33_size_limits_reads_a_limiting_measure() {
 
     let limits = size_limits(limiting.window());
 
+    assert_eq!(limits.min.map(|size| size.height), Some(6.0), "{limits:?}");
     assert_eq!(limits.max.map(|size| size.height), Some(6.0), "{limits:?}");
+    assert_eq!(limits.min.map(|size| size.width), Some(16.0), "{limits:?}");
+    assert_eq!(limits.max.map(|size| size.width), Some(16.0), "{limits:?}");
     assert_eq!(size_limits(placed.window()), SizeLimits::default());
 }
 
@@ -906,5 +909,7 @@ fn ut33_a_limiting_window_fails_naming_its_limits() {
     assert!(failure.contains("tv-720"), "{failure}");
     assert!(failure.contains("paused"), "{failure}");
     assert!(failure.contains("height: 6.0"), "{failure}");
+    assert!(failure.contains("min Some("), "{failure}");
+    assert!(failure.contains("max Some("), "{failure}");
     assert_eq!(harness::size_limit_failure(&placed, tv_720, "paused"), None);
 }
