@@ -1,12 +1,14 @@
-//! The size check of `cargo xtask hygiene`: each file's production lines against a limit and a baseline.
+//! The checks of `cargo xtask hygiene`: each file's size against a limit and a baseline, and the rules' `rg` searches.
 //!
 //! What it counts and what the baseline holds are in `specs/023-code-hygiene.md`, FR-7 and FR-8,
-//! which enforce `rules/code-quality.md`, RULE-005.
+//! which enforce `rules/code-quality.md`, RULE-005. The searches are in its FR-9.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+
+mod searches;
 
 /// The most production lines a file may hold without a line in the baseline.
 const LIMIT: usize = 500;
@@ -57,6 +59,8 @@ pub enum Failure {
         file.display()
     )]
     Missing { file: PathBuf, listed: usize },
+    #[error("{rule}: {finding}")]
+    Search { rule: &'static str, finding: String },
 }
 
 /// What stops the check before it can judge the code.
@@ -70,17 +74,30 @@ pub enum HygieneError {
         line: usize,
         reason: String,
     },
+    #[error("cannot run rg, which shell.nix provides: {source}")]
+    RgMissing { source: io::Error },
+    #[error("rg failed on the search of {rule}: {stderr}")]
+    RgFailed { rule: &'static str, stderr: String },
 }
 
 /// Every failure of the repository at `root`: each counted file's production lines against the
-/// limit and the baseline.
+/// limit and the baseline, then each of the rules' searches against its stated result.
 ///
 /// # Errors
 ///
 /// Returns [`HygieneError::Unreadable`] when the baseline, a counted folder or a counted file
-/// cannot be read as UTF-8 text, and [`HygieneError::BaselineLine`] for a malformed or repeated
-/// baseline line.
+/// cannot be read as UTF-8 text, [`HygieneError::BaselineLine`] for a malformed or repeated
+/// baseline line, [`HygieneError::RgMissing`] when `rg` cannot run, and
+/// [`HygieneError::RgFailed`] when a search ends with an error.
 pub fn check(root: &Path) -> Result<Vec<Failure>, HygieneError> {
+    let mut failures = size_failures(root)?;
+    failures.extend(searches::failures(root)?);
+    Ok(failures)
+}
+
+/// Each counted file's production lines in the repository at `root` against the limit and the
+/// baseline.
+fn size_failures(root: &Path) -> Result<Vec<Failure>, HygieneError> {
     let baseline = root.join(BASELINE);
     let listed = parse_baseline(&read_text(&baseline)?, &baseline)?;
     let mut counts = BTreeMap::new();
@@ -525,7 +542,7 @@ mod tests {
     }
 
     #[test]
-    fn check_counts_each_file_against_the_baseline() {
+    fn the_size_check_counts_each_file_against_the_baseline() {
         let baseline = "# header\nsrc/listed.rs 502\nsrc/gone.rs 700\n";
         let root = repository(&[
             (BASELINE, baseline.as_bytes()),
@@ -535,7 +552,7 @@ mod tests {
             ("src/app/tests.rs", lines(900).as_bytes()),
         ]);
         assert_eq!(
-            check(root.path()).unwrap(),
+            size_failures(root.path()).unwrap(),
             vec![
                 Failure::OverLimit {
                     file: PathBuf::from("src/over.rs"),
@@ -550,9 +567,9 @@ mod tests {
     }
 
     #[test]
-    fn check_without_a_baseline_is_an_error_naming_it() {
+    fn the_size_check_without_a_baseline_is_an_error_naming_it() {
         let root = repository(&[("src/main.rs", b"fn main() {}\n")]);
-        let error = check(root.path()).unwrap_err();
+        let error = size_failures(root.path()).unwrap_err();
         let HygieneError::Unreadable { path, .. } = &error else {
             panic!("not an unreadable error: {error}");
         };
@@ -560,12 +577,12 @@ mod tests {
     }
 
     #[test]
-    fn check_on_a_file_that_is_not_utf8_is_an_error_naming_it() {
+    fn the_size_check_on_a_file_that_is_not_utf8_is_an_error_naming_it() {
         let root = repository(&[
             (BASELINE, b"# header\n"),
             ("src/main.rs", b"fn \xff() {}\n"),
         ]);
-        let error = check(root.path()).unwrap_err();
+        let error = size_failures(root.path()).unwrap_err();
         let HygieneError::Unreadable { path, .. } = &error else {
             panic!("not an unreadable error: {error}");
         };
@@ -573,15 +590,52 @@ mod tests {
     }
 
     #[test]
-    fn check_on_a_malformed_baseline_is_an_error_naming_the_line() {
+    fn the_size_check_on_a_malformed_baseline_is_an_error_naming_the_line() {
         let root = repository(&[(BASELINE, b"# header\nsrc/main.rs\n")]);
-        let error = check(root.path()).unwrap_err();
+        let error = size_failures(root.path()).unwrap_err();
         assert!(
             error.to_string().starts_with(&format!(
                 "{}, line 2:",
                 root.path().join(BASELINE).display()
             )),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn check_reports_the_size_failures_then_the_search_failures() {
+        let notes = "Replaced by `specs/002-a.md`.\nAmended by\n`specs/003-b.md`.\nreplaced by `specs/004-c.md`.\n";
+        let root = repository(&[
+            (BASELINE, b"# header\n"),
+            ("src/over.rs", lines(501).as_bytes()),
+            ("src/app.rs", b"use slint;\n"),
+            ("src/library.rs", b""),
+            ("src/tracks.rs", b""),
+            ("src/segments.rs", b""),
+            ("src/shows.rs", b""),
+            ("src/progress.rs", b""),
+            ("src/volume.rs", b""),
+            ("src/video.rs", b"BLOCK_FOR_TARGET_TIME\nADVANCED_CONTROL\n"),
+            ("ui/main.slint", b"// white\n"),
+            ("specs/001-steel-thread.md", notes.as_bytes()),
+        ]);
+        let failures = check(root.path()).unwrap();
+        assert_eq!(
+            failures,
+            vec![
+                Failure::OverLimit {
+                    file: PathBuf::from("src/over.rs"),
+                    count: 501,
+                },
+                Failure::Search {
+                    rule: "rules/architecture.md",
+                    finding: "rg must find nothing, but found:\nsrc/app.rs:1:use slint;".to_owned(),
+                },
+            ]
+        );
+        assert_eq!(
+            failures[1].to_string(),
+            "rules/architecture.md: rg must find nothing, but found:\nsrc/app.rs:1:use slint;"
         );
     }
 }
