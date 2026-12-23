@@ -550,6 +550,18 @@ fn ut31_the_hint_is_skip_hint_width_wide_and_back_height_tall() {
 }
 
 #[test]
+fn fr1_body_strong_weight_is_600() {
+    harness::init();
+    let window = AppWindow::new().expect("an off-screen AppWindow is created");
+
+    assert_eq!(
+        window.global::<Theme>().get_body_strong_weight(),
+        600,
+        "Theme.body-strong-weight is not 600"
+    );
+}
+
+#[test]
 fn ut31_the_white_part_starts_at_the_time_lefts_place() {
     for_each_state_and_profile(
         |Drawn {
