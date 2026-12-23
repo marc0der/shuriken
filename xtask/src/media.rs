@@ -1,6 +1,7 @@
-//! What every `ffmpeg` run of the harness shares: the clip Layer B plays and the files of the demo
-//! library start with the same flags and carry the same kind of subtitles
-//! (`specs/006-playback-overlays.md`, `specs/016-demo-library.md`).
+//! What every `ffmpeg` run of the harness shares.
+//!
+//! The clip Layer B plays and the files of the demo library start with the same flags and carry
+//! the same kind of subtitles (`specs/006-playback-overlays.md`, `specs/016-demo-library.md`).
 
 use std::ffi::OsString;
 

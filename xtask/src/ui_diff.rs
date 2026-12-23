@@ -1,6 +1,8 @@
 //! `cargo xtask ui-diff`: the comparison of the base commit's Layer A renders with the working
-//! tree's (`specs/021-pixel-hashes.md`, FR-7 to FR-12). This part finds the base, checks it out,
-//! draws each side through a cargo step it is given and compares the two. It also builds the cargo
+//! tree's.
+//!
+//! See `specs/021-pixel-hashes.md`, FR-7 to FR-12. This part finds the base, checks it out, draws
+//! each side through a cargo step it is given and compares the two. It also builds the cargo
 //! command of each step.
 
 use std::fs;

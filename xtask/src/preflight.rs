@@ -1,7 +1,9 @@
-//! The external tools and driver Layer B needs, checked before a run starts anything
-//! (`specs/003-ui-test-harness.md`, FR-17 and Errors and edge cases, and the playable clip of
-//! `specs/006-playback-overlays.md`, its override of 003 FR-3), and the lookup of one tool that
-//! the demo library shares (`specs/016-demo-library.md`, Errors and edge cases).
+//! The external tools and driver Layer B needs, checked before a run starts anything.
+//!
+//! The checks follow `specs/003-ui-test-harness.md`, FR-17 and Errors and edge cases, and the
+//! playable clip of `specs/006-playback-overlays.md`, its override of 003 FR-3. It also holds the
+//! lookup of one tool that the demo library shares (`specs/016-demo-library.md`, Errors and edge
+//! cases).
 
 use std::env;
 use std::ffi::{OsStr, OsString};

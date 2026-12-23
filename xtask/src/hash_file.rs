@@ -1,6 +1,7 @@
-//! The hash files that record the pixel hash of each state of a profile in place of its image: where
-//! they live, how they are read and how one line is recorded (`specs/021-pixel-hashes.md`, FR-1,
-//! FR-4, FR-5).
+//! The hash files that record the pixel hash of each state of a profile in place of its image.
+//!
+//! This is where they live, how they are read and how one line is recorded
+//! (`specs/021-pixel-hashes.md`, FR-1, FR-4, FR-5).
 
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
