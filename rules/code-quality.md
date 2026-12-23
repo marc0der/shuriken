@@ -141,8 +141,6 @@ app.set_tracks(osd::tests::japanese_tracks());  // a fixture borrowed from anoth
   `too_many_lines`.
 - An urgent fix may raise a count in the baseline with the owner's approval; the next change to
   that file splits it.
-- Until the lint table and `cargo xtask hygiene` exist, RULE-001, RULE-002 and RULE-005 do not
-  apply, and RULE-003 and RULE-004 apply to new and changed code only.
 
 *Process for exceptions:*
 1. Put the reason on the item, in `#[expect(..., reason = "...")]`. A debt marker's reason starts
