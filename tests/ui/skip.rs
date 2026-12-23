@@ -312,6 +312,7 @@ fn check_state(state: HintState) {
     for profile in PROFILES {
         let (window, app) = draw(state, &library, profile);
         let image = harness::snapshot(&window);
+        harness::assert_no_size_limits(&window, profile, state.name());
         let tree = ElementTree::read(&window);
 
         assert_hint_layout(&tree, profile, state.name(), &app);
