@@ -10,7 +10,7 @@ use crate::tool::{self, ToolError};
 /// The repository root, which every path of the Flatpak commands is relative to.
 pub(crate) const REPOSITORY_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 
-const APP_ID: &str = "io.github.marc0der.Shuriken";
+pub(crate) const APP_ID: &str = "io.github.marc0der.Shuriken";
 const MANIFEST: &str = "flatpak/io.github.marc0der.Shuriken.yaml";
 const CRATE_LIST: &str = "flatpak/cargo-sources.json";
 /// The committed manifest with the checked-out commit, its date and its devel version filled in,

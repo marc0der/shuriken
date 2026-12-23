@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use xtask::profiles::Profile;
 use xtask::steps::Step;
 
+use crate::flatpak;
 use crate::run::{self, PROGRESS_FILE, PROGRESS_LABEL, SESSION_REPORT, TRACKS_LABEL, WINDOW_LABEL};
 
 /// The fields the `tracks:` line of the clip's playback must hold, each whole.
@@ -187,7 +188,9 @@ pub fn pixels(screenshot: &Path) -> Result<Pixels, png::DecodingError> {
 }
 
 /// The failures of the `window:` line in `report`: `screen` and `after` must be the profile's
-/// screen size, and `scale` its scale as the report writes it (FR-18).
+/// screen size, and `scale` its scale as the report writes it (FR-18). The window must state no
+/// size limit, the fullscreen fix must be off in Gamescope and the app ID must be the app's
+/// (`specs/023-desktop-window.md`, UT-35).
 fn window_failures(report: &str, profile: &Profile) -> Vec<CheckFailure> {
     let Some(fields) = window_fields(report) else {
         return vec![CheckFailure::NoWindowLine];
@@ -197,6 +200,10 @@ fn window_failures(report: &str, profile: &Profile) -> Vec<CheckFailure> {
         ("screen", size.clone()),
         ("after", size),
         ("scale", profile.scale_text()),
+        ("min_size", "none".to_owned()),
+        ("max_size", "none".to_owned()),
+        ("fullscreen_fix", "no".to_owned()),
+        ("app_id", flatpak::APP_ID.to_owned()),
     ]
     .into_iter()
     .filter_map(|(key, expected)| match fields.get(key) {
