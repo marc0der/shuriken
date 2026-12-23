@@ -1,7 +1,9 @@
 //! The demo library's build: every file of the test library's list made as a short video that
 //! plays, with its picture, sound and subtitles encoded by `ffmpeg` and its size padded to the
 //! listed one, and a rerun that makes only the files still missing or of the wrong size
-//! (`specs/016-demo-library.md`, FR-1, FR-2, FR-6 and FR-7).
+//! (`specs/016-demo-library.md`, FR-1, FR-2, FR-6 and FR-7). The demo series' episodes are made
+//! full-length and unpadded, with their chapters, and only when missing
+//! (`specs/022-skip-countdown.md`, FR-8 to FR-11).
 
 use std::collections::BTreeSet;
 use std::env;
@@ -12,7 +14,8 @@ use std::path::{self, Path, PathBuf};
 use std::process::Command;
 
 use xtask::demo_media::{
-    self, INTER_FILE, MADE_FILE, NOTO_SANS_JP_FILE, PARTIAL_FOLDER, STATE_FOLDER, SUBTITLES_FILE,
+    self, CHAPTERS_FILE, INTER_FILE, MADE_FILE, NOTO_SANS_JP_FILE, PARTIAL_FOLDER, SERIES_SECONDS,
+    STATE_FOLDER, SUBTITLES_FILE, SeriesEpisode,
 };
 use xtask::library::{self, Entry, MalformedLine};
 use xtask::preflight::{self, PreflightError};
@@ -88,36 +91,46 @@ pub(crate) fn folder_named(
 }
 
 /// Makes each file of the test library's list below `folder` that is missing or of the wrong
-/// size, as [`build_with`] does, with the `ffmpeg` the `PATH` of this process finds.
+/// size, and each missing episode of the demo series, as [`build_with`] does, with the `ffmpeg`
+/// the `PATH` of this process finds.
 ///
 /// # Errors
 ///
 /// Returns [`DemoLibraryError::List`] when the list is malformed, and what [`build_with`] returns.
 pub fn build(folder: &Path, on_made: impl FnMut(&Path)) -> Result<(), DemoLibraryError> {
     let path = env::var_os("PATH").unwrap_or_default();
-    build_with(&path, folder, &library::entries()?, on_made)
+    build_with(
+        &path,
+        folder,
+        &library::entries()?,
+        &demo_media::DEMO_SERIES,
+        on_made,
+    )
 }
 
 /// Makes the file of each of `entries` below `folder` that is missing or not of its entry's size,
-/// creating `folder` and its parents, and calls `on_made` with the path of each file it makes
-/// once it is in place. It finds `ffmpeg` in `path`, a `PATH` value, and checks that `folder`
-/// holds no file the build did not make, before it writes anything. Each file lasts
-/// [`demo_media::seconds`] of its path and has the size of its entry. It removes the
-/// [`PARTIAL_FOLDER`] of `folder`, which an earlier run may have left, encodes there one master
-/// for each length it still needs, and removes it again after the last file. It moves a
-/// file to its path only when finished, after it records the file in the demo library's record
-/// of made files.
+/// then each of `series` that has no file at its path, creating `folder` and its parents, and
+/// calls `on_made` with the path of each file it makes once it is in place. It finds `ffmpeg` in
+/// `path`, a `PATH` value, and checks that `folder` holds no file the build did not make, before
+/// it writes anything. Each file of `entries` lasts [`demo_media::seconds`] of its path and has
+/// the size of its entry. An episode of `series` lasts [`SERIES_SECONDS`], has its chapters and
+/// keeps the size its encoding gives it. It removes the [`PARTIAL_FOLDER`] of `folder`, which an
+/// earlier run may have left, encodes there one master for each length it still needs, and
+/// removes it again after the last file. It moves a file to its path only when finished, after it
+/// records the file in the demo library's record of made files.
 ///
 /// # Errors
 ///
 /// Returns [`DemoLibraryError::MissingTool`] when `path` holds no `ffmpeg`,
 /// [`DemoLibraryError::Foreign`] when `folder` holds a file that is not in the record of made
 /// files, then the first error of reading, writing, encoding or padding, naming the file it was
-/// making: the path of an entry's file, else the shared file or folder in the [`PARTIAL_FOLDER`].
+/// making: the path of an entry's or an episode's file, else the shared file or folder in the
+/// [`PARTIAL_FOLDER`].
 pub fn build_with(
     path: &OsStr,
     folder: &Path,
     entries: &[Entry],
+    series: &[SeriesEpisode],
     mut on_made: impl FnMut(&Path),
 ) -> Result<(), DemoLibraryError> {
     let ffmpeg = locate_ffmpeg(path)?;
@@ -125,15 +138,19 @@ pub fn build_with(
     let partial = folder.join(STATE_FOLDER).join(PARTIAL_FOLDER);
     remove_partial(&partial)?;
     let missing = missing_entries(folder, entries)?;
+    let missing_episodes = missing_series(folder, series)?;
     fs::create_dir_all(&partial).map_err(DemoLibraryError::write(&partial))?;
     for (file, contents) in [(INTER_FILE, clip::INTER), (NOTO_SANS_JP_FILE, NOTO_SANS_JP)] {
         let file = partial.join(file);
         fs::write(&file, contents).map_err(DemoLibraryError::write(&file))?;
     }
-    let lengths: BTreeSet<u32> = missing
+    let mut lengths: BTreeSet<u32> = missing
         .iter()
         .map(|(_, entry)| demo_media::seconds(&entry.path))
         .collect();
+    if !missing_episodes.is_empty() {
+        lengths.insert(SERIES_SECONDS);
+    }
     for seconds in lengths {
         let master = partial.join(demo_media::master_file(seconds));
         run_ffmpeg(&ffmpeg, &partial, demo_media::master_arguments(seconds)).map_err(|source| {
@@ -145,6 +162,10 @@ pub fn build_with(
     }
     for (index, entry) in missing {
         let made = make_file(&ffmpeg, folder, &partial, index, entry)?;
+        on_made(&made);
+    }
+    for (index, episode) in missing_episodes {
+        let made = make_series_file(&ffmpeg, folder, &partial, index, episode)?;
         on_made(&made);
     }
     remove_partial(&partial)
@@ -196,6 +217,27 @@ fn missing_entries<'a>(
     Ok(missing)
 }
 
+/// The episodes of `series` with no file at their path below `folder`, each with its index in
+/// `series`, which names its file in the partial folder. A file of any size is in place.
+fn missing_series<'a>(
+    folder: &Path,
+    series: &'a [SeriesEpisode],
+) -> Result<Vec<(usize, &'a SeriesEpisode)>, DemoLibraryError> {
+    let mut missing = Vec::new();
+    for (index, episode) in series.iter().enumerate() {
+        let target = folder.join(episode.path);
+        let in_place = match fs::metadata(&target) {
+            Ok(metadata) => metadata.is_file(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+            Err(error) => return Err(DemoLibraryError::read(&target)(error)),
+        };
+        if !in_place {
+            missing.push((index, episode));
+        }
+    }
+    Ok(missing)
+}
+
 /// The absolute path of the `ffmpeg` that `path`, a `PATH` value, holds. It runs in another
 /// folder, where a relative path to it would lead elsewhere.
 fn locate_ffmpeg(path: &OsStr) -> Result<PathBuf, DemoLibraryError> {
@@ -231,11 +273,48 @@ fn make_file(
     })?;
     let finished = partial.join(output);
     pad(&finished, entry.size, &target)?;
-    demo_media::record_made(folder, &entry.path).map_err(DemoLibraryError::write(&target))?;
+    move_into_place(folder, &finished, &entry.path)
+}
+
+/// Makes the file of `episode` as `series-<index>.mkv` in `partial`, with its chapters and cues
+/// and no padding, then moves it to its path below `folder` and returns that path. The name keeps
+/// it from the `<index>.mkv` of an entry.
+fn make_series_file(
+    ffmpeg: &Path,
+    folder: &Path,
+    partial: &Path,
+    index: usize,
+    episode: &SeriesEpisode,
+) -> Result<PathBuf, DemoLibraryError> {
+    let target = folder.join(episode.path);
+    for (file, contents) in [
+        (SUBTITLES_FILE, demo_media::series_subtitles(episode)),
+        (CHAPTERS_FILE, demo_media::chapters_metadata(episode)),
+    ] {
+        fs::write(partial.join(file), contents).map_err(DemoLibraryError::write(&target))?;
+    }
+    let output = format!("series-{index}.mkv");
+    let arguments = demo_media::series_mux_arguments(Path::new(&output));
+    run_ffmpeg(ffmpeg, partial, arguments).map_err(|source| DemoLibraryError::Encode {
+        path: target.clone(),
+        source,
+    })?;
+    move_into_place(folder, &partial.join(output), Path::new(episode.path))
+}
+
+/// Records `path`, relative to `folder`, as made, then moves the `finished` file to it and
+/// returns the path below `folder`.
+fn move_into_place(
+    folder: &Path,
+    finished: &Path,
+    path: &Path,
+) -> Result<PathBuf, DemoLibraryError> {
+    let target = folder.join(path);
+    demo_media::record_made(folder, path).map_err(DemoLibraryError::write(&target))?;
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(DemoLibraryError::write(parent))?;
     }
-    fs::rename(&finished, &target).map_err(DemoLibraryError::write(&target))?;
+    fs::rename(finished, &target).map_err(DemoLibraryError::write(&target))?;
     Ok(target)
 }
 
@@ -386,7 +465,7 @@ mod tests {
         let stand_in = StandIn::new();
         let library = TempDir::new().unwrap();
 
-        build_with(stand_in.path(), library.path(), &entries(), |_| {}).unwrap();
+        build_with(stand_in.path(), library.path(), &entries(), &[], |_| {}).unwrap();
 
         let expected_folder = format!("run in {}", partial(library.path()).display());
         assert_eq!(stand_in.lines_starting("run in "), vec![expected_folder; 5]);
@@ -401,7 +480,7 @@ mod tests {
         let stand_in = StandIn::new();
         let library = TempDir::new().unwrap();
 
-        build_with(stand_in.path(), library.path(), &entries(), |_| {}).unwrap();
+        build_with(stand_in.path(), library.path(), &entries(), &[], |_| {}).unwrap();
 
         assert_eq!(
             stand_in.outputs(),
@@ -420,7 +499,7 @@ mod tests {
         let stand_in = StandIn::new();
         let library = TempDir::new().unwrap();
 
-        build_with(stand_in.path(), library.path(), &entries(), |_| {}).unwrap();
+        build_with(stand_in.path(), library.path(), &entries(), &[], |_| {}).unwrap();
 
         assert_eq!(
             stand_in.lines_starting("Dialogue: "),
@@ -438,7 +517,7 @@ mod tests {
         let library = TempDir::new().unwrap();
         let mut reported = Vec::new();
 
-        build_with(stand_in.path(), library.path(), &entries(), |path| {
+        build_with(stand_in.path(), library.path(), &entries(), &[], |path| {
             reported.push(path.to_owned());
         })
         .unwrap();
@@ -463,7 +542,7 @@ mod tests {
         let stand_in = StandIn::new();
         let library = TempDir::new().unwrap();
 
-        build_with(stand_in.path(), library.path(), &entries(), |_| {}).unwrap();
+        build_with(stand_in.path(), library.path(), &entries(), &[], |_| {}).unwrap();
 
         let file = library.path().join(EPISODE);
         let output_len = STAND_IN_OUTPUT.len() as u64;
@@ -480,7 +559,7 @@ mod tests {
         let library = TempDir::new().unwrap();
         let entries = [entry(4096, FILM), entry(10, EPISODE)];
 
-        let error = build_with(stand_in.path(), library.path(), &entries, |_| {}).unwrap_err();
+        let error = build_with(stand_in.path(), library.path(), &entries, &[], |_| {}).unwrap_err();
 
         assert!(
             matches!(&error, DemoLibraryError::Pad { path, source: ClipError::TooLarge { .. } }
@@ -496,7 +575,8 @@ mod tests {
         let stand_in = StandIn::running("exit 1");
         let library = TempDir::new().unwrap();
 
-        let error = build_with(stand_in.path(), library.path(), &entries(), |_| {}).unwrap_err();
+        let error =
+            build_with(stand_in.path(), library.path(), &entries(), &[], |_| {}).unwrap_err();
 
         assert!(
             matches!(&error, DemoLibraryError::Encode { path, .. }
@@ -513,7 +593,8 @@ mod tests {
         let blocked = library.path().join(FILM);
         fs::create_dir(&blocked).unwrap();
 
-        let error = build_with(stand_in.path(), library.path(), &entries(), |_| {}).unwrap_err();
+        let error =
+            build_with(stand_in.path(), library.path(), &entries(), &[], |_| {}).unwrap_err();
 
         assert!(
             matches!(&error, DemoLibraryError::Write { path, .. } if *path == blocked),
@@ -594,7 +675,7 @@ mod tests {
         let listed = library::entries().unwrap();
         let mut reported = Vec::new();
 
-        build_with(stand_in.path(), library.path(), &listed, |path| {
+        build_with(stand_in.path(), library.path(), &listed, &[], |path| {
             reported.push(path.to_owned());
         })
         .unwrap();
@@ -623,7 +704,7 @@ mod tests {
         let library = TempDir::new().unwrap();
         let listed = library::entries().unwrap();
 
-        build_with(stand_in.path(), library.path(), &listed, |_| {}).unwrap();
+        build_with(stand_in.path(), library.path(), &listed, &[], |_| {}).unwrap();
 
         let space: u64 = listed
             .iter()
@@ -641,7 +722,7 @@ mod tests {
         let films = listed.iter().filter(|entry| is_listed_film(entry)).count();
         assert_eq!(films, LISTED_FILMS.len());
 
-        build_with(stand_in.path(), library.path(), &listed, |_| {}).unwrap();
+        build_with(stand_in.path(), library.path(), &listed, &[], |_| {}).unwrap();
 
         let expected_muxes: Vec<(String, String)> = listed
             .iter()
@@ -684,6 +765,7 @@ mod tests {
             OsStr::new(""),
             &folder,
             &library::entries().unwrap(),
+            &[],
             |_| reported += 1,
         )
         .unwrap_err();
@@ -708,7 +790,7 @@ mod tests {
         let failing = library.path().join(&listed[3].path);
         let mut reported = Vec::new();
 
-        let error = build_with(stand_in.path(), library.path(), &listed, |path| {
+        let error = build_with(stand_in.path(), library.path(), &listed, &[], |path| {
             reported.push(path.to_owned());
         })
         .unwrap_err();
@@ -734,7 +816,14 @@ mod tests {
     /// A library that a first build made from [`entries`], with its own stand-in.
     fn built_library() -> TempDir {
         let library = TempDir::new().unwrap();
-        build_with(StandIn::new().path(), library.path(), &entries(), |_| {}).unwrap();
+        build_with(
+            StandIn::new().path(),
+            library.path(),
+            &entries(),
+            &[],
+            |_| {},
+        )
+        .unwrap();
         library
     }
 
@@ -755,7 +844,7 @@ mod tests {
         let stand_in = StandIn::new();
         let mut reported = Vec::new();
 
-        build_with(stand_in.path(), library.path(), &entries(), |path| {
+        build_with(stand_in.path(), library.path(), &entries(), &[], |path| {
             reported.push(path.to_owned());
         })
         .unwrap();
@@ -787,7 +876,7 @@ mod tests {
             resize(&library.path().join(EPISODE), wrong_size);
             let stand_in = StandIn::new();
 
-            build_with(stand_in.path(), library.path(), &entries(), |_| {}).unwrap();
+            build_with(stand_in.path(), library.path(), &entries(), &[], |_| {}).unwrap();
 
             assert_eq!(
                 stand_in.muxes(),
@@ -808,7 +897,7 @@ mod tests {
         fs::remove_file(library.path().join(EPISODE)).unwrap();
         let stand_in = StandIn::new();
 
-        build_with(stand_in.path(), library.path(), &entries(), |_| {}).unwrap();
+        build_with(stand_in.path(), library.path(), &entries(), &[], |_| {}).unwrap();
 
         assert_eq!(stand_in.outputs(), ["master-180.mkv", "1.mkv"]);
     }
@@ -819,7 +908,7 @@ mod tests {
         let stand_in = StandIn::new();
         let mut reported = 0;
 
-        build_with(stand_in.path(), library.path(), &entries(), |_| {
+        build_with(stand_in.path(), library.path(), &entries(), &[], |_| {
             reported += 1
         })
         .unwrap();
@@ -837,7 +926,7 @@ mod tests {
         fs::write(&stranger, "mine").unwrap();
         let mut reported = 0;
 
-        let error = build_with(stand_in.path(), library.path(), &entries(), |_| {
+        let error = build_with(stand_in.path(), library.path(), &entries(), &[], |_| {
             reported += 1;
         })
         .unwrap_err();
@@ -867,7 +956,8 @@ mod tests {
         let stranger = library.path().join(FILM);
         fs::write(&stranger, "mine").unwrap();
 
-        let error = build_with(stand_in.path(), library.path(), &entries(), |_| {}).unwrap_err();
+        let error =
+            build_with(stand_in.path(), library.path(), &entries(), &[], |_| {}).unwrap_err();
 
         assert!(
             matches!(&error, DemoLibraryError::Foreign { file, .. } if file == Path::new(FILM)),
@@ -885,7 +975,7 @@ mod tests {
         fs::create_dir_all(leftover.parent().unwrap()).unwrap();
         fs::write(&leftover, "half-written").unwrap();
 
-        build_with(stand_in.path(), library.path(), &entries(), |_| {}).unwrap();
+        build_with(stand_in.path(), library.path(), &entries(), &[], |_| {}).unwrap();
 
         let first_files = &stand_in.lines_starting("files ")[0];
         assert!(!first_files.contains("0.mkv"), "{first_files}");
@@ -909,7 +999,14 @@ mod tests {
         )
         .unwrap();
 
-        build_with(StandIn::new().path(), library.path(), &entries(), |_| {}).unwrap();
+        build_with(
+            StandIn::new().path(),
+            library.path(),
+            &entries(),
+            &[],
+            |_| {},
+        )
+        .unwrap();
 
         assert!(!partial(library.path()).exists());
     }
@@ -921,12 +1018,63 @@ mod tests {
         let shorter = [entry(4096, FILM), entry(8192, EPISODE)];
         let stand_in = StandIn::new();
 
-        build_with(stand_in.path(), library.path(), &shorter, |_| {}).unwrap();
+        build_with(stand_in.path(), library.path(), &shorter, &[], |_| {}).unwrap();
 
         assert_eq!(stand_in.muxes(), [mux("master-180.mkv", "1.mkv")]);
         assert_eq!(
             fs::metadata(library.path().join(YEAR_FILM)).unwrap().len(),
             5000
         );
+    }
+
+    #[test]
+    fn demo_series_episodes_are_made_at_their_paths_unpadded() {
+        let stand_in = StandIn::new();
+        let library = TempDir::new().unwrap();
+        let mut reported = Vec::new();
+
+        build_with(
+            stand_in.path(),
+            library.path(),
+            &[],
+            &demo_media::DEMO_SERIES,
+            |path| reported.push(path.to_owned()),
+        )
+        .unwrap();
+
+        let paths = demo_media::DEMO_SERIES.map(|episode| episode.path);
+        let expected: Vec<PathBuf> = paths.map(|path| library.path().join(path)).into();
+        assert_eq!(reported, expected);
+        for file in &expected {
+            assert_eq!(fs::read(file).unwrap(), STAND_IN_OUTPUT, "{file:?}");
+        }
+        assert_eq!(
+            stand_in.outputs(),
+            [
+                "master-1372.mkv",
+                "series-0.mkv",
+                "series-1.mkv",
+                "series-2.mkv"
+            ]
+        );
+        assert_eq!(
+            stand_in.muxes(),
+            [
+                mux("master-1372.mkv", "series-0.mkv"),
+                mux("master-1372.mkv", "series-1.mkv"),
+                mux("master-1372.mkv", "series-2.mkv"),
+            ]
+        );
+        let chapter_maps = stand_in
+            .lines_starting("arguments ")
+            .iter()
+            .filter(|line| line.contains(" -map_chapters 2 "))
+            .count();
+        assert_eq!(chapter_maps, 3);
+        assert_eq!(
+            demo_media::made(library.path()).unwrap(),
+            paths.map(PathBuf::from).into_iter().collect::<HashSet<_>>()
+        );
+        assert!(!partial(library.path()).exists());
     }
 }
