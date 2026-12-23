@@ -42,8 +42,9 @@ This spec overrides:
   library's list, or to Layer A or Layer B': the test library's list and both layers stay as they
   are, and the demo library alone gains the demo series.
 
-- `specs/019-skip-hints.md`: it amends FR-9: the hint has one fixed width, and its fill and its
-  label's colour follow the time left in its segment (FR-1 to FR-5). It amends the Fit rules of
+- `specs/019-skip-hints.md`: it amends FR-9: the hint has one fixed width, its label is set in
+  body at a heavier weight, and its fill and its label's colour follow the time left in its
+  segment (FR-1 to FR-5). It amends the Fit rules of
   its UI tests: the label fits whole inside the fixed width (UI tests, Fit rules), and its States:
   each state shows a fixed time left (UI tests, States). It amends its decision 'A focused white
   pill, without a glyph': the pill is white only for the time left, and keeps the rest of the
@@ -89,7 +90,7 @@ This spec overrides:
 
 | ID | Area | Requirement |
 | --- | --- | --- |
-| FR-1 | Width | Amends 019 FR-9: every hint is `skip-hint-width` wide, a new token of 240 px at the reference, whatever its label, and `back-height` tall as before. Its label is centred in it, in body. The touch area covers the whole pill, and at least `touch-target` in both directions (`rules/design.md`, RULE-107). |
+| FR-1 | Width | Amends 019 FR-9: every hint is `skip-hint-width` wide, a new token of 240 px at the reference, whatever its label, and `back-height` tall as before. Its label is centred in it, in body's size at `body-strong-weight`, a new token of 600. The touch area covers the whole pill, and at least `touch-target` in both directions (`rules/design.md`, RULE-107). |
 | FR-2 | Fill | Amends 019 FR-9: the pill's right part, the time left times its width, is `focus-fill`. Its left part is `overlay` with `overlay-chip` over it, as a track chip of the bottom panel. The edge is a straight vertical line; both parts are clipped to the pill's round shape, so at a small time left the white part is a sliver inside the right end. The pill is all white when the time left is 1 and all dark when it is 0. |
 | FR-3 | Label | Amends 019 FR-9: where the label lies over the white part it is `focus-ink`, and where it lies over the dark part it is `text`. The edge splits the label at its own place, so a letter can be part dark and part light. |
 | FR-4 | Focus look | The hint keeps the rest of 019 FR-9's focus look: it is scaled to `focus-scale` with the focus shadow, whatever the time left. It has no controller glyph. |
@@ -173,8 +174,10 @@ Made in the same change as the implementation:
 - **`rules/design.md`, Core Principles 2 and TL;DR:** after 'turns white (or gains a white
   ring)' add '; the skip hint is white only for the time left in its segment (RULE-003)', and the
   TL;DR's 'One focus look: lift, scale, white' gains the same exception.
-- **`ui/theme.slint`:** the `skip-hint-width` token, 240 px at the reference, with a comment
-  naming this spec.
+- **`ui/theme.slint`:** the `skip-hint-width` token, 240 px at the reference, and the
+  `body-strong-weight` token, 600, after `body-weight`, each with a comment naming this spec.
+- **`rules/design.md`, RULE-005:** the body row's weight becomes '400 or 600', and its use adds
+  'skip hint (600)'.
 - **`README.md`:** the "Skips intros and credits" line under What it does adds 'The hint counts
   down what is left of the part it skips.'
 - **`AGENTS.md`:** the paragraph on `cargo xtask demo-library` says it also builds three
@@ -260,6 +263,9 @@ in `docs/design/`. Until then, this spec wins.
 - **The label split at the edge.** Two colours cut at the edge keep every letter on a background
   it reads on, at every time left. A label that flipped at half would sit on the wrong background
   for a while either side (owner, 22 Dec 2026).
+- **A heavier label.** At body's 400 the label looked spidery on the pill, the more so where the
+  edge splits it. Weight 600 at body's size, as caption has a strong weight, makes it read
+  firmly without growing it. Chosen over the control role, 20 px at 600 (owner, 23 Dec 2026).
 - **A straight edge.** A rounded white part would have to squash or jump once it is narrower than
   the pill is tall; a straight edge clipped to the pill shrinks to nothing (owner, 22 Dec 2026).
 - **The focus look stays.** The hint still holds A, so it keeps the scale and shadow that say so
