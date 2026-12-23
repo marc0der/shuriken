@@ -1267,6 +1267,52 @@ mod tests {
     }
 
     #[test]
+    fn demo_series_names_the_episode_it_cannot_mux_and_leaves_no_file_there() {
+        let stand_in =
+            StandIn::running("printf stand-in > \"$last\"\n[ \"$last\" != series-1.mkv ]");
+        let library = TempDir::new().unwrap();
+        let [first, failing, third] = series_paths(library.path());
+        let mut reported = Vec::new();
+
+        let error = build_with(
+            stand_in.path(),
+            library.path(),
+            &[],
+            &demo_media::DEMO_SERIES,
+            |path| reported.push(path.to_owned()),
+        )
+        .unwrap_err();
+
+        assert!(
+            matches!(&error, DemoLibraryError::Encode { path, .. } if *path == failing),
+            "{error:?}"
+        );
+        assert!(!failing.exists());
+        assert_eq!(reported, std::slice::from_ref(&first));
+        assert_eq!(fs::read(&first).unwrap(), STAND_IN_OUTPUT);
+        assert!(!third.exists());
+    }
+
+    #[test]
+    fn demo_series_rebuild_with_every_episode_in_place_runs_no_ffmpeg() {
+        let library = built_library_with_series();
+        let stand_in = StandIn::new();
+        let mut reported = 0;
+
+        build_with(
+            stand_in.path(),
+            library.path(),
+            &entries(),
+            &demo_media::DEMO_SERIES,
+            |_| reported += 1,
+        )
+        .unwrap();
+
+        assert_eq!(stand_in.log(), "");
+        assert_eq!(reported, 0);
+    }
+
+    #[test]
     fn demo_series_stops_on_a_gantz_file_it_did_not_make() {
         for stranger in [demo_media::DEMO_SERIES[0].path, "Gantz/Gantz - S01E04.mkv"] {
             let stand_in = StandIn::new();
