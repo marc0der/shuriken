@@ -197,6 +197,11 @@ pub struct Span {
 }
 
 impl From<Segment> for Span {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "debt: round with a named helper like `whole_seconds`, which handles NaN and negatives"
+    )]
     fn from(segment: Segment) -> Self {
         Self {
             start: segment.start as u32,
@@ -321,6 +326,11 @@ fn end_from_chapters(runs: &[Run], file: File) -> Option<Segment> {
 /// The end that an episode with a next episode gets when its chapters give none: from the
 /// watched point, or from the last scene after credits when that starts later
 /// (`specs/019-skip-hints.md`, FR-6).
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "debt: round with a named helper like `whole_seconds`, which handles NaN and negatives"
+)]
 fn end_from_watched_point(runs: &[Run], file: File) -> Option<(Segment, EndSource)> {
     if file.movies || !file.has_next {
         return None;

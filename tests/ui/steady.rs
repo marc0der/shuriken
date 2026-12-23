@@ -215,6 +215,10 @@ fn card_tops(tree: &ElementTree) -> Vec<f32> {
 }
 
 #[test]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "debt: a named helper that turns a count or index into f32 and says how it rounds"
+)]
 fn ut20_a_scroll_within_a_season_slides_the_cards() {
     let library = screens::test_library();
     for profile in PROFILES {
@@ -855,6 +859,10 @@ fn ut30_back_from_another_season_shows_next_up_s_season_at_once() {
 }
 
 #[test]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "debt: a named helper that turns a count or index into f32 and says how it rounds"
+)]
 fn ut30_back_from_rows_below_next_up_slides_the_cards() {
     let library = screens::test_library();
     for profile in PROFILES {

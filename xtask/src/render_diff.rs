@@ -43,6 +43,10 @@ pub struct Change {
 
 /// Reads `<profile>/<state>: <differing> of <total> pixels, <share>%`, the share with two decimals.
 impl fmt::Display for Change {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "debt: a named helper that turns a u64 count into f64 and says how it rounds past 2^53"
+    )]
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let share = if self.total == 0 {
             0.0

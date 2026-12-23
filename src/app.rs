@@ -53,6 +53,11 @@ fn within_double_tap(earlier: Duration, at: Duration) -> bool {
 }
 
 /// mpv's seconds rounded down; `None` for a time that is not a point in the file.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "finite and non-negative; rounds down, saturates at u32::MAX"
+)]
 fn whole_seconds(seconds: f64) -> Option<u32> {
     (seconds.is_finite() && seconds >= 0.0).then_some(seconds as u32)
 }
@@ -2943,6 +2948,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "debt: a named helper that narrows f64 to f32 and says how it rounds"
+    )]
     fn the_times_follow_the_position_observed_after_a_seek_while_paused() {
         let mut app = playing_card(3, 0);
         app.set_duration(Some(1440.0));

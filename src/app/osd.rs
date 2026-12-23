@@ -131,6 +131,10 @@ pub struct Scrubber {
 /// The scrubber for a position and a duration in seconds as mpv reports them, each `None` while
 /// unknown.
 #[must_use]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "debt: a named helper that narrows f64 to f32 and says how it rounds"
+)]
 pub fn scrubber(position: Option<f64>, duration: Option<f64>) -> Scrubber {
     let position = position
         .filter(|seconds| seconds.is_finite())

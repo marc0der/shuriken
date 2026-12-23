@@ -45,6 +45,10 @@ impl Profile {
     }
 
     #[must_use]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "debt: a named helper that turns twelfths into an f32 scale and says how it rounds"
+    )]
     pub fn scale(&self) -> f32 {
         self.scale_twelfths as f32 / TWELFTHS as f32
     }
