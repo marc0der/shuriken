@@ -1,5 +1,5 @@
-//! The chapters of the demo series give each episode the hints that
-//! `specs/022-skip-countdown.md`, FR-9 says they do.
+//! The chapters of the demo series give each episode the intro and the end that
+//! `specs/022-skip-countdown.md`, FR-9 names; the test does not check the hint's label.
 
 use shuriken::segments::{self, EndSource, File, Span, Summary};
 use xtask::demo_media::{DEMO_SERIES, SERIES_SECONDS};
