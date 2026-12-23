@@ -451,6 +451,64 @@ pub(crate) mod tests {
         );
     }
 
+    /// The text of each failure of the `window:` line of [`window_line`] at legion-go-2 once its
+    /// `key` holds `wrong` in place of `right`.
+    fn failure_texts_with_a_wrong(key: &str, right: &str, wrong: &str) -> Vec<String> {
+        let report = window_line(legion_go_2());
+        let right_field = format!(" {key}={right}");
+        assert!(report.contains(&right_field), "{report}");
+        let report = report.replace(&right_field, &format!(" {key}={wrong}"));
+
+        window_failures(&report, legion_go_2())
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn a_window_line_with_a_wrong_min_size_fails_it() {
+        assert_eq!(
+            failure_texts_with_a_wrong("min_size", "none", "16x6"),
+            [
+                "the session report's `window:` line has `min_size=16x6`, not \
+                 `min_size=none` of legion-go-2"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_window_line_with_a_wrong_max_size_fails_it() {
+        assert_eq!(
+            failure_texts_with_a_wrong("max_size", "none", "16777215x6"),
+            [
+                "the session report's `window:` line has `max_size=16777215x6`, not \
+                 `max_size=none` of legion-go-2"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_window_line_with_a_wrong_fullscreen_fix_fails_it() {
+        assert_eq!(
+            failure_texts_with_a_wrong("fullscreen_fix", "no", "yes"),
+            [
+                "the session report's `window:` line has `fullscreen_fix=yes`, not \
+                 `fullscreen_fix=no` of legion-go-2"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_window_line_with_a_wrong_app_id_fails_it() {
+        assert_eq!(
+            failure_texts_with_a_wrong("app_id", "io.github.marc0der.Shuriken", "none"),
+            [
+                "the session report's `window:` line has `app_id=none`, not \
+                 `app_id=io.github.marc0der.Shuriken` of legion-go-2"
+            ]
+        );
+    }
+
     #[test]
     fn a_report_without_a_window_line_fails() {
         let failures = window_failures("22:32:09 UTC  startup: files=114\n", legion_go_2());
