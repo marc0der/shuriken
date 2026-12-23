@@ -107,7 +107,7 @@ let current = window.get_current(); // the UI is not the owner
 
 ## Quality Gates
 
-- *Automated checks:* `cargo clippy --all-targets -- -D warnings`. `rg -n "slint|libmpv2|gilrs" src/app* src/library* src/tracks* src/segments* src/shows* src/progress* src/volume*` returns nothing.
+- *Automated checks:* `cargo clippy --all-targets -- -D warnings`. `rg -n "slint|libmpv2|gilrs|glow" src/app* src/library* src/tracks* src/segments* src/shows* src/progress* src/volume*` returns nothing.
 - *Code review focus:* behaviour keyed on input devices; state read back from Slint; `unsafe` outside `video` and `player`.
 - *Testing requirements:* every `Action` has a test through `App::handle` (see `rules/testing.md`).
 
