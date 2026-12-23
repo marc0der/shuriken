@@ -219,15 +219,41 @@ pub fn size_limits(window: &slint::Window) -> SizeLimits {
     SizeLimits { min, max }
 }
 
-/// The monitor size, the window size before `fit_to_monitor` ran and the window's scale factor,
-/// for the `window:` line.
+/// The monitor size, the window size before `fit_to_monitor` ran, whether it sized the window and
+/// whether the fullscreen fix applied, for the `window:` line.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fit {
     pub screen: slint::PhysicalSize,
     pub before: slint::PhysicalSize,
     pub fitted: bool,
     pub fullscreen_fix: bool,
+}
+
+/// What the window has when the `window:` line is written: its size and scale factor, its size
+/// limits, whether it is fullscreen and its app ID (`specs/023-desktop-window.md`, FR-10 and
+/// FR-11).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowState {
+    pub after: slint::PhysicalSize,
     pub scale: Option<f32>,
+    pub limits: SizeLimits,
+    pub fullscreen: bool,
+    pub app_id: Option<String>,
+}
+
+/// Reads the window's state now. `fullscreen` is what winit reports, and `false` while the window
+/// has no winit window.
+#[must_use]
+pub fn window_state(window: &slint::Window) -> WindowState {
+    WindowState {
+        after: window.size(),
+        scale: Some(window.scale_factor()),
+        limits: size_limits(window),
+        fullscreen: window
+            .with_winit_window(|winit_window| winit_window.fullscreen().is_some())
+            .unwrap_or(false),
+        app_id: app_id(window),
+    }
 }
 
 /// Sizes the window to its monitor's physical size, then requests fullscreen
@@ -267,34 +293,60 @@ pub fn fit_to_monitor(window: &slint::Window, gamescope: bool) -> Option<Fit> {
         before,
         fitted,
         fullscreen_fix,
-        scale: Some(window.scale_factor()),
     })
 }
 
 /// The `window:` report line's fields: sizes as `<w>x<h>`, `fit` as `yes` or `no`, `scale` with
-/// up to four decimals or `unknown`, and `test_redraw`, whether the test redraw hook is on, as
-/// `yes` or `no`.
+/// up to four decimals or `unknown`, `test_redraw`, whether the test redraw hook is on, as `yes`
+/// or `no`, then the size limits as `<w>x<h>` in logical pixels with up to two decimals or
+/// `none`, `fullscreen` and `fullscreen_fix` as `yes` or `no`, and the app ID or `none`
+/// (`specs/023-desktop-window.md`, FR-10).
 #[must_use]
 pub fn size_fields(
     fit: &Fit,
-    after: slint::PhysicalSize,
+    state: &WindowState,
     test_redraw: bool,
-) -> [(&'static str, String); 6] {
+) -> [(&'static str, String); 11] {
     [
         ("screen", width_x_height(fit.screen)),
         ("before", width_x_height(fit.before)),
-        ("after", width_x_height(after)),
+        ("after", width_x_height(state.after)),
         ("fit", yes_no(fit.fitted).to_owned()),
         (
             "scale",
-            fit.scale.map_or_else(|| "unknown".to_owned(), scale_text),
+            state.scale.map_or_else(|| "unknown".to_owned(), scale_text),
         ),
         ("test_redraw", yes_no(test_redraw).to_owned()),
+        ("min_size", limit_text(state.limits.min)),
+        ("max_size", limit_text(state.limits.max)),
+        ("fullscreen", yes_no(state.fullscreen).to_owned()),
+        ("fullscreen_fix", yes_no(fit.fullscreen_fix).to_owned()),
+        (
+            "app_id",
+            state.app_id.as_deref().unwrap_or("none").to_owned(),
+        ),
     ]
 }
 
 fn scale_text(scale: f32) -> String {
-    format!("{scale:.4}")
+    trimmed_decimals(scale, 4)
+}
+
+fn limit_text(limit: Option<slint::LogicalSize>) -> String {
+    limit.map_or_else(
+        || "none".to_owned(),
+        |size| {
+            format!(
+                "{}x{}",
+                trimmed_decimals(size.width, 2),
+                trimmed_decimals(size.height, 2)
+            )
+        },
+    )
+}
+
+fn trimmed_decimals(value: f32, decimals: usize) -> String {
+    format!("{value:.decimals$}")
         .trim_end_matches('0')
         .trim_end_matches('.')
         .to_owned()
@@ -570,19 +622,32 @@ mod tests {
             before: slint::PhysicalSize::new(1280, 800),
             fitted,
             fullscreen_fix: false,
+        }
+    }
+
+    fn state() -> WindowState {
+        WindowState {
+            after: slint::PhysicalSize::new(2560, 1600),
             scale: Some(2.0),
+            limits: SizeLimits::default(),
+            fullscreen: false,
+            app_id: None,
         }
     }
 
     fn scale_field(scale: Option<f32>) -> (&'static str, String) {
-        let fit = Fit { scale, ..fit(true) };
-        size_fields(&fit, slint::PhysicalSize::new(2560, 1600), false)[4].clone()
+        let state = WindowState { scale, ..state() };
+        size_fields(&fit(true), &state, false)[4].clone()
     }
 
     #[test]
     fn size_fields_format_width_x_height() {
+        let state = WindowState {
+            after: slint::PhysicalSize::new(1412, 1719),
+            ..state()
+        };
         assert_eq!(
-            size_fields(&fit(true), slint::PhysicalSize::new(1412, 1719), false),
+            size_fields(&fit(true), &state, false)[..6],
             [
                 ("screen", "2560x1600".to_owned()),
                 ("before", "1280x800".to_owned()),
@@ -595,14 +660,43 @@ mod tests {
     }
 
     #[test]
-    fn size_fields_report_the_test_redraw_hook_as_yes_or_no() {
-        let after = slint::PhysicalSize::new(2560, 1600);
+    fn size_fields_append_the_new_keys_in_order() {
+        let state = WindowState {
+            scale: Some(1.5),
+            limits: SizeLimits {
+                min: Some(slint::LogicalSize::new(16.0, 6.0)),
+                max: Some(slint::LogicalSize::new(16_777_215.0, 6.0)),
+            },
+            fullscreen: true,
+            app_id: Some(APP_ID.to_owned()),
+            ..state()
+        };
         assert_eq!(
-            size_fields(&fit(true), after, true)[5],
+            size_fields(&fit(true), &state, true),
+            [
+                ("screen", "2560x1600".to_owned()),
+                ("before", "1280x800".to_owned()),
+                ("after", "2560x1600".to_owned()),
+                ("fit", "yes".to_owned()),
+                ("scale", "1.5".to_owned()),
+                ("test_redraw", "yes".to_owned()),
+                ("min_size", "16x6".to_owned()),
+                ("max_size", "16777215x6".to_owned()),
+                ("fullscreen", "yes".to_owned()),
+                ("fullscreen_fix", "no".to_owned()),
+                ("app_id", "io.github.marc0der.Shuriken".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn size_fields_report_the_test_redraw_hook_as_yes_or_no() {
+        assert_eq!(
+            size_fields(&fit(true), &state(), true)[5],
             ("test_redraw", "yes".to_owned())
         );
         assert_eq!(
-            size_fields(&fit(true), after, false)[5],
+            size_fields(&fit(true), &state(), false)[5],
             ("test_redraw", "no".to_owned())
         );
     }
@@ -622,7 +716,7 @@ mod tests {
     #[test]
     fn size_fields_report_a_skipped_fit_as_no() {
         assert_eq!(
-            size_fields(&fit(false), slint::PhysicalSize::new(1280, 800), false)[3],
+            size_fields(&fit(false), &state(), false)[3],
             ("fit", "no".to_owned())
         );
     }

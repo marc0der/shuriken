@@ -237,10 +237,10 @@ impl Shell {
                 }
             }
             WindowFit::Fitted { fit, at } if at.elapsed() >= WINDOW_REPORT_DELAY => {
-                let after = window.window().size();
+                let state = platform::window_state(window.window());
                 self.report.line(
                     "window",
-                    &platform::size_fields(&fit, after, self.test_redraw.enabled),
+                    &platform::size_fields(&fit, &state, self.test_redraw.enabled),
                 );
                 self.window_fit = WindowFit::Reported;
             }
