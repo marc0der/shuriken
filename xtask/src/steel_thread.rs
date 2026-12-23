@@ -308,11 +308,16 @@ pub(crate) mod tests {
         format!("{}x{}", profile.width, profile.height)
     }
 
+    /// The keys that follow `scale` on the `window:` line of a Layer B run in Gamescope.
+    const WINDOW_KEYS_AFTER_SCALE: &str = "test_redraw=yes min_size=none max_size=none \
+        fullscreen=yes fullscreen_fix=no app_id=io.github.marc0der.Shuriken";
+
     /// The `window:` report line of a window fitted to the screen of `profile`, at its scale.
     fn window_line(profile: &Profile) -> String {
         let size = size_text(profile);
         format!(
-            "22:32:10 UTC  window: screen={size} before=800x600 after={size} fit=yes scale={}\n",
+            "22:32:10 UTC  window: screen={size} before=800x600 after={size} fit=yes scale={} \
+             {WINDOW_KEYS_AFTER_SCALE}\n",
             profile.scale_text()
         )
     }
@@ -333,6 +338,12 @@ pub(crate) mod tests {
                 ("after", size.as_str()),
                 ("fit", "yes"),
                 ("scale", scale.as_str()),
+                ("test_redraw", "yes"),
+                ("min_size", "none"),
+                ("max_size", "none"),
+                ("fullscreen", "yes"),
+                ("fullscreen_fix", "no"),
+                ("app_id", "io.github.marc0der.Shuriken"),
             ])
         );
     }
@@ -369,7 +380,8 @@ pub(crate) mod tests {
     fn a_window_line_at_another_size_fails_screen_and_after() {
         let size = size_text(legion_go_2());
         let report = format!(
-            "22:32:10 UTC  window: screen=1280x800 before=800x600 after=1280x720 fit=yes scale={}\n",
+            "22:32:10 UTC  window: screen=1280x800 before=800x600 after=1280x720 fit=yes \
+             scale={} {WINDOW_KEYS_AFTER_SCALE}\n",
             legion_go_2().scale_text()
         );
 
@@ -397,7 +409,8 @@ pub(crate) mod tests {
     fn a_window_line_at_another_scale_fails_scale() {
         let size = size_text(legion_go_2());
         let report = format!(
-            "22:32:10 UTC  window: screen={size} before=800x600 after={size} fit=yes scale=1\n"
+            "22:32:10 UTC  window: screen={size} before=800x600 after={size} fit=yes scale=1 \
+             {WINDOW_KEYS_AFTER_SCALE}\n"
         );
 
         let failures = window_failures(&report, legion_go_2());
@@ -415,8 +428,10 @@ pub(crate) mod tests {
     #[test]
     fn a_window_line_without_a_scale_fails_naming_it() {
         let size = size_text(legion_go_2());
-        let report =
-            format!("22:32:10 UTC  window: screen={size} before=800x600 after={size} fit=yes\n");
+        let report = format!(
+            "22:32:10 UTC  window: screen={size} before=800x600 after={size} fit=yes \
+             {WINDOW_KEYS_AFTER_SCALE}\n"
+        );
 
         let failures = window_failures(&report, legion_go_2());
 
@@ -993,7 +1008,8 @@ pub(crate) mod tests {
         fs::write(
             folder.path().join(SESSION_REPORT),
             format!(
-                "22:32:10 UTC  window: screen={size} after={size}\n{CLIP_TRACKS_LINE}{}",
+                "22:32:10 UTC  window: screen={size} after={size} {WINDOW_KEYS_AFTER_SCALE}\n\
+                 {CLIP_TRACKS_LINE}{}",
                 progress_lines()
             ),
         )
