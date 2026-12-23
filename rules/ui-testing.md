@@ -64,6 +64,9 @@ files of Layer A renders, and the `xtask` commands `cargo xtask ui-check`,
   the first one on screen. At 4K it gets there some time after the `redraw` line, which
   `DISPLAY_TIME` waits out. Even so, Gamescope at times still shows an earlier step's frame, or
   none at all, which a retake replaces.
+- *RULE-009:* Every Layer A render also checks that the window states no minimum or maximum size
+  (`specs/023-desktop-window.md`, UT-33). *Why:* Layer A's off-screen window and Gamescope both
+  ignore the limits, so nothing else sees them before a desktop compositor does.
 
 ### Should Have (Important)
 
