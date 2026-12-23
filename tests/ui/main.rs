@@ -890,3 +890,21 @@ fn ut33_size_limits_reads_a_limiting_measure() {
     assert_eq!(limits.max.map(|size| size.height), Some(6.0), "{limits:?}");
     assert_eq!(size_limits(placed.window()), SizeLimits::default());
 }
+
+#[test]
+fn ut33_a_limiting_window_fails_naming_its_limits() {
+    harness::init();
+    let limiting = broken::LimitingMeasure::new().unwrap();
+    let placed = broken::PlacedMeasure::new().unwrap();
+    let tv_720 = profile("tv-720").unwrap();
+    harness::show_at(&limiting, tv_720);
+    harness::show_at(&placed, tv_720);
+
+    let failure = harness::size_limit_failure(&limiting, tv_720, "paused")
+        .expect("a window that limits its height fails the check");
+
+    assert!(failure.contains("tv-720"), "{failure}");
+    assert!(failure.contains("paused"), "{failure}");
+    assert!(failure.contains("height: 6.0"), "{failure}");
+    assert_eq!(harness::size_limit_failure(&placed, tv_720, "paused"), None);
+}
