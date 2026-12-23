@@ -306,6 +306,20 @@ Gates)
   reads the element tree (003, Decisions, 'Element tree from Slint's item tree'), or from the layout
   constraints Slint hands a window adapter with the window's properties
   (`slint::platform::WindowProperties::layout_constraints`). The plan picks one.
+- **Reading the limits and the app ID for the report.** Assumption: the shipped binary reads both
+  from Slint as Layer A reads the limits, through `i-slint-core`: the limits from the layout
+  information of the window's root, with the function Slint's winit backend derives them with,
+  and the app ID from the one Slint holds for the window. Slint's public API hands the limits
+  only to a window adapter, which the winit backend owns, and has no getter for the app ID. So
+  `i-slint-core`, a dev-dependency since 003, becomes a dependency of the app, at the version
+  Slint itself is built on: no crate joins the build, and `Cargo.lock` does not change. Layer A
+  (UT-33) and the report (FR-10) then read the limits through the same code. Rejected: reading
+  `min-width` and its like in `.slint`, which would repeat in Shuriken Slint's rule for when a
+  limit counts as none.
+- **FR-4 in the suite.** Assumption: no test can watch a compositor, so the suite proves FR-4 from
+  the code. The decision of FR-5 and FR-6 has two outcomes, and each asks for fullscreen; and a
+  test reads Shuriken's sources and fails when one holds a call that takes the window out of
+  fullscreen.
 - **Fullscreen on the desktop too.** 001 FR-8 and NFR-5 ask for fullscreen on the desktop, and
   Shuriken has no window controls of its own: it is played from a couch with a gamepad. The
   compositor's own fullscreen key takes it out, and FR-4 leaves it out.
