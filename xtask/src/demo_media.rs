@@ -1,6 +1,9 @@
-//! The media of the demo library: the lengths of its files, the fonts they attach, the subtitles
-//! each one carries, the `ffmpeg` arguments that encode them, the record of which files the build
-//! made (`specs/016-demo-library.md`, FR-2 to FR-7) and the demo series with its chapters and cues
+//! The media of the demo library: what its files hold, how `ffmpeg` encodes them, and the demo
+//! series.
+//!
+//! That is the lengths of its files, the fonts they attach, the subtitles each one carries, the
+//! `ffmpeg` arguments that encode them, the record of which files the build made
+//! (`specs/016-demo-library.md`, FR-2 to FR-7) and the demo series with its chapters and cues
 //! (`specs/022-skip-countdown.md`, FR-8 to FR-10).
 
 use std::collections::HashSet;

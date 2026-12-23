@@ -1,8 +1,10 @@
-//! The comparison of two folders of Layer A renders, each holding `<profile>/<state>.png`: which
-//! states changed, were added or were removed between them, and the images of each
-//! (`specs/021-pixel-hashes.md`, FR-8). Also the two checks of a folder of renders against the hash
-//! files: the lines no state drew and the renders that differ from their line (FR-9), and the
-//! summary text of what all of them found (FR-9, FR-12).
+//! The comparison of two folders of Layer A renders, and the checks of a folder of renders
+//! against the hash files.
+//!
+//! Each folder holds `<profile>/<state>.png`. The comparison finds which states changed, were added
+//! or were removed between them, and the images of each (`specs/021-pixel-hashes.md`, FR-8). The
+//! two checks find the lines no state drew and the renders that differ from their line (FR-9), and
+//! the summary text says what all of them found (FR-9, FR-12).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
