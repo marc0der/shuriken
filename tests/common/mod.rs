@@ -1,13 +1,13 @@
 //! Helpers that read the GitHub workflows, shared by the test crates that check them.
 
 /// Whether the text has a line that, without its indent, is the given line.
-pub fn has_line(text: &str, line: &str) -> bool {
+pub(crate) fn has_line(text: &str, line: &str) -> bool {
     text.lines().any(|candidate| candidate.trim() == line)
 }
 
 /// The script of the named step of a workflow: the lines of its `run: |` block, without their
 /// indent.
-pub fn step_script(workflow: &str, name: &str) -> String {
+pub(crate) fn step_script(workflow: &str, name: &str) -> String {
     let indent = |line: &str| line.len() - line.trim_start().len();
     let heading = format!("- name: {name}");
     let mut lines = workflow

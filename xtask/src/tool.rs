@@ -5,7 +5,7 @@ use std::iter;
 use std::process::{Command, ExitStatus, Stdio};
 
 #[derive(Debug, thiserror::Error)]
-pub enum ToolError {
+pub(crate) enum ToolError {
     #[error("cannot start `{command}`: {source}")]
     NotStarted { command: String, source: io::Error },
     #[error("`{command}` failed ({status}): {stderr}")]
@@ -28,7 +28,7 @@ fn command_text(command: &Command) -> String {
 }
 
 /// Runs `command` without input and returns its output, failing when it exits non-zero.
-pub fn run(mut command: Command) -> Result<String, ToolError> {
+pub(crate) fn run(mut command: Command) -> Result<String, ToolError> {
     let command_text = command_text(&command);
     let output = command
         .stdin(Stdio::null())
@@ -49,7 +49,7 @@ pub fn run(mut command: Command) -> Result<String, ToolError> {
 
 /// Runs `command` without input, its output going where this process's goes, failing when it
 /// exits non-zero.
-pub fn run_visibly(mut command: Command) -> Result<(), ToolError> {
+pub(crate) fn run_visibly(mut command: Command) -> Result<(), ToolError> {
     let command_text = command_text(&command);
     let status = command
         .stdin(Stdio::null())

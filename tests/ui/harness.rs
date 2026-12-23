@@ -34,7 +34,7 @@ impl Platform for OffScreenPlatform {
 
 /// Makes Slint draw off screen on this thread. Slint keeps its platform per thread, and a thread
 /// that already has one keeps it.
-pub fn init() {
+pub(crate) fn init() {
     if slint::fontique_012::set_shared_collection(shuriken::ui::font_collection(false)).is_ok() {
         slint::platform::set_platform(Box::new(OffScreenPlatform))
             .expect("no Slint platform exists on a thread that accepts a font collection");
@@ -43,19 +43,19 @@ pub fn init() {
 
 /// Moves Slint's clock past the end of every running animation, then lets Slint run its timers,
 /// animations and change handlers up to that time.
-pub fn finish_animations() {
+pub(crate) fn finish_animations() {
     advance_animations(ANIMATION_STEP);
 }
 
 /// Moves Slint's clock on by `step`, then lets Slint run its timers, animations and change
 /// handlers up to that time.
-pub fn advance_animations(step: Duration) {
+pub(crate) fn advance_animations(step: Duration) {
     CLOCK.set(CLOCK.get() + step);
     slint::platform::update_timers_and_animations();
 }
 
 /// Shows `component` at `profile`'s screen size and scale factor.
-pub fn show_at(component: &impl ComponentHandle, profile: &Profile) {
+pub(crate) fn show_at(component: &impl ComponentHandle, profile: &Profile) {
     let window = component.window();
     window.dispatch_event(WindowEvent::ScaleFactorChanged {
         scale_factor: profile.scale(),
@@ -65,7 +65,7 @@ pub fn show_at(component: &impl ComponentHandle, profile: &Profile) {
 }
 
 /// Draws `component`'s window into an RGBA image of its physical size.
-pub fn snapshot(component: &impl ComponentHandle) -> SharedPixelBuffer<Rgba8Pixel> {
+pub(crate) fn snapshot(component: &impl ComponentHandle) -> SharedPixelBuffer<Rgba8Pixel> {
     component
         .window()
         .take_snapshot()
@@ -100,7 +100,7 @@ pub fn assert_no_size_limits(component: &impl ComponentHandle, profile: &Profile
 
 /// Taps `component`'s window at `position`, in logical pixels: a left press, its release, and the
 /// pointer leaving the window.
-pub fn tap(component: &impl ComponentHandle, position: LogicalPosition) {
+pub(crate) fn tap(component: &impl ComponentHandle, position: LogicalPosition) {
     let button = PointerEventButton::Left;
     for event in [
         WindowEvent::PointerPressed { position, button },

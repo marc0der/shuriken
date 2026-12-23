@@ -61,7 +61,7 @@ fn must_fit_as_drawn(tree: &ElementTree) -> Vec<String> {
 /// Runs every layout check on `window`, which `app` drew at `profile`, with the fit rules of
 /// `specs/005-browse-screen.md` and `also_must_fit`, and compares the render with the recorded
 /// pixel hash of `name`.
-pub fn check_drawn(
+pub(crate) fn check_drawn(
     name: &str,
     window: &AppWindow,
     app: &App,
@@ -473,7 +473,7 @@ struct Shown<'a> {
 }
 
 /// The name of the selected season, while a series is selected.
-pub fn season_name(app: &App) -> Option<&str> {
+pub(crate) fn season_name(app: &App) -> Option<&str> {
     let series = app.shows()?.series.get(app.selected_series()?)?;
     let season = series.seasons.get(app.selected_season()?)?;
     Some(&season.name)

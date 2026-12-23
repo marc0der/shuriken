@@ -9,7 +9,7 @@ const SEASON_WORD: &str = "Season";
 
 /// An episode of a series: indexes into `Series::seasons` and `Season::episodes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NextUp {
+pub(super) struct NextUp {
     pub season: usize,
     pub episode: usize,
 }
@@ -19,7 +19,7 @@ pub struct NextUp {
 /// one that is found, or, when no found episode has a last-played time, to the last one with
 /// progress in series order. Movies has none (FR-14).
 #[must_use]
-pub fn next_up<'a>(
+pub(super) fn next_up<'a>(
     series: &Series,
     entry_of: impl Fn(usize) -> Option<&'a Entry>,
 ) -> Option<NextUp> {
@@ -43,7 +43,7 @@ pub fn next_up<'a>(
 /// (`specs/007-watch-progress.md`, FR-16): when the series has no next up, or when `marked` is
 /// next up or comes after it in series order.
 #[must_use]
-pub fn mark_moves_last_played<'a>(
+pub(super) fn mark_moves_last_played<'a>(
     series: &Series,
     marked: NextUp,
     entry_of: impl Fn(usize) -> Option<&'a Entry>,
@@ -62,7 +62,7 @@ pub fn mark_moves_last_played<'a>(
 /// series' last episode, for a place outside the series and in Movies, where no film has a next
 /// episode (`specs/019-skip-hints.md`, Terms, 'Next episode').
 #[must_use]
-pub fn episode_after(series: &Series, after: NextUp) -> Option<(NextUp, usize)> {
+pub(super) fn episode_after(series: &Series, after: NextUp) -> Option<(NextUp, usize)> {
     if series.movies {
         return None;
     }
@@ -74,7 +74,7 @@ pub fn episode_after(series: &Series, after: NextUp) -> Option<(NextUp, usize)> 
 /// The index into `Season::episodes` of the season's episode with the newest `last_played`, as
 /// the Movies grid focuses on entry (`specs/007-watch-progress.md`, FR-14).
 #[must_use]
-pub fn last_played_in_season<'a>(
+pub(super) fn last_played_in_season<'a>(
     season: &Season,
     entry_of: impl Fn(usize) -> Option<&'a Entry>,
 ) -> Option<usize> {
@@ -88,7 +88,7 @@ pub fn last_played_in_season<'a>(
 
 /// The newest `last_played` among the series' episodes that the scan found.
 #[must_use]
-pub fn newest_stamp<'a>(
+pub(super) fn newest_stamp<'a>(
     series: &Series,
     entry_of: impl Fn(usize) -> Option<&'a Entry>,
 ) -> Option<u64> {
@@ -99,7 +99,7 @@ pub fn newest_stamp<'a>(
 /// series with one season; in a series with several, `S<n>, E<e>` in a season named `Season <n>`
 /// and `E<e>` alone in any other; `Up next` when the episode has no number.
 #[must_use]
-pub fn next_up_label(series: &Series, next_up: NextUp) -> String {
+pub(super) fn next_up_label(series: &Series, next_up: NextUp) -> String {
     let season = series.seasons.get(next_up.season);
     let number = season
         .and_then(|season| season.episodes.get(next_up.episode))
@@ -118,7 +118,7 @@ pub fn next_up_label(series: &Series, next_up: NextUp) -> String {
 
 /// What a series tile shows in place of its short meta.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TileLabel {
+pub(super) struct TileLabel {
     pub text: String,
     /// Whether a check icon goes before `text`: for `Watched` only.
     pub check: bool,
@@ -144,7 +144,10 @@ impl TileLabel {
 /// short meta. Any other, also one with a single video, shows `Watched` when every episode is
 /// watched and next up is not unfinished, else its next up's label, else its short meta.
 #[must_use]
-pub fn tile_label<'a>(series: &Series, entry_of: impl Fn(usize) -> Option<&'a Entry>) -> TileLabel {
+pub(super) fn tile_label<'a>(
+    series: &Series,
+    entry_of: impl Fn(usize) -> Option<&'a Entry>,
+) -> TileLabel {
     if series.movies {
         return TileLabel::text(&series.short_meta);
     }

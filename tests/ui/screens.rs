@@ -14,14 +14,14 @@ use crate::harness;
 
 /// The test library (`xtask/test-library.txt`), generated in `Videos/Anime` of a temporary home
 /// folder, which is removed when this is dropped.
-pub struct TestLibrary {
+pub(crate) struct TestLibrary {
     pub folder: PathBuf,
     pub home: TempDir,
     pub videos: Vec<Video>,
 }
 
 /// Generates and scans the test library.
-pub fn test_library() -> TestLibrary {
+pub(crate) fn test_library() -> TestLibrary {
     let home = tempfile::tempdir().expect("a temporary folder is created");
     let folder = home.path().join("Videos/Anime");
     xtask::library::generate(&folder).expect("the test library is generated");
@@ -40,7 +40,7 @@ const ATTACK_ON_TITAN: &str = "Attack on Titan";
 /// (`specs/005-browse-screen.md`, "Steel-thread states and steps", and the quit states of
 /// `specs/012-natural-controls.md`, States).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum State {
+pub(crate) enum State {
     Series,
     Seasons,
     SeasonsGrid,
@@ -56,7 +56,7 @@ pub enum State {
 
 impl State {
     /// Every state, in the order of the specs' tables.
-    pub const ALL: [Self; 11] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::Series,
         Self::Seasons,
         Self::SeasonsGrid,
@@ -71,7 +71,7 @@ impl State {
     ];
 
     /// The state's name in the spec's table, such as `seasons-grid`.
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Series => "series",
             Self::Seasons => "seasons",
@@ -130,7 +130,7 @@ impl State {
 }
 
 /// Sends each of `actions` to `app`, ignoring the commands they return.
-pub fn press(app: &mut App, actions: &[Action]) {
+pub(crate) fn press(app: &mut App, actions: &[Action]) {
     for &action in actions {
         let _ = app.handle(action);
     }
@@ -138,7 +138,7 @@ pub fn press(app: &mut App, actions: &[Action]) {
 
 /// Moves the selection along the series row, right or left, until it reaches the series called
 /// `name`.
-pub fn select_series(app: &mut App, name: &str) {
+pub(crate) fn select_series(app: &mut App, name: &str) {
     let target = series_index(app, name);
     while app.selected_series() != Some(target) {
         let before = app.selected_series();
@@ -157,26 +157,26 @@ pub fn select_series(app: &mut App, name: &str) {
 }
 
 /// The index in the series row of the series called `name`.
-pub fn series_index(app: &App, name: &str) -> usize {
+pub(crate) fn series_index(app: &App, name: &str) -> usize {
     app.shows()
         .and_then(|shows| shows.series.iter().position(|series| series.name == name))
         .unwrap_or_else(|| panic!("the library holds no series called {name:?}"))
 }
 
 /// `Theme.focus-duration` of `window`.
-pub fn focus_duration(window: &AppWindow) -> Duration {
+pub(crate) fn focus_duration(window: &AppWindow) -> Duration {
     Duration::from_millis(window.global::<Theme>().get_focus_duration().unsigned_abs())
 }
 
 /// `state` drawn from `library` at `profile`, and the `App` that drove it.
-pub fn draw(state: State, library: &TestLibrary, profile: &Profile) -> (AppWindow, App) {
+pub(crate) fn draw(state: State, library: &TestLibrary, profile: &Profile) -> (AppWindow, App) {
     let mut app = App::new(&library.folder, Some(library.home.path()));
     let window = browse(&mut app, profile, |app| state.drive(app, &library.videos));
     (window, app)
 }
 
 /// The window of `app` at `profile`, drawn as `browse_with_models` draws it.
-pub fn browse(app: &mut App, profile: &Profile, drive: impl FnOnce(&mut App)) -> AppWindow {
+pub(crate) fn browse(app: &mut App, profile: &Profile, drive: impl FnOnce(&mut App)) -> AppWindow {
     browse_with_models(app, profile, drive).0
 }
 
@@ -184,7 +184,7 @@ pub fn browse(app: &mut App, profile: &Profile, drive: impl FnOnce(&mut App)) ->
 /// window measures, then with the overlay sizes it measures once `app` has written what they are
 /// measured from, every animation finished, and the models it shows, so that a test can sync the
 /// window again.
-pub fn browse_with_models(
+pub(crate) fn browse_with_models(
     app: &mut App,
     profile: &Profile,
     drive: impl FnOnce(&mut App),

@@ -16,7 +16,7 @@ use slint::ComponentHandle;
 
 /// A rectangle in logical pixels, relative to the window.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Rect {
+pub(crate) struct Rect {
     pub x: f32,
     pub y: f32,
     pub width: f32,
@@ -25,14 +25,14 @@ pub struct Rect {
 
 /// A size in logical pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Size {
+pub(crate) struct Size {
     pub width: f32,
     pub height: f32,
 }
 
 /// One item of the window.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Node {
+pub(crate) struct Node {
     /// The element's id, such as `AppWindow::name-text`, else its type, such as `Rectangle`. The
     /// items Slint adds for an element's `transform-scale` and `clip` take that element's name.
     pub name: String,
@@ -64,14 +64,14 @@ pub struct Node {
 
 /// Every item of a window, the root first, each parent before its children.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct ElementTree {
+pub(crate) struct ElementTree {
     pub nodes: Vec<Node>,
 }
 
 impl ElementTree {
     /// Reads the element tree of `component`'s window. The tree is empty when the window was
     /// compiled without element debug info.
-    pub fn read(component: &impl ComponentHandle) -> Self {
+    pub(crate) fn read(component: &impl ComponentHandle) -> Self {
         let window = WindowInner::from_pub(component.window());
         window.ensure_tree_instantiated();
         let root = ItemRc::new_root(window.component());
@@ -136,14 +136,14 @@ impl ElementTree {
     }
 
     /// The nodes whose name ends with `suffix`, such as `::name-text`.
-    pub fn named<'a>(&'a self, suffix: &'a str) -> impl Iterator<Item = &'a Node> {
+    pub(crate) fn named<'a>(&'a self, suffix: &'a str) -> impl Iterator<Item = &'a Node> {
         self.nodes
             .iter()
             .filter(move |node| node.name.ends_with(suffix))
     }
 
     /// The ancestors of `node`, its parent first.
-    pub fn ancestors<'a>(&'a self, node: &'a Node) -> impl Iterator<Item = &'a Node> {
+    pub(crate) fn ancestors<'a>(&'a self, node: &'a Node) -> impl Iterator<Item = &'a Node> {
         std::iter::successors(node.parent.map(|parent| &self.nodes[parent]), |node| {
             node.parent.map(|parent| &self.nodes[parent])
         })

@@ -29,7 +29,7 @@ const SOURCE_PATH_LINE: &str = "path: ..";
 const ENV_LINE: &str = "CARGO_NET_OFFLINE: 'true'";
 
 #[derive(Debug, thiserror::Error)]
-pub enum FlatpakError {
+pub(crate) enum FlatpakError {
     #[error(transparent)]
     Tool(#[from] ToolError),
     #[error("{file} has uncommitted changes: commit them before building")]
@@ -64,7 +64,7 @@ fn in_repository_root(program: &str, arguments: &[&str]) -> Command {
 }
 
 /// The command that writes the crate list `flatpak/cargo-sources.json` from `Cargo.lock` (FR-7).
-pub fn sources_command() -> Command {
+pub(crate) fn sources_command() -> Command {
     in_repository_root("flatpak-cargo-generator", &["Cargo.lock", "-o", CRATE_LIST])
 }
 
@@ -210,7 +210,7 @@ fn insert_below_single(manifest: &str, anchor: &str, inserted: &str) -> Option<S
 
 /// `manifest` with `commit: <commit>` under its single `path: ..` line, at that line's indent,
 /// or `None` when it has no such line or several.
-pub fn fill_commit(manifest: &str, commit: &str) -> Option<String> {
+pub(crate) fn fill_commit(manifest: &str, commit: &str) -> Option<String> {
     insert_below_single(manifest, SOURCE_PATH_LINE, &format!("commit: {commit}"))
 }
 
@@ -251,7 +251,7 @@ fn filled_manifest(
 }
 
 /// Builds the bundle of the checked-out commit and returns its path (FR-8).
-pub fn build() -> Result<PathBuf, FlatpakError> {
+pub(crate) fn build() -> Result<PathBuf, FlatpakError> {
     let root = Path::new(REPOSITORY_ROOT);
     let status = tool::run(status_command())?;
     if let Some(file) = uncommitted(&status) {

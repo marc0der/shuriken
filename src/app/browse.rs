@@ -4724,7 +4724,7 @@ pub(super) mod tests {
         };
         let played = Entry {
             duration: Some(1200),
-            ..marked_before_any_play.clone()
+            ..marked_before_any_play
         };
         app.set_progress(store_of(&[
             ("S/S - 01.mkv", played),
