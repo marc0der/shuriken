@@ -43,7 +43,8 @@ commands:
   release-entry <version> <date>
                              make <version> on <date> (YYYY-MM-DD) the metainfo's newest release
   demo-library [<folder>]    make the test library's files in <folder>, or in ~/Videos/Demo,
-                             as short videos that play
+                             as short videos that play,
+                             and three full-length Gantz episodes with chapters
   demo [<folder>]            build Shuriken and start it on the demo library in <folder>, or in
                              ~/Videos/Demo, with a data folder of its own";
 
@@ -535,6 +536,16 @@ mod tests {
     #[test]
     fn usage_names_demo_library() {
         assert!(USAGE.contains("\n  demo-library "));
+    }
+
+    #[test]
+    fn usage_names_the_demo_series_under_demo_library() {
+        let demo_library = USAGE
+            .split("\n  demo-library ")
+            .nth(1)
+            .and_then(|rest| rest.split("\n  demo ").next())
+            .unwrap();
+        assert!(demo_library.contains("and three full-length Gantz episodes with chapters"));
     }
 
     #[test]
