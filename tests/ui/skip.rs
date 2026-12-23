@@ -49,7 +49,7 @@ const IN_PREVIEW: f64 = 1340.0;
 
 /// A state of the skip hint that Layer A draws (`specs/019-skip-hints.md`, States).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HintState {
+pub(crate) enum HintState {
     SkipIntro,
     SkipIntroOsd,
     NextEpisode,
@@ -60,7 +60,7 @@ pub enum HintState {
 
 impl HintState {
     /// Every state, in the order of the spec's table.
-    pub const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::SkipIntro,
         Self::SkipIntroOsd,
         Self::NextEpisode,
@@ -70,7 +70,7 @@ impl HintState {
     ];
 
     /// The state's name in the spec's table, such as `skip-intro-osd`.
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::SkipIntro => "skip-intro",
             Self::SkipIntroOsd => "skip-intro-osd",
@@ -153,7 +153,7 @@ fn chapters() -> Vec<Chapter> {
 }
 
 /// `state` drawn from `library` at `profile`, and the `App` that drove it.
-pub fn draw(state: HintState, library: &TestLibrary, profile: &Profile) -> (AppWindow, App) {
+pub(crate) fn draw(state: HintState, library: &TestLibrary, profile: &Profile) -> (AppWindow, App) {
     draw_driven(library, profile, |app| state.drive(app, library, profile))
 }
 

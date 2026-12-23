@@ -26,12 +26,12 @@ use crate::reference::{self, assert_matches_reference};
 use crate::screens::{self, TestLibrary, press, select_series};
 use crate::tree::{ElementTree, Node, Rect};
 
-pub const FRIEREN: &str = "葬送のフリーレン";
+pub(crate) const FRIEREN: &str = "葬送のフリーレン";
 const FRIEREN_FIRST_EPISODE: &str = "葬送のフリーレン 第01話 冒険の終わり";
 
-pub const EPISODE_SECONDS: f64 = 1440.0;
+pub(crate) const EPISODE_SECONDS: f64 = 1440.0;
 const LONG_EPISODE_SECONDS: f64 = 5025.0;
-pub const POSITION_SECONDS: f64 = 30.0;
+pub(crate) const POSITION_SECONDS: f64 = 30.0;
 
 /// How long the paused OSD shows without input before it hides (FR-15).
 const IDLE_HIDE: Duration = Duration::from_secs(300);
@@ -56,7 +56,7 @@ const LONG_SUBTITLE_TITLE: &str = "Full Subtitles with Signs, Songs, Honorifics 
 /// A state of the playback overlays that Layer A draws (`specs/006-playback-overlays.md`, "States
 /// and steps", and the playing OSD and volume states of `specs/012-natural-controls.md`, States).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OsdState {
+pub(crate) enum OsdState {
     Paused,
     PausedInfo,
     Info,
@@ -78,7 +78,7 @@ pub enum OsdState {
 
 impl OsdState {
     /// Every state, in the order of the specs' tables.
-    pub const ALL: [Self; 17] = [
+    pub(crate) const ALL: [Self; 17] = [
         Self::Paused,
         Self::PausedInfo,
         Self::Info,
@@ -99,7 +99,7 @@ impl OsdState {
     ];
 
     /// The state's name in the spec's table, such as `paused-no-duration`.
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Paused => "paused",
             Self::PausedInfo => "paused-info",
@@ -224,7 +224,7 @@ fn tracks_playing(rule: Rule, audio_language: &str, subtitle_title: &str) -> Tra
 }
 
 /// 002's Japanese example: `jpn` FLAC 2.0 audio and `eng` subtitles titled `Full Subtitles`.
-pub fn japanese_tracks() -> TracksPlaying {
+pub(crate) fn japanese_tracks() -> TracksPlaying {
     tracks_playing(Rule::Japanese, "jpn", "Full Subtitles")
 }
 
@@ -251,7 +251,7 @@ fn info_rows(app: &App) -> Vec<(&'static str, String)> {
 }
 
 /// `state` drawn from `library` at `profile`, and the `App` that drove it.
-pub fn draw(state: OsdState, library: &TestLibrary, profile: &Profile) -> (AppWindow, App) {
+pub(crate) fn draw(state: OsdState, library: &TestLibrary, profile: &Profile) -> (AppWindow, App) {
     draw_with_picture(state, library, profile, None)
 }
 
@@ -285,7 +285,7 @@ fn draw_then(
 
 /// The window of an `App` made for `library` at `profile`, once `drive` has acted on the `App`,
 /// with the video stand-in on and the info panel's rows filled in, and that `App`.
-pub fn draw_driven(
+pub(crate) fn draw_driven(
     library: &TestLibrary,
     profile: &Profile,
     drive: impl FnOnce(&mut App),
@@ -409,12 +409,12 @@ fn osd_states_match_the_spec_table() {
                 ..paused.clone()
             },
         ),
-        ("paused-letterbox", paused.clone()),
+        ("paused-letterbox", paused),
         ("paused-info-letterbox", paused_info.clone()),
         ("info-letterbox", info.clone()),
         ("paused-info-flat", paused_info.clone()),
         ("paused-info-scope", paused_info.clone()),
-        ("paused-info-pillarbox", paused_info.clone()),
+        ("paused-info-pillarbox", paused_info),
         ("playing-osd", playing_osd.clone()),
         (
             "playing-osd-info",
@@ -484,7 +484,7 @@ fn each_state_draws_its_picture_at_the_aspect_the_spec_table_gives() {
 }
 
 /// The width over the height of the picture `app` reports.
-pub fn picture_aspect(app: &App) -> f64 {
+pub(crate) fn picture_aspect(app: &App) -> f64 {
     let picture = app.picture();
     f64::from(picture.right - picture.left) / f64::from(picture.bottom - picture.top)
 }
@@ -492,7 +492,7 @@ pub fn picture_aspect(app: &App) -> f64 {
 /// The texts `app` hands the playback overlays that must fit whole where they show
 /// (`specs/006-playback-overlays.md` and `specs/012-natural-controls.md`, Fit rules): "Back", the
 /// hint glyphs and labels, both scrubber times, every info label and the volume pill's level.
-pub fn must_fit_of(app: &App) -> Vec<String> {
+pub(crate) fn must_fit_of(app: &App) -> Vec<String> {
     let mut texts = Vec::new();
     if app.paused_osd_visible() {
         texts.push("Back".to_owned());
@@ -681,30 +681,30 @@ const OSD_TOUCH_AREAS: [&str; 2] = ["BackButton::touch", "PausedGlyph::touch"];
 const BOTTOM_PANEL_TOUCH_AREA: &str = "BottomPanel::touch";
 
 /// The visible nodes of `tree` whose name ends with `suffix`.
-pub fn visible_named<'a>(tree: &'a ElementTree, suffix: &'a str) -> Vec<&'a Node> {
+pub(crate) fn visible_named<'a>(tree: &'a ElementTree, suffix: &'a str) -> Vec<&'a Node> {
     tree.named(suffix).filter(|node| node.visible).collect()
 }
 
 /// The one visible node of `tree` whose name ends with `suffix`; `at` names the render.
-pub fn only_visible<'a>(tree: &'a ElementTree, suffix: &'a str, at: &str) -> &'a Node {
+pub(crate) fn only_visible<'a>(tree: &'a ElementTree, suffix: &'a str, at: &str) -> &'a Node {
     let nodes = visible_named(tree, suffix);
     assert_eq!(nodes.len(), 1, "{at} shows one {suffix}: {nodes:#?}");
     nodes[0]
 }
 
-pub fn centre(rect: Rect) -> (f32, f32) {
+pub(crate) fn centre(rect: Rect) -> (f32, f32) {
     (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
 }
 
-pub fn right(rect: Rect) -> f32 {
+pub(crate) fn right(rect: Rect) -> f32 {
     rect.x + rect.width
 }
 
-pub fn bottom(rect: Rect) -> f32 {
+pub(crate) fn bottom(rect: Rect) -> f32 {
     rect.y + rect.height
 }
 
-pub fn same_point((x, y): (f32, f32), (other_x, other_y): (f32, f32)) -> bool {
+pub(crate) fn same_point((x, y): (f32, f32), (other_x, other_y): (f32, f32)) -> bool {
     near(x, other_x) && near(y, other_y)
 }
 
@@ -923,7 +923,7 @@ fn the_overlays_sit_where_the_core_places_them_for_the_picture() {
 
 /// The margins mpv reports for a picture of `aspect`, its width over its height, centred in the
 /// window of `profile` and as large as the window allows.
-pub fn picture_margins(profile: &Profile, aspect: f64) -> frame::Margins {
+pub(crate) fn picture_margins(profile: &Profile, aspect: f64) -> frame::Margins {
     let (width, height) = (i64::from(profile.width), i64::from(profile.height));
     let (picture_width, picture_height) = if aspect >= width as f64 / height as f64 {
         (width, (width as f64 / aspect).round() as i64)
@@ -1178,7 +1178,7 @@ fn the_back_button_and_paused_glyph_show_with_the_paused_osd_and_the_bottom_pane
 
 /// How often each of the playback layer's tap callbacks ran.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct Taps {
+pub(crate) struct Taps {
     pub video: u32,
     pub paused_glyph: u32,
     pub back: u32,
@@ -1235,7 +1235,7 @@ fn count_pointer_callbacks(window: &AppWindow) -> Rc<Cell<PointerCallbacks>> {
 
 /// Taps `window` at `position`, in logical pixels, and counts the playback layer's tap callbacks
 /// the tap runs.
-pub fn taps_at(window: &AppWindow, position: LogicalPosition) -> Taps {
+pub(crate) fn taps_at(window: &AppWindow, position: LogicalPosition) -> Taps {
     let callbacks = count_pointer_callbacks(window);
     harness::tap(window, position);
     callbacks.get().playback_taps
@@ -1845,7 +1845,7 @@ fn assert_drawn_in(image: &reference::Image, scale: f32, text: &Node, colour: Co
 }
 
 /// Whether `pixel` is `colour`, within 2 per channel.
-pub fn is_colour(pixel: Rgba8Pixel, colour: Color) -> bool {
+pub(crate) fn is_colour(pixel: Rgba8Pixel, colour: Color) -> bool {
     let expected = colour.to_argb_u8();
     pixel.r.abs_diff(expected.red) <= 2
         && pixel.g.abs_diff(expected.green) <= 2
@@ -1854,7 +1854,7 @@ pub fn is_colour(pixel: Rgba8Pixel, colour: Color) -> bool {
 
 /// The pixels of `image`, drawn at `scale`, inside `rect`, which is in logical pixels, each with
 /// its column and row in the image's pixels.
-pub fn pixels_within(
+pub(crate) fn pixels_within(
     image: &reference::Image,
     scale: f32,
     rect: Rect,
@@ -1878,7 +1878,7 @@ fn brightness(pixel: Rgba8Pixel) -> u32 {
 }
 
 /// The brightest pixel of `image`, drawn at `scale`, inside `rect`, which is in logical pixels.
-pub fn brightest_pixel(image: &reference::Image, scale: f32, rect: Rect) -> Rgba8Pixel {
+pub(crate) fn brightest_pixel(image: &reference::Image, scale: f32, rect: Rect) -> Rgba8Pixel {
     pixels_within(image, scale, rect)
         .map(|(_, _, pixel)| pixel)
         .max_by_key(|&pixel| brightness(pixel))
@@ -1886,7 +1886,7 @@ pub fn brightest_pixel(image: &reference::Image, scale: f32, rect: Rect) -> Rgba
 }
 
 /// The darkest pixel of `image`, drawn at `scale`, inside `rect`, which is in logical pixels.
-pub fn darkest_pixel(image: &reference::Image, scale: f32, rect: Rect) -> Rgba8Pixel {
+pub(crate) fn darkest_pixel(image: &reference::Image, scale: f32, rect: Rect) -> Rgba8Pixel {
     pixels_within(image, scale, rect)
         .map(|(_, _, pixel)| pixel)
         .min_by_key(|&pixel| brightness(pixel))
@@ -2332,7 +2332,7 @@ fn drawn_from_to(tree: &ElementTree, suffix: &str, at: &str) -> (usize, usize) {
 }
 
 /// The indexes in `tree.nodes` of `node` and of the last node below it.
-pub fn drawn_span(tree: &ElementTree, node: &Node) -> (usize, usize) {
+pub(crate) fn drawn_span(tree: &ElementTree, node: &Node) -> (usize, usize) {
     let first = tree
         .nodes
         .iter()
@@ -2457,7 +2457,7 @@ fn hints_extent(tree: &ElementTree, at: &str) -> f32 {
 /// Where the bottom panel's hints lie in one render: the texts of its glyphs and labels, where
 /// each starts, and how wide the row is.
 #[derive(Debug)]
-pub struct HintRow {
+pub(crate) struct HintRow {
     at: String,
     texts: Vec<String>,
     starts: Vec<f32>,
@@ -2468,7 +2468,7 @@ impl HintRow {
     /// The row of the bottom panel of `window`, which `tree` was read from, with `at` naming the
     /// render in failure messages. It asserts that the row is as wide as the frame fits (006
     /// FR-20).
-    pub fn read(window: &AppWindow, tree: &ElementTree, at: String) -> Self {
+    pub(crate) fn read(window: &AppWindow, tree: &ElementTree, at: String) -> Self {
         let hints = texts_within(tree, only_visible(tree, "BottomPanel::hint-bar", &at));
         let width = hints_extent(tree, &at);
         let fitted = window.get_overlay_sizes().hints_width;
@@ -2485,13 +2485,13 @@ impl HintRow {
     }
 
     /// The label of the A hint: the text after its glyph, the first of the row.
-    pub fn a_label(&self) -> &str {
+    pub(crate) fn a_label(&self) -> &str {
         &self.texts[1]
     }
 
     /// Asserts that every glyph and label of this row starts where it starts in `first`, and that
     /// the two rows are as wide.
-    pub fn assert_steady_with(&self, first: &Self) {
+    pub(crate) fn assert_steady_with(&self, first: &Self) {
         let at = &self.at;
         assert!(
             self.starts.len() == first.starts.len()

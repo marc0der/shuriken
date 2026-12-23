@@ -11,7 +11,7 @@ const RELEASES_TAG: &str = "<releases>";
 const RELEASE_TAG: &str = "<release ";
 
 #[derive(Debug, thiserror::Error)]
-pub enum ReleaseError {
+pub(crate) enum ReleaseError {
     #[error("cannot read the metainfo {}: {source}", metainfo.display())]
     Unreadable {
         metainfo: PathBuf,
@@ -30,7 +30,7 @@ pub enum ReleaseError {
 
 /// How [`record`] changed the metainfo.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Recorded {
+pub(crate) enum Recorded {
     /// A new entry went on top of `<releases>` (FR-3).
     Added,
     /// The newest entry had the version already and got the new date (FR-7).
@@ -39,7 +39,7 @@ pub enum Recorded {
 
 /// Why [`record`] left the metainfo text alone.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Unrecorded {
+pub(crate) enum Unrecorded {
     NoReleases,
     /// An entry below the newest one has the version.
     OlderEntry,
@@ -48,7 +48,11 @@ pub enum Unrecorded {
 /// `metainfo` with a release of `version` on `date` (`YYYY-MM-DD`) as its newest entry. When the
 /// newest entry has `version` already, it gets `date`; otherwise a new entry goes on top of
 /// `<releases>`, at the indent of the entry below it.
-pub fn record(metainfo: &str, version: &str, date: &str) -> Result<(String, Recorded), Unrecorded> {
+pub(crate) fn record(
+    metainfo: &str,
+    version: &str,
+    date: &str,
+) -> Result<(String, Recorded), Unrecorded> {
     let releases_end =
         metainfo.find(RELEASES_TAG).ok_or(Unrecorded::NoReleases)? + RELEASES_TAG.len();
     let entries: Vec<(usize, &str)> = metainfo[releases_end..]
@@ -127,7 +131,7 @@ fn line_indent(text: &str, position: usize) -> &str {
 }
 
 /// Records a release of `version` on `date` in the repository's metainfo (FR-3 and FR-7).
-pub fn record_in_repository(version: &str, date: &str) -> Result<Recorded, ReleaseError> {
+pub(crate) fn record_in_repository(version: &str, date: &str) -> Result<Recorded, ReleaseError> {
     let metainfo = Path::new(REPOSITORY_ROOT).join(METAINFO);
     let text = fs::read_to_string(&metainfo).map_err(|source| ReleaseError::Unreadable {
         metainfo: metainfo.clone(),

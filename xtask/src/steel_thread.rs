@@ -33,7 +33,7 @@ const MARK_UNWATCHED: &str = "mark=unwatched";
 const LAST_PLAYED_KEY: &str = "\"last_played\"";
 
 #[derive(Debug, thiserror::Error)]
-pub enum CheckFailure {
+pub(crate) enum CheckFailure {
     #[error("cannot read the screenshot {}: {source}", screenshot.display())]
     UnreadableScreenshot {
         screenshot: PathBuf,
@@ -80,7 +80,7 @@ pub enum CheckFailure {
 /// hold the clip's stop and then its two marks. The kept `progress.json` must hold a last-played
 /// stamp.
 #[must_use]
-pub fn check(profile: &Profile, steps: &[Step], evidence: &Path) -> Vec<CheckFailure> {
+pub(crate) fn check(profile: &Profile, steps: &[Step], evidence: &Path) -> Vec<CheckFailure> {
     let mut failures = Vec::new();
     let mut screens = Vec::new();
     for (index, step) in steps.iter().enumerate() {
@@ -126,7 +126,7 @@ fn unchanged_screens(screens: &[(String, Pixels)]) -> Vec<CheckFailure> {
 
 /// A decoded image: what two screenshots must share to show the same screen.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Pixels {
+pub(crate) struct Pixels {
     width: u32,
     height: u32,
     color_type: png::ColorType,
@@ -138,7 +138,7 @@ impl Pixels {
     /// Whether every colour channel of every pixel is zero, whatever its alpha holds. An indexed
     /// image is never black: its palette, not its data, holds the colours.
     #[must_use]
-    pub fn is_black(&self) -> bool {
+    pub(crate) fn is_black(&self) -> bool {
         let (samples, colour_samples) = match self.color_type {
             png::ColorType::Grayscale => (1, 1),
             png::ColorType::GrayscaleAlpha => (2, 1),
@@ -169,7 +169,7 @@ impl Hash for Pixels {
 }
 
 /// The decoded image of the PNG at `screenshot`.
-pub fn pixels(screenshot: &Path) -> Result<Pixels, png::DecodingError> {
+pub(crate) fn pixels(screenshot: &Path) -> Result<Pixels, png::DecodingError> {
     let file = File::open(screenshot)?;
     let mut reader = png::Decoder::new(BufReader::new(file)).read_info()?;
     let size = reader

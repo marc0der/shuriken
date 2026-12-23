@@ -27,7 +27,7 @@ use crate::tool::{self, ToolError};
 const NOTO_SANS_JP: &[u8] = include_bytes!("../../ui/fonts/NotoSansJP-Regular.otf");
 
 #[derive(Debug, thiserror::Error)]
-pub enum DemoLibraryError {
+pub(crate) enum DemoLibraryError {
     #[error(transparent)]
     MissingTool(#[from] PreflightError),
     #[error(transparent)]
@@ -97,7 +97,7 @@ pub(crate) fn folder_named(
 /// # Errors
 ///
 /// Returns [`DemoLibraryError::List`] when the list is malformed, and what [`build_with`] returns.
-pub fn build(folder: &Path, on_made: impl FnMut(&Path)) -> Result<(), DemoLibraryError> {
+pub(crate) fn build(folder: &Path, on_made: impl FnMut(&Path)) -> Result<(), DemoLibraryError> {
     let path = env::var_os("PATH").unwrap_or_default();
     build_with(
         &path,
@@ -126,7 +126,7 @@ pub fn build(folder: &Path, on_made: impl FnMut(&Path)) -> Result<(), DemoLibrar
 /// files, then the first error of reading, writing, encoding or padding, naming the file it was
 /// making: the path of an entry's or an episode's file, else the shared file or folder in the
 /// [`PARTIAL_FOLDER`].
-pub fn build_with(
+pub(crate) fn build_with(
     path: &OsStr,
     folder: &Path,
     entries: &[Entry],

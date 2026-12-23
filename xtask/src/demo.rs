@@ -17,7 +17,7 @@ const DATA_HOME_VARIABLE: &str = "XDG_DATA_HOME";
 const SIGNAL_STATUS_BASE: i32 = 128;
 
 #[derive(Debug, thiserror::Error)]
-pub enum DemoError {
+pub(crate) enum DemoError {
     #[error(transparent)]
     Folder(#[from] DemoLibraryError),
     #[error("{} is no folder; run `cargo xtask demo-library` first", library.display())]

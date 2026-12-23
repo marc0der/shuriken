@@ -45,17 +45,17 @@ const LIBRARY_FOLDER: &str = "library";
 const DISPLAY_FILE: &str = "display";
 /// The variable that turns on Shuriken's first-frame probe (`src/main.rs`).
 const PROBE_VARIABLE: &str = "SHURIKEN_PROBE";
-pub const SESSION_REPORT: &str = "session-report.txt";
+pub(crate) const SESSION_REPORT: &str = "session-report.txt";
 const MPV_LOG: &str = "mpv.log";
 /// The watch progress Shuriken saves (`specs/007-watch-progress.md`, FR-2).
-pub const PROGRESS_FILE: &str = "progress.json";
+pub(crate) const PROGRESS_FILE: &str = "progress.json";
 /// The files of a run that Shuriken writes, kept as evidence (FR-13).
 const KEPT_FILES: [&str; 3] = [SESSION_REPORT, MPV_LOG, PROGRESS_FILE];
 const GAMESCOPE_LOG: &str = "gamescope.log";
 const STARTUP_LABEL: &str = "startup";
-pub const WINDOW_LABEL: &str = "window";
+pub(crate) const WINDOW_LABEL: &str = "window";
 /// The line Shuriken writes once the tracks of a file it plays are known (`src/main.rs`).
-pub const TRACKS_LABEL: &str = "tracks";
+pub(crate) const TRACKS_LABEL: &str = "tracks";
 /// The line Shuriken writes after each frame the test redraw key asked for (`src/main.rs`).
 const REDRAW_LABEL: &str = "redraw";
 /// The line the first-frame probe writes for the first new video frame of a playback
@@ -64,7 +64,7 @@ const FIRST_FRAME_LABEL: &str = "first_frame";
 const BLACK_FIRST_FRAME: &str = "black=yes";
 /// The lines Shuriken writes when it reads the progress store, when an episode stops and when a
 /// card is marked (`src/main.rs`).
-pub const PROGRESS_LABEL: &str = "progress";
+pub(crate) const PROGRESS_LABEL: &str = "progress";
 /// The key only the `progress:` line of a stop holds (`specs/007-watch-progress.md`, FR-20).
 const STOP_KEY: &str = "unfinished=";
 /// The field of the stop's `progress:` line when the clip stopped partway
@@ -138,7 +138,7 @@ const CLEARED_VARIABLES: &[&str] = &[
 ];
 
 #[derive(Debug, thiserror::Error)]
-pub enum RunError {
+pub(crate) enum RunError {
     #[error(transparent)]
     UnknownProfile(#[from] UnknownProfile),
     #[error(transparent)]
@@ -268,7 +268,7 @@ pub enum RunError {
 impl RunError {
     /// Whether the run ended because it was interrupted, also when a step reports it.
     #[must_use]
-    pub fn is_interrupted(&self) -> bool {
+    pub(crate) fn is_interrupted(&self) -> bool {
         match self {
             Self::Interrupted => true,
             Self::Step { source, .. } => source.is_interrupted(),
@@ -828,7 +828,7 @@ impl Session<'_> {
 }
 
 /// A step's screenshot name without `.png`: its number from 1, two digits wide, and its name.
-pub fn step_name(number: usize, step: &str) -> String {
+pub(crate) fn step_name(number: usize, step: &str) -> String {
     format!("{number:02}-{step}")
 }
 
@@ -900,7 +900,7 @@ fn require_screen_size(screenshot: &Path, profile: &'static Profile) -> Result<(
 /// is set during a wait, returns at once an error whose [`RunError::is_interrupted`] holds:
 /// [`RunError::Interrupted`], which comes wrapped in [`RunError::Step`] when the interruption
 /// falls during a step.
-pub fn evidence(
+pub(crate) fn evidence(
     names: &[String],
     interrupted: &Arc<AtomicBool>,
 ) -> Result<Vec<(&'static Profile, PathBuf)>, RunError> {
@@ -1154,13 +1154,13 @@ fn count_report_lines(report: &str, label: &str) -> usize {
 /// What follows `label:` on the first line of `report` that starts with it after its
 /// `HH:MM:SS UTC  ` timestamp.
 #[must_use]
-pub fn report_entry<'report>(report: &'report str, label: &str) -> Option<&'report str> {
+pub(crate) fn report_entry<'report>(report: &'report str, label: &str) -> Option<&'report str> {
     report_entries(report, label).next()
 }
 
 /// The `key=value` fields of a report `entry`, split at each space outside double quotes, as
 /// Shuriken quotes a value that holds a space (`sub_title="Full Subtitles"`).
-pub fn entry_fields(entry: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn entry_fields(entry: &str) -> impl Iterator<Item = &str> {
     let mut quoted = false;
     entry
         .split(move |character| {
@@ -1181,7 +1181,7 @@ fn first_frame_black(report: &str) -> bool {
 
 /// Whether the `fields` of a `progress:` entry are a stop's, the only ones holding [`STOP_KEY`].
 #[must_use]
-pub fn is_stop(fields: &[&str]) -> bool {
+pub(crate) fn is_stop(fields: &[&str]) -> bool {
     fields.iter().any(|field| field.starts_with(STOP_KEY))
 }
 
@@ -1198,7 +1198,7 @@ fn stop_not_partway_at_ten_seconds(report: &str) -> bool {
 
 /// What follows `label:` on each line of `report` that starts with it after its
 /// `HH:MM:SS UTC  ` timestamp.
-pub fn report_entries<'report>(
+pub(crate) fn report_entries<'report>(
     report: &'report str,
     label: &str,
 ) -> impl Iterator<Item = &'report str> {

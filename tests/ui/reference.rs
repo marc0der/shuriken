@@ -9,10 +9,10 @@ use xtask::hash_file::{self, HashFileError};
 use xtask::pixel_hash;
 use xtask::profiles::Profile;
 
-pub type Image = SharedPixelBuffer<Rgba8Pixel>;
+pub(crate) type Image = SharedPixelBuffer<Rgba8Pixel>;
 
 #[derive(Debug, thiserror::Error)]
-pub enum HashFailure {
+pub(crate) enum HashFailure {
     #[error(
         "the {screen} screen at {profile} does not match its recorded pixel hash: recorded {}, \
          actual {actual_hash}; actual image {}; run `cargo xtask ui-diff` to see the difference",
@@ -35,7 +35,7 @@ pub enum HashFailure {
 /// image to `ui-snapshots` in `CARGO_TARGET_TMPDIR`. With `SHURIKEN_UPDATE_SNAPSHOTS=1`, records
 /// the hash as that line instead. With `SHURIKEN_UI_RENDERS` set to a folder, writes `image` there
 /// as `<profile>/<screen>.png` and neither compares nor updates (`cargo xtask ui-diff`).
-pub fn assert_matches_reference(image: &Image, profile: &Profile, screen: &str) {
+pub(crate) fn assert_matches_reference(image: &Image, profile: &Profile, screen: &str) {
     let renders = std::env::var_os(xtask::ui_diff::RENDERS_VARIABLE);
     if write_render_if_requested(image, profile, screen, renders.as_deref()) {
         return;
@@ -87,7 +87,7 @@ fn write_render_if_requested(
 }
 
 /// The pixel hash of `image` (`specs/021-pixel-hashes.md`, FR-2).
-pub fn hash_of(image: &Image) -> String {
+pub(crate) fn hash_of(image: &Image) -> String {
     pixel_hash::pixel_hash(image.width(), image.height(), image.as_bytes())
 }
 
@@ -103,7 +103,7 @@ pub fn hash_of(image: &Image) -> String {
 /// # Panics
 ///
 /// Panics when the actual image cannot be written.
-pub fn compare_hash(
+pub(crate) fn compare_hash(
     image: &Image,
     profile: &Profile,
     screen: &str,

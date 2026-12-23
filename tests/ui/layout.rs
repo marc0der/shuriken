@@ -7,7 +7,7 @@ use xtask::profiles::Profile;
 use crate::tree::{ElementTree, Node, Rect};
 
 /// How far, in logical pixels, a rect may pass a bound before a check counts it.
-pub const TOLERANCE: f32 = 0.01;
+pub(crate) const TOLERANCE: f32 = 0.01;
 
 /// The smallest width and height of an element that takes taps, in reference pixels at 1280×800,
 /// which scale with the window's height (`rules/ui.md`, RULE-101, and
@@ -15,12 +15,12 @@ pub const TOLERANCE: f32 = 0.01;
 const MIN_TOUCH_TARGET: f32 = 48.0;
 
 /// The window height, in logical pixels, at which one reference pixel is one logical pixel.
-pub const REFERENCE_HEIGHT: f32 = 800.0;
+pub(crate) const REFERENCE_HEIGHT: f32 = 800.0;
 
 /// How far a focused element's drop shadow reaches beyond the element, in logical pixels: moved
 /// down by `y`, and `blur` beyond that on every side (`specs/005-browse-screen.md`, Fit rules).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FocusGrowth {
+pub(crate) struct FocusGrowth {
     pub blur: f32,
     pub y: f32,
     /// The id suffix of the clipping ancestors, such as `::grid-area`, that may cut a focused
@@ -33,7 +33,7 @@ pub struct FocusGrowth {
 impl FocusGrowth {
     /// For a window whose scaled elements draw no shadow, or whose skip hint draws a shadow the
     /// window may cut (`specs/019-skip-hints.md`, Fit rules).
-    pub const NO_SHADOW: Self = Self {
+    pub(crate) const NO_SHADOW: Self = Self {
         blur: 0.0,
         y: 0.0,
         shadow_cut_by: None,
@@ -42,7 +42,7 @@ impl FocusGrowth {
 
 /// A layout check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Check {
+pub(crate) enum Check {
     /// An element extends outside its parent or the window, or a focused element, as drawn at its
     /// scale with its shadow, extends outside the window or an ancestor that clips. An ancestor
     /// named by `FocusGrowth::shadow_cut_by` bounds only the top and sides of the scaled element.
@@ -75,7 +75,7 @@ impl fmt::Display for Check {
 /// A layout fault: the check that found it, the names of the elements involved and, for the
 /// elided and split word checks, the text.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Violation {
+pub(crate) struct Violation {
     pub check: Check,
     pub elements: Vec<String>,
     pub text: Option<String>,
@@ -102,7 +102,7 @@ impl fmt::Display for Violation {
 /// window with it, but must fit their parents. A focused element, one scaled above 1, grows by
 /// its scale and by `focus_growth` and is never cut, even when it is allowed to be, except by
 /// the ancestors `focus_growth` lets cut its shadow and its bottom.
-pub fn check_layout(
+pub(crate) fn check_layout(
     tree: &ElementTree,
     must_fit: &[&str],
     allowed_cut: &[&str],
@@ -119,7 +119,7 @@ pub fn check_layout(
 
 /// Panics, naming `profile`, `screen`, each check and the elements involved, when `tree` is empty
 /// or breaks a layout check of `check_layout`.
-pub fn assert_layout(
+pub(crate) fn assert_layout(
     tree: &ElementTree,
     profile: &Profile,
     screen: &str,
@@ -395,7 +395,7 @@ fn lies_in_allowed_cut(tree: &ElementTree, node: &Node, allowed_cut: &[&str]) ->
 }
 
 /// Whether `inner` lies within `outer`, give or take `TOLERANCE`.
-pub fn contains(outer: Rect, inner: Rect) -> bool {
+pub(crate) fn contains(outer: Rect, inner: Rect) -> bool {
     within_top_and_sides(outer, inner)
         && inner.y + inner.height <= outer.y + outer.height + TOLERANCE
 }
@@ -408,12 +408,12 @@ fn within_top_and_sides(outer: Rect, inner: Rect) -> bool {
 }
 
 /// Whether `length` and `other` differ by less than `TOLERANCE`.
-pub fn near(length: f32, other: f32) -> bool {
+pub(crate) fn near(length: f32, other: f32) -> bool {
     (length - other).abs() < TOLERANCE
 }
 
 /// Whether each edge of `rect` is `near` the same edge of `other`.
-pub fn same_rect(rect: Rect, other: Rect) -> bool {
+pub(crate) fn same_rect(rect: Rect, other: Rect) -> bool {
     near(rect.x, other.x)
         && near(rect.y, other.y)
         && near(rect.width, other.width)
@@ -421,7 +421,7 @@ pub fn same_rect(rect: Rect, other: Rect) -> bool {
 }
 
 /// Whether `first` and `second` cover each other by more than `TOLERANCE` both ways.
-pub fn intersect(first: Rect, second: Rect) -> bool {
+pub(crate) fn intersect(first: Rect, second: Rect) -> bool {
     let width = (first.x + first.width).min(second.x + second.width) - first.x.max(second.x);
     let height = (first.y + first.height).min(second.y + second.height) - first.y.max(second.y);
     width > TOLERANCE && height > TOLERANCE

@@ -16,7 +16,7 @@ use crate::tool::{self, ToolError};
 
 /// The test library file the clip replaces, below the library root: 葬送のフリーレン's first
 /// episode (006, its override of 003 FR-3).
-pub const CLIP_PATH: &str = "葬送のフリーレン/葬送のフリーレン 第01話 冒険の終わり.mkv";
+pub(crate) const CLIP_PATH: &str = "葬送のフリーレン/葬送のフリーレン 第01話 冒険の終わり.mkv";
 
 pub(crate) const FFMPEG: &str = "ffmpeg";
 const FFPROBE: &str = "ffprobe";
@@ -56,7 +56,7 @@ fn subtitles() -> String {
 }
 
 #[derive(Debug, thiserror::Error)]
-pub enum ClipError {
+pub(crate) enum ClipError {
     #[error("cannot write {}: {source}", file.display())]
     Write { file: PathBuf, source: io::Error },
     #[error("cannot encode the clip: {0}")]
@@ -93,7 +93,7 @@ pub enum ClipError {
 ///
 /// Returns [`ClipError::Write`] naming the file it cannot write, and [`ClipError::Encode`] when
 /// `ffmpeg` cannot start or fails.
-pub fn encode(folder: &Path) -> Result<PathBuf, ClipError> {
+pub(crate) fn encode(folder: &Path) -> Result<PathBuf, ClipError> {
     encode_with(Path::new(FFMPEG), folder)
 }
 
@@ -123,7 +123,7 @@ fn write(file: &Path, contents: &[u8]) -> Result<(), ClipError> {
 /// [`ClipError::Read`] naming a clip it cannot read, [`ClipError::TooLarge`] when the clip and
 /// the Void element's header exceed that size, and [`ClipError::Write`] naming the installed file
 /// when it cannot be written.
-pub fn install(clip: &Path, library: &Path) -> Result<PathBuf, ClipError> {
+pub(crate) fn install(clip: &Path, library: &Path) -> Result<PathBuf, ClipError> {
     let listed = listed_size()?;
     let clip_size = size(clip)?;
     let header = void_header(clip_size, listed)?;
@@ -173,7 +173,7 @@ pub(crate) fn void_header(clip_size: u64, listed: u64) -> Result<[u8; VOID_HEADE
 /// [`ClipError::Read`] or [`ClipError::WrongSize`] when `file` lacks that size,
 /// [`ClipError::Probe`] when `ffprobe` cannot start or fails, [`ClipError::NotADuration`] when it
 /// prints no duration, and [`ClipError::TooShort`] when the duration is shorter.
-pub fn check(file: &Path) -> Result<(), ClipError> {
+pub(crate) fn check(file: &Path) -> Result<(), ClipError> {
     check_with(Path::new(FFPROBE), file)
 }
 
