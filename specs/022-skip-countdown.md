@@ -1,7 +1,7 @@
 ---
 id: "022"
 title: "Skip Countdown"
-status: draft
+status: implemented
 created: 2026-12-22
 amends: ["016", "019"]
 ---
