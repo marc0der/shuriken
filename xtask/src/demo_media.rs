@@ -168,6 +168,23 @@ pub fn series_subtitles(episode: &SeriesEpisode) -> String {
     )
 }
 
+/// The `ffmpeg` metadata file, written to [`CHAPTERS_FILE`], that gives a demo series episode its
+/// chapters: each from its `start` to its `end`, in whole seconds, under its title.
+#[must_use]
+pub fn chapters_metadata(episode: &SeriesEpisode) -> String {
+    let chapters: String = episode
+        .chapters()
+        .iter()
+        .map(|chapter| {
+            format!(
+                "[CHAPTER]\nTIMEBASE=1/1\nSTART={}\nEND={}\ntitle={}\n",
+                chapter.start, chapter.end, chapter.title
+            )
+        })
+        .collect();
+    format!(";FFMETADATA1\n{chapters}")
+}
+
 /// The file [`master_arguments`] encodes for a demo file of `seconds`, in the folder `ffmpeg`
 /// runs in.
 #[must_use]
@@ -199,12 +216,37 @@ pub fn master_arguments(seconds: u32) -> Vec<OsString> {
 /// with Noto Sans JP attached, into `output`.
 #[must_use]
 pub fn mux_arguments(seconds: u32, output: &Path) -> Vec<OsString> {
+    mux_words(seconds, output, &[], &[])
+}
+
+/// The arguments of [`mux_arguments`] for [`SERIES_SECONDS`], with [`CHAPTERS_FILE`] as a third
+/// input, an `ffmpeg` metadata file, whose chapters the output takes.
+#[must_use]
+pub fn series_mux_arguments(output: &Path) -> Vec<OsString> {
+    mux_words(
+        SERIES_SECONDS,
+        output,
+        &["-f", "ffmetadata", "-i", CHAPTERS_FILE],
+        &["-map_chapters", "2"],
+    )
+}
+
+/// The words of [`mux_arguments`], with `more_inputs` after its two inputs and `more_maps` after
+/// its three maps.
+fn mux_words(
+    seconds: u32,
+    output: &Path,
+    more_inputs: &[&str],
+    more_maps: &[&str],
+) -> Vec<OsString> {
     [
         words(&FIRST_FLAGS),
         vec!["-i".into(), master_file(seconds).into()],
         words(&["-i", SUBTITLES_FILE]),
+        words(more_inputs),
         words(&["-attach", NOTO_SANS_JP_FILE]),
         words(&["-map", "0:v", "-map", "0:a", "-map", "1:s"]),
+        words(more_maps),
         words(&["-c:v", "copy", "-c:a", "copy", "-c:s", "ass"]),
         words(&["-metadata:s:t:0", "mimetype=font/otf"]),
         words(&["-metadata:s:a:0", "language=jpn"]),
@@ -465,6 +507,43 @@ mod tests {
     }
 
     #[test]
+    fn chapters_metadata_lists_each_chapter() {
+        let expected = [
+            ";FFMETADATA1",
+            "[CHAPTER]",
+            "TIMEBASE=1/1",
+            "START=0",
+            "END=90",
+            "title=Opening",
+            "[CHAPTER]",
+            "TIMEBASE=1/1",
+            "START=90",
+            "END=674",
+            "title=Part A",
+            "[CHAPTER]",
+            "TIMEBASE=1/1",
+            "START=674",
+            "END=1265",
+            "title=Part B",
+            "[CHAPTER]",
+            "TIMEBASE=1/1",
+            "START=1265",
+            "END=1355",
+            "title=Ending",
+            "[CHAPTER]",
+            "TIMEBASE=1/1",
+            "START=1355",
+            "END=1372",
+            "title=Preview",
+        ];
+
+        assert_eq!(
+            chapters_metadata(&DEMO_SERIES[0]),
+            format!("{}\n", expected.join("\n"))
+        );
+    }
+
+    #[test]
     fn subtitles_of_every_listed_name_need_no_ass_escape() {
         for path in listed_paths() {
             let name = path.file_stem().unwrap().to_string_lossy();
@@ -580,6 +659,57 @@ mod tests {
         assert_eq!(
             arguments[5..7],
             ["-i", "master-300.mkv"].map(OsString::from)
+        );
+    }
+
+    #[test]
+    fn series_mux_arguments_map_the_chapters_of_the_third_input() {
+        let expected = [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            "master-1372.mkv",
+            "-i",
+            "subtitles.ass",
+            "-f",
+            "ffmetadata",
+            "-i",
+            "chapters.txt",
+            "-attach",
+            "NotoSansJP-Regular.otf",
+            "-map",
+            "0:v",
+            "-map",
+            "0:a",
+            "-map",
+            "1:s",
+            "-map_chapters",
+            "2",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "copy",
+            "-c:s",
+            "ass",
+            "-metadata:s:t:0",
+            "mimetype=font/otf",
+            "-metadata:s:a:0",
+            "language=jpn",
+            "-metadata:s:s:0",
+            "language=eng",
+            "-metadata:s:s:0",
+            "title=Full Subtitles",
+            "-disposition:s:0",
+            "default",
+            "/library/Gantz/Gantz - S01E01.mkv",
+        ];
+
+        assert_eq!(
+            series_mux_arguments(Path::new("/library/Gantz/Gantz - S01E01.mkv")),
+            expected.map(OsString::from)
         );
     }
 
