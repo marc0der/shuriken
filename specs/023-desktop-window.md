@@ -52,6 +52,8 @@ It needs no other spec implemented first.
 - The window's app ID on Wayland and X11 (FR-8, FR-9).
 - The `window` report line: five new keys, and `scale` read when the line is written (FR-10,
   FR-11).
+- A change to the winit backend in Shuriken's Slint fork, for the fullscreen fix, offered
+  upstream (Decisions, 'Ways to keep fullscreen').
 
 **Out of scope**
 
@@ -68,7 +70,7 @@ It needs no other spec implemented first.
 - A display profile for the owner's laptop. 2880×1800 is 16:10, as legion-go-2 and legion-go are,
   so its layout is already checked (`rules/ui-testing.md`, RULE-102).
 - Any change to how the window behaves inside Gamescope, but its app ID (FR-5).
-- A change to Slint itself, unless the plan chooses one (Decisions, 'Ways to keep fullscreen').
+- Any change to Slint but the fullscreen fix's (Decisions, 'Ways to keep fullscreen').
 
 ## Terms
 
@@ -317,11 +319,14 @@ Gates)
   The owner's trace shows `set_fullscreen` and then `unset_fullscreen` 0.1 ms later, before the
   compositor sent any configure after the request. On X11, winit reports the state it asked for
   at once, so the request holds there.
-- **Ways to keep fullscreen.** The plan takes (a). If the spike shows the compositor does not
-  grant fullscreen in its first configure, it takes (c), with a run-time switch in the fork that
-  Shuriken turns on only where FR-5 applies and that `SHURIKEN_NO_FULLSCREEN_FIX` leaves off
-  (FR-6). (b) is rejected: one `unset_fullscreen` still reaches the compositor, against FR-4. (d)
-  is rejected: it breaks `rules/platform.md`, RULE-005.
+- **Ways to keep fullscreen.** The fix is (c), chosen by the spike (Decisions, 'The fullscreen
+  spike'), with a run-time switch in the fork that Shuriken turns on only where FR-5 applies and
+  that `SHURIKEN_NO_FULLSCREEN_FIX` leaves off (FR-6). How Shuriken turns the switch on is left
+  to the plan. The comment on `[patch.crates-io]` in `Cargo.toml` then names both of the fork's
+  changes. (a) is rejected: Hyprland does not grant fullscreen in its first configure. (b) is
+  rejected: one `unset_fullscreen` still reaches the compositor, against FR-4, and asking after
+  the first frame still lost the race once in three runs. (d) is rejected: it breaks
+  `rules/platform.md`, RULE-005.
   - (a) Ask for fullscreen before the window is created. Slint keeps such a request and hands it
     to winit with the window, and winit on Wayland sends it before the window's first commit and
     waits for the compositor's first configure, which then holds the fullscreen state, before it
@@ -344,7 +349,29 @@ Gates)
   - Rejected: setting the window's `full-screen` property in `.slint` instead of asking from Rust.
     In Slint 1.19.1, the call Shuriken makes sets that same property, and Slint's copy of winit's
     state writes over a `.slint` binding as it does over the call.
-  - Preferred, before the spike: (a), with (c) offered upstream later so that the fix can go.
+  - Chosen: (c), offered upstream so that the fork's second change can go.
+- **The fullscreen spike.** Run on the owner's laptop on 23 Dec 2026 (Hyprland 0.57.2, Wayland,
+  eDP-1 2880×1800 at scale 1.5), with throwaway builds of this branch that had the size limits
+  of FR-1 removed, read with `WAYLAND_DEBUG=1` and `hyprctl clients -j`:
+  - 0.3.0's order, fit then fullscreen: `set_fullscreen`, then `unset_fullscreen` 7 ms later;
+    tiled at 941×566.
+  - (a), fullscreen asked for before the window is created: `set_fullscreen` goes out before the
+    first commit, but Hyprland's first configure is the tiled 950×575, and Slint sends
+    `unset_fullscreen` 66 ms later; tiled. The same with `SHURIKEN_NO_FIT`.
+  - Fullscreen asked for 1.5 s after start: granted in under 1 ms, 1920×1200, `"fullscreen": 2`,
+    with no withdrawal. Hyprland grants a request once the window is mapped.
+  - (b)-like, fullscreen asked for once on the turn after the first frame, none at the fit:
+    fullscreen in two runs of three. In the third, Hyprland's configure for the scale change
+    (941×566, not fullscreen) came between the request and its answer, and Slint withdrew the
+    request. Any timing Shuriken picks can lose this race.
+  - (c), the fork's sync step adopting winit's fullscreen state only when winit's state changes
+    (a field holding the state winit last reported, compared before Slint's own state is set):
+    fullscreen at 1920×1200 in five runs of five, one `set_fullscreen` and no
+    `unset_fullscreen`, the fit and the order of 0.3.0 unchanged. The old sync, switched back on,
+    gave the tiled window again. Leaving fullscreen with the compositor's key (Super+F,
+    `hl.dsp.window.fullscreen()`) left the window tiled, and Slint followed with
+    `unset_fullscreen` only after Hyprland's configure; pressing it again went back to
+    fullscreen. FR-3 and FR-4 hold.
 - **The fix on Wayland outside Gamescope only.** The withdrawal needs Wayland's late
   confirmation. Inside Gamescope, the fullscreen request is ignored and the fit does the work
   (`rules/platform.md`, RULE-005), and Gaming Mode on the Legion Go 2, the primary target, works
@@ -378,8 +405,8 @@ Gates)
 - **Limits in logical pixels.** The `window` line's other sizes are physical. Slint keeps the
   limits in logical pixels, and a Wayland compositor receives them so, which a `WAYLAND_DEBUG`
   trace shows after Slint rounds them to whole physical pixels and winit back to whole logical
-  pixels, so a side can differ from the report by one pixel. A side with no limit is 16777215, Slint's stand-in
-  for none, which a physical value would only obscure.
+  pixels, so a side can differ from the report by one pixel. A side with no limit is 16777215,
+  Slint's stand-in for none, which a physical value would only obscure.
 - **`fullscreen` reads the windowing system.** On Wayland it is the compositor's last configure,
   a granted state. On X11 it is what winit asked for, so only the compositor's own listing proves
   fullscreen there.
