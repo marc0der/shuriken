@@ -187,7 +187,8 @@ Check these lines against `rules/platform.md`, Quality Gates, and the NFR target
 - `env:` has `FLATPAK_ID=io.github.marc0der.Shuriken` and gives `GAMESCOPE_WAYLAND_DISPLAY` a
   value, not `unset`, and `platform:` says `gamescope=yes wayland_switch=no`.
 - `display:` says `type=x11 native_passed=yes`.
-- `window:` has `after` equal to `screen`.
+- `window:` has `after` equal to `screen`, `min_size=none max_size=none`, and
+  `app_id=io.github.marc0der.Shuriken`.
 - `auto:` and `stop:` lines say `hwdec=vaapi`, with the dropped-frame, CPU and render values
   within their targets.
 - `gamepads:` says `discovery=dev-input`, the `Steam Virtual Gamepad` lines say `kind=gamepad`,
