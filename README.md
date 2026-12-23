@@ -26,7 +26,7 @@ Shuriken makes the decisions so you don't have to.
 - **Plays smoothly.** Video plays fullscreen at the screen's native resolution, with hardware decoding that keeps the CPU and battery cool.
 - **Picks the right tracks.** It plays Japanese audio with full English subtitles whenever a file has both, and the file's default tracks otherwise.
 - **Remembers where you were.** It saves your place in every episode and resumes it where you stopped. It marks an episode watched near its end and puts you on the next episode of each series.
-- **Skips intros and credits.** A hint offers to skip a recap, an intro or the credits, or to play the next episode, and A presses it. It reads a file's chapter names, such as `Opening`, `OP`, `Previously On`, `Ending` and `End Credits`, and never guesses from unnamed chapters.
+- **Skips intros and credits.** A hint offers to skip a recap, an intro or the credits, or to play the next episode, and A presses it. It reads a file's chapter names, such as `Opening`, `OP`, `Previously On`, `Ending` and `End Credits`, and never guesses from unnamed chapters. The hint counts down what is left of the part it skips.
 - **Feels at home in Gaming Mode.** It detects Gamescope and fits the window to the screen, so the picture stays sharp.
 - **Handles controllers.** It picks up gamepads when you plug them in or remove them, even mid-episode.
 - **Reports on itself.** Every session writes a plain-text report on decoding, dropped frames, CPU use and responsiveness.
