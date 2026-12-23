@@ -97,7 +97,7 @@ It needs no other spec implemented first.
 | ID | Area | Requirement |
 | --- | --- | --- |
 | FR-3 | Fullscreen | On a desktop compositor that grants fullscreen, Shuriken's window is fullscreen from launch, covering the monitor the compositor opened it on, with nothing for the user to do. This is 001 FR-8 and NFR-5 on the desktop. |
-| FR-4 | No withdrawal | Shuriken never withdraws its own request for fullscreen, and never takes the window out of fullscreen: only the user or the compositor does. It asks again only while the compositor has not answered, never after the compositor has once shown the window fullscreen, and never later than 1 s after the window's first frame. A user who leaves fullscreen stays out of it for the session, and a compositor that does not grant it keeps the window where it put it. |
+| FR-4 | No withdrawal | Shuriken never withdraws its own request for fullscreen, and never takes the window out of fullscreen: only the user or the compositor does. A user who leaves fullscreen stays out of it for the session, and a compositor that does not grant it keeps the window where it put it. |
 | FR-5 | Where | The fullscreen fix applies on Wayland outside Gamescope alone. On X11, winit reports fullscreen as soon as it is asked for, and the single request Shuriken makes today holds. Inside Gamescope, Shuriken sizes the window to the screen and asks for fullscreen as 0.3.0 does (`rules/platform.md`, RULE-005; 009 FR-10). |
 | FR-6 | Switch | `SHURIKEN_NO_FULLSCREEN_FIX`, set to a non-empty value, turns the fullscreen fix off for comparison, and FR-3 and FR-4 with it (`rules/platform.md`, RULE-103): Shuriken asks for fullscreen once, after the fit, as 0.3.0 does. An empty value counts as unset, as for `SHURIKEN_X11`. |
 | FR-7 | Fit switch | `SHURIKEN_NO_FIT` keeps its meaning (001, Decisions, 'Window fit switch'): it turns off the sizing alone. Fullscreen is still asked for, and kept by FR-3 and FR-4. |
@@ -113,7 +113,7 @@ It needs no other spec implemented first.
 
 | ID | Area | Requirement |
 | --- | --- | --- |
-| FR-10 | Report: window | The `window` line keeps its keys (`rules/diagnostics.md`, RULE-002) and gains five, after `test_redraw`, in this order. `min_size` and `max_size`: the size limits Slint derives from the window's layout when the line is written, whether or not it states them to the windowing system at that moment, each `<w>x<h>` in logical pixels, or `none`. `fullscreen`: `yes` when the windowing system reports the window fullscreen when the line is written, else `no`. `fullscreen_fix`: `yes` when the fix applies to the session (FR-5) and `SHURIKEN_NO_FULLSCREEN_FIX` is not set, else `no`. `app_id`: the app ID Slint took, or `none`. |
+| FR-10 | Report: window | The `window` line keeps its keys (`rules/diagnostics.md`, RULE-002) and gains five, after `test_redraw`, in this order. `min_size` and `max_size`: the size limits Slint derives from the window's layout when the line is written, whether or not it states them to the windowing system at that moment, each `<w>x<h>` in logical pixels with up to two decimals, trailing zeros dropped as for `scale`, or `none`. `fullscreen`: `yes` when the windowing system reports the window fullscreen when the line is written, else `no`. `fullscreen_fix`: `yes` when the fix applies to the session (FR-5) and `SHURIKEN_NO_FULLSCREEN_FIX` is not set, else `no`. `app_id`: the app ID Slint took, or `none`. |
 | FR-11 | Report: scale | Amends 003 FR-18: `scale` is the window's scale factor when the line is written, at the moment `after` is read, so `after` divided by `scale` is the window's logical size. Its format, and `unknown`, stay as 003 FR-18 says. |
 
 On the owner's laptop, the `window` line then ends
@@ -127,7 +127,7 @@ where 0.3.0's ended `after=30x9 fit=yes scale=1 test_redraw=no`.
 | The compositor does not grant fullscreen, such as Hyprland with a `suppressevent fullscreen` rule for the window's class | The window stays where the compositor puts it, tiled or floating, at the size it gives, and the layout follows. Shuriken stops asking (FR-4), and the report says `fullscreen=no`. |
 | The user leaves fullscreen with the compositor's key | The window takes the size the compositor gives it, with no limits from Shuriken (FR-1), and stays out of fullscreen for the session (FR-4). |
 | The user makes the window very small | The layout scales down with it, as `Theme` scales with the window's height. Below the smallest display profile the layout is not checked. |
-| Two monitors | Fullscreen on the monitor the compositor opened the window on. The `window` line's `screen` is the monitor winit reports for the window, as before. |
+| Two monitors | Fullscreen on the monitor the compositor opened the window on. The `window` line's `screen` is the monitor winit reports for the window when the fit runs, as before; when winit reports none yet, as on Wayland before the compositor has placed the window, it is the first monitor winit lists. So with several monitors, `screen` and `after` can differ. |
 | `SHURIKEN_NO_FULLSCREEN_FIX` set on Hyprland | The request is withdrawn as in 0.3.0, and Hyprland tiles the window at the size its layout gives. The window is neither floating nor tiny, because FR-1 holds without the fix. The report says `fullscreen=no fullscreen_fix=no`. |
 | `SHURIKEN_NO_FIT` set | No sizing to the monitor, `fit=no`; fullscreen is still asked for and kept (FR-7). |
 | An X11 desktop, or Xwayland on a Wayland desktop | Fullscreen with one request, as today, and `fullscreen_fix=no`. The class of `WM_CLASS` is the app ID (FR-8). winit on X11 reports fullscreen as soon as it is asked for, so `fullscreen=yes` there means asked for, not granted. |
@@ -184,6 +184,9 @@ Made in the same change as the implementation:
     listing shows the window fullscreen, at the monitor's size, with the app ID
     `io.github.marc0der.Shuriken`.'
   - TL;DR, *Critical Rules:* add 'Must state no size limits for the window'.
+  - Core Principle 4, 'only the session report from a real GPU decides whether an integration
+    works', becomes 'the session report from a real GPU, and on a desktop the compositor's own
+    listing, decide whether an integration works'.
 - **`rules/diagnostics.md`, RULE-003:** 'screen size, window size before and after fitting, the
   window's scale factor,' becomes 'screen size, window size before and after fitting, the
   window's scale factor when the size after fitting is read, its size limits, whether it is
@@ -220,10 +223,8 @@ class are proven on the owner's laptop and on the device (`rules/testing.md`, RU
 - `fullscreen_fix` has a test for every combination of the display type (`wayland`, `x11`,
   `unknown`), Gamescope detected or not, and `SHURIKEN_NO_FULLSCREEN_FIX` unset, empty or set
   (FR-5, FR-6).
-- Whatever logic decides when Shuriken asks for fullscreen is tested without a display, with an
-  injected clock where it needs time: it asks again only before the compositor has answered and
-  within 1 s of the first frame, never after the compositor has shown the window fullscreen once,
-  and never asks to leave fullscreen (FR-4).
+- The decision whether the fix applies is tested for every combination of FR-5 and FR-6, and
+  Shuriken never asks to leave fullscreen (FR-4).
 - The app ID Shuriken hands Slint equals the manifest's `id` and the names of the desktop entry
   and the metainfo in `flatpak/`; and a window made off screen through the same start-up path
   has Slint holding that app ID before it shows (FR-8).
@@ -301,7 +302,7 @@ Gates)
   UT-33 reads the limits themselves.
 - **Reading the limits in Layer A.** Assumption: Layer A reads them as Slint's winit backend
   derives them, from the layout information of the window's root, through `i-slint-core` as it
-  reads the element tree (003, Decisions, 'Where the harness lives'), or from the layout
+  reads the element tree (003, Decisions, 'Element tree from Slint's item tree'), or from the layout
   constraints Slint hands a window adapter with the window's properties
   (`slint::platform::WindowProperties::layout_constraints`). The plan picks one.
 - **Fullscreen on the desktop too.** 001 FR-8 and NFR-5 ask for fullscreen on the desktop, and
@@ -316,8 +317,11 @@ Gates)
   The owner's trace shows `set_fullscreen` and then `unset_fullscreen` 0.1 ms later, before the
   compositor sent any configure after the request. On X11, winit reports the state it asked for
   at once, so the request holds there.
-- **Ways to keep fullscreen.** The plan chooses one after a spike on the owner's laptop, and
-  records the choice here; until then FR-3 to FR-6 are the contract.
+- **Ways to keep fullscreen.** The plan takes (a). If the spike shows the compositor does not
+  grant fullscreen in its first configure, it takes (c), with a run-time switch in the fork that
+  Shuriken turns on only where FR-5 applies and that `SHURIKEN_NO_FULLSCREEN_FIX` leaves off
+  (FR-6). (b) is rejected: one `unset_fullscreen` still reaches the compositor, against FR-4. (d)
+  is rejected: it breaks `rules/platform.md`, RULE-005.
   - (a) Ask for fullscreen before the window is created. Slint keeps such a request and hands it
     to winit with the window, and winit on Wayland sends it before the window's first commit and
     waits for the compositor's first configure, which then holds the fullscreen state, before it
@@ -372,8 +376,9 @@ Gates)
   device, so Layer B's ST-2 check and Gaming Mode reports read as before. Reports from before this
   spec hold the scale at the fit.
 - **Limits in logical pixels.** The `window` line's other sizes are physical. Slint keeps the
-  limits in logical pixels, and a Wayland compositor receives them so, which lets the report and
-  a `WAYLAND_DEBUG` trace be compared directly. A side with no limit is 16777215, Slint's stand-in
+  limits in logical pixels, and a Wayland compositor receives them so, which a `WAYLAND_DEBUG`
+  trace shows after Slint rounds them to whole physical pixels and winit back to whole logical
+  pixels, so a side can differ from the report by one pixel. A side with no limit is 16777215, Slint's stand-in
   for none, which a physical value would only obscure.
 - **`fullscreen` reads the windowing system.** On Wayland it is the compositor's last configure,
   a granted state. On X11 it is what winit asked for, so only the compositor's own listing proves
