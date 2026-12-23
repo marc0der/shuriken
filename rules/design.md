@@ -105,7 +105,7 @@ Rectangle {
 - *Automated checks:* these three commands return nothing. The first ignores `//` comment lines, where colour names appear in prose.
 
   ```bash
-  rg -nP '#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsva?)\s*\(|\b(?:white|black|red|green|blue|gr[ae]y|yellow|orange|purple|pink|cyan|magenta)\b' ui --glob '*.slint' --glob '!theme.slint' | grep -vP '^\S+:\d+:\s*//'
+  rg -nP '#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsva?)\s*\(|(?<!-)\b(?:white|black|red|green|blue|gr[ae]y|yellow|orange|purple|pink|cyan|magenta)\b(?!-)' ui --glob '*.slint' --glob '!theme.slint' | grep -vP '^\S+:\d+:\s*//'
   rg -nP '(?<![\w.#-])(?!(?:0|1)px\b)\d+(?:\.\d+)?(?:px|phx|rem|pt|mm|cm|in)\b' ui --glob '*.slint' --glob '!theme.slint'
   rg -nP '(?<![\w.#-])\d+(?:\.\d+)?m?s\b|font-weight\s*:\s*\d' ui --glob '*.slint' --glob '!theme.slint'
   ```
