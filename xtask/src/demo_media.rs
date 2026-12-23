@@ -1,6 +1,7 @@
 //! The media of the demo library: the lengths of its files, the fonts they attach, the subtitles
-//! each one carries, the `ffmpeg` arguments that encode them and the record of which files the
-//! build made (`specs/016-demo-library.md`, FR-2 to FR-7).
+//! each one carries, the `ffmpeg` arguments that encode them, the record of which files the build
+//! made (`specs/016-demo-library.md`, FR-2 to FR-7) and the demo series with its chapters and cues
+//! (`specs/022-skip-countdown.md`, FR-8 to FR-10).
 
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
@@ -9,13 +10,15 @@ use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use crate::media::{FIRST_FLAGS, subtitles_script, words};
+use crate::media::{Cue, FIRST_FLAGS, cues_script, subtitles_script, words};
 
 /// The font that draws the time played in each picture.
 pub const INTER_FILE: &str = "Inter-Regular.ttf";
 /// The font attached to each file, so mpv draws its subtitles in Japanese without a system font.
 pub const NOTO_SANS_JP_FILE: &str = "NotoSansJP-Regular.otf";
 pub const SUBTITLES_FILE: &str = "subtitles.ass";
+/// The file, in the folder `ffmpeg` runs in, that holds the chapters of a demo series episode.
+pub const CHAPTERS_FILE: &str = "chapters.txt";
 
 /// The folder at the top of the demo library where the build keeps what it needs between runs,
 /// out of Shuriken's sight because it starts with a dot.
@@ -28,6 +31,11 @@ pub const PARTIAL_FOLDER: &str = "partial";
 
 const FILM_SECONDS: u32 = 300;
 const EPISODE_SECONDS: u32 = 180;
+/// How long each episode of [`DEMO_SERIES`] lasts: 22:52.
+pub const SERIES_SECONDS: u32 = 1372;
+const PART_A_START: u32 = 90;
+const ENDING_START: u32 = 1265;
+const PREVIEW_START: u32 = 1355;
 const PLAY_WIDTH: u32 = 1280;
 const PLAY_HEIGHT: u32 = 720;
 const SUBTITLES_FONT: &str = "Noto Sans JP";
@@ -81,6 +89,82 @@ pub fn subtitles(name: &str, seconds: u32) -> String {
         SUBTITLES_FONT_SIZE,
         seconds,
         name,
+    )
+}
+
+/// An episode of the demo series, below the demo library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeriesEpisode {
+    pub path: &'static str,
+    /// The second where its `Part B` chapter starts.
+    pub part_b: u32,
+}
+
+/// A named part of a demo series episode, from `start` to `end`, in seconds from the start of the
+/// file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chapter {
+    pub title: &'static str,
+    pub start: u32,
+    pub end: u32,
+}
+
+/// The episodes the demo library holds besides the test library's list, each of
+/// [`SERIES_SECONDS`].
+pub const DEMO_SERIES: [SeriesEpisode; 3] = [
+    SeriesEpisode {
+        path: "Gantz/Gantz - S01E01.mkv",
+        part_b: 674,
+    },
+    SeriesEpisode {
+        path: "Gantz/Gantz - S01E02.mkv",
+        part_b: 640,
+    },
+    SeriesEpisode {
+        path: "Gantz/Gantz - S01E03.mkv",
+        part_b: 717,
+    },
+];
+
+impl SeriesEpisode {
+    /// Its five chapters in order, each ending where the next starts and `Preview` at
+    /// [`SERIES_SECONDS`]: the intro is `Opening`, the end `Ending` and `Preview`.
+    #[must_use]
+    pub fn chapters(&self) -> [Chapter; 5] {
+        const TITLES: [&str; 5] = ["Opening", "Part A", "Part B", "Ending", "Preview"];
+        let starts = [0, PART_A_START, self.part_b, ENDING_START, PREVIEW_START];
+        std::array::from_fn(|index| Chapter {
+            title: TITLES[index],
+            start: starts[index],
+            end: starts.get(index + 1).copied().unwrap_or(SERIES_SECONDS),
+        })
+    }
+}
+
+/// The ASS script of a demo series episode: one cue for each of its chapters, for the whole of
+/// that chapter, reading the file's name without its extension, a middle dot and the chapter's
+/// title, bottom centre, in Noto Sans JP.
+#[must_use]
+pub fn series_subtitles(episode: &SeriesEpisode) -> String {
+    let name = Path::new(episode.path)
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy();
+    let cues: Vec<Cue> = episode
+        .chapters()
+        .iter()
+        .map(|chapter| Cue {
+            start: chapter.start,
+            end: chapter.end,
+            text: format!("{name} · {}", chapter.title),
+        })
+        .collect();
+    cues_script(
+        PLAY_WIDTH,
+        PLAY_HEIGHT,
+        SUBTITLES_FONT,
+        SUBTITLES_FONT_SIZE,
+        &cues,
     )
 }
 
@@ -312,6 +396,72 @@ mod tests {
                 "Dialogue: 0,0:00:00.00,0:03:00.00,Default,,0,0,0,,葬送のフリーレン 第01話 冒険の終わり"
             ],
         );
+    }
+
+    fn chapter(title: &'static str, start: u32, end: u32) -> Chapter {
+        Chapter { title, start, end }
+    }
+
+    #[test]
+    fn series_lists_the_three_gantz_episodes_with_their_breaks() {
+        assert_eq!(
+            DEMO_SERIES.map(|episode| (episode.path, episode.part_b)),
+            [
+                ("Gantz/Gantz - S01E01.mkv", 674),
+                ("Gantz/Gantz - S01E02.mkv", 640),
+                ("Gantz/Gantz - S01E03.mkv", 717),
+            ]
+        );
+    }
+
+    #[test]
+    fn series_chapters_of_each_episode_break_at_its_part_b_and_end_at_the_length() {
+        for (episode, part_b) in DEMO_SERIES.iter().zip([674, 640, 717]) {
+            assert_eq!(
+                episode.chapters(),
+                [
+                    chapter("Opening", 0, 90),
+                    chapter("Part A", 90, part_b),
+                    chapter("Part B", part_b, 1265),
+                    chapter("Ending", 1265, 1355),
+                    chapter("Preview", 1355, 1372),
+                ],
+                "{}",
+                episode.path
+            );
+        }
+    }
+
+    #[test]
+    fn series_subtitles_hold_one_cue_for_each_chapter_of_gantz_s01e01() {
+        let script = series_subtitles(&DEMO_SERIES[0]);
+
+        assert_eq!(
+            script
+                .lines()
+                .filter(|line| line.starts_with("Dialogue: "))
+                .collect::<Vec<_>>(),
+            [
+                "Dialogue: 0,0:00:00.00,0:01:30.00,Default,,0,0,0,,Gantz - S01E01 · Opening",
+                "Dialogue: 0,0:01:30.00,0:11:14.00,Default,,0,0,0,,Gantz - S01E01 · Part A",
+                "Dialogue: 0,0:11:14.00,0:21:05.00,Default,,0,0,0,,Gantz - S01E01 · Part B",
+                "Dialogue: 0,0:21:05.00,0:22:35.00,Default,,0,0,0,,Gantz - S01E01 · Ending",
+                "Dialogue: 0,0:22:35.00,0:22:52.00,Default,,0,0,0,,Gantz - S01E01 · Preview",
+            ]
+        );
+    }
+
+    #[test]
+    fn series_subtitles_name_the_episode_and_show_in_noto_sans_jp_on_a_1280_by_720_script() {
+        let script = series_subtitles(&DEMO_SERIES[2]);
+
+        assert!(script.contains("\nPlayResX: 1280\n"), "{script}");
+        assert!(script.contains("\nPlayResY: 720\n"), "{script}");
+        assert!(
+            script.contains("\nStyle: Default,Noto Sans JP,48,"),
+            "{script}"
+        );
+        assert!(script.contains(",,Gantz - S01E03 · Part B\n"), "{script}");
     }
 
     #[test]
