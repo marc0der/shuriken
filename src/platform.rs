@@ -14,6 +14,10 @@ use slint::winit_030::winit::raw_window_handle::{HasDisplayHandle, RawDisplayHan
 use crate::diag::yes_no;
 
 /// What `switch_to_gamescope_wayland` found and did, for the session report.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent yes/no fields of the platform: report line"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WaylandSwitch {
     pub gamescope: bool,

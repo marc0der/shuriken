@@ -484,6 +484,10 @@ pub(crate) fn season_name(app: &App) -> Option<&str> {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "walks the spec's state table row by row"
+)]
 fn states_match_the_spec_table() {
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();

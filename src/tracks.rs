@@ -7,6 +7,10 @@ pub enum TrackKind {
 }
 
 /// An audio or subtitle track as mpv lists it, with `id` being mpv's `aid` or `sid`.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags of a track, read from mpv's track list"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Track {
     pub id: i64,

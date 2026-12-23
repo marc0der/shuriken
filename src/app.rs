@@ -199,6 +199,10 @@ pub enum Screen {
 }
 
 /// The state of the video being played, created fresh for every playback.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "debt: an enum of playback phases in place of the started, paused and OSD flags that must agree"
+)]
 #[derive(Debug)]
 struct Playback {
     /// The index of the played video in the scanned videos.

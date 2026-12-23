@@ -103,6 +103,10 @@ pub(crate) fn hash_of(image: &Image) -> String {
 /// # Panics
 ///
 /// Panics when the actual image cannot be written.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "debt: a struct for the hash file, the output folder and the update flag"
+)]
 pub(crate) fn compare_hash(
     image: &Image,
     profile: &Profile,

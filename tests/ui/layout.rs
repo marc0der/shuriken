@@ -119,6 +119,10 @@ pub(crate) fn check_layout(
 
 /// Panics, naming `profile`, `screen`, each check and the elements involved, when `tree` is empty
 /// or breaks a layout check of `check_layout`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "debt: a struct for the screen and its must_fit, allowed_cut and focus_growth checks"
+)]
 pub(crate) fn assert_layout(
     tree: &ElementTree,
     profile: &Profile,
@@ -134,6 +138,10 @@ pub(crate) fn assert_layout(
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "debt: a struct for the screen and its must_fit, allowed_cut and focus_growth checks"
+)]
 fn layout_failure(
     tree: &ElementTree,
     profile: &Profile,

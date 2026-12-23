@@ -31,6 +31,10 @@ pub(crate) struct Size {
 }
 
 /// One item of the window.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of an item, read from Slint's item tree"
+)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Node {
     /// The element's id, such as `AppWindow::name-text`, else its type, such as `Rectangle`. The

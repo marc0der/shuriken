@@ -22,6 +22,10 @@ cast_possible_wrap = "warn"
 cast_sign_loss = "warn"
 cast_precision_loss = "warn"
 too_long_first_doc_paragraph = "warn"
+too_many_lines = "warn"
+too_many_arguments = "warn"
+struct_excessive_bools = "warn"
+fn_params_excessive_bools = "warn"
 
 [lints]
 workspace = true
