@@ -313,6 +313,11 @@ struct Shown<'a> {
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "debt: a named helper that rounds a share to a whole percent and clamps it"
+)]
 fn progress_states_match_the_spec_table() {
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();

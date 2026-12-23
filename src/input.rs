@@ -253,6 +253,10 @@ impl DragGesture {
     /// scroll, positive towards later items. A press that moves across the strip before it drags
     /// is cancelled, so its release taps nothing. A press that has long pressed scrolls nothing.
     #[must_use]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "debt: a named helper that clamps the whole items moved to i32"
+    )]
     pub fn moved(&mut self, along: f32, across: f32) -> Option<Action> {
         let press = self.press.as_mut()?;
         if press.long_pressed {
@@ -297,6 +301,11 @@ impl DragGesture {
 }
 
 /// The item under a position in item pitches, taking a position before the first as the first.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "debt: clamp NaN and huge positions too, so this named helper says how it rounds and clamps"
+)]
 fn item_at(position: f32) -> usize {
     position.max(0.0).floor() as usize
 }

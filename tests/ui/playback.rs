@@ -843,6 +843,10 @@ fn assert_overlays_at_places(overlays: &LaidOutOverlays, places: &frame::Places,
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "debt: a named helper that rounds f32 lengths to whole i64 pixels and clamps them"
+)]
 fn the_overlays_sit_where_the_core_places_them_for_the_picture() {
     let library = screens::test_library();
     let letterbox = square_window_margins(100, 250, 0, 0);
@@ -923,6 +927,11 @@ fn the_overlays_sit_where_the_core_places_them_for_the_picture() {
 
 /// The margins mpv reports for a picture of `aspect`, its width over its height, centred in the
 /// window of `profile` and as large as the window allows.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    reason = "debt: `f64::from` on the profile's u32 sizes, and a named helper that rounds to whole i64 pixels"
+)]
 pub(crate) fn picture_margins(profile: &Profile, aspect: f64) -> frame::Margins {
     let (width, height) = (i64::from(profile.width), i64::from(profile.height));
     let (picture_width, picture_height) = if aspect >= width as f64 / height as f64 {
@@ -951,6 +960,11 @@ fn colour_rgb(colour: Color) -> (u8, u8, u8) {
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "debt: `usize::try_from` with the error handled"
+)]
 fn the_stand_in_draws_black_bars_beside_the_picture() {
     let library = screens::test_library();
     let deck_lcd = profile("deck-lcd").unwrap();
@@ -1037,6 +1051,10 @@ fn picture_of(state: OsdState, profile: &Profile, window: Rect) -> Rect {
 
 /// Where the picture of `margins`, reported in the physical pixels of `profile`, lies in `window`,
 /// in logical pixels.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "debt: a named helper that turns i64 pixels into f32 lengths and says how it rounds"
+)]
 fn logical_picture(margins: frame::Margins, profile: &Profile, window: Rect) -> Rect {
     let logical = |physical: i64| physical as f32 / profile.scale();
     Rect {
@@ -1457,6 +1475,10 @@ fn visible_within<'a>(tree: &'a ElementTree, container: &Node, suffix: &'a str) 
 }
 
 #[test]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "debt: a named helper that turns a count or index into f32 and says how it rounds"
+)]
 fn each_chip_holds_its_chip_icon_whole() {
     let library = screens::test_library();
     let chips = [
@@ -1689,6 +1711,10 @@ fn time_width(tree: &ElementTree) -> f32 {
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "debt: a named helper that narrows f64 to f32 and says how it rounds"
+)]
 fn the_bottom_panel_shows_both_times_and_the_hints() {
     let library = screens::test_library();
     let (window, _) = draw(OsdState::Paused, &library, profile("tv-1080").unwrap());
@@ -1854,6 +1880,11 @@ pub(crate) fn is_colour(pixel: Rgba8Pixel, colour: Color) -> bool {
 
 /// The pixels of `image`, drawn at `scale`, inside `rect`, which is in logical pixels, each with
 /// its column and row in the image's pixels.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "debt: a named helper that rounds a length down to a pixel index and clamps it at 0"
+)]
 pub(crate) fn pixels_within(
     image: &reference::Image,
     scale: f32,
@@ -1976,6 +2007,10 @@ fn the_scrubber_times_keep_one_width_that_fits_every_time_up_to_9_59_59() {
 
 /// Panics unless the subtitle position of `window` is the top of its bottom panel, shown or not,
 /// in percent of the window's height rounded down; `at` names the render.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "debt: a named helper that turns a count or index into f32 and says how it rounds"
+)]
 fn assert_subtitle_position_at_the_panel_top(window: &AppWindow, at: &str) {
     let tree = ElementTree::read(window);
     let screen = tree.nodes.first().expect("the tree has a root").rect;
@@ -2407,6 +2442,10 @@ fn lit_bounds(
 }
 
 #[test]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "debt: a named helper that turns a count or index into f32 and says how it rounds"
+)]
 fn the_info_values_are_right_aligned() {
     let library = screens::test_library();
     let tv_1080 = profile("tv-1080").unwrap();

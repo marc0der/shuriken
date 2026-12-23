@@ -156,6 +156,10 @@ mod tests {
         );
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "debt: `u8::try_from` with the error handled"
+    )]
     fn render_of_distinct_bytes(width: u32, height: u32) -> Render {
         let length = width as usize * height as usize * 4;
         Render {

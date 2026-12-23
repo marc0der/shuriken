@@ -690,6 +690,11 @@ fn for_each_intro_render(mut check: impl FnMut(&IntroRender)) {
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "debt: a named helper that rounds a length down to a pixel index and clamps it at 0"
+)]
 fn fr2_the_render_turns_white_at_the_edge() {
     for_each_intro_render(|IntroRender { image, pill, at }| {
         let above_the_label = pill.top + 0.15 * (pill.bottom - pill.top);
@@ -708,6 +713,11 @@ fn fr2_the_render_turns_white_at_the_edge() {
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "debt: a named helper that rounds a length down to a pixel index and clamps it at 0"
+)]
 fn fr2_the_white_part_is_round_at_the_pills_right_end() {
     for_each_intro_render(|IntroRender { image, pill, at }| {
         let row = pill.top.floor() as usize + 2;

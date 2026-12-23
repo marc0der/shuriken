@@ -257,6 +257,10 @@ fn compare_digit_runs(a: &str, b: &str) -> Ordering {
 }
 
 #[must_use]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "debt: a named helper that turns a u64 count into f64 and says how it rounds past 2^53"
+)]
 pub fn format_size(bytes: u64) -> String {
     if bytes < 1024 {
         return format!("{bytes} B");

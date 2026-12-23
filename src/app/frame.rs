@@ -86,6 +86,10 @@ pub struct Frame {
 /// The picture in the window's lengths. It is the window while mpv has reported no picture or a
 /// size of nothing, and never reaches beyond the window.
 #[must_use]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "debt: a named helper that turns mpv's i64 pixels into f32 lengths and says how it rounds"
+)]
 pub fn picture(margins: Option<Margins>, sizes: &Sizes) -> Rect {
     let window = sizes.window();
     let Some(margins) = margins.filter(|margins| margins.width > 0 && margins.height > 0) else {
@@ -348,6 +352,10 @@ pub(super) mod tests {
 
     /// What mpv reports for a picture of `aspect` (width over height), centred and as large as
     /// the window allows, in the window's pixels.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "debt: a named helper that rounds f32 lengths to whole i64 pixels and clamps them"
+    )]
     fn centred(sizes: &Sizes, aspect: f32) -> Margins {
         let window_aspect = sizes.window_width / sizes.window_height;
         let (width, height) = if aspect >= window_aspect {
@@ -580,6 +588,10 @@ pub(super) mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "debt: a named helper that rounds f32 lengths to whole i64 pixels and clamps them"
+    )]
     fn the_stacks_fit_when_they_just_fill_the_height_between_the_frame_edges() {
         let sizes = sizes_1280_by_800();
         let stacks_height = sizes.info_stack_height + sizes.info_gap + sizes.bottom_panel_height;
@@ -599,6 +611,10 @@ pub(super) mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "debt: a named helper that rounds f32 lengths to whole i64 pixels and clamps them"
+    )]
     fn the_hints_fit_when_they_just_fill_the_width_between_the_padding() {
         let sizes = sizes_1280_by_800();
         let bar = (sizes.window_width

@@ -266,6 +266,10 @@ fn update_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>
 /// skip hint's label and time left, what `AppWindow` measures the overlays with, and where the
 /// overlays, the skip hint and the picture lie, from `app` into `window`, with the tiles, pills and
 /// cards going into `models`.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "debt: a named helper that turns a Slint row index into an f32 scroll"
+)]
 pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_header_folder(SharedString::from(app.header_folder()));
     window.set_header_count(SharedString::from(app.header_count().unwrap_or_default()));

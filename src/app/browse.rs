@@ -874,6 +874,10 @@ fn scrolled_to(first: usize, focus: usize, visible: usize, count: usize) -> usiz
 
 /// How far the card's bar fills, from 0 to 1: full for a watched episode with no position, else
 /// the share its saved position has watched; `None` without a position or a duration above 0.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "debt: a named helper that narrows f64 to f32 and says how it rounds"
+)]
 fn card_bar(entry: &Entry) -> Option<f32> {
     let Some(position) = entry.position else {
         return entry.watched.then_some(1.0);

@@ -214,6 +214,10 @@ impl App {
     /// The time left of the skip hint that shows, taken from the playback position, never from a
     /// timer (`specs/022-skip-countdown.md`, FR-5). `None` while no hint shows.
     #[must_use]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "debt: a named helper that narrows f64 to f32 and says how it rounds"
+    )]
     pub fn hint_time_left(&self) -> Option<f32> {
         let index = self.showing_hint()?;
         let playback = self.playback.as_ref()?;
@@ -250,6 +254,11 @@ impl App {
     /// The `sub-pos` that draws subtitles above the top edge of the hint that shows, as a whole
     /// percent of the window's height from its top, rounded down (FR-19). `None` while no hint
     /// shows and while the window has no height.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "debt: a named helper that rounds the percent down and clamps NaN and negatives"
+    )]
     pub(super) fn hint_lift(&self) -> Option<u32> {
         self.showing_hint()?;
         let window_height = self.overlay_sizes.window_height;

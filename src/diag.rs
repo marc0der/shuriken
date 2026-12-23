@@ -316,6 +316,11 @@ fn parse_cpu_ticks(stat: &str) -> Option<u64> {
     Some(utime + stime)
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "debt: clamp NaN and negatives too, so this named helper says how it rounds and clamps"
+)]
 fn permille_from_percent(percent: f64) -> u32 {
     (percent * 10.0)
         .round()
@@ -346,6 +351,10 @@ impl CpuMeter {
     }
 
     /// Measures since the last accepted sample, or returns the previous value for a window under 0.5 s.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "debt: a named helper that turns a u64 count into f64 and says how it rounds past 2^53"
+    )]
     fn sample(&mut self, since_start: Duration, ticks: u64) -> Option<f64> {
         let window = since_start.saturating_sub(self.accepted_at);
         if window < MIN_CPU_WINDOW {
@@ -420,10 +429,18 @@ impl DrawTimes {
         }
     }
 
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "debt: a named helper that turns a u64 count into f64 and says how it rounds past 2^53"
+    )]
     fn avg_ms(self) -> Option<f64> {
         (self.count > 0).then(|| self.total_nanos as f64 / self.count as f64 / NANOS_PER_MILLI)
     }
 
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "debt: a named helper that turns a u64 count into f64 and says how it rounds past 2^53"
+    )]
     fn max_ms(self) -> Option<f64> {
         (self.count > 0).then(|| self.max_nanos as f64 / NANOS_PER_MILLI)
     }
@@ -452,6 +469,10 @@ pub fn take_rates(window: Duration) -> Rates {
     )
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "debt: a named helper that turns a u64 count into f64 and says how it rounds past 2^53"
+)]
 fn rates_from(ticks: u64, renders: DrawTimes, ui_renders: DrawTimes, window: Duration) -> Rates {
     let per_second = |count: u64| {
         if window.is_zero() {

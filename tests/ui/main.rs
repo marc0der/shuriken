@@ -403,6 +403,10 @@ fn ht8_a_line_with_other_content_fails_naming_the_file_and_line() {
 }
 
 #[test]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "debt: a named helper that turns a count or index into f32 and says how it rounds"
+)]
 fn ht3_the_scale_reaches_the_render() {
     harness::init();
     let ratio = profile("legion-go-2").unwrap().scale() / profile("tv-1080").unwrap().scale();
@@ -758,6 +762,10 @@ fn card_titles(tree: &ElementTree) -> Vec<&Node> {
 }
 
 #[test]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "debt: a named helper that turns a profile's u32 pixels into f32 and says how it rounds"
+)]
 fn element_tree_links_each_child_to_its_parent_below_a_window_sized_root() {
     let tv_1080 = profile("tv-1080").unwrap();
     let (_, tree) = browse_of_12_episodes_at_tv_1080();
@@ -784,6 +792,10 @@ fn element_tree_links_each_child_to_its_parent_below_a_window_sized_root() {
 }
 
 #[test]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "debt: a named helper that turns a count or index into f32 and says how it rounds"
+)]
 fn element_tree_reads_each_card_title_with_its_text_place_and_natural_size() {
     let (window, tree) = browse_of_12_episodes_at_tv_1080();
 

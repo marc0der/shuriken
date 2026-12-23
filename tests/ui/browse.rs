@@ -183,6 +183,10 @@ fn ut15_quit_empty() {
 }
 
 #[test]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "debt: a named helper that turns a profile's u32 pixels into f32 and says how it rounds"
+)]
 fn theme_scale_is_the_logical_window_height_over_800_at_every_profile() {
     let library = screens::test_library();
 
