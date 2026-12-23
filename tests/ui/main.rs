@@ -24,6 +24,7 @@ use layout::{
 };
 use shuriken::app::App;
 use shuriken::library::Video;
+use shuriken::platform::{SizeLimits, size_limits};
 use shuriken::ui::AppWindow;
 use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 use tree::{ElementTree, Node, Rect};
@@ -873,4 +874,19 @@ fn a_test_window_tree_names_an_element_without_id_by_its_type() {
             height: 30.0,
         }
     );
+}
+
+#[test]
+fn ut33_size_limits_reads_a_limiting_measure() {
+    harness::init();
+    let limiting = broken::LimitingMeasure::new().unwrap();
+    let placed = broken::PlacedMeasure::new().unwrap();
+    let tv_720 = profile("tv-720").unwrap();
+    harness::show_at(&limiting, tv_720);
+    harness::show_at(&placed, tv_720);
+
+    let limits = size_limits(limiting.window());
+
+    assert_eq!(limits.max.map(|size| size.height), Some(6.0), "{limits:?}");
+    assert_eq!(size_limits(placed.window()), SizeLimits::default());
 }
