@@ -386,7 +386,8 @@ mod tests {
 
     /// A folder holding an `ffmpeg` that, for each run, appends to `ffmpeg.log` beside it the
     /// folder it ran in, the files there, whether the fonts there are the repository's, its
-    /// arguments and the subtitles there, then writes `stand-in` to its last argument.
+    /// arguments, the subtitles and the chapters there, then writes `stand-in` to its last
+    /// argument.
     struct StandIn {
         folder: TempDir,
     }
@@ -406,6 +407,7 @@ mod tests {
                  $(cmp -s NotoSansJP-Regular.otf '{fonts}/NotoSansJP-Regular.otf' && echo noto)\" >> '{log}'\n\
                  echo \"arguments $*\" >> '{log}'\n\
                  cat subtitles.ass >> '{log}' 2>/dev/null\n\
+                 cat chapters.txt >> '{log}' 2>/dev/null\n\
                  for last; do :; done\n\
                  {last_step}",
                 log = log.display(),
@@ -436,6 +438,25 @@ mod tests {
             self.lines_starting("arguments ")
                 .iter()
                 .map(|line| line.rsplit(' ').next().unwrap().to_owned())
+                .collect()
+        }
+
+        /// Each chapter the runs logged from `chapters.txt`, as `<start>-<end> <title>`, in the
+        /// order they ran.
+        fn chapters(&self) -> Vec<String> {
+            let values = |field: &str| -> Vec<String> {
+                let prefix = format!("{field}=");
+                self.lines_starting(&prefix)
+                    .iter()
+                    .map(|line| line[prefix.len()..].to_owned())
+                    .collect()
+            };
+            let (starts, ends, titles) = (values("START"), values("END"), values("title"));
+            starts
+                .iter()
+                .zip(&ends)
+                .zip(&titles)
+                .map(|((start, end), title)| format!("{start}-{end} {title}"))
                 .collect()
         }
 
@@ -1076,5 +1097,210 @@ mod tests {
             paths.map(PathBuf::from).into_iter().collect::<HashSet<_>>()
         );
         assert!(!partial(library.path()).exists());
+    }
+
+    fn series_paths(library: &Path) -> [PathBuf; 3] {
+        demo_media::DEMO_SERIES.map(|episode| library.join(episode.path))
+    }
+
+    /// A library that a first build made from [`entries`] and the demo series, with its own
+    /// stand-in.
+    fn built_library_with_series() -> TempDir {
+        let library = TempDir::new().unwrap();
+        build_with(
+            StandIn::new().path(),
+            library.path(),
+            &entries(),
+            &demo_media::DEMO_SERIES,
+            |_| {},
+        )
+        .unwrap();
+        library
+    }
+
+    #[test]
+    fn demo_series_follows_the_listed_files() {
+        let stand_in = StandIn::new();
+        let library = TempDir::new().unwrap();
+        let listed = library::entries().unwrap();
+        let mut reported = Vec::new();
+
+        build_with(
+            stand_in.path(),
+            library.path(),
+            &listed,
+            &demo_media::DEMO_SERIES,
+            |path| reported.push(path.to_owned()),
+        )
+        .unwrap();
+
+        let listed_paths: Vec<PathBuf> = listed
+            .iter()
+            .map(|entry| library.path().join(&entry.path))
+            .collect();
+        let series_paths = series_paths(library.path());
+        assert_eq!(reported, [listed_paths, series_paths.to_vec()].concat());
+        for entry in &listed {
+            let size = fs::metadata(library.path().join(&entry.path))
+                .unwrap()
+                .len();
+            assert_eq!(size, entry.size, "{:?}", entry.path);
+        }
+        for episode in &series_paths {
+            assert_eq!(fs::read(episode).unwrap(), STAND_IN_OUTPUT, "{episode:?}");
+        }
+        let muxes = stand_in.muxes();
+        let (listed_muxes, series_muxes) = muxes.split_at(listed.len());
+        let listed_outputs: Vec<String> = (0..listed.len())
+            .map(|index| format!("{index}.mkv"))
+            .collect();
+        assert_eq!(
+            listed_muxes
+                .iter()
+                .map(|(_, output)| output.clone())
+                .collect::<Vec<_>>(),
+            listed_outputs
+        );
+        assert_eq!(
+            series_muxes,
+            [
+                mux("master-1372.mkv", "series-0.mkv"),
+                mux("master-1372.mkv", "series-1.mkv"),
+                mux("master-1372.mkv", "series-2.mkv"),
+            ]
+        );
+        assert_eq!(
+            stand_in.outputs()[..3],
+            ["master-180.mkv", "master-300.mkv", "master-1372.mkv"]
+        );
+        assert_eq!(
+            demo_media::made(library.path()).unwrap().len(),
+            listed.len() + series_paths.len()
+        );
+    }
+
+    #[test]
+    fn demo_series_gets_its_chapters_and_cues() {
+        let stand_in = StandIn::new();
+        let library = TempDir::new().unwrap();
+
+        build_with(
+            stand_in.path(),
+            library.path(),
+            &[],
+            &demo_media::DEMO_SERIES,
+            |_| {},
+        )
+        .unwrap();
+
+        assert_eq!(
+            stand_in.chapters(),
+            [
+                "0-90 Opening",
+                "90-674 Part A",
+                "674-1265 Part B",
+                "1265-1355 Ending",
+                "1355-1372 Preview",
+                "0-90 Opening",
+                "90-640 Part A",
+                "640-1265 Part B",
+                "1265-1355 Ending",
+                "1355-1372 Preview",
+                "0-90 Opening",
+                "90-717 Part A",
+                "717-1265 Part B",
+                "1265-1355 Ending",
+                "1355-1372 Preview",
+            ]
+        );
+        assert_eq!(
+            stand_in.lines_starting("Dialogue: "),
+            [
+                "Dialogue: 0,0:00:00.00,0:01:30.00,Default,,0,0,0,,Gantz - S01E01 · Opening",
+                "Dialogue: 0,0:01:30.00,0:11:14.00,Default,,0,0,0,,Gantz - S01E01 · Part A",
+                "Dialogue: 0,0:11:14.00,0:21:05.00,Default,,0,0,0,,Gantz - S01E01 · Part B",
+                "Dialogue: 0,0:21:05.00,0:22:35.00,Default,,0,0,0,,Gantz - S01E01 · Ending",
+                "Dialogue: 0,0:22:35.00,0:22:52.00,Default,,0,0,0,,Gantz - S01E01 · Preview",
+                "Dialogue: 0,0:00:00.00,0:01:30.00,Default,,0,0,0,,Gantz - S01E02 · Opening",
+                "Dialogue: 0,0:01:30.00,0:10:40.00,Default,,0,0,0,,Gantz - S01E02 · Part A",
+                "Dialogue: 0,0:10:40.00,0:21:05.00,Default,,0,0,0,,Gantz - S01E02 · Part B",
+                "Dialogue: 0,0:21:05.00,0:22:35.00,Default,,0,0,0,,Gantz - S01E02 · Ending",
+                "Dialogue: 0,0:22:35.00,0:22:52.00,Default,,0,0,0,,Gantz - S01E02 · Preview",
+                "Dialogue: 0,0:00:00.00,0:01:30.00,Default,,0,0,0,,Gantz - S01E03 · Opening",
+                "Dialogue: 0,0:01:30.00,0:11:57.00,Default,,0,0,0,,Gantz - S01E03 · Part A",
+                "Dialogue: 0,0:11:57.00,0:21:05.00,Default,,0,0,0,,Gantz - S01E03 · Part B",
+                "Dialogue: 0,0:21:05.00,0:22:35.00,Default,,0,0,0,,Gantz - S01E03 · Ending",
+                "Dialogue: 0,0:22:35.00,0:22:52.00,Default,,0,0,0,,Gantz - S01E03 · Preview",
+            ]
+        );
+    }
+
+    #[test]
+    fn demo_series_rebuild_keeps_a_resized_episode_and_makes_a_deleted_one() {
+        for resized_to in [100, 9000] {
+            let library = built_library_with_series();
+            let [resized, deleted, untouched] = series_paths(library.path());
+            resize(&resized, resized_to);
+            fs::remove_file(&deleted).unwrap();
+            let stand_in = StandIn::new();
+            let mut reported = Vec::new();
+
+            build_with(
+                stand_in.path(),
+                library.path(),
+                &entries(),
+                &demo_media::DEMO_SERIES,
+                |path| reported.push(path.to_owned()),
+            )
+            .unwrap();
+
+            assert_eq!(reported, std::slice::from_ref(&deleted), "{resized_to}");
+            assert_eq!(
+                stand_in.outputs(),
+                ["master-1372.mkv", "series-1.mkv"],
+                "{resized_to}"
+            );
+            assert_eq!(fs::metadata(&resized).unwrap().len(), resized_to);
+            assert_eq!(fs::read(&deleted).unwrap(), STAND_IN_OUTPUT);
+            assert_eq!(fs::read(&untouched).unwrap(), STAND_IN_OUTPUT);
+        }
+    }
+
+    #[test]
+    fn demo_series_stops_on_a_gantz_file_it_did_not_make() {
+        for stranger in [demo_media::DEMO_SERIES[0].path, "Gantz/Gantz - S01E04.mkv"] {
+            let stand_in = StandIn::new();
+            let library = TempDir::new().unwrap();
+            let stranger_file = library.path().join(stranger);
+            fs::create_dir(stranger_file.parent().unwrap()).unwrap();
+            fs::write(&stranger_file, "mine").unwrap();
+            let mut reported = 0;
+
+            let error = build_with(
+                stand_in.path(),
+                library.path(),
+                &entries(),
+                &demo_media::DEMO_SERIES,
+                |_| reported += 1,
+            )
+            .unwrap_err();
+
+            assert!(
+                matches!(&error, DemoLibraryError::Foreign { folder, file }
+                    if folder == library.path() && file == Path::new(stranger)),
+                "{stranger}: {error:?}"
+            );
+            assert_eq!(stand_in.log(), "", "{stranger}");
+            assert_eq!(reported, 0, "{stranger}");
+            assert!(!library.path().join(STATE_FOLDER).exists(), "{stranger}");
+            assert_eq!(fs::read(&stranger_file).unwrap(), b"mine", "{stranger}");
+            assert_eq!(
+                fs::read_dir(stranger_file.parent().unwrap())
+                    .unwrap()
+                    .count(),
+                1
+            );
+            assert!(!library.path().join(FILM).exists(), "{stranger}");
+        }
     }
 }
