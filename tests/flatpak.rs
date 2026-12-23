@@ -72,6 +72,23 @@ fn the_manifest_gives_exactly_the_permissions_of_fr_3() {
 }
 
 #[test]
+fn the_windows_app_id_is_the_manifests_id() {
+    assert_eq!(
+        Some(shuriken::platform::APP_ID),
+        top_level_value(MANIFEST, "id")
+    );
+}
+
+#[test]
+fn the_desktop_entry_and_metainfo_are_named_for_the_app_id() {
+    let flatpak = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("flatpak");
+    for extension in ["desktop", "metainfo.xml"] {
+        let file = flatpak.join(format!("{}.{extension}", shuriken::platform::APP_ID));
+        assert!(file.is_file(), "{} is no file", file.display());
+    }
+}
+
+#[test]
 fn the_manifest_adds_the_devel_entry_before_it_installs_the_metainfo() {
     let commands: Vec<&str> = MANIFEST.lines().map(str::trim).collect();
     let position = |command: &str| {
