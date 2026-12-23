@@ -594,26 +594,38 @@ mod tests {
         assert!(decide_vsync_off(DisplayKind::X11, Some(OsStr::new(""))));
     }
 
-    #[test]
-    fn the_fullscreen_fix_applies_on_wayland_outside_gamescope_alone() {
+    type FullscreenFixCase = (DisplayKind, bool, Option<&'static str>, bool);
+
+    /// Every display kind, Gamescope or not and `SHURIKEN_NO_FULLSCREEN_FIX` unset, empty or set,
+    /// each with whether the fullscreen fix applies.
+    fn fullscreen_fix_combinations() -> Vec<FullscreenFixCase> {
         let applies = [
             (DisplayKind::Wayland, false, None),
             (DisplayKind::Wayland, false, Some("")),
         ];
-        let mut combinations = 0;
+        let mut combinations = Vec::new();
         for kind in [DisplayKind::Wayland, DisplayKind::X11, DisplayKind::Unknown] {
             for gamescope in [false, true] {
                 for value in [None, Some(""), Some("1")] {
-                    combinations += 1;
-                    assert_eq!(
-                        decide_fullscreen_fix(kind, gamescope, value.map(OsStr::new)),
-                        applies.contains(&(kind, gamescope, value)),
-                        "{kind:?}, gamescope {gamescope}, SHURIKEN_NO_FULLSCREEN_FIX {value:?}"
-                    );
+                    let applies = applies.contains(&(kind, gamescope, value));
+                    combinations.push((kind, gamescope, value, applies));
                 }
             }
         }
-        assert_eq!(combinations, 18);
+        combinations
+    }
+
+    #[test]
+    fn the_fullscreen_fix_applies_on_wayland_outside_gamescope_alone() {
+        let combinations = fullscreen_fix_combinations();
+        assert_eq!(combinations.len(), 18);
+        for (kind, gamescope, value, applies) in combinations {
+            assert_eq!(
+                decide_fullscreen_fix(kind, gamescope, value.map(OsStr::new)),
+                applies,
+                "{kind:?}, gamescope {gamescope}, SHURIKEN_NO_FULLSCREEN_FIX {value:?}"
+            );
+        }
     }
 
     fn fit(fitted: bool) -> Fit {
@@ -638,6 +650,28 @@ mod tests {
     fn scale_field(scale: Option<f32>) -> (&'static str, String) {
         let state = WindowState { scale, ..state() };
         size_fields(&fit(true), &state, false)[4].clone()
+    }
+
+    fn field(key: &str, fit: &Fit, state: &WindowState) -> String {
+        size_fields(fit, state, false)
+            .into_iter()
+            .find(|(name, _)| *name == key)
+            .map(|(_, value)| value)
+            .unwrap_or_else(|| panic!("size_fields has no {key} field"))
+    }
+
+    fn limit_fields(
+        min: Option<slint::LogicalSize>,
+        max: Option<slint::LogicalSize>,
+    ) -> (String, String) {
+        let state = WindowState {
+            limits: SizeLimits { min, max },
+            ..state()
+        };
+        (
+            field("min_size", &fit(true), &state),
+            field("max_size", &fit(true), &state),
+        )
     }
 
     #[test]
@@ -687,6 +721,90 @@ mod tests {
                 ("app_id", "io.github.marc0der.Shuriken".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn size_fields_write_a_size_limit_as_none_or_width_x_height() {
+        let stated = slint::LogicalSize::new(16.0, 6.0);
+        let unbounded = slint::LogicalSize::new(16_777_215.0, 6.0);
+        let fractional = slint::LogicalSize::new(941.3333, 566.5);
+        assert_eq!(
+            limit_fields(None, None),
+            ("none".to_owned(), "none".to_owned())
+        );
+        assert_eq!(
+            limit_fields(Some(stated), None),
+            ("16x6".to_owned(), "none".to_owned())
+        );
+        assert_eq!(
+            limit_fields(None, Some(unbounded)),
+            ("none".to_owned(), "16777215x6".to_owned())
+        );
+        assert_eq!(
+            limit_fields(Some(fractional), Some(fractional)),
+            ("941.33x566.5".to_owned(), "941.33x566.5".to_owned())
+        );
+    }
+
+    #[test]
+    fn size_fields_write_fullscreen_as_yes_or_no() {
+        let fullscreen = |fullscreen, fullscreen_fix| {
+            let fit = Fit {
+                fullscreen_fix,
+                ..fit(true)
+            };
+            let state = WindowState {
+                fullscreen,
+                ..state()
+            };
+            field("fullscreen", &fit, &state)
+        };
+        assert_eq!(fullscreen(true, false), "yes");
+        assert_eq!(fullscreen(false, true), "no");
+    }
+
+    #[test]
+    fn size_fields_write_the_app_id_or_none() {
+        let app_id = |app_id: Option<&str>| {
+            let state = WindowState {
+                app_id: app_id.map(str::to_owned),
+                ..state()
+            };
+            field("app_id", &fit(true), &state)
+        };
+        assert_eq!(app_id(Some("org.example.Player")), "org.example.Player");
+        assert_eq!(app_id(None), "none");
+    }
+
+    #[test]
+    fn size_fields_take_the_scale_from_the_window_state() {
+        let fit = fit(true);
+        let scale = |scale| {
+            let state = WindowState {
+                scale: Some(scale),
+                ..state()
+            };
+            field("scale", &fit, &state)
+        };
+        assert_eq!(scale(1.0), "1");
+        assert_eq!(scale(1.5), "1.5");
+    }
+
+    #[test]
+    fn size_fields_report_the_fullscreen_fix_of_every_combination() {
+        let combinations = fullscreen_fix_combinations();
+        assert_eq!(combinations.len(), 18);
+        for (kind, gamescope, value, applies) in combinations {
+            let fit = Fit {
+                fullscreen_fix: decide_fullscreen_fix(kind, gamescope, value.map(OsStr::new)),
+                ..fit(true)
+            };
+            assert_eq!(
+                field("fullscreen_fix", &fit, &state()),
+                if applies { "yes" } else { "no" },
+                "{kind:?}, gamescope {gamescope}, SHURIKEN_NO_FULLSCREEN_FIX {value:?}"
+            );
+        }
     }
 
     #[test]
