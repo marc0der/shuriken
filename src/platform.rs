@@ -172,6 +172,26 @@ fn decide_vsync_off(kind: DisplayKind, shuriken_vsync: Option<&OsStr>) -> bool {
     kind == DisplayKind::X11 && !is_set(shuriken_vsync)
 }
 
+/// Whether to ask winit for fullscreen directly (`rules/platform.md`, RULE-103): on Wayland
+/// outside Gamescope, unless `SHURIKEN_NO_FULLSCREEN_FIX` turns it off
+/// (`specs/023-desktop-window.md`, FR-5 and FR-6).
+#[must_use]
+pub fn wants_fullscreen_fix(kind: DisplayKind, gamescope: bool) -> bool {
+    decide_fullscreen_fix(
+        kind,
+        gamescope,
+        env::var_os("SHURIKEN_NO_FULLSCREEN_FIX").as_deref(),
+    )
+}
+
+fn decide_fullscreen_fix(
+    kind: DisplayKind,
+    gamescope: bool,
+    shuriken_no_fullscreen_fix: Option<&OsStr>,
+) -> bool {
+    kind == DisplayKind::Wayland && !gamescope && !is_set(shuriken_no_fullscreen_fix)
+}
+
 /// The minimum and maximum size, in logical pixels, that Slint derives from a window's layout
 /// and its winit backend states to the windowing system; `None` for a limit it does not state
 /// (`specs/023-desktop-window.md`, FR-1).
@@ -506,6 +526,28 @@ mod tests {
     fn shuriken_vsync_keeps_vsync_on_x11() {
         assert!(!decide_vsync_off(DisplayKind::X11, Some(OsStr::new("1"))));
         assert!(decide_vsync_off(DisplayKind::X11, Some(OsStr::new(""))));
+    }
+
+    #[test]
+    fn the_fullscreen_fix_applies_on_wayland_outside_gamescope_alone() {
+        let applies = [
+            (DisplayKind::Wayland, false, None),
+            (DisplayKind::Wayland, false, Some("")),
+        ];
+        let mut combinations = 0;
+        for kind in [DisplayKind::Wayland, DisplayKind::X11, DisplayKind::Unknown] {
+            for gamescope in [false, true] {
+                for value in [None, Some(""), Some("1")] {
+                    combinations += 1;
+                    assert_eq!(
+                        decide_fullscreen_fix(kind, gamescope, value.map(OsStr::new)),
+                        applies.contains(&(kind, gamescope, value)),
+                        "{kind:?}, gamescope {gamescope}, SHURIKEN_NO_FULLSCREEN_FIX {value:?}"
+                    );
+                }
+            }
+        }
+        assert_eq!(combinations, 18);
     }
 
     fn fit(fitted: bool) -> Fit {
