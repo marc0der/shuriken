@@ -81,6 +81,7 @@ mod tests {
     const SIGINT: i32 = 2;
     const SIGKILL: i32 = 9;
 
+    #[expect(clippy::unnecessary_wraps, reason = "debt: return the paths unwrapped")]
     fn built_in(target: &str) -> Result<(PathBuf, BuildFolders), RunError> {
         let xtask = Path::new(target).join("debug").join("xtask");
         Ok((

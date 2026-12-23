@@ -316,6 +316,10 @@ mod tests {
         }
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "debt: take `entry` as `&Entry`"
+    )]
     fn unfinished(position: u32, entry: Entry) -> Entry {
         Entry {
             position: Some(position),
@@ -333,6 +337,10 @@ mod tests {
         newest_stamp(series, |video| entries.get(&video))
     }
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "debt: return the `NextUp` unwrapped"
+    )]
     fn at(season: usize, episode: usize) -> Option<NextUp> {
         Some(NextUp { season, episode })
     }
@@ -852,6 +860,10 @@ mod tests {
         ("Watched".to_owned(), true)
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "debt: take `entry` as `&Entry`"
+    )]
     fn timed(position: Option<u32>, duration: Option<u32>, entry: Entry) -> Entry {
         Entry {
             position,

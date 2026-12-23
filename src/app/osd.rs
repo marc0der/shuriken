@@ -341,10 +341,18 @@ pub(super) mod tests {
         chips(Some(&playing(audio, sub)))
     }
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "debt: return the `Track` unwrapped"
+    )]
     fn audio(lang: Option<&str>) -> Option<Track> {
         Some(track(TrackKind::Audio, lang, None))
     }
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "debt: return the `Track` unwrapped"
+    )]
     fn sub(lang: Option<&str>, title: Option<&str>) -> Option<Track> {
         Some(track(TrackKind::Sub, lang, title))
     }

@@ -578,6 +578,10 @@ fn check_start_with(
 }
 
 /// The error of a start mpv refused: its fatal messages joined by `; `, or `without_message`.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "debt: take `messages` as `&[String]`"
+)]
 fn refused_start(messages: Vec<String>, without_message: impl FnOnce() -> String) -> PlayerError {
     if messages.is_empty() {
         PlayerError::Create(without_message())
@@ -921,6 +925,10 @@ fn apply_property(
     None
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "debt: take `data` as `&PropertyData<'_>`"
+)]
 fn text(data: PropertyData<'_>) -> Option<String> {
     match data {
         PropertyData::Str(value) | PropertyData::OsdStr(value) => Some(value.to_owned()),
@@ -928,6 +936,10 @@ fn text(data: PropertyData<'_>) -> Option<String> {
     }
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "debt: take `data` as `&PropertyData<'_>`"
+)]
 fn integer(data: PropertyData<'_>) -> Option<i64> {
     match data {
         PropertyData::Int64(value) => Some(value),
@@ -935,6 +947,10 @@ fn integer(data: PropertyData<'_>) -> Option<i64> {
     }
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "debt: take `data` as `&PropertyData<'_>`"
+)]
 fn float(data: PropertyData<'_>) -> Option<f64> {
     match data {
         PropertyData::Double(value) => Some(value),
