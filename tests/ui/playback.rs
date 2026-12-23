@@ -1834,21 +1834,26 @@ fn the_bottom_panels_hint_labels_are_text_on_overlay() {
 /// Panics unless the brightest pixel of `image`, drawn at `scale`, behind the text node `text` is
 /// `colour`, within 2 per channel; `at` names the render.
 fn assert_drawn_in(image: &reference::Image, scale: f32, text: &Node, colour: Color, at: &str) {
-    let expected = colour.to_argb_u8();
     let brightest = brightest_pixel(image, scale, text.rect);
-    let differs_by = |actual: u8, wanted: u8| actual.abs_diff(wanted);
     assert!(
-        differs_by(brightest.r, expected.red) <= 2
-            && differs_by(brightest.g, expected.green) <= 2
-            && differs_by(brightest.b, expected.blue) <= 2,
-        "{at}: {:?} is drawn in {brightest:?} at its brightest, not {expected:?}",
-        text_of(text)
+        is_colour(brightest, colour),
+        "{at}: {:?} is drawn in {brightest:?} at its brightest, not {:?}",
+        text_of(text),
+        colour.to_argb_u8()
     );
+}
+
+/// Whether `pixel` is `colour`, within 2 per channel.
+pub fn is_colour(pixel: Rgba8Pixel, colour: Color) -> bool {
+    let expected = colour.to_argb_u8();
+    pixel.r.abs_diff(expected.red) <= 2
+        && pixel.g.abs_diff(expected.green) <= 2
+        && pixel.b.abs_diff(expected.blue) <= 2
 }
 
 /// The pixels of `image`, drawn at `scale`, inside `rect`, which is in logical pixels, each with
 /// its column and row in the image's pixels.
-fn pixels_within(
+pub fn pixels_within(
     image: &reference::Image,
     scale: f32,
     rect: Rect,
@@ -1872,10 +1877,18 @@ fn brightness(pixel: Rgba8Pixel) -> u32 {
 }
 
 /// The brightest pixel of `image`, drawn at `scale`, inside `rect`, which is in logical pixels.
-fn brightest_pixel(image: &reference::Image, scale: f32, rect: Rect) -> Rgba8Pixel {
+pub fn brightest_pixel(image: &reference::Image, scale: f32, rect: Rect) -> Rgba8Pixel {
     pixels_within(image, scale, rect)
         .map(|(_, _, pixel)| pixel)
         .max_by_key(|&pixel| brightness(pixel))
+        .expect("the rect holds a pixel")
+}
+
+/// The darkest pixel of `image`, drawn at `scale`, inside `rect`, which is in logical pixels.
+pub fn darkest_pixel(image: &reference::Image, scale: f32, rect: Rect) -> Rgba8Pixel {
+    pixels_within(image, scale, rect)
+        .map(|(_, _, pixel)| pixel)
+        .min_by_key(|&pixel| brightness(pixel))
         .expect("the rect holds a pixel")
 }
 
