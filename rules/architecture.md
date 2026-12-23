@@ -50,7 +50,7 @@ How Shuriken's code is divided into modules, where application state lives, how 
 
 ### Could Have (Preferred)
 
-- *RULE-201:* Turn a module into a folder with sub-modules, split by concern, before its file passes the size limit of `rules/code-quality.md`, RULE-005.
+- *RULE-201:* When a module's file must split (`rules/code-quality.md`, RULE-101), turn the module into a folder with one sub-module per concern.
 - *RULE-202:* Name actions after intent (`Play`, `Back`, `SeekForward`, `ToggleInfo`), never after keys (`ButtonA`).
 
 ## Patterns & Anti-Patterns
@@ -107,7 +107,7 @@ let current = window.get_current(); // the UI is not the owner
 
 ## Quality Gates
 
-- *Automated checks:* `cargo clippy --all-targets -- -D warnings`. `rg -n "slint|libmpv2|gilrs|glow" src/app* src/library* src/tracks* src/segments* src/shows* src/progress* src/volume*` returns nothing.
+- *Automated checks:* `cargo clippy --workspace --all-targets -- -D warnings`. `rg -n "slint|libmpv2|gilrs|glow" src/app* src/library* src/tracks* src/segments* src/shows* src/progress* src/volume*` returns nothing.
 - *Code review focus:* behaviour keyed on input devices; state read back from Slint; `unsafe` outside `video` and `player`.
 - *Testing requirements:* every `Action` has a test through `App::handle` (see `rules/testing.md`).
 

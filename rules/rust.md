@@ -23,7 +23,7 @@ Language-level conventions for Shuriken: a single-threaded UI application driven
 - *RULE-002:* No `.unwrap()`, `.expect()` or `panic!` in non-test code, except during startup before the window opens, where the message must say what is missing. After startup, propagate with `?` or handle the error and log it to the session report.
 - *RULE-003:* Every `unsafe` block carries a `// SAFETY:` comment stating the invariant it relies on. `unsafe` is allowed only where `rules/architecture.md`, RULE-006 permits.
 - *RULE-004:* Module errors are `thiserror` enums. `anyhow` may be used only in `main.rs`.
-- *RULE-005:* Silence a lint only on the item that needs it, with `#[expect(clippy::name, reason = "...")]`. Never at file or crate level.
+- *RULE-005:* Silence a lint only on the item that needs it, with `#[expect(<lint>, reason = "...")]`. Never at file or crate level.
 - *RULE-006:* Global mutable state is limited to the diagnostic counters, as atomics. No `static mut`.
 - *RULE-007:* Pin the toolchain in `rust-toolchain.toml` (Rust 1.96 or newer, required by Slint's dependencies). Commit `Cargo.lock`.
 - *RULE-008:* Use these crates, each at its latest stable release when first added:
@@ -53,7 +53,7 @@ Language-level conventions for Shuriken: a single-threaded UI application driven
 
 - *RULE-201:* Prefer `let else` and `if let` for single-pattern matches; `match` when exhaustiveness helps.
 - *RULE-202:* Prefer a clear name over a comment. Comments explain *why*, never *what*.
-- *RULE-203:* Implement `From` / `TryFrom` for conversions instead of ad-hoc `to_x` functions.
+- *RULE-203:* Implement `From` / `TryFrom` for conversions instead of ad-hoc `to_x` functions. A lossy conversion is a named helper instead (`rules/code-quality.md`, RULE-003).
 
 ## Patterns & Anti-Patterns
 
