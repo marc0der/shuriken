@@ -33,7 +33,7 @@ content.
   | title | 32 | 800 | Episode title in the OSD |
   | headline | 24 | 700 | Series tile and episode card titles |
   | control | 20 | 600 | Season pills, wordmark |
-  | body | 18 | 400 | Series meta line, Back button |
+  | body | 18 | 400 or 600 | Series meta line, Back button, skip hint (600) |
   | caption | 16 | 400 or 600 | Meta, hints, info rows, chips |
 
   Display and title use their `-tracking` value as `letter-spacing`.
