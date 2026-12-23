@@ -29,16 +29,19 @@ How Shuriken integrates with mpv, Slint, OpenGL, gamepads and Gamescope. Every r
 - *RULE-008:* Drain mpv's event queue from the event loop at least every 8 ms, with `wait_event(0.0)`, never with a positive timeout.
 - *RULE-009:* On X11 with an EGL context, set the swap interval to 0 when the rendering context is set up (`SHURIKEN_VSYNC` keeps Slint's interval of 1). *Why:* Slint asks for vsync, and Mesa's EGL swap on X11 then waits for the vertical blank on the UI thread, which held `ui_ticks/s` at 60 (RULE-001).
 - *RULE-010:* Take input only from devices gilrs maps a `South` button for (`specs/008-gamepad-discovery.md`, FR-3 and FR-4). *Why:* with `dev-input` discovery, as in every Flatpak, gilrs offers every device with a button and two axes. A touchscreen then acts as a left stick held where the finger last was, and the focus drifts.
+- *RULE-011:* The window states no minimum or maximum size: no element of `AppWindow` adds a size limit (`specs/023-desktop-window.md`, FR-1). *Why:* Slint merges the layout constraints of every child of the window that binds neither `x` nor `y` into the window's minimum and maximum size. Children sized from `Theme`, which scales with the window's height, then limit the window by its own height, and Hyprland shrank 0.3.0's window to 20×6. Gamescope does not enforce the limits, so only a desktop compositor shows the fault.
 
 ### Should Have (Important)
 
 - *RULE-101:* Read gamepads directly with gilrs. Keep a keyboard mapping too, so Steam Input keyboard layouts and desktop use still work.
-- *RULE-102:* Record every platform decision in the session report: Gamescope detected, Wayland switch, display type, native display passed, swap interval turned off, screen and window size, decoding mode.
+- *RULE-102:* Record every platform decision in the session report: Gamescope detected, Wayland switch, display type, native display passed, swap interval turned off, screen and window size, the window's size limits, whether it is fullscreen, its app ID, decoding mode.
 - *RULE-103:* Every new platform workaround gets an environment variable that turns it off for comparison (as `SHURIKEN_X11` does), and a report line saying whether it was applied.
 - *RULE-104:* Draw the video only while playing; while browsing, skip the mpv render entirely.
 - *RULE-105:* Leave the discovery to gilrs; never set `GILRS_DISABLE_UDEV` from Shuriken. A launch inside a rootless container sets it in its launch script. *Why:* udev's notifications do not reach a rootless container, so a pad that is reconnected or replaced is never seen; on the host udev works, and in a Flatpak gilrs already watches `/dev/input`.
 - *RULE-106:* Build libmpv in the Flatpak against the runtime's FFmpeg, with codecs-extra for H.264 and HEVC; never ship an FFmpeg in the package. *Why:* it keeps the package to a few small modules and lets the runtime's security updates reach the codecs; the cost is that the package needs a runtime at least as new as the one it was built on.
 - *RULE-107:* The Flatpak's permissions are those of `specs/009-flatpak-package.md`, FR-3; a new one needs its reason recorded in a spec. `tests/flatpak.rs` pins them.
+- *RULE-108:* Give the window the app ID `io.github.marc0der.Shuriken` before it is created, in and out of the Flatpak. *Why:* without it, a compositor cannot match the window to its desktop entry and icon, and window rules cannot name it.
+- *RULE-109:* On Wayland outside Gamescope, ask winit for fullscreen directly, not through `slint::Window::set_fullscreen`, so that the request holds until the compositor answers it; `SHURIKEN_NO_FULLSCREEN_FIX` turns this off (RULE-103). *Why:* Slint's winit backend copies winit's fullscreen state into the window on every resize, and on Wayland winit reports fullscreen only once the compositor confirms it, so a resize in between withdraws the request.
 
 ### Could Have (Preferred)
 
