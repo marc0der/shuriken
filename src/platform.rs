@@ -69,6 +69,27 @@ pub fn select_backend() -> Result<(), slint::PlatformError> {
         .select()
 }
 
+/// The app ID of the window, which is the Flatpak's (`specs/023-desktop-window.md`, FR-8).
+pub const APP_ID: &str = "io.github.marc0der.Shuriken";
+
+/// Gives Slint the app ID that a window takes when it is created. Call it after
+/// `select_backend` and before the window exists (`specs/023-desktop-window.md`, FR-8).
+///
+/// # Errors
+///
+/// Returns the `slint::PlatformError` when Slint has no platform yet.
+pub fn set_app_id() -> Result<(), slint::PlatformError> {
+    slint::set_xdg_app_id(APP_ID)
+}
+
+/// The app ID Slint holds for `window`, or `None` while it holds none.
+#[must_use]
+pub fn app_id(window: &slint::Window) -> Option<String> {
+    WindowInner::from_pub(window)
+        .xdg_app_id()
+        .map(|app_id| app_id.to_string())
+}
+
 /// The display server connection behind the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DisplayKind {
