@@ -280,33 +280,45 @@ export component AppWindow inherits Window {
     // and of each row of hints, from them.
     info-heading-measure := Heading {
         visible: false;
+        x: 0px;
+        y: 0px;
         series: root.heading-series;
         title: root.heading-title;
     }
 
     info-row-measure := InfoRowLine {
         visible: false;
+        x: 0px;
+        y: 0px;
         label: "Label";
         value: "Value";
     }
 
     paused-hints-measure := HintBar {
         visible: false;
+        x: 0px;
+        y: 0px;
         hints: root.paused-hints;
     }
 
     paused-hints-with-info-measure := HintBar {
         visible: false;
+        x: 0px;
+        y: 0px;
         hints: root.paused-hints-with-info;
     }
 
     playing-hints-measure := HintBar {
         visible: false;
+        x: 0px;
+        y: 0px;
         hints: root.playing-hints;
     }
 
     playing-hints-with-info-measure := HintBar {
         visible: false;
+        x: 0px;
+        y: 0px;
         hints: root.playing-hints-with-info;
     }
 
