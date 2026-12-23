@@ -1275,6 +1275,39 @@ mod tests {
         assert_eq!(loaded.status, LoadStatus::Ok);
     }
 
+    #[test]
+    fn the_opened_window_holds_the_app_id_before_it_shows() {
+        draw_off_screen();
+        let report_folder = tempfile::tempdir().expect("a temp folder");
+        let report = Report::create(Some(report_folder.path()));
+
+        let window = open_window(&report).expect("an off-screen window");
+
+        assert_eq!(
+            platform::app_id(window.window()),
+            Some(platform::APP_ID.to_owned())
+        );
+    }
+
+    #[test]
+    fn a_refused_app_id_is_reported() {
+        let report_folder = tempfile::tempdir().expect("a temp folder");
+        let report = Report::create(Some(report_folder.path()));
+        let report_of_thread = report.clone();
+
+        thread::spawn(move || name_window(&report_of_thread))
+            .join()
+            .expect("the thread without a Slint platform ends");
+
+        let lines = report_lines(&report, report_folder.path());
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("error: message=\"app id: ")),
+            "{lines:?}"
+        );
+    }
+
     /// A `Shell` with mpv and a volume saver for `data_dir`, which also holds its report, but no
     /// window, scan or progress saver.
     fn shell_without_a_window(data_dir: &Path) -> Shell {
