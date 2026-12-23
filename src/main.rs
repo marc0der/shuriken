@@ -643,6 +643,19 @@ fn exit_before_render(report: &Report, player: Player, text: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
+/// Gives Slint the window's app ID, and reports a refusal: the window then opens without it
+/// (`specs/023-desktop-window.md`, FR-9).
+fn name_window(report: &Report) {
+    if let Err(error) = platform::set_app_id() {
+        report.error(&format!("app id: {error}"));
+    }
+}
+
+fn open_window(report: &Report) -> Result<AppWindow, slint::PlatformError> {
+    name_window(report);
+    AppWindow::new()
+}
+
 fn main() -> ExitCode {
     let wayland_switch = platform::switch_to_gamescope_wayland();
     let probe_enabled = probe_enabled(env::var_os(PROBE_VARIABLE).as_deref());
@@ -695,7 +708,7 @@ fn main() -> ExitCode {
     if let Err(error) = ui::install_fonts() {
         report.error(&format!("fonts: {error}"));
     }
-    let window = match platform::select_backend().and_then(|()| AppWindow::new()) {
+    let window = match platform::select_backend().and_then(|()| open_window(&report)) {
         Ok(window) => window,
         Err(error) => return exit_before_render(&report, player, &format!("window: {error}")),
     };
