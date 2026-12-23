@@ -10,6 +10,17 @@ publish = false
 [workspace]
 members = ["xtask"]
 
+[workspace.lints.rust]
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+redundant_clone = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+
+[lints]
+workspace = true
+
 [dependencies]
 # rules/rust.md, RULE-106: matches chapter titles with the lookahead patterns of specs/019-skip-hints.md, FR-1; the standard library has no regular expressions.
 fancy-regex = "0.22.0"
