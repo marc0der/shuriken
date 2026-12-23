@@ -917,12 +917,67 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::fs;
 
     use shuriken::app::{HintAction, HintKind, HintLine};
     use shuriken::segments::{Chapter, EndSource, Span, Summary};
+    use slint::PhysicalSize;
+    use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+    use slint::platform::{Platform, WindowAdapter, WindowEvent};
+    use xtask::profiles::{Profile, profile};
 
     use super::*;
+
+    /// Longer than any animation of the UI, so one step of the clock finishes them all.
+    const ANIMATION_STEP: Duration = Duration::from_secs(1);
+
+    thread_local! {
+        /// Slint's clock on this thread, which moves only in `finish_animations`.
+        static CLOCK: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    }
+
+    /// Draws Slint windows off screen with the software renderer, as Layer A does.
+    struct OffScreenPlatform;
+
+    impl Platform for OffScreenPlatform {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+            Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+        }
+
+        fn duration_since_start(&self) -> Duration {
+            CLOCK.get()
+        }
+    }
+
+    /// Makes Slint draw off screen on this thread. Slint keeps its platform per thread, and a
+    /// thread that already has one keeps it.
+    fn draw_off_screen() {
+        if slint::fontique_012::set_shared_collection(ui::font_collection(false)).is_ok() {
+            slint::platform::set_platform(Box::new(OffScreenPlatform))
+                .expect("no Slint platform exists on a thread that accepts a font collection");
+        }
+    }
+
+    /// Moves Slint's clock past the end of every running animation, then lets Slint run its
+    /// timers, animations and change handlers up to that time.
+    fn finish_animations() {
+        CLOCK.set(CLOCK.get() + ANIMATION_STEP);
+        slint::platform::update_timers_and_animations();
+    }
+
+    /// Shows `window` at `profile`'s screen size and scale factor.
+    fn show_at(window: &AppWindow, profile: &Profile) {
+        window
+            .window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged {
+                scale_factor: profile.scale(),
+            });
+        window
+            .window()
+            .set_size(PhysicalSize::new(profile.width, profile.height));
+        window.show().expect("an off-screen window shows");
+    }
 
     #[test]
     fn startup_fields_give_whole_milliseconds_then_the_file_count() {
@@ -1442,6 +1497,37 @@ mod tests {
         shell.video.playing.set(false);
         shell.tick_app();
         assert!(shell.video.playing.get(), "a tick 1 s on, three pixels");
+    }
+
+    #[test]
+    fn a_tick_hands_the_core_the_hints_pixels() {
+        draw_off_screen();
+        let window = AppWindow::new().expect("an off-screen window");
+        show_at(&window, profile("legion-go-2").expect("a known profile"));
+        finish_animations();
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        shell.window = window.as_weak();
+        play_the_first_of_two_episodes(&mut shell);
+        shell.on_player_event(PlayerEvent::Chapters(chapters_of(&[
+            ("Prologue", 0.0),
+            ("Opening", 90.0),
+            ("Part A", 170.0),
+        ])));
+        shell.on_player_event(PlayerEvent::Duration(Some(1_440.0)));
+        shell.on_player_event(PlayerEvent::Started);
+        shell.on_player_event(PlayerEvent::Position(Some(100.0)));
+        shell.tick_app();
+        assert!(shell.app.skip_hint().is_some());
+
+        // 0.25 s of the 77 s count: under a logical pixel, over a physical one.
+        shell.on_player_event(PlayerEvent::Position(Some(100.25)));
+        shell.tick_app();
+
+        assert_eq!(
+            Some(window.get_skip_hint_time_left()),
+            shell.app.hint_time_left()
+        );
     }
 
     #[test]
