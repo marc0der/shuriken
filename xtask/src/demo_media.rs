@@ -51,9 +51,10 @@ const PICTURE: &str = concat!(
 /// Silence but for a 0.1 s beep at 1 kHz at every whole ten seconds.
 const BEEPS: &str = r"aevalsrc=if(lt(mod(t\,10)\,0.1)\,0.5*sin(2*PI*1000*t)\,0):s=48000";
 
-/// How long the demo file at `path`, below the demo library, lasts: 300 seconds for a film and
-/// 180 for an episode. A film is a file at the top of the library or in a folder whose name ends
-/// in a year in brackets, such as `Spirited Away (2001)`.
+/// How long a file of the test library's list at `path`, below the demo library, lasts: 300
+/// seconds for a film and 180 for an episode. A film is a file at the top of the library or in a
+/// folder whose name ends in a year in brackets, such as `Spirited Away (2001)`. A demo series
+/// episode lasts [`SERIES_SECONDS`] instead.
 #[must_use]
 pub fn seconds(path: &Path) -> u32 {
     if is_film(path) {

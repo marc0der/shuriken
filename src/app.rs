@@ -272,7 +272,8 @@ pub struct App {
     hint_shown: Option<HintLine>,
     /// The skip hint's drawn width in physical pixels, as the UI last measured it; 0 until then.
     hint_pixels: f32,
-    /// The time left the shell last drew the skip hint at; `None` while no hint shows.
+    /// The hint's time left as `edge_move` last wrote it: when a hint shows and at each
+    /// `Command::HintEdge`; `None` while no hint shows.
     edge_shown: Option<f32>,
     /// The `sub-pos` that draws subtitles above the bottom panel while it shows.
     subtitle_lift: u32,
