@@ -60,11 +60,11 @@ export component BackButton inherits Rectangle {
     }
 }
 
-// The skip hint's label, in body, which the hint draws once in each of its two colours
-// (specs/022-skip-countdown.md, FR-3).
+// The skip hint's label, in body's size at body-strong-weight, which the hint draws once in each of
+// its two colours (specs/022-skip-countdown.md, FR-1 and FR-3).
 component SkipLabel inherits Text {
     font-size: Theme.body-size;
-    font-weight: Theme.body-weight;
+    font-weight: Theme.body-strong-weight;
     vertical-alignment: center;
 }
 
