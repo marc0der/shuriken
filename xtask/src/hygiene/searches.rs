@@ -408,6 +408,73 @@ mod tests {
     }
 
     #[test]
+    fn a_tree_breaking_every_rule_fails_each_search_in_table_order() {
+        let design_breaches = "background: white;\nwidth: 12px;\nduration: 150ms;\n";
+        let root = folder(&[
+            ("src/app.rs", "use slint;\n"),
+            ("src/library.rs", ""),
+            ("src/tracks.rs", ""),
+            ("src/segments.rs", ""),
+            ("src/shows.rs", ""),
+            ("src/progress.rs", ""),
+            ("src/volume.rs", ""),
+            ("src/video.rs", ""),
+            ("ui/main.slint", design_breaches),
+            ("ui/theme.slint", design_breaches),
+            ("ui/notes.txt", design_breaches),
+            ("specs/002-next.md", "Replaced by `specs/003-later.md`.\n"),
+        ]);
+        let search_failure = |rule, finding: &str| Failure::Search {
+            rule,
+            finding: finding.to_owned(),
+        };
+        assert_eq!(
+            failures(root.path()).unwrap(),
+            vec![
+                search_failure(
+                    "rules/architecture.md",
+                    "rg must find nothing, but found:\nsrc/app.rs:1:use slint;"
+                ),
+                search_failure(
+                    "rules/platform.md",
+                    "rg did not find `BLOCK_FOR_TARGET_TIME`, `ADVANCED_CONTROL`"
+                ),
+                search_failure(
+                    "rules/design.md",
+                    "rg must find nothing, but found:\nui/main.slint:1:background: white;"
+                ),
+                search_failure(
+                    "rules/design.md",
+                    "rg must find nothing, but found:\nui/main.slint:2:width: 12px;"
+                ),
+                search_failure(
+                    "rules/design.md",
+                    "rg must find nothing, but found:\nui/main.slint:3:duration: 150ms;"
+                ),
+                search_failure(
+                    "rules/specs.md",
+                    "rg must print `specs/001-steel-thread.md:3`, but printed `specs/002-next.md:1`"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn rg_gets_no_config_then_the_flags_the_pattern_and_the_expanded_paths() {
+        let root = folder(&[("src/app.rs", "")]);
+        let echoed = Search {
+            rule: "rules/test.md",
+            flags: &["-n", "--glob", "*.slint", "--glob", "!theme.slint"],
+            pattern: "ALPHA|BETA",
+            paths: &["src/app*", "ui"],
+            expect: Expect::Exactly(
+                "--no-config -n --glob *.slint --glob !theme.slint ALPHA|BETA src/app.rs ui",
+            ),
+        };
+        assert_eq!(failures_of(&[echoed], root.path(), "echo").unwrap(), []);
+    }
+
+    #[test]
     fn each_search_has_its_rules_pattern_and_paths() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         for search in &SEARCHES {
