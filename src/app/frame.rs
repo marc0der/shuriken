@@ -86,33 +86,37 @@ pub struct Frame {
 /// The picture in the window's lengths. It is the window while mpv has reported no picture or a
 /// size of nothing, and never reaches beyond the window.
 #[must_use]
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "debt: a named helper that turns mpv's i64 pixels into f32 lengths and says how it rounds"
-)]
 pub fn picture(margins: Option<Margins>, sizes: &Sizes) -> Rect {
     let window = sizes.window();
     let Some(margins) = margins.filter(|margins| margins.width > 0 && margins.height > 0) else {
         return window;
     };
-    let across = sizes.window_width / margins.width as f32;
-    let down = sizes.window_height / margins.height as f32;
-    let left = between(margins.left as f32 * across, 0.0, window.right);
-    let top = between(margins.top as f32 * down, 0.0, window.bottom);
+    let across = sizes.window_width / pixel_length(margins.width);
+    let down = sizes.window_height / pixel_length(margins.height);
+    let left = between(pixel_length(margins.left) * across, 0.0, window.right);
+    let top = between(pixel_length(margins.top) * down, 0.0, window.bottom);
     Rect {
         left,
         top,
         right: between(
-            window.right - margins.right as f32 * across,
+            window.right - pixel_length(margins.right) * across,
             left,
             window.right,
         ),
         bottom: between(
-            window.bottom - margins.bottom as f32 * down,
+            window.bottom - pixel_length(margins.bottom) * down,
             top,
             window.bottom,
         ),
     }
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "rounds to the nearest f32, so pixels beyond 2^24 lose their low bits"
+)]
+fn pixel_length(pixels: i64) -> f32 {
+    pixels as f32
 }
 
 /// `f32::clamp` panics when `low` exceeds `high`; this one gives `high`.
@@ -329,6 +333,13 @@ pub(super) mod tests {
 
     const REFERENCE_HEIGHT: f32 = 800.0;
     const EDGE_TOLERANCE: f32 = 0.01;
+
+    #[test]
+    fn pixel_length_pins_every_input() {
+        assert_eq!(pixel_length(1280), 1280.0);
+        assert_eq!(pixel_length(16_777_217), 16_777_216.0);
+        assert_eq!(pixel_length(-1), -1.0);
+    }
 
     /// The tokens of `Theme` and the overlays' sizes at the reference, scaled by the window's
     /// height as `Theme.scale` does.
