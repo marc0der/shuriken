@@ -256,16 +256,20 @@ fn compare_digit_runs(a: &str, b: &str) -> Ordering {
     a.len().cmp(&b.len()).then_with(|| a.cmp(b))
 }
 
-#[must_use]
 #[expect(
     clippy::cast_precision_loss,
-    reason = "debt: a named helper that turns a u64 count into f64 and says how it rounds past 2^53"
+    reason = "exact up to 2^53; past it rounds to the nearest f64"
 )]
+fn bytes_f64(bytes: u64) -> f64 {
+    bytes as f64
+}
+
+#[must_use]
 pub fn format_size(bytes: u64) -> String {
     if bytes < 1024 {
         return format!("{bytes} B");
     }
-    let mut value = bytes as f64;
+    let mut value = bytes_f64(bytes);
     let mut unit = 0;
     // 1023.95 and above would print as 1024.0, so it moves to the next unit.
     while value >= 1023.95 && unit < SIZE_UNITS.len() - 1 {
@@ -477,6 +481,12 @@ mod tests {
             compare_paths(Path::new("/media/a/z.mkv"), Path::new("/media/a b/a.mkv")),
             Ordering::Less,
         );
+    }
+
+    #[test]
+    fn bytes_f64_pins_every_input() {
+        assert_eq!(bytes_f64(1024), 1024.0);
+        assert_eq!(bytes_f64(u64::MAX), 18_446_744_073_709_551_616.0);
     }
 
     #[test]
