@@ -1,7 +1,7 @@
 ---
 id: "023"
 title: "Code Hygiene"
-status: draft
+status: implemented
 created: 2026-12-23
 ---
 
