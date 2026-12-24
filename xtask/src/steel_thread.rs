@@ -189,7 +189,7 @@ pub fn pixels(screenshot: &Path) -> Result<Pixels, png::DecodingError> {
 
 /// The failures of the `window:` line in `report`: `screen` and `after` must be the profile's
 /// screen size, and `scale` its scale as the report writes it (FR-18). The window must state no
-/// size limit, the fullscreen fix must be off in Gamescope and the app ID must be the app's
+/// size limit, `fit` must be `yes` and the app ID must be the app's
 /// (`specs/023-desktop-window.md`, UT-35).
 fn window_failures(report: &str, profile: &Profile) -> Vec<CheckFailure> {
     let Some(fields) = window_fields(report) else {
@@ -202,7 +202,7 @@ fn window_failures(report: &str, profile: &Profile) -> Vec<CheckFailure> {
         ("scale", profile.scale_text()),
         ("min_size", "none".to_owned()),
         ("max_size", "none".to_owned()),
-        ("fullscreen_fix", "no".to_owned()),
+        ("fit", "yes".to_owned()),
         ("app_id", flatpak::APP_ID.to_owned()),
     ]
     .into_iter()
@@ -317,7 +317,7 @@ pub(crate) mod tests {
 
     /// The keys that follow `scale` on the `window:` line of a Layer B run in Gamescope.
     const WINDOW_KEYS_AFTER_SCALE: &str = "test_redraw=yes min_size=none max_size=none \
-        fullscreen=yes fullscreen_fix=no app_id=io.github.marc0der.Shuriken";
+        fullscreen=yes app_id=io.github.marc0der.Shuriken";
 
     /// The `window:` report line of a window fitted to the screen of `profile`, at its scale.
     fn window_line(profile: &Profile) -> String {
@@ -349,7 +349,6 @@ pub(crate) mod tests {
                 ("min_size", "none"),
                 ("max_size", "none"),
                 ("fullscreen", "yes"),
-                ("fullscreen_fix", "no"),
                 ("app_id", "io.github.marc0der.Shuriken"),
             ])
         );
@@ -488,13 +487,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_window_line_with_a_wrong_fullscreen_fix_fails_it() {
+    fn a_window_line_with_a_wrong_fit_fails_it() {
         assert_eq!(
-            failure_texts_with_a_wrong("fullscreen_fix", "no", "yes"),
-            [
-                "the session report's `window:` line has `fullscreen_fix=yes`, not \
-                 `fullscreen_fix=no` of legion-go-2"
-            ]
+            failure_texts_with_a_wrong("fit", "yes", "no"),
+            ["the session report's `window:` line has `fit=no`, not `fit=yes` of legion-go-2"]
         );
     }
 
@@ -1073,7 +1069,8 @@ pub(crate) mod tests {
         fs::write(
             folder.path().join(SESSION_REPORT),
             format!(
-                "22:32:10 UTC  window: screen={size} after={size} {WINDOW_KEYS_AFTER_SCALE}\n\
+                "22:32:10 UTC  window: screen={size} after={size} fit=yes \
+                 {WINDOW_KEYS_AFTER_SCALE}\n\
                  {CLIP_TRACKS_LINE}{}",
                 progress_lines()
             ),
