@@ -92,7 +92,7 @@ struct Shell {
     grid_gesture: DragGesture,
     video: Rc<VideoState>,
     window_fit: WindowFit,
-    /// Whether Gamescope runs, which keeps the fullscreen fix off.
+    /// Whether Gamescope runs, which asks for fullscreen.
     gamescope: bool,
     last_input: String,
     sampled_at: Duration,
@@ -1595,7 +1595,6 @@ mod tests {
                 screen: screen_size,
                 before: screen_size,
                 fitted: true,
-                fullscreen_fix: false,
             },
             at: Instant::now()
                 .checked_sub(WINDOW_REPORT_DELAY)
@@ -1615,7 +1614,7 @@ mod tests {
         assert!(
             window_line.ends_with(concat!(
                 " scale=1.5 test_redraw=no min_size=none max_size=none fullscreen=no",
-                " fullscreen_fix=no app_id=io.github.marc0der.Shuriken"
+                " app_id=io.github.marc0der.Shuriken"
             )),
             "{window_line}"
         );

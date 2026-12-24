@@ -10,7 +10,6 @@ use i_slint_core::layout::{Orientation, min_max_size_for_layout_constraints};
 use i_slint_core::window::WindowInner;
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
-use slint::winit_030::winit::window::Fullscreen;
 
 use crate::diag::yes_no;
 
@@ -173,26 +172,6 @@ fn decide_vsync_off(kind: DisplayKind, shuriken_vsync: Option<&OsStr>) -> bool {
     kind == DisplayKind::X11 && !is_set(shuriken_vsync)
 }
 
-/// Whether to ask winit for fullscreen directly (`rules/platform.md`, RULE-103): on Wayland
-/// outside Gamescope, unless `SHURIKEN_NO_FULLSCREEN_FIX` turns it off
-/// (`specs/023-desktop-window.md`, FR-5 and FR-6).
-#[must_use]
-pub fn wants_fullscreen_fix(kind: DisplayKind, gamescope: bool) -> bool {
-    decide_fullscreen_fix(
-        kind,
-        gamescope,
-        env::var_os("SHURIKEN_NO_FULLSCREEN_FIX").as_deref(),
-    )
-}
-
-fn decide_fullscreen_fix(
-    kind: DisplayKind,
-    gamescope: bool,
-    shuriken_no_fullscreen_fix: Option<&OsStr>,
-) -> bool {
-    kind == DisplayKind::Wayland && !gamescope && !is_set(shuriken_no_fullscreen_fix)
-}
-
 /// The minimum and maximum size, in logical pixels, that Slint derives from a window's layout
 /// and its winit backend states to the windowing system; `None` for a limit it does not state
 /// (`specs/023-desktop-window.md`, FR-1).
@@ -219,14 +198,13 @@ pub fn size_limits(window: &slint::Window) -> SizeLimits {
     SizeLimits { min, max }
 }
 
-/// The monitor size, the window size before `fit_to_monitor` ran, whether it sized the window and
-/// whether the fullscreen fix applied, for the `window:` line.
+/// The monitor size, the window size before `fit_to_monitor` ran and whether it sized the window,
+/// for the `window:` line.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fit {
     pub screen: slint::PhysicalSize,
     pub before: slint::PhysicalSize,
     pub fitted: bool,
-    pub fullscreen_fix: bool,
 }
 
 /// What the window has when the `window:` line is written: its size and scale factor, its size
@@ -256,12 +234,8 @@ pub fn window_state(window: &slint::Window) -> WindowState {
     }
 }
 
-/// Sizes the window to its monitor's physical size, then requests fullscreen
+/// Sizes the window to its monitor's physical size, then, inside Gamescope, requests fullscreen
 /// (`rules/platform.md`, RULE-005). `SHURIKEN_NO_FIT` skips the sizing (RULE-103).
-///
-/// With the fullscreen fix (`wants_fullscreen_fix`), the request goes to winit directly, which
-/// Slint's own copy of winit's state does not withdraw (`specs/023-desktop-window.md`, FR-3).
-/// Otherwise it goes through `slint::Window::set_fullscreen`.
 ///
 /// Returns `None`, and changes nothing, while the window has no winit window or no monitor.
 #[must_use]
@@ -280,33 +254,27 @@ pub fn fit_to_monitor(window: &slint::Window, gamescope: bool) -> Option<Fit> {
     if fitted {
         window.set_size(screen);
     }
-    let fullscreen_fix = wants_fullscreen_fix(native_display(window).kind, gamescope);
-    if fullscreen_fix {
-        window.with_winit_window(|winit_window| {
-            winit_window.set_fullscreen(Some(Fullscreen::Borderless(None)));
-        });
-    } else {
+    if gamescope {
         window.set_fullscreen(true);
     }
     Some(Fit {
         screen,
         before,
         fitted,
-        fullscreen_fix,
     })
 }
 
 /// The `window:` report line's fields: sizes as `<w>x<h>`, `fit` as `yes` or `no`, `scale` with
 /// up to four decimals or `unknown`, `test_redraw`, whether the test redraw hook is on, as `yes`
 /// or `no`, then the size limits as `<w>x<h>` in logical pixels with up to two decimals or
-/// `none`, `fullscreen` and `fullscreen_fix` as `yes` or `no`, and the app ID or `none`
+/// `none`, `fullscreen` as `yes` or `no`, and the app ID or `none`
 /// (`specs/023-desktop-window.md`, FR-10).
 #[must_use]
 pub fn size_fields(
     fit: &Fit,
     state: &WindowState,
     test_redraw: bool,
-) -> [(&'static str, String); 11] {
+) -> [(&'static str, String); 10] {
     [
         ("screen", width_x_height(fit.screen)),
         ("before", width_x_height(fit.before)),
@@ -320,7 +288,6 @@ pub fn size_fields(
         ("min_size", limit_text(state.limits.min)),
         ("max_size", limit_text(state.limits.max)),
         ("fullscreen", yes_no(state.fullscreen).to_owned()),
-        ("fullscreen_fix", yes_no(fit.fullscreen_fix).to_owned()),
         (
             "app_id",
             state.app_id.as_deref().unwrap_or("none").to_owned(),
@@ -594,46 +561,11 @@ mod tests {
         assert!(decide_vsync_off(DisplayKind::X11, Some(OsStr::new(""))));
     }
 
-    type FullscreenFixCase = (DisplayKind, bool, Option<&'static str>, bool);
-
-    /// Every display kind, Gamescope or not and `SHURIKEN_NO_FULLSCREEN_FIX` unset, empty or set,
-    /// each with whether the fullscreen fix applies.
-    fn fullscreen_fix_combinations() -> Vec<FullscreenFixCase> {
-        let applies = [
-            (DisplayKind::Wayland, false, None),
-            (DisplayKind::Wayland, false, Some("")),
-        ];
-        let mut combinations = Vec::new();
-        for kind in [DisplayKind::Wayland, DisplayKind::X11, DisplayKind::Unknown] {
-            for gamescope in [false, true] {
-                for value in [None, Some(""), Some("1")] {
-                    let applies = applies.contains(&(kind, gamescope, value));
-                    combinations.push((kind, gamescope, value, applies));
-                }
-            }
-        }
-        combinations
-    }
-
-    #[test]
-    fn the_fullscreen_fix_applies_on_wayland_outside_gamescope_alone() {
-        let combinations = fullscreen_fix_combinations();
-        assert_eq!(combinations.len(), 18);
-        for (kind, gamescope, value, applies) in combinations {
-            assert_eq!(
-                decide_fullscreen_fix(kind, gamescope, value.map(OsStr::new)),
-                applies,
-                "{kind:?}, gamescope {gamescope}, SHURIKEN_NO_FULLSCREEN_FIX {value:?}"
-            );
-        }
-    }
-
     fn fit(fitted: bool) -> Fit {
         Fit {
             screen: slint::PhysicalSize::new(2560, 1600),
             before: slint::PhysicalSize::new(1280, 800),
             fitted,
-            fullscreen_fix: false,
         }
     }
 
@@ -717,7 +649,6 @@ mod tests {
                 ("min_size", "16x6".to_owned()),
                 ("max_size", "16777215x6".to_owned()),
                 ("fullscreen", "yes".to_owned()),
-                ("fullscreen_fix", "no".to_owned()),
                 ("app_id", "io.github.marc0der.Shuriken".to_owned()),
             ]
         );
@@ -748,19 +679,15 @@ mod tests {
 
     #[test]
     fn size_fields_write_fullscreen_as_yes_or_no() {
-        let fullscreen = |fullscreen, fullscreen_fix| {
-            let fit = Fit {
-                fullscreen_fix,
-                ..fit(true)
-            };
+        let fullscreen = |fullscreen| {
             let state = WindowState {
                 fullscreen,
                 ..state()
             };
-            field("fullscreen", &fit, &state)
+            field("fullscreen", &fit(true), &state)
         };
-        assert_eq!(fullscreen(true, false), "yes");
-        assert_eq!(fullscreen(false, true), "no");
+        assert_eq!(fullscreen(true), "yes");
+        assert_eq!(fullscreen(false), "no");
     }
 
     #[test]
@@ -788,23 +715,6 @@ mod tests {
         };
         assert_eq!(scale(1.0), "1");
         assert_eq!(scale(1.5), "1.5");
-    }
-
-    #[test]
-    fn size_fields_report_the_fullscreen_fix_of_every_combination() {
-        let combinations = fullscreen_fix_combinations();
-        assert_eq!(combinations.len(), 18);
-        for (kind, gamescope, value, applies) in combinations {
-            let fit = Fit {
-                fullscreen_fix: decide_fullscreen_fix(kind, gamescope, value.map(OsStr::new)),
-                ..fit(true)
-            };
-            assert_eq!(
-                field("fullscreen_fix", &fit, &state()),
-                if applies { "yes" } else { "no" },
-                "{kind:?}, gamescope {gamescope}, SHURIKEN_NO_FULLSCREEN_FIX {value:?}"
-            );
-        }
     }
 
     #[test]
