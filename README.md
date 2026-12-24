@@ -100,8 +100,10 @@ A folder outside the Videos folder, such as on an SD card, also needs read acces
 $ flatpak override --user --filesystem=<path>:ro io.github.marc0der.Shuriken
 ```
 
-On a desktop, Shuriken opens fullscreen on its monitor, and the desktop's own fullscreen key takes
-it out. Its window's app ID is `io.github.marc0der.Shuriken`, which window rules can match.
+On a desktop, Shuriken opens as a normal window, at two thirds of its monitor where the desktop
+lets it choose, and the desktop's own fullscreen key makes it fullscreen. In Steam Gaming Mode it
+opens fullscreen. Its window's app ID is `io.github.marc0der.Shuriken`, which window rules can
+match.
 
 How to add Shuriken to Steam and run it in Gaming Mode is in
 [the Legion Go 2 guide](docs/legion-go-2.md#3-add-it-to-steam).
