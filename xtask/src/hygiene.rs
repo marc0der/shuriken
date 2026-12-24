@@ -1,6 +1,6 @@
 //! The checks of `cargo xtask hygiene`: each file's size against a limit and a baseline, and the rules' `rg` searches.
 //!
-//! What it counts and what the baseline holds are in `specs/023-code-hygiene.md`, FR-7 and FR-8,
+//! What it counts and what the baseline holds are in `specs/024-code-hygiene.md`, FR-7 and FR-8,
 //! which enforce `rules/code-quality.md`, RULE-005. The searches are in its FR-9.
 
 use std::collections::BTreeMap;
