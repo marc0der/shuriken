@@ -45,7 +45,7 @@ pkgs.mkShell {
     flatpak-builder-tools # flatpak-cargo-generator: cargo xtask flatpak-sources writes the crate list
     actionlint # CI's Check job lints the workflows with it (specs/010-versioned-releases.md)
     shellcheck # actionlint checks the workflows' run scripts with it
-    ripgrep # rg: cargo xtask hygiene runs the rules' searches with it (specs/023-code-hygiene.md)
+    ripgrep # rg: cargo xtask hygiene runs the rules' searches with it (specs/024-code-hygiene.md)
   ];
 
   LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtimeLibs;

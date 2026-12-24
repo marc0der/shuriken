@@ -1,6 +1,6 @@
 //! The `rg` searches of `cargo xtask hygiene`: the Quality Gates of the rules, each judged by the result its rule states.
 //!
-//! Which searches run and how each is judged is in `specs/023-code-hygiene.md`, FR-9.
+//! Which searches run and how each is judged is in `specs/024-code-hygiene.md`, FR-9.
 
 use std::ffi::OsString;
 use std::fs;

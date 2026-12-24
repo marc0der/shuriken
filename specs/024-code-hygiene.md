@@ -1,11 +1,11 @@
 ---
-id: "023"
+id: "024"
 title: "Code Hygiene"
 status: implemented
 created: 2026-12-23
 ---
 
-# 023: Code Hygiene
+# 024: Code Hygiene
 
 Dec 23, 2026 · @Marco Vermeulen
 

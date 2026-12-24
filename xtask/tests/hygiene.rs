@@ -1,4 +1,4 @@
-//! `cargo xtask hygiene` as a process (`specs/023-code-hygiene.md`, Errors and FR-10).
+//! `cargo xtask hygiene` as a process (`specs/024-code-hygiene.md`, Errors and FR-10).
 
 use std::process::Command;
 
