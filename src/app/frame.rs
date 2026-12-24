@@ -341,6 +341,22 @@ pub(super) mod tests {
         assert_eq!(pixel_length(-1), -1.0);
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "rounds toward zero, gives 0 for NaN and saturates at the i64 bounds"
+    )]
+    fn whole_pixels(length: f32) -> i64 {
+        length as i64
+    }
+
+    #[test]
+    fn whole_pixels_pins_every_input() {
+        assert_eq!(whole_pixels(2.9), 2);
+        assert_eq!(whole_pixels(-2.9), -2);
+        assert_eq!(whole_pixels(f32::NAN), 0);
+        assert_eq!(whole_pixels(f32::INFINITY), i64::MAX);
+    }
+
     /// The tokens of `Theme` and the overlays' sizes at the reference, scaled by the window's
     /// height as `Theme.scale` does.
     fn sizes_of(width: f32, height: f32) -> Sizes {
@@ -371,10 +387,6 @@ pub(super) mod tests {
 
     /// What mpv reports for a picture of `aspect` (width over height), centred and as large as
     /// the window allows, in the window's pixels.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "debt: a named helper that rounds f32 lengths to whole i64 pixels and clamps them"
-    )]
     fn centred(sizes: &Sizes, aspect: f32) -> Margins {
         let window_aspect = sizes.window_width / sizes.window_height;
         let (width, height) = if aspect >= window_aspect {
@@ -382,11 +394,11 @@ pub(super) mod tests {
         } else {
             (sizes.window_height * aspect, sizes.window_height)
         };
-        let across = ((sizes.window_width - width) / 2.0).round() as i64;
-        let down = ((sizes.window_height - height) / 2.0).round() as i64;
+        let across = whole_pixels(((sizes.window_width - width) / 2.0).round());
+        let down = whole_pixels(((sizes.window_height - height) / 2.0).round());
         Margins {
-            width: sizes.window_width as i64,
-            height: sizes.window_height as i64,
+            width: whole_pixels(sizes.window_width),
+            height: whole_pixels(sizes.window_height),
             top: down,
             bottom: down,
             left: across,
@@ -607,17 +619,13 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "debt: a named helper that rounds f32 lengths to whole i64 pixels and clamps them"
-    )]
     fn the_stacks_fit_when_they_just_fill_the_height_between_the_frame_edges() {
         let sizes = sizes_1280_by_800();
         let stacks_height = sizes.info_stack_height + sizes.info_gap + sizes.bottom_panel_height;
         let bar = (sizes.window_height - 2.0 * sizes.picture_inset - stacks_height) / 2.0;
         let with_bars = |bar: f32| Margins {
-            top: bar as i64,
-            bottom: bar as i64,
+            top: whole_pixels(bar),
+            bottom: whole_pixels(bar),
             ..centred(&sizes, 16.0 / 9.0)
         };
 
@@ -630,10 +638,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "debt: a named helper that rounds f32 lengths to whole i64 pixels and clamps them"
-    )]
     fn the_hints_fit_when_they_just_fill_the_width_between_the_padding() {
         let sizes = sizes_1280_by_800();
         let bar = (sizes.window_width
@@ -642,8 +646,8 @@ pub(super) mod tests {
             - sizes.hints_width)
             / 2.0;
         let with_bars = |bar: f32| Margins {
-            left: bar as i64,
-            right: bar as i64,
+            left: whole_pixels(bar),
+            right: whole_pixels(bar),
             ..centred(&sizes, 4.0 / 3.0)
         };
 
