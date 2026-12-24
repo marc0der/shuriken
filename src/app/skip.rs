@@ -214,15 +214,13 @@ impl App {
     /// The time left of the skip hint that shows, taken from the playback position, never from a
     /// timer (`specs/022-skip-countdown.md`, FR-5). `None` while no hint shows.
     #[must_use]
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "debt: a named helper that narrows f64 to f32 and says how it rounds"
-    )]
     pub fn hint_time_left(&self) -> Option<f32> {
         let index = self.showing_hint()?;
         let playback = self.playback.as_ref()?;
         let segment = playback.segments.as_ref()?.list.get(index)?;
-        Some(segment.time_left_at(playback.position?) as f32)
+        Some(osd::narrowed_share(
+            segment.time_left_at(playback.position?),
+        ))
     }
 
     /// Gives `Command::HintEdge` once the skip hint's time left is a physical pixel or more from

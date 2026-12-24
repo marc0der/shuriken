@@ -131,10 +131,6 @@ pub struct Scrubber {
 /// The scrubber for a position and a duration in seconds as mpv reports them, each `None` while
 /// unknown.
 #[must_use]
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "debt: a named helper that narrows f64 to f32 and says how it rounds"
-)]
 pub fn scrubber(position: Option<f64>, duration: Option<f64>) -> Scrubber {
     let position = position
         .filter(|seconds| seconds.is_finite())
@@ -152,7 +148,7 @@ pub fn scrubber(position: Option<f64>, duration: Option<f64>) -> Scrubber {
     let with_hours = whole_duration >= SECONDS_PER_HOUR;
     let remaining = clock(whole_duration - whole_position, with_hours);
     let progress = if duration > 0.0 {
-        (position / duration) as f32
+        narrowed_share(position / duration)
     } else {
         0.0
     };
@@ -161,6 +157,14 @@ pub fn scrubber(position: Option<f64>, duration: Option<f64>) -> Scrubber {
         remaining: Some(format!("{REMAINING_SIGN}{remaining}")),
         progress: Some(progress),
     }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "rounds to the nearest f32; NaN stays NaN, beyond f32's range gives infinity"
+)]
+pub(super) fn narrowed_share(share: f64) -> f32 {
+    share as f32
 }
 
 /// `h:mm:ss` with hours, otherwise `m:ss`.
@@ -223,6 +227,13 @@ pub(super) mod tests {
 
     fn shown(position: &str, remaining: &str) -> (String, Option<String>) {
         (position.to_owned(), Some(remaining.to_owned()))
+    }
+
+    #[test]
+    fn narrowed_share_pins_every_input() {
+        assert_eq!(narrowed_share(0.5), 0.5);
+        assert!(narrowed_share(f64::NAN).is_nan());
+        assert_eq!(narrowed_share(1.0e39), f32::INFINITY);
     }
 
     #[test]
