@@ -11,15 +11,24 @@ const GAMESCOPE_REQUEST: &str = "window.set_fullscreen(true);";
 
 /// Every `.rs` file under `src/` and its sub-folders, as a path from the crate root, sorted.
 fn rust_sources() -> Vec<PathBuf> {
+    sources_under("src", "rs")
+}
+
+/// Every `.slint` file under `ui/` and its sub-folders, as a path from the crate root, sorted.
+fn slint_sources() -> Vec<PathBuf> {
+    sources_under("ui", "slint")
+}
+
+fn sources_under(folder: &str, extension: &str) -> Vec<PathBuf> {
     let root = Path::new(CRATE_ROOT);
-    let mut folders = vec![root.join("src")];
+    let mut folders = vec![root.join(folder)];
     let mut files = Vec::new();
     while let Some(folder) = folders.pop() {
         for entry in fs::read_dir(&folder).expect("a source folder lists") {
             let path = entry.expect("a source folder entry reads").path();
             if path.is_dir() {
                 folders.push(path);
-            } else if path.extension().is_some_and(|extension| extension == "rs") {
+            } else if path.extension().is_some_and(|found| found == extension) {
                 let relative = path.strip_prefix(root).expect("a source is under the root");
                 files.push(relative.to_path_buf());
             }
@@ -100,6 +109,24 @@ fn no_source_file_asks_for_fullscreen_outside_the_gamescope_path() {
         Vec::<String>::new(),
         "a fullscreen request outside the Gamescope guard"
     );
+}
+
+#[test]
+fn no_slint_file_asks_for_fullscreen() {
+    let files = slint_sources();
+    assert!(
+        files.contains(&PathBuf::from("ui/app.slint")),
+        "the source walk misses ui/app.slint: {files:?}"
+    );
+
+    for file in files {
+        let text = fs::read_to_string(Path::new(CRATE_ROOT).join(&file)).expect("a source reads");
+        assert!(
+            !text.contains("full-screen"),
+            "{} holds full-screen, which asks for fullscreen outside Gamescope",
+            file.display()
+        );
+    }
 }
 
 #[test]
