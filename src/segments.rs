@@ -201,15 +201,10 @@ pub struct Span {
 }
 
 impl From<Segment> for Span {
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "debt: round with a named helper like `whole_seconds`, which handles NaN and negatives"
-    )]
     fn from(segment: Segment) -> Self {
         Self {
-            start: segment.start as u32,
-            end: segment.end as u32,
+            start: clamped_seconds(segment.start),
+            end: clamped_seconds(segment.end),
         }
     }
 }
@@ -330,16 +325,11 @@ fn end_from_chapters(runs: &[Run], file: File) -> Option<Segment> {
 /// The end that an episode with a next episode gets when its chapters give none: from the
 /// watched point, or from the last scene after credits when that starts later
 /// (`specs/019-skip-hints.md`, FR-6).
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "debt: round with a named helper like `whole_seconds`, which handles NaN and negatives"
-)]
 fn end_from_watched_point(runs: &[Run], file: File) -> Option<(Segment, EndSource)> {
     if file.movies || !file.has_next {
         return None;
     }
-    let watched_point = f64::from(progress::watched_point(file.duration as u32)?);
+    let watched_point = f64::from(progress::watched_point(clamped_seconds(file.duration))?);
     let (start, end_source) = match last_scene_after_credits(runs, file.duration) {
         Some(scene) if scene > watched_point => (scene, EndSource::InnerCredits),
         _ => (watched_point, EndSource::WatchedPoint),
@@ -412,9 +402,26 @@ pub fn find(chapters: &[Chapter], file: File) -> Segments {
     }
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "rounds down; NaN and negative seconds give 0, saturates at u32::MAX"
+)]
+fn clamped_seconds(seconds: f64) -> u32 {
+    seconds as u32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clamped_seconds_pins_every_input() {
+        assert_eq!(clamped_seconds(90.9), 90);
+        assert_eq!(clamped_seconds(f64::NAN), 0);
+        assert_eq!(clamped_seconds(-1.0), 0);
+        assert_eq!(clamped_seconds(f64::INFINITY), u32::MAX);
+    }
 
     const INTRO_TITLES: &[&str] = &[
         "Opening",
