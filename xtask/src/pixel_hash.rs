@@ -160,16 +160,16 @@ mod tests {
         );
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "debt: `u8::try_from` with the error handled"
-    )]
     fn render_of_distinct_bytes(width: u32, height: u32) -> Render {
         let length = width as usize * height as usize * 4;
         Render {
             width,
             height,
-            rgba: (0..length).map(|index| (index * 7 % 256) as u8).collect(),
+            rgba: (0..length)
+                .map(|index| {
+                    u8::try_from(index * 7 % 256).expect("a value modulo 256 is under 256")
+                })
+                .collect(),
         }
     }
 
