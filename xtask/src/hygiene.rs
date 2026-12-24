@@ -285,6 +285,18 @@ mod tests {
             .collect()
     }
 
+    /// Asserts that `error` is [`HygieneError::Unreadable`] for `path`, and that its text names it.
+    fn assert_unreadable(error: &HygieneError, path: &Path) {
+        let HygieneError::Unreadable { path: read, .. } = error else {
+            panic!("not an unreadable error: {error}");
+        };
+        assert_eq!(read, path);
+        assert!(
+            error.to_string().contains(&path.display().to_string()),
+            "{error}"
+        );
+    }
+
     fn failing_line(text: &str) -> usize {
         let file = Path::new(BASELINE);
         let error = parse_baseline(text, file).unwrap_err();
@@ -393,10 +405,7 @@ mod tests {
         let root = repository(&[]);
         fs::remove_dir_all(root.path().join("xtask")).unwrap();
         let error = counted_files(root.path()).unwrap_err();
-        let HygieneError::Unreadable { path, .. } = &error else {
-            panic!("not an unreadable error: {error}");
-        };
-        assert_eq!(path, &root.path().join("xtask/src"));
+        assert_unreadable(&error, &root.path().join("xtask/src"));
     }
 
     #[test]
@@ -570,10 +579,7 @@ mod tests {
     fn the_size_check_without_a_baseline_is_an_error_naming_it() {
         let root = repository(&[("src/main.rs", b"fn main() {}\n")]);
         let error = size_failures(root.path()).unwrap_err();
-        let HygieneError::Unreadable { path, .. } = &error else {
-            panic!("not an unreadable error: {error}");
-        };
-        assert_eq!(path, &root.path().join(BASELINE));
+        assert_unreadable(&error, &root.path().join(BASELINE));
     }
 
     #[test]
@@ -583,10 +589,7 @@ mod tests {
             ("src/main.rs", b"fn \xff() {}\n"),
         ]);
         let error = size_failures(root.path()).unwrap_err();
-        let HygieneError::Unreadable { path, .. } = &error else {
-            panic!("not an unreadable error: {error}");
-        };
-        assert_eq!(path, &root.path().join("src/main.rs"));
+        assert_unreadable(&error, &root.path().join("src/main.rs"));
     }
 
     #[test]
