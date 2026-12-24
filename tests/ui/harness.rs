@@ -74,7 +74,7 @@ pub(crate) fn snapshot(component: &impl ComponentHandle) -> SharedPixelBuffer<Rg
 
 /// A message naming `profile`, `state` and both size limits when `component`'s window states any
 /// (`specs/023-desktop-window.md`, UT-33); `None` when it states none.
-pub fn size_limit_failure(
+pub(crate) fn size_limit_failure(
     component: &impl ComponentHandle,
     profile: &Profile,
     state: &str,
@@ -92,7 +92,11 @@ pub fn size_limit_failure(
 
 /// Panics with the message of `size_limit_failure` when `component`'s window states any size
 /// limit (`specs/023-desktop-window.md`, UT-33).
-pub fn assert_no_size_limits(component: &impl ComponentHandle, profile: &Profile, state: &str) {
+pub(crate) fn assert_no_size_limits(
+    component: &impl ComponentHandle,
+    profile: &Profile,
+    state: &str,
+) {
     if let Some(failure) = size_limit_failure(component, profile, state) {
         panic!("{failure}");
     }

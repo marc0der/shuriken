@@ -176,9 +176,10 @@ fn decide_vsync_off(kind: DisplayKind, shuriken_vsync: Option<&OsStr>) -> bool {
     kind == DisplayKind::X11 && !is_set(shuriken_vsync)
 }
 
-/// The minimum and maximum size, in logical pixels, that Slint derives from a window's layout
-/// and its winit backend states to the windowing system; `None` for a limit it does not state
-/// (`specs/023-desktop-window.md`, FR-1).
+/// The minimum and maximum size, in logical pixels, that Slint states for a window.
+///
+/// Slint derives them from the window's layout, and its winit backend states them to the
+/// windowing system; `None` for a limit it does not state (`specs/023-desktop-window.md`, FR-1).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct SizeLimits {
     pub min: Option<slint::LogicalSize>,
@@ -238,10 +239,11 @@ pub fn window_state(window: &slint::Window) -> WindowState {
     }
 }
 
-/// Carries out `decide_window_plan` for the window's monitor: inside Gamescope the monitor's
-/// physical size and fullscreen (`rules/platform.md`, RULE-005), outside it the default size and
-/// nothing else (`specs/023-desktop-window.md`, FR-3 and FR-4). `SHURIKEN_NO_FIT` skips the
-/// sizing (RULE-103).
+/// Carries out `decide_window_plan` for the window's monitor.
+///
+/// Inside Gamescope that is the monitor's physical size and fullscreen (`rules/platform.md`,
+/// RULE-005), outside it the default size and nothing else (`specs/023-desktop-window.md`, FR-3
+/// and FR-4). `SHURIKEN_NO_FIT` skips the sizing (RULE-103).
 ///
 /// Returns `None`, and changes nothing, while the window has no winit window or no monitor.
 #[must_use]
@@ -306,7 +308,9 @@ fn default_size(screen: slint::PhysicalSize) -> slint::PhysicalSize {
     slint::PhysicalSize::new(screen.width * 2 / 3, screen.height * 2 / 3)
 }
 
-/// The `window:` report line's fields: sizes as `<w>x<h>`, `fit` as `yes` or `no`, `scale` with
+/// The `window:` report line's fields.
+///
+/// Sizes as `<w>x<h>`, `fit` as `yes` or `no`, `scale` with
 /// up to four decimals or `unknown`, `test_redraw`, whether the test redraw hook is on, as `yes`
 /// or `no`, then the size limits as `<w>x<h>` in logical pixels with up to two decimals or
 /// `none`, `fullscreen` as `yes` or `no`, and the app ID or `none`
