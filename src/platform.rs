@@ -786,6 +786,7 @@ mod tests {
             ((1920, 1080), (1280, 720)),
             ((3840, 2160), (2560, 1440)),
             ((1366, 768), (910, 512)),
+            ((2560, 1600), (1706, 1066)),
         ];
         for ((width, height), (default_width, default_height)) in default_sizes {
             assert_eq!(
