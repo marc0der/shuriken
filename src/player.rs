@@ -794,10 +794,10 @@ impl Playback {
         match event {
             Ok(Event::PropertyChange { name, change, .. }) => match self.picture.value_mut(name) {
                 Some(value) => {
-                    *value = integer(change);
+                    *value = integer(&change);
                     Some(PlayerEvent::Picture(self.picture.margins()))
                 }
-                None => apply_property(&mut self.stats, name, change),
+                None => apply_property(&mut self.stats, name, &change),
             },
             Ok(Event::PlaybackRestart) if self.awaiting_start => {
                 self.awaiting_start = false;
@@ -898,7 +898,7 @@ fn mpv_commands(command: &Command) -> Vec<Vec<OsString>> {
 fn apply_property(
     stats: &mut PlaybackStats,
     name: &str,
-    data: PropertyData<'_>,
+    data: &PropertyData<'_>,
 ) -> Option<PlayerEvent> {
     match name {
         "video-format" => stats.codec = text(data),
@@ -921,35 +921,23 @@ fn apply_property(
     None
 }
 
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "debt: take `data` as `&PropertyData<'_>`"
-)]
-fn text(data: PropertyData<'_>) -> Option<String> {
+fn text(data: &PropertyData<'_>) -> Option<String> {
     match data {
-        PropertyData::Str(value) | PropertyData::OsdStr(value) => Some(value.to_owned()),
+        PropertyData::Str(value) | PropertyData::OsdStr(value) => Some((*value).to_owned()),
         _ => None,
     }
 }
 
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "debt: take `data` as `&PropertyData<'_>`"
-)]
-fn integer(data: PropertyData<'_>) -> Option<i64> {
+fn integer(data: &PropertyData<'_>) -> Option<i64> {
     match data {
-        PropertyData::Int64(value) => Some(value),
+        PropertyData::Int64(value) => Some(*value),
         _ => None,
     }
 }
 
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "debt: take `data` as `&PropertyData<'_>`"
-)]
-fn float(data: PropertyData<'_>) -> Option<f64> {
+fn float(data: &PropertyData<'_>) -> Option<f64> {
     match data {
-        PropertyData::Double(value) => Some(value),
+        PropertyData::Double(value) => Some(*value),
         _ => None,
     }
 }
@@ -1425,7 +1413,7 @@ mod tests {
         );
     }
 
-    fn applied(name: &str, data: PropertyData<'_>) -> (PlaybackStats, Option<PlayerEvent>) {
+    fn applied(name: &str, data: &PropertyData<'_>) -> (PlaybackStats, Option<PlayerEvent>) {
         let mut stats = PlaybackStats::default();
         let event = apply_property(&mut stats, name, data);
         (stats, event)
@@ -1433,67 +1421,67 @@ mod tests {
 
     #[test]
     fn apply_property_sets_codec() {
-        let (stats, _) = applied("video-format", PropertyData::Str("hevc"));
+        let (stats, _) = applied("video-format", &PropertyData::Str("hevc"));
         assert_eq!(stats.codec.as_deref(), Some("hevc"));
     }
 
     #[test]
     fn apply_property_sets_width() {
-        let (stats, _) = applied("video-params/w", PropertyData::Int64(1920));
+        let (stats, _) = applied("video-params/w", &PropertyData::Int64(1920));
         assert_eq!(stats.width, Some(1920));
     }
 
     #[test]
     fn apply_property_sets_height() {
-        let (stats, _) = applied("video-params/h", PropertyData::Int64(1080));
+        let (stats, _) = applied("video-params/h", &PropertyData::Int64(1080));
         assert_eq!(stats.height, Some(1080));
     }
 
     #[test]
     fn apply_property_sets_pixfmt() {
-        let (stats, _) = applied("video-params/pixelformat", PropertyData::Str("vaapi"));
+        let (stats, _) = applied("video-params/pixelformat", &PropertyData::Str("vaapi"));
         assert_eq!(stats.pixfmt.as_deref(), Some("vaapi"));
     }
 
     #[test]
     fn apply_property_sets_hwdec() {
-        let (stats, _) = applied("hwdec-current", PropertyData::Str("vaapi"));
+        let (stats, _) = applied("hwdec-current", &PropertyData::Str("vaapi"));
         assert_eq!(stats.hwdec.as_deref(), Some("vaapi"));
     }
 
     #[test]
     fn apply_property_sets_fps() {
-        let (stats, _) = applied("container-fps", PropertyData::Double(59.94));
+        let (stats, _) = applied("container-fps", &PropertyData::Double(59.94));
         assert_eq!(stats.fps, Some(59.94));
     }
 
     #[test]
     fn apply_property_sets_dropped_vo_from_frame_drop_count() {
-        let (stats, _) = applied("frame-drop-count", PropertyData::Int64(3));
+        let (stats, _) = applied("frame-drop-count", &PropertyData::Int64(3));
         assert_eq!(stats.dropped_vo, Some(3));
     }
 
     #[test]
     fn apply_property_sets_dropped_decoder_from_decoder_frame_drop_count() {
-        let (stats, _) = applied("decoder-frame-drop-count", PropertyData::Int64(4));
+        let (stats, _) = applied("decoder-frame-drop-count", &PropertyData::Int64(4));
         assert_eq!(stats.dropped_decoder, Some(4));
     }
 
     #[test]
     fn apply_property_sets_mistimed() {
-        let (stats, _) = applied("mistimed-frame-count", PropertyData::Int64(5));
+        let (stats, _) = applied("mistimed-frame-count", &PropertyData::Int64(5));
         assert_eq!(stats.mistimed, Some(5));
     }
 
     #[test]
     fn apply_property_sets_delayed() {
-        let (stats, _) = applied("vo-delayed-frame-count", PropertyData::Int64(6));
+        let (stats, _) = applied("vo-delayed-frame-count", &PropertyData::Int64(6));
         assert_eq!(stats.delayed, Some(6));
     }
 
     #[test]
     fn stat_changes_give_no_event() {
-        let (_, event) = applied("hwdec-current", PropertyData::Str("vaapi"));
+        let (_, event) = applied("hwdec-current", &PropertyData::Str("vaapi"));
         assert_eq!(event, None);
     }
 
@@ -1503,46 +1491,46 @@ mod tests {
             hwdec: Some("vaapi".to_owned()),
             ..PlaybackStats::default()
         };
-        apply_property(&mut stats, "hwdec-current", PropertyData::None);
+        apply_property(&mut stats, "hwdec-current", &PropertyData::None);
         assert_eq!(stats.hwdec, None);
     }
 
     #[test]
     fn eof_reached_true_gives_ended() {
-        let (stats, event) = applied("eof-reached", PropertyData::Flag(true));
+        let (stats, event) = applied("eof-reached", &PropertyData::Flag(true));
         assert_eq!(event, Some(PlayerEvent::Ended));
         assert_eq!(stats, PlaybackStats::default());
     }
 
     #[test]
     fn eof_reached_false_gives_no_event() {
-        let (_, event) = applied("eof-reached", PropertyData::Flag(false));
+        let (_, event) = applied("eof-reached", &PropertyData::Flag(false));
         assert_eq!(event, None);
     }
 
     #[test]
     fn time_pos_gives_the_position() {
-        let (stats, event) = applied("time-pos", PropertyData::Double(532.4));
+        let (stats, event) = applied("time-pos", &PropertyData::Double(532.4));
         assert_eq!(event, Some(PlayerEvent::Position(Some(532.4))));
         assert_eq!(stats, PlaybackStats::default());
     }
 
     #[test]
     fn unavailable_time_pos_gives_no_position() {
-        let (_, event) = applied("time-pos", PropertyData::None);
+        let (_, event) = applied("time-pos", &PropertyData::None);
         assert_eq!(event, Some(PlayerEvent::Position(None)));
     }
 
     #[test]
     fn duration_gives_the_duration() {
-        let (stats, event) = applied("duration", PropertyData::Double(1410.0));
+        let (stats, event) = applied("duration", &PropertyData::Double(1410.0));
         assert_eq!(event, Some(PlayerEvent::Duration(Some(1410.0))));
         assert_eq!(stats, PlaybackStats::default());
     }
 
     #[test]
     fn unavailable_duration_gives_no_duration() {
-        let (_, event) = applied("duration", PropertyData::None);
+        let (_, event) = applied("duration", &PropertyData::None);
         assert_eq!(event, Some(PlayerEvent::Duration(None)));
     }
 
@@ -1580,15 +1568,15 @@ mod tests {
             .into_iter()
             .filter(|(name, _)| !PROPERTIES_GIVING_EVENTS.contains(name))
         {
-            let (stats, _) = applied(name, observed_change(name));
+            let (stats, _) = applied(name, &observed_change(name));
             assert_ne!(stats, PlaybackStats::default(), "{name} changed nothing");
         }
     }
 
     #[test]
     fn the_observed_times_give_events_in_their_observed_format() {
-        let (_, position) = applied("time-pos", observed_change("time-pos"));
-        let (_, duration) = applied("duration", observed_change("duration"));
+        let (_, position) = applied("time-pos", &observed_change("time-pos"));
+        let (_, duration) = applied("duration", &observed_change("duration"));
         assert_eq!(position, Some(PlayerEvent::Position(Some(1.0))));
         assert_eq!(duration, Some(PlayerEvent::Duration(Some(1.0))));
     }
