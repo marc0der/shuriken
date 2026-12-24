@@ -45,12 +45,8 @@ impl Profile {
     }
 
     #[must_use]
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "debt: a named helper that turns twelfths into an f32 scale and says how it rounds"
-    )]
     pub fn scale(&self) -> f32 {
-        self.scale_twelfths as f32 / TWELFTHS as f32
+        twelfths_f32(self.scale_twelfths) / twelfths_f32(TWELFTHS)
     }
 
     /// The scale as the session report's `window` line writes it (FR-18): up to four decimals.
@@ -81,6 +77,14 @@ pub fn profile(name: &str) -> Result<&'static Profile, UnknownProfile> {
         .ok_or_else(|| UnknownProfile {
             name: name.to_owned(),
         })
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "exact up to 2^24; past it rounds to the nearest f32"
+)]
+fn twelfths_f32(twelfths: u32) -> f32 {
+    twelfths as f32
 }
 
 fn profile_names() -> Vec<&'static str> {
@@ -151,6 +155,12 @@ mod tests {
     fn scale_is_twelfths_divided_by_twelve() {
         let deck_lcd = profile("deck-lcd").unwrap();
         assert_eq!(deck_lcd.scale(), 2.25);
+    }
+
+    #[test]
+    fn twelfths_f32_pins_every_input() {
+        assert_eq!(twelfths_f32(27), 27.0);
+        assert_eq!(twelfths_f32(u32::MAX), 4_294_967_296.0);
     }
 
     #[test]
