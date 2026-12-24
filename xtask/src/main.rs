@@ -188,11 +188,12 @@ fn run_hygiene() -> ExitCode {
     for line in &report {
         eprintln!("{line}");
     }
-    if report.is_empty() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    }
+    ExitCode::from(hygiene_status(&report))
+}
+
+/// The status `cargo xtask hygiene` exits with: 0 when its `report` is empty, and 1 otherwise.
+fn hygiene_status(report: &[String]) -> u8 {
+    if report.is_empty() { 0 } else { 1 }
 }
 
 /// The lines `cargo xtask hygiene` reports for the `outcome` of its check: one for each failure,
@@ -455,6 +456,21 @@ mod tests {
     #[test]
     fn a_hygiene_check_without_failures_reports_nothing() {
         assert!(hygiene_report(&Ok(Vec::new())).is_empty());
+    }
+
+    #[test]
+    fn a_hygiene_check_without_failures_exits_with_0() {
+        assert_eq!(hygiene_status(&hygiene_report(&Ok(Vec::new()))), 0);
+    }
+
+    #[test]
+    fn a_hygiene_check_with_a_failure_exits_with_1() {
+        let failures = vec![Failure::Missing {
+            file: PathBuf::from("src/gone.rs"),
+            listed: 600,
+        }];
+
+        assert_eq!(hygiene_status(&hygiene_report(&Ok(failures))), 1);
     }
 
     #[test]
