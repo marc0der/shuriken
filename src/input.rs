@@ -261,10 +261,6 @@ impl DragGesture {
     /// scroll, positive towards later items. A press that moves across the strip before it drags
     /// is cancelled, so its release taps nothing. A press that has long pressed scrolls nothing.
     #[must_use]
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "debt: a named helper that clamps the whole items moved to i32"
-    )]
     pub fn moved(&mut self, along: f32, across: f32) -> Option<Action> {
         let press = self.press.as_mut()?;
         if press.long_pressed {
@@ -284,7 +280,7 @@ impl DragGesture {
             return None;
         }
         press.scrolled_from -= items;
-        let items = items as i32;
+        let items = whole_items(items);
         Some(match self.strip {
             TouchStrip::Tiles => Action::ScrollTiles(items),
             TouchStrip::Grid => Action::ScrollGrid(items),
@@ -312,10 +308,18 @@ impl DragGesture {
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "debt: clamp NaN and huge positions too, so this named helper says how it rounds and clamps"
+    reason = "rounds down; NaN and positions before the first give 0, saturates at usize::MAX"
 )]
 fn item_at(position: f32) -> usize {
     position.max(0.0).floor() as usize
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "rounds toward zero; NaN gives 0, saturates at i32::MIN and i32::MAX"
+)]
+fn whole_items(items: f32) -> i32 {
+    items as i32
 }
 
 #[cfg(test)]
@@ -333,6 +337,20 @@ mod tests {
         ),
         (TouchStrip::Grid, Action::ScrollGrid, Action::GridDragEnded),
     ];
+
+    #[test]
+    fn whole_items_pins_every_input() {
+        assert_eq!(whole_items(f32::NAN), 0);
+        assert_eq!(whole_items(f32::INFINITY), i32::MAX);
+        assert_eq!(whole_items(f32::NEG_INFINITY), i32::MIN);
+    }
+
+    #[test]
+    fn item_at_pins_every_input() {
+        assert_eq!(item_at(f32::NAN), 0);
+        assert_eq!(item_at(-2.5), 0);
+        assert_eq!(item_at(f32::INFINITY), usize::MAX);
+    }
 
     fn tap_at(strip: TouchStrip, along: f32, across: f32) -> Option<Action> {
         let mut gesture = DragGesture::new(strip);
