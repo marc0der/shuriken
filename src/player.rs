@@ -574,15 +574,11 @@ fn check_start_with(
     if result >= 0 {
         return Ok(());
     }
-    Err(refused_start(messages, || mpv_error_text(result)))
+    Err(refused_start(&messages, || mpv_error_text(result)))
 }
 
 /// The error of a start mpv refused: its fatal messages joined by `; `, or `without_message`.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "debt: take `messages` as `&[String]`"
-)]
-fn refused_start(messages: Vec<String>, without_message: impl FnOnce() -> String) -> PlayerError {
+fn refused_start(messages: &[String], without_message: impl FnOnce() -> String) -> PlayerError {
     if messages.is_empty() {
         PlayerError::Create(without_message())
     } else {
@@ -632,7 +628,7 @@ extern "C" fn report_exit_while_starting() {
     if probe.is_null() {
         return;
     }
-    let error = refused_start(fatal_messages(probe), || EXIT_WITHOUT_MESSAGE.to_owned());
+    let error = refused_start(&fatal_messages(probe), || EXIT_WITHOUT_MESSAGE.to_owned());
     if let Some(report) = guarded_report.as_ref() {
         report.error(&format!("player: {error}"));
         report.flush();
@@ -1110,9 +1106,9 @@ mod tests {
 
     #[test]
     fn refused_start_joins_the_fatal_messages_else_gives_the_reason_without_one() {
-        let joined = refused_start(vec!["a".to_owned(), "b".to_owned()], String::new);
+        let joined = refused_start(&["a".to_owned(), "b".to_owned()], String::new);
         assert!(matches!(joined, PlayerError::Create(reason) if reason == "a; b"));
-        let without = refused_start(Vec::new(), || EXIT_WITHOUT_MESSAGE.to_owned());
+        let without = refused_start(&[], || EXIT_WITHOUT_MESSAGE.to_owned());
         assert!(
             matches!(without, PlayerError::Create(reason) if reason == "mpv ended the process")
         );
