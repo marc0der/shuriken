@@ -154,6 +154,14 @@ fn slint_index(index: usize) -> i32 {
     i32::try_from(index).unwrap_or(i32::MAX)
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "exact up to 2^24; past it rounds to the nearest f32"
+)]
+fn scroll_rows(rows: i32) -> f32 {
+    rows as f32
+}
+
 /// The browse layout from the counts `AppWindow` measures, a negative count read as 0.
 #[must_use]
 pub fn browse_layout(tiles: i32, columns: i32, rows: i32) -> Layout {
@@ -274,10 +282,6 @@ fn update_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>
     clippy::too_long_first_doc_paragraph,
     reason = "debt: cut the first paragraph to one sentence under 200 characters"
 )]
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "debt: a named helper that turns a Slint row index into an f32 scroll"
-)]
 pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_header_folder(SharedString::from(app.header_folder()));
     window.set_header_count(SharedString::from(app.header_count().unwrap_or_default()));
@@ -309,7 +313,7 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     };
     if let Some(slides) = grid_slides(models.grid.get(), grid) {
         window.set_grid_slides(slides);
-        window.set_grid_scroll(slint_index(first_row) as f32);
+        window.set_grid_scroll(scroll_rows(slint_index(first_row)));
         models.grid.set(Some(grid));
     }
     window.set_quit_visible(app.quit_dialog().is_some());
@@ -717,6 +721,13 @@ mod tests {
         assert_eq!(slint_index(0), 0);
         assert_eq!(slint_index(7), 7);
         assert_eq!(slint_index(usize::MAX), i32::MAX);
+    }
+
+    #[test]
+    fn scroll_rows_pins_every_input() {
+        assert_eq!(scroll_rows(7), 7.0);
+        assert_eq!(scroll_rows(-1), -1.0);
+        assert_eq!(scroll_rows(i32::MAX), 2_147_483_648.0);
     }
 
     #[test]
