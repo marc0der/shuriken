@@ -327,6 +327,14 @@ fn permille_from_percent(percent: f64) -> u32 {
         .min(f64::from(UNKNOWN_PERMILLE - 1)) as u32
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "exact up to 2^53; past it rounds to the nearest f64"
+)]
+fn count_f64(count: u64) -> f64 {
+    count as f64
+}
+
 fn percent_from_permille(permille: u32) -> Option<f64> {
     (permille != UNKNOWN_PERMILLE).then(|| f64::from(permille) / 10.0)
 }
@@ -351,16 +359,12 @@ impl CpuMeter {
     }
 
     /// Measures since the last accepted sample, or returns the previous value for a window under 0.5 s.
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "debt: a named helper that turns a u64 count into f64 and says how it rounds past 2^53"
-    )]
     fn sample(&mut self, since_start: Duration, ticks: u64) -> Option<f64> {
         let window = since_start.saturating_sub(self.accepted_at);
         if window < MIN_CPU_WINDOW {
             return self.percent;
         }
-        let busy_ticks = ticks.saturating_sub(self.accepted_ticks) as f64;
+        let busy_ticks = count_f64(ticks.saturating_sub(self.accepted_ticks));
         self.percent = Some(busy_ticks * 100.0 / (CLOCK_TICKS_PER_SECOND * window.as_secs_f64()));
         self.accepted_at = since_start;
         self.accepted_ticks = ticks;
@@ -429,20 +433,13 @@ impl DrawTimes {
         }
     }
 
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "debt: a named helper that turns a u64 count into f64 and says how it rounds past 2^53"
-    )]
     fn avg_ms(self) -> Option<f64> {
-        (self.count > 0).then(|| self.total_nanos as f64 / self.count as f64 / NANOS_PER_MILLI)
+        (self.count > 0)
+            .then(|| count_f64(self.total_nanos) / count_f64(self.count) / NANOS_PER_MILLI)
     }
 
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "debt: a named helper that turns a u64 count into f64 and says how it rounds past 2^53"
-    )]
     fn max_ms(self) -> Option<f64> {
-        (self.count > 0).then(|| self.max_nanos as f64 / NANOS_PER_MILLI)
+        (self.count > 0).then(|| count_f64(self.max_nanos) / NANOS_PER_MILLI)
     }
 }
 
@@ -469,16 +466,12 @@ pub fn take_rates(window: Duration) -> Rates {
     )
 }
 
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "debt: a named helper that turns a u64 count into f64 and says how it rounds past 2^53"
-)]
 fn rates_from(ticks: u64, renders: DrawTimes, ui_renders: DrawTimes, window: Duration) -> Rates {
     let per_second = |count: u64| {
         if window.is_zero() {
             0.0
         } else {
-            count as f64 / window.as_secs_f64()
+            count_f64(count) / window.as_secs_f64()
         }
     };
     Rates {
@@ -1146,6 +1139,12 @@ mod tests {
             total_nanos,
             max_nanos,
         }
+    }
+
+    #[test]
+    fn count_f64_pins_every_input() {
+        assert_eq!(count_f64(0), 0.0);
+        assert_eq!(count_f64(u64::MAX), 18_446_744_073_709_551_616.0);
     }
 
     #[test]
