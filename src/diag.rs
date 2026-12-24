@@ -319,7 +319,7 @@ fn parse_cpu_ticks(stat: &str) -> Option<u64> {
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "debt: clamp NaN and negatives too, so this named helper says how it rounds and clamps"
+    reason = "rounds to the nearest permille; NaN and too large clamp to u32::MAX - 1, negatives to 0"
 )]
 fn permille_from_percent(percent: f64) -> u32 {
     (percent * 10.0)
@@ -1131,6 +1131,14 @@ mod tests {
         assert_eq!(permille_from_percent(12.34), 123);
         assert_eq!(percent_from_permille(123), Some(12.3));
         assert_eq!(percent_from_permille(UNKNOWN_PERMILLE), None);
+    }
+
+    #[test]
+    fn permille_from_percent_pins_every_input() {
+        assert_eq!(permille_from_percent(f64::NAN), UNKNOWN_PERMILLE - 1);
+        assert_eq!(permille_from_percent(f64::INFINITY), UNKNOWN_PERMILLE - 1);
+        assert_eq!(permille_from_percent(-1.0), 0);
+        assert_eq!(permille_from_percent(f64::NEG_INFINITY), 0);
     }
 
     fn draw_times(count: u64, total_nanos: u64, max_nanos: u64) -> DrawTimes {
