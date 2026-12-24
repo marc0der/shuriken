@@ -198,8 +198,8 @@ pub fn size_limits(window: &slint::Window) -> SizeLimits {
     SizeLimits { min, max }
 }
 
-/// The monitor size, the window size before `fit_to_monitor` ran and whether it sized the window,
-/// for the `window:` line.
+/// The monitor size, the window size before `fit_to_monitor` ran and whether it sized the window
+/// to the monitor, for the `window:` line.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fit {
     pub screen: slint::PhysicalSize,
@@ -234,8 +234,9 @@ pub fn window_state(window: &slint::Window) -> WindowState {
     }
 }
 
-/// Sizes the window to its monitor's physical size, then, inside Gamescope, requests fullscreen
-/// (`rules/platform.md`, RULE-005). `SHURIKEN_NO_FIT` skips the sizing (RULE-103).
+/// Inside Gamescope, sizes the window to its monitor's physical size, then requests fullscreen
+/// (`rules/platform.md`, RULE-005). Outside it, asks for the default size and nothing else
+/// (`specs/023-desktop-window.md`, FR-3 and FR-4). `SHURIKEN_NO_FIT` skips the sizing (RULE-103).
 ///
 /// Returns `None`, and changes nothing, while the window has no winit window or no monitor.
 #[must_use]
@@ -250,9 +251,13 @@ pub fn fit_to_monitor(window: &slint::Window, gamescope: bool) -> Option<Fit> {
         .flatten()?;
     let screen = slint::PhysicalSize::new(screen.width, screen.height);
     let before = window.size();
-    let fitted = !is_set(env::var_os("SHURIKEN_NO_FIT").as_deref());
-    if fitted {
-        window.set_size(screen);
+    let sizing_skipped = is_set(env::var_os("SHURIKEN_NO_FIT").as_deref());
+    if !sizing_skipped {
+        window.set_size(if gamescope {
+            screen
+        } else {
+            default_size(screen)
+        });
     }
     if gamescope {
         window.set_fullscreen(true);
@@ -260,8 +265,14 @@ pub fn fit_to_monitor(window: &slint::Window, gamescope: bool) -> Option<Fit> {
     Some(Fit {
         screen,
         before,
-        fitted,
+        fitted: gamescope && !sizing_skipped,
     })
+}
+
+/// Two thirds of the monitor in each direction, rounded down to whole physical pixels
+/// (`specs/023-desktop-window.md`, FR-4).
+fn default_size(screen: slint::PhysicalSize) -> slint::PhysicalSize {
+    slint::PhysicalSize::new(screen.width * 2 / 3, screen.height * 2 / 3)
 }
 
 /// The `window:` report line's fields: sizes as `<w>x<h>`, `fit` as `yes` or `no`, `scale` with
@@ -739,6 +750,23 @@ mod tests {
     #[test]
     fn size_fields_write_an_unknown_scale() {
         assert_eq!(scale_field(None), ("scale", "unknown".to_owned()));
+    }
+
+    #[test]
+    fn the_default_size_is_two_thirds_rounded_down() {
+        let default_sizes = [
+            ((2880, 1800), (1920, 1200)),
+            ((1920, 1080), (1280, 720)),
+            ((3840, 2160), (2560, 1440)),
+            ((1366, 768), (910, 512)),
+        ];
+        for ((width, height), (default_width, default_height)) in default_sizes {
+            assert_eq!(
+                default_size(slint::PhysicalSize::new(width, height)),
+                slint::PhysicalSize::new(default_width, default_height),
+                "{width}x{height}"
+            );
+        }
     }
 
     #[test]
