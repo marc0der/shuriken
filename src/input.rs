@@ -340,6 +340,8 @@ mod tests {
 
     #[test]
     fn whole_items_pins_every_input() {
+        assert_eq!(whole_items(2.9), 2);
+        assert_eq!(whole_items(-2.9), -2);
         assert_eq!(whole_items(f32::NAN), 0);
         assert_eq!(whole_items(f32::INFINITY), i32::MAX);
         assert_eq!(whole_items(f32::NEG_INFINITY), i32::MIN);

@@ -232,6 +232,7 @@ pub(super) mod tests {
     #[test]
     fn narrowed_share_pins_every_input() {
         assert_eq!(narrowed_share(0.5), 0.5);
+        assert_eq!(narrowed_share(1.0 / 3.0), 0.333_333_34);
         assert!(narrowed_share(f64::NAN).is_nan());
         assert_eq!(narrowed_share(1.0e39), f32::INFINITY);
     }

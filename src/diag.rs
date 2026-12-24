@@ -1135,6 +1135,7 @@ mod tests {
 
     #[test]
     fn permille_from_percent_pins_every_input() {
+        assert_eq!(permille_from_percent(12.36), 124);
         assert_eq!(permille_from_percent(f64::NAN), UNKNOWN_PERMILLE - 1);
         assert_eq!(permille_from_percent(f64::INFINITY), UNKNOWN_PERMILLE - 1);
         assert_eq!(permille_from_percent(-1.0), 0);
