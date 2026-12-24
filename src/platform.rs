@@ -234,9 +234,10 @@ pub fn window_state(window: &slint::Window) -> WindowState {
     }
 }
 
-/// Inside Gamescope, sizes the window to its monitor's physical size, then requests fullscreen
-/// (`rules/platform.md`, RULE-005). Outside it, asks for the default size and nothing else
-/// (`specs/023-desktop-window.md`, FR-3 and FR-4). `SHURIKEN_NO_FIT` skips the sizing (RULE-103).
+/// Carries out `decide_window_plan` for the window's monitor: inside Gamescope the monitor's
+/// physical size and fullscreen (`rules/platform.md`, RULE-005), outside it the default size and
+/// nothing else (`specs/023-desktop-window.md`, FR-3 and FR-4). `SHURIKEN_NO_FIT` skips the
+/// sizing (RULE-103).
 ///
 /// Returns `None`, and changes nothing, while the window has no winit window or no monitor.
 #[must_use]
@@ -251,22 +252,48 @@ pub fn fit_to_monitor(window: &slint::Window, gamescope: bool) -> Option<Fit> {
         .flatten()?;
     let screen = slint::PhysicalSize::new(screen.width, screen.height);
     let before = window.size();
-    let sizing_skipped = is_set(env::var_os("SHURIKEN_NO_FIT").as_deref());
-    if !sizing_skipped {
-        window.set_size(if gamescope {
-            screen
-        } else {
-            default_size(screen)
-        });
+    let plan = decide_window_plan(gamescope, env::var_os("SHURIKEN_NO_FIT").as_deref(), screen);
+    if let Some(size) = plan.size {
+        window.set_size(size);
     }
-    if gamescope {
+    if plan.fullscreen {
         window.set_fullscreen(true);
     }
     Some(Fit {
         screen,
         before,
-        fitted: gamescope && !sizing_skipped,
+        fitted: plan.fitted,
     })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct WindowPlan {
+    size: Option<slint::PhysicalSize>,
+    fitted: bool,
+    fullscreen: bool,
+}
+
+/// What to do with the window on `screen` (`specs/023-desktop-window.md`, FR-3, FR-6 and FR-7):
+/// the whole monitor and fullscreen inside Gamescope, the default size outside it, and no size at
+/// all while `SHURIKEN_NO_FIT` is set.
+fn decide_window_plan(
+    gamescope: bool,
+    shuriken_no_fit: Option<&OsStr>,
+    screen: slint::PhysicalSize,
+) -> WindowPlan {
+    let sizing_skipped = is_set(shuriken_no_fit);
+    let size = if sizing_skipped {
+        None
+    } else if gamescope {
+        Some(screen)
+    } else {
+        Some(default_size(screen))
+    };
+    WindowPlan {
+        size,
+        fitted: gamescope && !sizing_skipped,
+        fullscreen: gamescope,
+    }
 }
 
 /// Two thirds of the monitor in each direction, rounded down to whole physical pixels
@@ -765,6 +792,32 @@ mod tests {
                 default_size(slint::PhysicalSize::new(width, height)),
                 slint::PhysicalSize::new(default_width, default_height),
                 "{width}x{height}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_window_plan_follows_gamescope_and_the_fit_switch() {
+        let screen = slint::PhysicalSize::new(2880, 1800);
+        let default = slint::PhysicalSize::new(1920, 1200);
+        let plan = |size, fitted, fullscreen| WindowPlan {
+            size,
+            fitted,
+            fullscreen,
+        };
+        let cases = [
+            (true, None, plan(Some(screen), true, true)),
+            (true, Some(""), plan(Some(screen), true, true)),
+            (true, Some("1"), plan(None, false, true)),
+            (false, None, plan(Some(default), false, false)),
+            (false, Some(""), plan(Some(default), false, false)),
+            (false, Some("1"), plan(None, false, false)),
+        ];
+        for (gamescope, shuriken_no_fit, expected) in cases {
+            assert_eq!(
+                decide_window_plan(gamescope, shuriken_no_fit.map(OsStr::new), screen),
+                expected,
+                "gamescope={gamescope} SHURIKEN_NO_FIT={shuriken_no_fit:?}"
             );
         }
     }
