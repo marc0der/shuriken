@@ -252,17 +252,12 @@ impl App {
     /// The `sub-pos` that draws subtitles above the top edge of the hint that shows, as a whole
     /// percent of the window's height from its top, rounded down (FR-19). `None` while no hint
     /// shows and while the window has no height.
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "debt: a named helper that rounds the percent down and clamps NaN and negatives"
-    )]
     pub(super) fn hint_lift(&self) -> Option<u32> {
         self.showing_hint()?;
         let window_height = self.overlay_sizes.window_height;
         let top = self.hint_place().bottom - self.overlay_sizes.back_height;
         (window_height > 0.0)
-            .then(|| ((100.0 * top / window_height) as u32).min(USUAL_SUBTITLE_POSITION))
+            .then(|| whole_percent(100.0 * top / window_height).min(USUAL_SUBTITLE_POSITION))
     }
 
     /// Presses the hint that shows (FR-12), and gives its `Pressed` line first. A recap, an intro
@@ -331,6 +326,15 @@ impl App {
     }
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "rounds down; NaN and negative percents give 0, saturates at u32::MAX"
+)]
+fn whole_percent(percent: f32) -> u32 {
+    percent as u32
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -344,6 +348,14 @@ mod tests {
     use crate::segments::{Chapter, EndSource, Span, Summary};
 
     const EPISODE_SECONDS: f64 = 1_440.0;
+
+    #[test]
+    fn whole_percent_pins_every_input() {
+        assert_eq!(whole_percent(99.9), 99);
+        assert_eq!(whole_percent(f32::NAN), 0);
+        assert_eq!(whole_percent(-5.0), 0);
+        assert_eq!(whole_percent(f32::INFINITY), u32::MAX);
+    }
 
     fn chapter(title: &str, start: f64) -> Chapter {
         Chapter {
