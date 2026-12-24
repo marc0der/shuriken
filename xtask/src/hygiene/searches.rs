@@ -34,7 +34,7 @@ enum Expect {
     Exactly(&'static str),
 }
 
-/// The flags of `rules/design.md`'s searches, after their pattern.
+/// The flags the three searches of `rules/design.md` share.
 const DESIGN_FLAGS: [&str; 5] = ["-nP", "--glob", "*.slint", "--glob", "!theme.slint"];
 
 const SEARCHES: [Search; 6] = [
