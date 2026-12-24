@@ -45,15 +45,11 @@ pub struct Change {
 
 /// Reads `<profile>/<state>: <differing> of <total> pixels, <share>%`, the share with two decimals.
 impl fmt::Display for Change {
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "debt: a named helper that turns a u64 count into f64 and says how it rounds past 2^53"
-    )]
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let share = if self.total == 0 {
             0.0
         } else {
-            self.differing as f64 * 100.0 / self.total as f64
+            pixels_f64(self.differing) * 100.0 / pixels_f64(self.total)
         };
         write!(
             formatter,
@@ -61,6 +57,14 @@ impl fmt::Display for Change {
             self.id, self.differing, self.total
         )
     }
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "exact up to 2^53; past it rounds to the nearest f64"
+)]
+fn pixels_f64(pixels: u64) -> f64 {
+    pixels as f64
 }
 
 /// What differs between two folders of renders: the states both hold whose render differs, the
@@ -1078,6 +1082,12 @@ mod tests {
              \n\
              none\n"
         );
+    }
+
+    #[test]
+    fn pixels_f64_pins_every_input() {
+        assert_eq!(pixels_f64(3), 3.0);
+        assert_eq!(pixels_f64(u64::MAX), 18_446_744_073_709_551_616.0);
     }
 
     #[test]
