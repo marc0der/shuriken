@@ -349,6 +349,8 @@ mod tests {
             "fn f() {}\n#[cfg(test)]\n#[rustfmt::skip]\nmod tests {\n}\n",
             "fn f() {}\nmod outer {\n    #[cfg(test)]\n    mod tests {\n    }\n}\n",
             "fn f() {}\n#[cfg(test)]\n    mod tests {\n}\n",
+            "fn f() {}\n    #[cfg(test)]\nmod tests {\n}\n",
+            "fn f() {}\n#[cfg(test)] // the tests\nmod tests {\n}\n",
             "fn f() {}\n#[cfg(test)]\nmod test_support {\n}\n",
             "fn f() {}\n#[cfg(test)]\nmod testsuite {\n}\n",
             "fn f() {}\n#[cfg(test)]\npub(crate)mod tests {\n}\n",

@@ -274,6 +274,7 @@ mod tests {
             ":6:// no path",
             "ui/a.slint:x6:// a line number that is not one",
             "ui/a.slint:6:/ white",
+            "ui/a.slint:5:    a: b; c:7:// d",
         ];
         assert_eq!(
             Expect::NothingOutsideComments.judge(&format!("{comments}{}\n", code.join("\n"))),
@@ -479,19 +480,16 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         for search in &SEARCHES {
             let rule = fs::read_to_string(root.join(search.rule)).unwrap();
-            assert!(
-                rule.contains(&format!("'{}'", search.pattern))
-                    || rule.contains(&format!("\"{}\"", search.pattern)),
-                "{}: {}",
-                search.rule,
-                search.pattern
-            );
-            assert!(
-                rule.contains(&search.paths.join(" ")),
-                "{}: {:?}",
-                search.rule,
-                search.paths
-            );
+            let paths = search.paths.join(" ");
+            let in_rule = ['\'', '"']
+                .map(|quote| format!("{quote}{}{quote} {paths}", search.pattern))
+                .iter()
+                .any(|command| {
+                    ["`", "\n", " --glob"]
+                        .iter()
+                        .any(|end| rule.contains(&format!("{command}{end}")))
+                });
+            assert!(in_rule, "{}: {} {paths}", search.rule, search.pattern);
         }
     }
 }
