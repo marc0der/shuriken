@@ -23,7 +23,7 @@ Shuriken makes the decisions so you don't have to.
 
 - **Finds your library.** It scans a media folder and its subfolders for MKV, MP4, WebM and other common video files.
 - **Groups your library.** Folders become series and seasons, and episode numbers are read from file names, so a messy download folder looks like a tidy shelf.
-- **Plays smoothly.** Video plays fullscreen at the screen's native resolution, with hardware decoding that keeps the CPU and battery cool.
+- **Plays smoothly.** In Steam Gaming Mode it plays fullscreen at the screen's native resolution, and on a desktop in a normal window, with hardware decoding that keeps the CPU and battery cool.
 - **Picks the right tracks.** It plays Japanese audio with full English subtitles whenever a file has both, and the file's default tracks otherwise.
 - **Remembers where you were.** It saves your place in every episode and resumes it where you stopped. It marks an episode watched near its end and puts you on the next episode of each series.
 - **Skips intros and credits.** A hint offers to skip a recap, an intro or the credits, or to play the next episode, and A presses it. It reads a file's chapter names, such as `Opening`, `OP`, `Previously On`, `Ending` and `End Credits`, and never guesses from unnamed chapters. The hint counts down what is left of the part it skips.

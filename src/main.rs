@@ -31,7 +31,8 @@ const NO_INPUT: &str = "none";
 const PROBE_VARIABLE: &str = "SHURIKEN_PROBE";
 const TEST_REDRAW_VARIABLE: &str = "SHURIKEN_TEST_REDRAW";
 
-/// Where the window stands in being sized to its monitor and reported.
+/// Where the window stands in being sized, fitted to its monitor inside Gamescope or given the
+/// default size on a desktop, and in being reported.
 #[derive(Debug, Clone, Copy)]
 enum WindowFit {
     Pending,
