@@ -2952,10 +2952,6 @@ mod tests {
     }
 
     #[test]
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "debt: a named helper that narrows f64 to f32 and says how it rounds"
-    )]
     fn the_times_follow_the_position_observed_after_a_seek_while_paused() {
         let mut app = playing_card(3, 0);
         app.set_duration(Some(1440.0));
@@ -2969,7 +2965,10 @@ mod tests {
         app.set_position(Some(40.0));
         assert!(app.paused());
         assert_eq!(times(&app), shown("0:40", Some("−23:20")));
-        assert_eq!(app.scrubber().progress, Some((40.0_f64 / 1440.0) as f32));
+        assert_eq!(
+            app.scrubber().progress,
+            Some(osd::narrowed_share(40.0 / 1440.0))
+        );
     }
 
     #[test]

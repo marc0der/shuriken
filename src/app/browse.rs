@@ -2,7 +2,7 @@
 //! grid.
 
 use super::next_up::{self, NextUp, tile_label};
-use super::{Action, App, Command};
+use super::{Action, App, Command, osd};
 use crate::progress::Entry;
 use crate::shows::{Episode, Season, Series, Shows};
 
@@ -878,16 +878,14 @@ fn scrolled_to(first: usize, focus: usize, visible: usize, count: usize) -> usiz
 
 /// How far the card's bar fills, from 0 to 1: full for a watched episode with no position, else
 /// the share its saved position has watched; `None` without a position or a duration above 0.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "debt: a named helper that narrows f64 to f32 and says how it rounds"
-)]
 fn card_bar(entry: &Entry) -> Option<f32> {
     let Some(position) = entry.position else {
         return entry.watched.then_some(1.0);
     };
     let duration = entry.duration.filter(|&seconds| seconds > 0)?;
-    Some((f64::from(position) / f64::from(duration)).clamp(0.0, 1.0) as f32)
+    Some(osd::narrowed_share(
+        (f64::from(position) / f64::from(duration)).clamp(0.0, 1.0),
+    ))
 }
 
 /// Panics unless `rows` form a steady row (`specs/018-steady-hints.md`, Terms): each slot holds
