@@ -1,7 +1,7 @@
 ---
 id: "023"
 title: "Desktop Window"
-status: draft
+status: implemented
 created: 2026-12-23
 amends: ["001", "003"]
 ---
