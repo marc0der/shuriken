@@ -23,6 +23,9 @@ use xtask::preflight::{self, PreflightError};
 use crate::clip::{self, ClipError, FFMPEG};
 use crate::tool::{self, ToolError};
 
+/// The demo library's folder below the cache folder.
+const DEMO_FOLDER: &str = "shuriken-demo";
+
 /// Attached to each demo file, so mpv draws its Japanese subtitles without a system font.
 const NOTO_SANS_JP: &[u8] = include_bytes!("../../ui/fonts/NotoSansJP-Regular.otf");
 
@@ -60,33 +63,45 @@ impl DemoLibraryError {
     }
 }
 
-/// The demo library's folder when the command names none: `Videos/Demo` below `home`, a `HOME`
+/// The demo library's folder when the command names none: `shuriken-demo` in `cache_home`, an
+/// `XDG_CACHE_HOME` value, when that is an absolute path, else in `.cache` below `home`, a `HOME`
 /// value.
 ///
 /// # Errors
 ///
-/// Returns [`DemoLibraryError::NoHome`] when `home` is unset or empty.
-pub(crate) fn default_folder(home: Option<OsString>) -> Result<PathBuf, DemoLibraryError> {
+/// Returns [`DemoLibraryError::NoHome`] when `cache_home` is no absolute path and `home` is unset
+/// or empty.
+pub(crate) fn default_folder(
+    home: Option<OsString>,
+    cache_home: Option<OsString>,
+) -> Result<PathBuf, DemoLibraryError> {
+    let absolute_cache_home = cache_home
+        .map(PathBuf::from)
+        .filter(|cache_home| cache_home.is_absolute());
+    if let Some(cache_home) = absolute_cache_home {
+        return Ok(cache_home.join(DEMO_FOLDER));
+    }
     match home {
-        Some(home) if !home.is_empty() => Ok(Path::new(&home).join("Videos").join("Demo")),
+        Some(home) if !home.is_empty() => Ok(Path::new(&home).join(".cache").join(DEMO_FOLDER)),
         _ => Err(DemoLibraryError::NoHome),
     }
 }
 
 /// The demo library's folder that the command's `arguments` name, else the [`default_folder`] of
-/// `home`.
+/// `home` and `cache_home`.
 ///
 /// # Errors
 ///
-/// Returns [`DemoLibraryError::NoHome`] when `arguments` name no folder and `home` is unset or
-/// empty.
+/// Returns [`DemoLibraryError::NoHome`] when `arguments` name no folder and [`default_folder`]
+/// finds none.
 pub(crate) fn folder_named(
     arguments: &[String],
     home: Option<OsString>,
+    cache_home: Option<OsString>,
 ) -> Result<PathBuf, DemoLibraryError> {
     match arguments {
         [folder] => Ok(PathBuf::from(folder)),
-        _ => default_folder(home),
+        _ => default_folder(home, cache_home),
     }
 }
 
@@ -629,15 +644,44 @@ mod tests {
     }
 
     #[test]
-    fn default_folder_of_a_set_home_is_videos_demo_below_it() {
-        let folder = default_folder(Some(OsString::from("/home/marco"))).unwrap();
+    fn default_folder_of_an_unset_cache_home_is_shuriken_demo_in_the_cache_folder_of_home() {
+        let folder = default_folder(Some("/home/marco".into()), None).unwrap();
 
-        assert_eq!(folder, PathBuf::from("/home/marco/Videos/Demo"));
+        assert_eq!(folder, PathBuf::from("/home/marco/.cache/shuriken-demo"));
+    }
+
+    #[test]
+    fn default_folder_of_an_absolute_cache_home_is_shuriken_demo_in_it() {
+        let folder =
+            default_folder(Some("/home/marco".into()), Some("/var/tmp/cache".into())).unwrap();
+
+        assert_eq!(folder, PathBuf::from("/var/tmp/cache/shuriken-demo"));
+    }
+
+    #[test]
+    fn default_folder_of_an_absolute_cache_home_needs_no_home() {
+        let folder = default_folder(None, Some("/var/tmp/cache".into())).unwrap();
+
+        assert_eq!(folder, PathBuf::from("/var/tmp/cache/shuriken-demo"));
+    }
+
+    #[test]
+    fn default_folder_of_a_relative_cache_home_is_the_one_below_home() {
+        let folder = default_folder(Some("/home/marco".into()), Some("cache".into())).unwrap();
+
+        assert_eq!(folder, PathBuf::from("/home/marco/.cache/shuriken-demo"));
+    }
+
+    #[test]
+    fn default_folder_of_an_empty_cache_home_is_the_one_below_home() {
+        let folder = default_folder(Some("/home/marco".into()), Some("".into())).unwrap();
+
+        assert_eq!(folder, PathBuf::from("/home/marco/.cache/shuriken-demo"));
     }
 
     #[test]
     fn default_folder_of_an_unset_home_asks_for_a_folder_argument() {
-        let error = default_folder(None).unwrap_err();
+        let error = default_folder(None, None).unwrap_err();
 
         assert!(matches!(error, DemoLibraryError::NoHome), "{error:?}");
         assert!(error.to_string().contains("as an argument"), "{error}");
@@ -645,28 +689,52 @@ mod tests {
 
     #[test]
     fn default_folder_of_an_empty_home_asks_for_a_folder_argument() {
-        let error = default_folder(Some(OsString::new())).unwrap_err();
+        let error = default_folder(Some(OsString::new()), None).unwrap_err();
+
+        assert!(matches!(error, DemoLibraryError::NoHome), "{error:?}");
+    }
+
+    #[test]
+    fn default_folder_of_a_relative_cache_home_without_a_home_asks_for_a_folder_argument() {
+        let error = default_folder(None, Some("cache".into())).unwrap_err();
 
         assert!(matches!(error, DemoLibraryError::NoHome), "{error:?}");
     }
 
     #[test]
     fn folder_named_is_the_argument_even_without_a_home() {
-        let folder = folder_named(&["/tmp/demo".to_owned()], None).unwrap();
+        let folder = folder_named(&["/tmp/demo".to_owned()], None, None).unwrap();
+
+        assert_eq!(folder, PathBuf::from("/tmp/demo"));
+    }
+
+    #[test]
+    fn folder_named_is_the_argument_even_with_a_cache_home() {
+        let folder = folder_named(
+            &["/tmp/demo".to_owned()],
+            Some("/home/marco".into()),
+            Some("/var/tmp/cache".into()),
+        )
+        .unwrap();
 
         assert_eq!(folder, PathBuf::from("/tmp/demo"));
     }
 
     #[test]
     fn folder_named_without_an_argument_is_the_default_folder() {
-        let folder = folder_named(&[], Some(OsString::from("/home/marco"))).unwrap();
+        let folder = folder_named(
+            &[],
+            Some("/home/marco".into()),
+            Some("/var/tmp/cache".into()),
+        )
+        .unwrap();
 
-        assert_eq!(folder, PathBuf::from("/home/marco/Videos/Demo"));
+        assert_eq!(folder, PathBuf::from("/var/tmp/cache/shuriken-demo"));
     }
 
     #[test]
     fn folder_named_without_an_argument_or_a_home_asks_for_a_folder() {
-        let error = folder_named(&[], None).unwrap_err();
+        let error = folder_named(&[], None, None).unwrap_err();
 
         assert!(matches!(error, DemoLibraryError::NoHome), "{error:?}");
     }
@@ -779,7 +847,7 @@ mod tests {
     #[test]
     fn first_build_with_an_empty_path_names_shell_nix_and_creates_no_folder() {
         let parent = TempDir::new().unwrap();
-        let folder = parent.path().join("Videos/Demo");
+        let folder = parent.path().join(".cache/shuriken-demo");
         let mut reported = 0;
 
         let error = build_with(

@@ -794,7 +794,7 @@ mod tests {
     #[test]
     fn record_made_creates_the_folder_and_its_parents() {
         let folder = TempDir::new().unwrap();
-        let library = folder.path().join("Videos/Demo");
+        let library = folder.path().join(".cache/shuriken-demo");
 
         record_made(&library, Path::new("a.mkv")).unwrap();
 

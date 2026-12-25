@@ -44,11 +44,11 @@ commands:
   flatpak                    build the Flatpak bundle of the checked-out commit and print its path
   release-entry <version> <date>
                              make <version> on <date> (YYYY-MM-DD) the metainfo's newest release
-  demo-library [<folder>]    make the test library's files in <folder>, or in ~/Videos/Demo,
-                             as short videos that play,
+  demo-library [<folder>]    make the test library's files in <folder>, or in
+                             ~/.cache/shuriken-demo, as short videos that play,
                              and three full-length Gantz episodes with chapters
   demo [<folder>]            build Shuriken and start it on the demo library in <folder>, or in
-                             ~/Videos/Demo, with a data folder of its own
+                             ~/.cache/shuriken-demo, with a data folder of its own
   hygiene                    check each source file's size against xtask/hygiene-baseline.txt,
                              and run the rules' rg searches";
 
@@ -98,7 +98,11 @@ fn main() -> ExitCode {
         };
     }
     if command == DEMO_LIBRARY {
-        let folder = demo_library::folder_named(profiles, env::var_os("HOME"));
+        let folder = demo_library::folder_named(
+            profiles,
+            env::var_os("HOME"),
+            env::var_os("XDG_CACHE_HOME"),
+        );
         let on_made = |path: &Path| println!("made {}", path.display());
         return match folder.and_then(|folder| demo_library::build(&folder, on_made)) {
             Ok(()) => ExitCode::SUCCESS,
@@ -130,15 +134,19 @@ fn main() -> ExitCode {
     }
     // Ctrl-C reaches Shuriken too; the handler keeps xtask alive to end with Shuriken's status.
     if command == DEMO {
-        let started = demo_library::folder_named(profiles, env::var_os("HOME"))
-            .map_err(DemoError::from)
-            .and_then(|library| {
-                demo::start(
-                    &library,
-                    run::build_shuriken_of_running_xtask,
-                    |mut shuriken| shuriken.status(),
-                )
-            });
+        let started = demo_library::folder_named(
+            profiles,
+            env::var_os("HOME"),
+            env::var_os("XDG_CACHE_HOME"),
+        )
+        .map_err(DemoError::from)
+        .and_then(|library| {
+            demo::start(
+                &library,
+                run::build_shuriken_of_running_xtask,
+                |mut shuriken| shuriken.status(),
+            )
+        });
         return match started {
             Ok(status) => ExitCode::from(demo::exit_code(status)),
             Err(error) => {
@@ -669,6 +677,16 @@ mod tests {
     #[test]
     fn usage_names_demo() {
         assert!(USAGE.contains("\n  demo [<folder>] "));
+    }
+
+    #[test]
+    fn usage_names_the_default_folder_of_both_demo_commands() {
+        let demo_commands = USAGE
+            .split("\n  demo-library ")
+            .nth(1)
+            .and_then(|rest| rest.split("\n  hygiene ").next())
+            .unwrap();
+        assert_eq!(demo_commands.matches("~/.cache/shuriken-demo").count(), 2);
     }
 
     #[test]
