@@ -3,7 +3,7 @@ id: "027"
 title: "Chapter Seeks and Replay Subtitles"
 status: draft
 created: 2026-12-25
-amends: ["001", "006", "012", "018"]
+amends: ["001", "002", "006", "012", "017", "018"]
 ---
 
 # 027: Chapter Seeks and Replay Subtitles
@@ -38,6 +38,9 @@ This spec overrides:
 - `specs/001-steel-thread.md`: it amends FR-9 ("seek 60 s back or forward" becomes a chapter
   move, or 60 s without chapters, FR-6 to FR-9) and the Up, Down row of its Controls by screen
   table (Controls by screen).
+- `specs/002-track-selection.md`: it amends FR-11: during a replay the Subtitles row shows the
+  replay's track (FR-11), and it replaces the out-of-scope item 'Switching tracks during
+  playback' for the replay alone (FR-10 to FR-12).
 - `specs/006-playback-overlays.md`: it amends FR-9: the paused hint `▲ ▼ 60 s` reads
   `▲ ▼ Chapter` in a file with chapters (FR-16).
 - `specs/012-natural-controls.md`: it replaces FR-4 (FR-1 to FR-5). It amends FR-5 (the
@@ -45,9 +48,14 @@ This spec overrides:
   replaces the D-pad rows of its Controls by screen table (Controls by screen). It amends the
   Summary's 'A seek while playing also brings up the panel', the In scope item 'The bottom panel
   while playing: shown by A, a seek or a resume' and the decision 'B peels one layer': a seek
-  no longer shows the panel, so the panel is shown by A or a resume alone (FR-1).
+  no longer shows the panel, so the panel is shown by A or a resume alone (FR-1), and its
+  automated acceptance criterion 'a seek while playing seeks and shows the OSD' (FR-1).
+- `specs/017-osd-timeout.md`: it amends its automated acceptance criterion: a seek no longer
+  shows the OSD (FR-1).
 - `specs/018-steady-hints.md`: it amends Terms, 'Widest label of a slot': in the bottom panel
-  rows, the `▲ ▼` slot's widest label is the wider of `60 s` and `Chapter` (FR-16).
+  rows, the `▲ ▼` slot's widest label is the wider of `60 s` and `Chapter` (FR-16), and its
+  Errors and edge cases row 'A slot whose label never changes', which no longer holds for ▲ ▼
+  (FR-16).
 
 ## Scope
 
@@ -78,8 +86,9 @@ This spec overrides:
 
 - **Chapter:** as in 019, Terms: a title, possibly empty, and a start, taken in order of start,
   with chapters under 1 s left out.
-- **With chapters:** a file whose chapter list has been read and holds two or more chapters.
-  Before the list is read, and with fewer than two, the file has no chapters.
+- **With chapters:** a file whose chapter list has been read, holds two or more chapters,
+  and has no chapter longer than 15 minutes. Before the list is read, with fewer than two
+  chapters, or with a longer chapter, the file has no chapters (FR-8).
 - **Chapter name:** the chapter's title, or `Chapter <n>`, where n counts the file's chapters
   from 1, when the title is empty or holds only digits, spaces and punctuation (`01`,
   `00:05:00.000`).
@@ -124,7 +133,7 @@ This spec overrides:
 | --- | --- | --- |
 | FR-13 | Look | The seek pill has the volume pill's place and look (012 FR-17): `back-height` tall, its top on the overlay frame's top edge, centred, clear of the picture's top edge, a solid `Theme.overlay` fill, text in body. It shows for 1.5 s from the last press that showed it, appears and goes at once, shows over whatever else shows, and never moves another overlay or the subtitles. It is at most half the overlay frame's width; a longer chapter name elides, and nothing else in it elides. It reads: |
 | | | **Left, Right:** the step and the position, `−10 s · 12:34` or `+10 s · 12:44`. While a replay is on, the subtitles icon of 006 FR-24 comes first. |
-| | | **Up, Down with chapters:** the chapter name of the chapter the position is now in (`Part B`). At 0:00 before the first chapter, the position alone (`0:00`). When Up does not seek (FR-6), the name of the chapter it is in. |
+| | | **Up, Down with chapters:** the chapter name of the chapter the press seeks to (`Part B`), from the frame after the press, whatever position mpv reports while the seek lands. When Down seeks to 0:00 before the first chapter, the position alone (`0:00`). When Up does not seek (FR-6), the name of the chapter the position is in. |
 | | | **Up, Down without chapters:** the step and the position, `+60 s · 13:34` or `−60 s · 11:34`. |
 | | | The step uses the minus sign of 006 FR-7. The position is the latest from mpv, as 006 FR-8 gives it, and uses 006 FR-7's format. |
 | FR-14 | One place | Amends 012 FR-17: the seek pill and the volume pill share one place, and only one shows. A press that shows one replaces the other at once. |
@@ -141,7 +150,7 @@ This spec overrides:
 | ID | Area | Requirement |
 | --- | --- | --- |
 | FR-17 | Replay | Each start and end of a replay records one `replay` line: `action` of `on` or `off`; `reason` of `left` for `on`, and of `mark`, `seek`, `chapter` or `stop` for `off`; `sub`, the subtitle track playing after the change, as mpv's track number or `no`; `mark` and `position`, each in seconds with two decimals. |
-| FR-18 | Chapter | Each Up or Down in a file with chapters records one `chapter` line: `direction` of `next` or `previous`; `moved` of `yes` or `no`; `index`, the landing chapter's number from 1, or `none` at 0:00 before the first chapter; `title`, the landing chapter's name in double quotes; `from` and `to`, each in seconds with two decimals. |
+| FR-18 | Chapter | Each Up or Down in a file with chapters records one `chapter` line: `direction` of `next` or `previous`; `moved` of `yes` or `no`; `index`, the chapter the press seeks to, as the pill names it (FR-13), number from 1, or `none` at 0:00 before the first chapter; `title`, the chapter the press seeks to, as the pill names it (FR-13), name in double quotes; `from` and `to`, each in seconds with two decimals. |
 | FR-19 | Keys | Every key is present on every line of its kind (`rules/diagnostics.md`, RULE-002). |
 
 ## Controls by screen
@@ -235,8 +244,10 @@ Made in the same change as the implementation:
   Up, Down | Same arrows'.
 - **`rules/ui.md`, Core Principles 3:** 'A or a seek shows the bottom panel for 5 s' becomes 'A
   shows the bottom panel for 5 s; a seek shows only a small pill at the top'.
-- **`README.md`, Controls:** the row 'Seek 10 s / 60 s, showing the controls' becomes the two rows
-  of `rules/ui.md`, RULE-002 above (`rules/ui.md`, 'Changing a mapping in RULE-002 changes the
+- **`README.md`, Controls:** the row 'Seek 10 s / 60 s, showing the controls' becomes two rows in
+  the README's own columns and wording: 'Seek 10 s, with a pill; Left turns subtitles on for the
+  replay | Left, right | | Left, right' and 'Next or previous chapter, or 60 s without chapters,
+  with a pill | Up, down | | Up, down' (`rules/ui.md`, 'Changing a mapping in RULE-002 changes the
   README too').
 - **`README.md`, What it does:** after 'Picks the right tracks.', add a line: '**Shows what you
   missed.** Left goes back 10 s and, when no subtitles show, turns English subtitles on until
@@ -253,12 +264,13 @@ spec and the volume pill's look win.
 
 **Automated** (the full verification command)
 
-- UT-43 to UT-45 pass, and `cargo xtask ui-evidence` gives the screenshots of the states above at
-  every profile, opened and recorded as `rules/ui-testing.md`, RULE-002 and RULE-003 require.
+- UT-43 to UT-45 pass. `cargo xtask ui-diff` draws each state above at every profile, and its
+  images are opened and recorded as `rules/ui-testing.md`, RULE-003 and RULE-005 require.
+  `cargo xtask ui-evidence` gives the screenshots of the existing steps at every profile, opened
+  and recorded as RULE-002 and RULE-003 require; no step shows the seek pill.
 - Through `App::handle` and `App::tick`, with positions and tracks driven by the test:
   - Left and Right seek 10 s and show the seek pill with the step and position, and no OSD. With
-    the playing OSD up, they keep it, and its timeout starts again. A second press of the same
-    key while the key is held is ignored.
+    the playing OSD up, they keep it, and its timeout starts again.
   - With chapters at 0, 90, 674 and 1265 s: Up from 30 s goes to 90; Up from 89.5 goes to 674;
     Down from 700 goes to 674; Down from 676 goes to 90; Down from 1 goes to 0; Up from 1300 does
     not seek and names the last chapter. The pill names each landing chapter, and an empty or
@@ -272,6 +284,9 @@ spec and the volume pill's look win.
   - The `▲ ▼` hint reads `Chapter` with chapters and `60 s` without, in one slot width.
   - The `replay` and `chapter` lines hold every key of FR-17 and FR-18.
   - A volume press replaces the seek pill, and a seek replaces the volume pill.
+- During playback, a key event that repeats a held arrow key maps to no action, and a held D-pad
+  gives one action; both are tested at the input layer, as 012 tests that Start maps to no
+  action.
 
 **On a device** (verified by the owner)
 
@@ -317,7 +332,9 @@ spec and the volume pill's look win.
   (owner, 25 Dec 2026).
 - **Chapters on Up and Down.** On a series with named chapters, a chapter is where you want to
   land; 60 s lands in the middle of a scene. Without chapters, 60 s keeps the buttons useful
-  (owner, 25 Dec 2026).
+  (owner, 25 Dec 2026). A file whose chapters leave a stretch of more than 15 minutes, such as
+  019's sparse `Intro` and `Credits` lists, keeps the 60 s step: there a chapter is not a place
+  to land.
 - **3 s to restart.** Down restarts the chapter, as music players restart a song, and goes to the
   previous one when pressed again at once. mpv's own threshold is 5 s; 3 s leaves less of a
   chapter where Down does something other than restart it (owner, 25 Dec 2026).
