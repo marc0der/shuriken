@@ -4533,8 +4533,11 @@ pub(super) mod tests {
             last_played: Some(1),
             ..Entry::default()
         };
-        let app =
-            scanned_after_progress(&["/media/A/A - 01.mkv"], 1, &[("A/A - 01.mkv", unfinished)]);
+        let app = scanned_after_progress(
+            &["/media/A/Season 1/A - 01.mkv"],
+            1,
+            &[("A/Season 1/A - 01.mkv", unfinished)],
+        );
 
         let tile = app.tiles().remove(0);
 
@@ -4543,7 +4546,7 @@ pub(super) mod tests {
 
     #[test]
     fn tiles_follow_the_store_as_a_card_is_marked() {
-        let mut app = scanned_after_progress(&["/media/A/A - 01.mkv"], 1, &[]);
+        let mut app = scanned_after_progress(&["/media/A/Season 1/A - 01.mkv"], 1, &[]);
         let tile = |app: &App| {
             let tile = app.tiles().remove(0);
             (tile.meta, tile.watched)
@@ -4669,7 +4672,7 @@ pub(super) mod tests {
         let mut app = App::new(Path::new("/media"), None);
         app.finish_scan(vec![Video::new(
             Path::new("/media"),
-            PathBuf::from("/media/S/S - 07.mkv"),
+            PathBuf::from("/media/S/Season 1/S - 07.mkv"),
             512,
         )]);
         handle_all(&mut app, &[Action::Down]);

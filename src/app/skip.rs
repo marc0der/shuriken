@@ -504,7 +504,7 @@ mod tests {
 
     #[test]
     fn segments_of_a_last_episode_have_no_end_without_chapters() {
-        let mut app = playing_card(1, 0);
+        let mut app = playing_card(2, 1);
         app.set_chapters(Vec::new());
         app.set_duration(Some(EPISODE_SECONDS));
 
@@ -767,7 +767,7 @@ mod tests {
 
     #[test]
     fn shows_skip_credits_at_the_end_of_a_last_episode() {
-        let mut app = playing_card(1, 0);
+        let mut app = playing_card(2, 1);
         app.set_chapters(ending_chapters());
         app.set_duration(Some(EPISODE_SECONDS));
 
@@ -1814,7 +1814,7 @@ mod tests {
 
     #[test]
     fn leave_marks_the_last_episode_watched_and_returns_to_the_browse_screen() {
-        let mut app = playing_card(1, 0);
+        let mut app = playing_card(2, 1);
         app.set_chapters(ending_chapters());
         app.set_duration(Some(EPISODE_SECONDS));
         let mut app = at(app, 1_350.0);
@@ -1833,7 +1833,7 @@ mod tests {
             ]
         );
         assert_eq!(app.screen(), Screen::Browse);
-        assert!(entry_of(&app, FIRST_EPISODE).watched);
+        assert!(entry_of(&app, SECOND_EPISODE).watched);
     }
 
     /// The third of three episodes, playing its ending.
