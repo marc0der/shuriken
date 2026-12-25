@@ -54,6 +54,26 @@ pub fn shelve(roots: &[PathBuf], videos: &[Video]) -> Shows {
     shows
 }
 
+impl Shows {
+    /// The counts the header shows after the media folder, such as ` · 30 series · 1 film`.
+    ///
+    /// A film series counts as a film, and any other series as a series. The films part is left out
+    /// without films, and the series part with films and no series
+    /// (`specs/025-library-shelves.md, FR-16`).
+    #[must_use]
+    pub fn count_label(&self) -> String {
+        let films = self.series.iter().filter(|series| series.film).count();
+        let series = self.series.len() - films;
+        let series_part = format!(" · {series} series");
+        let films_part = format!(" · {films} {}", if films == 1 { "film" } else { "films" });
+        match (series, films) {
+            (_, 0) => series_part,
+            (0, _) => films_part,
+            _ => series_part + &films_part,
+        }
+    }
+}
+
 /// The folder a shelf is read from, with the videos it holds.
 struct Source {
     name: String,
