@@ -12,7 +12,7 @@ mod number;
 mod shelf;
 
 pub use film::Film;
-pub use shelf::{Shelf, ShelfKind, shelve};
+pub use shelf::{ReportLine, Shelf, ShelfKind, shelve};
 
 /// The name of the season that holds a series' videos outside any season folder.
 pub const LOOSE_SEASON: &str = "Episodes";
