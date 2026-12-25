@@ -15,7 +15,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 use shuriken::app::{Action, App, Command, Screen};
 use shuriken::diag::{self, Report};
 use shuriken::input::gamepad::Pads;
-use shuriken::input::{self, DragGesture, Source, TouchStrip};
+use shuriken::input::{self, Gestures, Source, TouchStrip};
 use shuriken::library::{Scan, Video};
 use shuriken::platform::Fit;
 use shuriken::player::{Player, PlayerEvent};
@@ -89,8 +89,7 @@ struct Shell {
     /// Writes the volume level; `None` without a data folder or when its thread did not start.
     volume_saver: Option<volume::Saver>,
     pads: Pads,
-    tile_gesture: DragGesture,
-    grid_gesture: DragGesture,
+    gestures: Gestures,
     video: Rc<VideoState>,
     window_fit: WindowFit,
     /// Whether Gamescope runs, which asks for fullscreen.
@@ -125,7 +124,7 @@ impl Shell {
         {
             self.dispatch(action, Source::Gamepad);
         }
-        if let Some(action) = self.grid_gesture.long_press(self.process_start.elapsed()) {
+        if let Some(action) = self.gestures.long_press(self.process_start.elapsed()) {
             self.dispatch(action, Source::Touch);
         }
         self.write_due_auto_line();
@@ -350,26 +349,19 @@ impl Shell {
         }
     }
 
-    fn gesture(&mut self, strip: TouchStrip) -> &mut DragGesture {
-        match strip {
-            TouchStrip::Tiles => &mut self.tile_gesture,
-            TouchStrip::Grid => &mut self.grid_gesture,
-        }
-    }
-
     fn touch_press(&mut self, strip: TouchStrip, along: f32, across: f32) {
         let at = self.process_start.elapsed();
-        self.gesture(strip).press(along, across, at);
+        self.gestures.press(strip, along, across, at);
     }
 
     fn touch_move(&mut self, strip: TouchStrip, along: f32, across: f32) {
-        if let Some(action) = self.gesture(strip).moved(along, across) {
+        if let Some(action) = self.gestures.moved(strip, along, across) {
             self.dispatch(action, Source::Touch);
         }
     }
 
     fn touch_release(&mut self, strip: TouchStrip) {
-        if let Some(action) = self.gesture(strip).release() {
+        if let Some(action) = self.gestures.release(strip) {
             self.dispatch(action, Source::Touch);
         }
     }
@@ -770,8 +762,7 @@ fn main() -> ExitCode {
         saver,
         volume_saver,
         pads,
-        tile_gesture: DragGesture::new(TouchStrip::Tiles),
-        grid_gesture: DragGesture::new(TouchStrip::Grid),
+        gestures: Gestures::default(),
         video: video_state,
         window_fit: WindowFit::Pending,
         gamescope: wayland_switch.gamescope,
@@ -1353,8 +1344,7 @@ mod tests {
             scan_result,
             saver: None,
             volume_saver: Some(volume_saver),
-            tile_gesture: DragGesture::new(TouchStrip::Tiles),
-            grid_gesture: DragGesture::new(TouchStrip::Grid),
+            gestures: Gestures::default(),
             video: Rc::default(),
             window_fit: WindowFit::Pending,
             gamescope: false,
