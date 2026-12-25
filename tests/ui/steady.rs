@@ -83,6 +83,12 @@ fn assert_cards_in_grid_area(tree: &ElementTree, at: &str) {
     }
 }
 
+/// Shows `app` in `window` and lets every animation finish, as the frames between two inputs do.
+fn settle(window: &AppWindow, app: &App, models: &BrowseModels) {
+    ui::sync(window, app, models);
+    harness::finish_animations();
+}
+
 /// The element trees of `window` halfway through `Theme.focus-duration` after `change` acts on
 /// `app` and `ui::sync` shows it, and once every animation has finished. Asserts that midway every
 /// card lies in the grid area, which overlaps nothing outside it.
@@ -249,8 +255,7 @@ fn ut19_a_pill_move_shows_the_grid_at_once() {
         assert_ne!(app.first_row(), 0, "at {}", profile.name);
 
         tap_the_selected_pill(&mut app);
-        ui::sync(&window, &app, &models);
-        harness::finish_animations();
+        settle(&window, &app, &models);
         let at = format!("Right in {POKEMON_HORIZONS}' pills at {}", profile.name);
         assert_shows_at_once(&window, &mut app, &models, &at, |app| {
             press(app, &[Action::Right])
@@ -280,8 +285,7 @@ fn a_pill_move_within_one_series_slides_the_pill_line() {
     let (mut app, window, models) = browse_pokemon_on_its_last_season(&library);
     assert_eq!(app.selected_name(), POKEMON);
     press(&mut app, &[Action::Confirm, Action::Up]);
-    ui::sync(&window, &app, &models);
-    harness::finish_animations();
+    settle(&window, &app, &models);
     let start_x = pill_line_x(&ElementTree::read(&window));
 
     let at = format!("Left in {POKEMON}'s pills at tv-1080");
@@ -314,8 +318,7 @@ fn each_pill_cause_shows_the_new_season_at_once() {
     assert_eq!(app.selected_name(), POKEMON_HORIZONS);
     press(&mut app, &[Action::Confirm]);
     tap_the_selected_pill(&mut app);
-    ui::sync(&window, &app, &models);
-    harness::finish_animations();
+    settle(&window, &app, &models);
 
     let causes: [NamedChange; 5] = [
         ("Right", |app| press(app, &[Action::Right])),
@@ -583,8 +586,7 @@ fn a_season_change_stops_a_slide_to_the_same_row() {
         press(app, &[Action::Confirm]);
     });
     press(&mut app, &[Action::ScrollGrid(DRAGGED_ROWS)]);
-    ui::sync(&window, &app, &models);
-    harness::finish_animations();
+    settle(&window, &app, &models);
     let at = format!("a tap on the second pill during a slide up {ONE_PIECE}'s grid at tv-1080");
     drag_grid_partway(&window, &mut app, &models, -DRAGGED_ROWS, &at);
     let slide_row = app.first_row();
