@@ -87,7 +87,7 @@ impl Browse {
     pub(super) fn after_scan(&mut self, shows: &Shows) {
         *self = Self {
             zone: (!shows.series.is_empty()).then_some(Zone::Series),
-            home: Home::of_shelves(&shows.shelves),
+            home: self.home.rebuilt(&shows.shelves),
             root_errors: std::mem::take(&mut self.root_errors),
             ..Self::default()
         };

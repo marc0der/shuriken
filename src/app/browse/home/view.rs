@@ -1,5 +1,6 @@
 //! What the home screen draws: its rows, each under its heading, with the tiles that show.
 
+use super::geometry::row_tops;
 use super::{Row, RowId};
 use crate::app::App;
 use crate::app::browse::TileView;
@@ -35,8 +36,9 @@ pub struct HomeView {
 impl App {
     /// Every row of the home screen in order, none without a zone.
     ///
-    /// Only the focused row's current tile is focused. A row's `top` and `wraps`, and the
-    /// `scroll`, hold their empty values: this lays out no row yet.
+    /// Only the focused row's current tile is focused. A row's `top` is where the lengths of
+    /// `set_home_metrics` place it. `wraps` and the `scroll` hold their empty values: this wraps
+    /// no row and scrolls no page yet.
     #[must_use]
     pub fn home(&self) -> HomeView {
         let home = &self.browse.home;
@@ -46,14 +48,15 @@ impl App {
             let tiles_hold_focus = self.tiles_hold_focus();
             home.rows
                 .iter()
+                .zip(row_tops(&home.rows, home.metrics))
                 .enumerate()
-                .map(|(index, row)| RowView {
+                .map(|(index, (row, top))| RowView {
                     id: row.id,
                     heading: self.row_heading(row.id),
                     message: self.row_message(row),
                     tiles: self.row_tiles(row, tiles_hold_focus && index == home.focused),
                     first: row.first,
-                    top: 0.0,
+                    top,
                     wraps: false,
                 })
                 .collect()

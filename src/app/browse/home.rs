@@ -5,8 +5,10 @@ use super::{Zone, scrolled_by, scrolled_to};
 use crate::app::{Action, App};
 use crate::shows::Shelf;
 
+mod geometry;
 mod view;
 
+pub use geometry::Metrics;
 pub use view::{HomeView, RowView};
 
 #[cfg(test)]
@@ -33,11 +35,12 @@ pub struct Row {
     pub first: usize,
 }
 
-/// The rows of the home screen and the one that has the focus.
+/// The rows of the home screen, the one that has the focus, and the lengths that place them.
 #[derive(Debug, Default)]
 pub struct Home {
     rows: Vec<Row>,
     focused: usize,
+    metrics: Metrics,
 }
 
 impl Home {
@@ -55,7 +58,20 @@ impl Home {
             })
             .collect();
         let focused = first_with_tiles(rows.iter().enumerate()).unwrap_or(0);
-        Self { rows, focused }
+        Self {
+            rows,
+            focused,
+            metrics: Metrics::default(),
+        }
+    }
+
+    /// The rows of a new scan's `shelves`, placed by the lengths already taken, which a scan does
+    /// not measure again.
+    pub(super) fn rebuilt(&self, shelves: &[Shelf]) -> Self {
+        Self {
+            metrics: self.metrics,
+            ..Self::of_shelves(shelves)
+        }
     }
 
     /// The index into `Shows::series` of the focused row's current tile, if it has one.
@@ -114,6 +130,12 @@ fn first_with_tiles<'a>(mut rows: impl Iterator<Item = (usize, &'a Row)>) -> Opt
 }
 
 impl App {
+    /// Takes the lengths of the home screen that the window measured, and places the rows by them
+    /// (`specs/026-home-screen.md, FR-2`).
+    pub fn set_home_metrics(&mut self, metrics: Metrics) {
+        self.browse.home.metrics = metrics;
+    }
+
     /// Selects the series on tile `tile` of the focused row, with no season selected
     /// (`specs/026-home-screen.md, FR-17`).
     fn change_series(&mut self, tile: usize) {

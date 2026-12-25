@@ -78,6 +78,7 @@ fn two_rows_the_second_focused() -> Home {
     Home {
         rows: vec![row_of(&[0, 1, 2], 0, 0), row_of(&[2, 1, 0], 1, 0)],
         focused: 1,
+        ..Home::default()
     }
 }
 
@@ -197,6 +198,7 @@ fn the_focused_series_is_the_current_item_of_the_focused_row() {
     let mut home = Home {
         rows: vec![row_of(&[5, 6, 7], 2, 0), row_of(&[9, 4], 1, 0)],
         focused: 0,
+        ..Home::default()
     };
     assert_eq!(home.series(), Some(7));
 
@@ -209,6 +211,7 @@ fn a_row_whose_current_tile_is_past_its_items_has_no_focused_series() {
     let home = Home {
         rows: vec![row_of(&[3, 4], 2, 0)],
         focused: 0,
+        ..Home::default()
     };
 
     assert_eq!(home.series(), None);
@@ -219,6 +222,7 @@ fn the_first_tile_is_the_first_of_the_focused_row() {
     let mut home = Home {
         rows: vec![row_of(&[0, 1, 2], 0, 1), row_of(&[0, 1, 2], 0, 2)],
         focused: 0,
+        ..Home::default()
     };
     assert_eq!(home.first_tile(), 1);
 
@@ -625,6 +629,7 @@ fn a_continue_row_has_its_own_heading_and_focus_while_its_twin_tile_has_none() {
             },
         ],
         focused: 1,
+        ..Home::default()
     };
 
     assert_eq!(
@@ -655,7 +660,7 @@ fn home_has_no_rows_before_a_scan_and_for_a_library_without_videos() {
 }
 
 #[test]
-fn a_row_of_home_has_no_message_no_top_no_lines_and_the_page_no_scroll_yet() {
+fn a_row_of_home_has_no_message_no_lines_and_the_page_no_scroll_yet() {
     let app = three_shelves(2);
 
     let home = app.home();
@@ -663,7 +668,80 @@ fn a_row_of_home_has_no_message_no_top_no_lines_and_the_page_no_scroll_yet() {
     assert_eq!(home.scroll, 0.0);
     for row in home.rows {
         assert_eq!(row.message, "");
-        assert_eq!(row.top, 0.0);
         assert!(!row.wraps);
+    }
+}
+
+const METRICS: Metrics = Metrics {
+    area: 900.0,
+    heading: 10.0,
+    tile: 100.0,
+    message: 20.0,
+    row_gap: 3.0,
+    line_gap: 7.0,
+};
+
+fn row_tops(app: &App) -> Vec<f32> {
+    app.home().rows.iter().map(|row| row.top).collect()
+}
+
+#[test]
+fn the_rows_of_home_lie_on_the_top_of_the_page_until_the_window_measures_its_lengths() {
+    let app = three_shelves(2);
+
+    assert_eq!(row_tops(&app), [0.0, 0.0, 0.0]);
+}
+
+#[test]
+fn home_places_each_row_below_the_rows_above_it_by_the_lengths_the_window_measured() {
+    let mut app = three_shelves(2);
+
+    app.set_home_metrics(METRICS);
+
+    assert_eq!(row_tops(&app), [0.0, 113.0, 226.0]);
+}
+
+#[test]
+fn home_places_an_empty_shelf_by_the_height_of_its_message() {
+    let mut app = three_shelves(2);
+    app.browse.home = Home::of_shelves(&[shelf_of(0..3), shelf_of(3..3), shelf_of(3..5)]);
+
+    app.set_home_metrics(METRICS);
+
+    assert_eq!(row_tops(&app), [0.0, 113.0, 146.0]);
+}
+
+#[test]
+fn taking_other_lengths_places_the_rows_again() {
+    let mut app = three_shelves(2);
+    app.set_home_metrics(METRICS);
+
+    app.set_home_metrics(Metrics {
+        tile: 50.0,
+        row_gap: 8.0,
+        ..METRICS
+    });
+
+    assert_eq!(row_tops(&app), [0.0, 68.0, 136.0]);
+}
+
+#[test]
+fn a_scan_keeps_the_lengths_the_window_measured_before_it() {
+    let mut app = App::new(Path::new("/media"), None);
+    app.set_home_metrics(METRICS);
+
+    app.finish_scan(THREE_SHELVES.map(video).to_vec());
+
+    assert_eq!(row_tops(&app), [0.0, 113.0, 226.0]);
+}
+
+#[test]
+fn the_tops_of_rows_do_not_move_with_the_focus() {
+    let mut app = three_shelves(2);
+    app.set_home_metrics(METRICS);
+
+    for action in [Action::Down, Action::Down, Action::Right, Action::Up] {
+        let _ = app.handle(action);
+        assert_eq!(row_tops(&app), [0.0, 113.0, 226.0], "{action:?}");
     }
 }
