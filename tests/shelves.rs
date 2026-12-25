@@ -4,6 +4,7 @@ use std::path::Path;
 use shuriken::library::{self, Video};
 use shuriken::shows::{self, Film, Series, ShelfKind, Shows};
 use tempfile::TempDir;
+use xtask::demo_media::DEMO_SERIES;
 
 type RootLayout<'a> = (&'a str, &'a [&'a str]);
 
@@ -426,4 +427,45 @@ fn one_root_of_film_folders_is_one_films_shelf() {
         film_titles(&shows, 0),
         [("Akira", Some(1988)), ("Totoro", Some(1988))]
     );
+}
+
+/// Asserts that `root` reads as one series shelf, named after the folder, that holds the series
+/// `shows::group` makes of the same videos.
+fn assert_one_series_shelf(root: &Path) {
+    let roots = [root.to_path_buf()];
+    let scan = library::scan_roots(&roots);
+    assert!(scan.errors.is_empty(), "scan errors: {:?}", scan.errors);
+    assert!(!scan.videos.is_empty(), "no video below {}", root.display());
+
+    let shows = shows::shelve(&roots, &scan.videos);
+
+    let name = root.file_name().unwrap().to_str().unwrap();
+    assert_eq!(shelf_names(&shows), [name]);
+    assert_eq!(shows.shelves[0].kind, ShelfKind::Series);
+    assert_eq!(shows.shelves[0].items, 0..shows.series.len());
+    assert_eq!(shows.series, shows::group(root, &scan.videos).series);
+}
+
+#[test]
+fn test_library_layout_is_one_series_shelf() {
+    let parent = TempDir::new().unwrap();
+    let root = parent.path().join("Anime");
+    xtask::library::generate(&root).unwrap();
+
+    assert_one_series_shelf(&root);
+}
+
+#[test]
+fn demo_layout_is_one_series_shelf() {
+    let parent = TempDir::new().unwrap();
+    let root = parent.path().join("Demo");
+    let listed: Vec<_> = xtask::library::entries()
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.path)
+        .collect();
+    touch_files(&root, &listed);
+    touch_files(&root, DEMO_SERIES.map(|episode| episode.path));
+
+    assert_one_series_shelf(&root);
 }
