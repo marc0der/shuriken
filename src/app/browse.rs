@@ -6,10 +6,11 @@ use std::collections::HashMap;
 use super::next_up::NextUp;
 use super::{Action, App, Command};
 use crate::shows::Shows;
+use home::Home;
 
 mod grid;
 mod hints;
-mod row;
+pub mod home;
 mod view;
 
 pub use hints::Hint;
@@ -55,7 +56,8 @@ impl Default for Layout {
 pub(super) struct Browse {
     /// `None` while scanning and for an empty library.
     zone: Option<Zone>,
-    series: usize,
+    /// The home screen's rows; the series that has the focus on its tile is the selected series.
+    home: Home,
     season: usize,
     /// The card last focused in the selected season, if any.
     card: Option<usize>,
@@ -63,8 +65,6 @@ pub(super) struct Browse {
     last_places: HashMap<usize, NextUp>,
     /// The card last focused in each season of the open page, by season.
     season_cards: Vec<Option<usize>>,
-    /// The series shown on the series row's first tile.
-    first_tile: usize,
     /// The card row shown at the grid's top.
     first_row: usize,
     /// How many series pages opened since the scan, which tells one opening from the next.
@@ -76,15 +76,22 @@ impl Browse {
     pub(super) fn after_scan(shows: &Shows) -> Self {
         Self {
             zone: (!shows.series.is_empty()).then_some(Zone::Series),
+            home: Home::of_series(shows.series.len()),
             ..Self::default()
         }
     }
 
-    /// Selects `series` with its first season, no card focused and its grid at the top,
-    /// forgetting the cards of the page it leaves. Opening the page selects the season and card
+    /// Selects the series on tile `tile` of the focused row, with no season selected
     /// (`specs/026-home-screen.md, FR-17`).
-    fn select_series(&mut self, series: usize) {
-        self.series = series;
+    fn select_series(&mut self, tile: usize) {
+        self.home.focus_tile(tile);
+        self.reset_page();
+    }
+
+    /// Selects the first season of the selected series with no card focused and its grid at the
+    /// top, forgetting the cards of the page it leaves. Opening the page selects the season and
+    /// card (`specs/026-home-screen.md, FR-17`).
+    fn reset_page(&mut self) {
         self.season_cards.clear();
         self.show_season(0);
     }
@@ -109,16 +116,23 @@ impl Browse {
     /// Keeps the selected season and card as the place last focused on the selected series' page,
     /// on the season's first card while none has focus.
     fn remember_place(&mut self) {
+        let Some(series) = self.home.series() else {
+            return;
+        };
         let place = NextUp {
             season: self.season,
             episode: self.card.unwrap_or(0),
         };
-        self.last_places.insert(self.series, place);
+        self.last_places.insert(series, place);
     }
 
     /// Selects the season and card last focused on the selected series' page, if it has a place.
     fn select_last_place(&mut self) {
-        if let Some(&place) = self.last_places.get(&self.series) {
+        let place = self
+            .home
+            .series()
+            .and_then(|series| self.last_places.get(&series).copied());
+        if let Some(place) = place {
             self.select_season(place.season);
             self.card = Some(place.episode);
         }
@@ -185,7 +199,7 @@ impl App {
     /// The index into `Shows::series` of the selected series; `None` without a zone.
     #[must_use]
     pub fn selected_series(&self) -> Option<usize> {
-        self.browse.zone.map(|_| self.browse.series)
+        self.browse.zone.and(self.browse.home.series())
     }
 
     /// The index into `Series::seasons` of the selected season; `None` on the home screen.
@@ -204,7 +218,7 @@ impl App {
     /// The series shown on the series row's first tile.
     #[must_use]
     pub fn first_tile(&self) -> usize {
-        self.browse.first_tile
+        self.browse.home.first_tile()
     }
 
     /// The card row shown at the grid's top.
@@ -779,7 +793,7 @@ pub(super) mod tests {
     fn a_new_series_selects_no_season_and_no_card() {
         for action in [Action::Left, Action::Right] {
             let mut app = library();
-            app.browse.series = 1;
+            app.browse.select_series(1);
             app.browse.season = 1;
             app.browse.card = Some(1);
 
@@ -2614,7 +2628,7 @@ pub(super) mod tests {
     fn a_page_to_a_new_series_selects_no_season_and_no_card() {
         for (action, series) in [(Action::PageUp, 0), (Action::PageDown, 2)] {
             let mut app = library();
-            app.browse.series = 1;
+            app.browse.select_series(1);
             app.browse.season = 1;
             app.browse.card = Some(1);
             app.browse.first_row = 1;

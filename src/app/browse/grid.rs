@@ -22,9 +22,8 @@ impl App {
     /// (`specs/026-home-screen.md, FR-17`).
     pub(super) fn open_page(&mut self) {
         self.browse.page_opens = self.browse.page_opens.wrapping_add(1);
-        let series = self.browse.series;
-        self.browse.select_series(series);
-        if let Some(next_up) = self.series_next_up(series) {
+        self.browse.reset_page();
+        if let Some(next_up) = self.selected_next_up() {
             self.browse.focus_next_up(next_up);
             self.browse.first_row = next_up.episode / self.layout.columns;
         } else {
@@ -38,7 +37,7 @@ impl App {
     /// is in that season, or else its first card.
     pub(super) fn enter_grid(&mut self) {
         let next_up_card = self
-            .series_next_up(self.browse.series)
+            .selected_next_up()
             .filter(|next_up| next_up.season == self.browse.season)
             .map(|next_up| next_up.episode);
         self.browse
@@ -50,7 +49,7 @@ impl App {
     /// (`specs/026-home-screen.md, FR-19`).
     pub(super) fn back_to_the_tile(&mut self) {
         self.browse.remember_place();
-        self.browse.select_series(self.browse.series);
+        self.browse.reset_page();
         self.browse.zone = Some(Zone::Series);
     }
 
@@ -189,7 +188,7 @@ impl App {
     /// Focuses the selected series' next up, selecting its season, and scrolls it into view.
     /// Returns false, and keeps the focus, when the series has no next up.
     pub(in crate::app) fn focus_next_up(&mut self) -> bool {
-        let Some(next_up) = self.series_next_up(self.browse.series) else {
+        let Some(next_up) = self.selected_next_up() else {
             return false;
         };
         self.focus_episode(next_up);
@@ -240,7 +239,7 @@ impl App {
     /// film tile, whose film is the first episode of its series
     /// (`specs/026-home-screen.md, FR-15`).
     pub(in crate::app) fn focused_place(&self) -> Option<EpisodeAt> {
-        let series = self.browse.series;
+        let series = self.browse.home.series()?;
         if let Some(episode) = self.browse.card {
             return Some(EpisodeAt {
                 series,
@@ -270,7 +269,11 @@ impl App {
     }
 
     fn selected_series_entry(&self) -> Option<&Series> {
-        self.shows.as_ref()?.series.get(self.browse.series)
+        self.shows.as_ref()?.series.get(self.browse.home.series()?)
+    }
+
+    fn selected_next_up(&self) -> Option<NextUp> {
+        self.series_next_up(self.browse.home.series()?)
     }
 
     pub(super) fn selected_seasons(&self) -> &[Season] {

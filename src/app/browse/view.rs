@@ -76,7 +76,7 @@ impl App {
             .series
             .iter()
             .enumerate()
-            .skip(self.browse.first_tile)
+            .skip(self.browse.home.first_tile())
             .take(self.layout.tiles)
             .map(|(index, series)| {
                 let label = tile_label(series, |video| self.progress_of(video));
@@ -89,7 +89,7 @@ impl App {
                     progress: film_entry.and_then(card_bar),
                     tint: series.tint,
                     focused: zone == Zone::Series
-                        && index == self.browse.series
+                        && Some(index) == self.browse.home.series()
                         && self.quit_dialog.is_none(),
                 }
             })
