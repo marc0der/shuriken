@@ -226,21 +226,28 @@ fn film_series_of_one_title_put_the_film_without_a_year_first_then_the_earlier_y
     assert_eq!(metas, ["1.5 MB", "1984", "2021"]);
 }
 
+/// An app over `roots`, scanned with a video at each of `files`, which name a root and a path
+/// below it.
+fn scanned_app(roots: &[&str], files: &[(&str, &str)]) -> App {
+    let mut app = App::with_roots(&roots_of(roots), None);
+    app.finish_scan(
+        files
+            .iter()
+            .map(|&(root, path)| Video::new(Path::new(root), Path::new(root).join(path), 0))
+            .collect(),
+    );
+    app
+}
+
 /// The header's count after a scan of `/sd/Anime` and `/sd/Films`, with a video at each of
 /// `anime` and `films`, which name paths below their roots.
 fn header_count_after_scanning(anime: &[&str], films: &[&str]) -> Option<String> {
-    let mut app = App::with_roots(&roots_of(&["/sd/Anime", "/sd/Films"]), None);
-    let videos = [("/sd/Anime", anime), ("/sd/Films", films)]
-        .into_iter()
-        .flat_map(|(root, paths)| {
-            let root = Path::new(root);
-            paths
-                .iter()
-                .map(move |path| Video::new(root, root.join(path), 0))
-        })
+    let files: Vec<(&str, &str)> = anime
+        .iter()
+        .map(|&path| ("/sd/Anime", path))
+        .chain(films.iter().map(|&path| ("/sd/Films", path)))
         .collect();
-    app.finish_scan(videos);
-    app.header_count()
+    scanned_app(&["/sd/Anime", "/sd/Films"], &files).header_count()
 }
 
 const TWO_SERIES: [&str; 2] = [
@@ -296,17 +303,9 @@ fn report_line(label: &'static str, fields: &[(&'static str, &str)]) -> ReportLi
     }
 }
 
-/// The report lines of an app over `roots`, scanned with a video at each of `files`, which
-/// name a root and a path below it.
+/// The report lines of an app over `roots`, scanned with a video at each of `files`.
 fn library_lines_after_scanning(roots: &[&str], files: &[(&str, &str)]) -> Vec<ReportLine> {
-    let mut app = App::with_roots(&roots_of(roots), None);
-    app.finish_scan(
-        files
-            .iter()
-            .map(|&(root, path)| Video::new(Path::new(root), Path::new(root).join(path), 0))
-            .collect(),
-    );
-    app.library_lines()
+    scanned_app(roots, files).library_lines()
 }
 
 #[test]
