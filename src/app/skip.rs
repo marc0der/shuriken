@@ -113,7 +113,7 @@ impl App {
         let (series, place) = self.played_series()?;
         let file = File {
             duration,
-            movies: series.movies,
+            movies: series.film,
             has_next: next_up::episode_after(series, place).is_some(),
         };
         let found = segments::find(chapters, file);
