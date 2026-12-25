@@ -640,7 +640,7 @@ mod tests {
 
     #[test]
     fn a_play_that_never_counts_as_played_keeps_the_startup_series() {
-        let mut app = scanned(&["Another/Another - 01.mkv", FIRST]);
+        let mut app = scanned(&["Another/Another - 01.mkv", FIRST, SECOND]);
         let _ = app.handle(Action::Confirm);
         app.set_progress(store_with(
             FIRST,
@@ -1989,29 +1989,35 @@ mod tests {
     const PAPRIKA: &str = "Paprika (2006).mkv";
 
     /// Three loose films, which a films shelf shows as the film series Akira, Paprika and Perfect
-    /// Blue, with the grid focused on the card of the film of tile `card`.
-    fn films_on(card: usize) -> App {
+    /// Blue, with the focus on the tile `tile`.
+    fn films_on(tile: usize) -> App {
         let mut app = scanned(&[AKIRA, PAPRIKA, "Perfect Blue (1997).mkv"]);
         app.set_layout(Layout {
             tiles: 3,
             columns: 1,
             rows: 1,
         });
-        for _ in 0..card {
+        for _ in 0..tile {
             let _ = app.handle(Action::Right);
         }
-        assert_eq!(app.selected_series(), Some(card));
-        let _ = app.handle(Action::Confirm);
-        assert_eq!(app.card(), Some(0));
+        assert_eq!(app.selected_series(), Some(tile));
+        assert_eq!((app.zone(), app.card()), (Some(Zone::Series), None));
         app
     }
 
-    /// `films_on(card)`, playing its film after its first frame.
-    fn playing_film(card: usize) -> App {
-        let mut app = films_on(card);
+    /// `films_on(tile)`, playing its film after its first frame.
+    fn playing_film(tile: usize) -> App {
+        let mut app = films_on(tile);
         let _ = app.handle(Action::Confirm);
         let _ = app.playback_started();
         app
+    }
+
+    /// Asserts that the focus is on the tile `tile` of `films_on`, with no page open.
+    fn assert_on_film_tile(app: &App, tile: usize) {
+        assert_eq!(app.screen(), Screen::Browse);
+        assert_eq!(app.selected_series(), Some(tile));
+        assert_eq!((app.zone(), app.card()), (Some(Zone::Series), None));
     }
 
     /// The meta and the check of tile `index` as the browse screen draws it.
@@ -2021,15 +2027,69 @@ mod tests {
     }
 
     #[test]
-    fn the_end_of_a_film_keeps_its_card_focused() {
+    fn a_on_a_film_tile_plays_its_film_and_keeps_the_tile_focused() {
+        let mut app = films_on(1);
+
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![Command::Play(PathBuf::from("/media").join(PAPRIKA), None)]
+        );
+
+        assert_eq!(app.screen(), Screen::Playing);
+        assert_eq!(
+            app.playing().map(|video| video.name.as_str()),
+            Some(PAPRIKA)
+        );
+        assert_eq!(app.selected_series(), Some(1));
+        assert_eq!((app.zone(), app.card()), (Some(Zone::Series), None));
+    }
+
+    #[test]
+    fn a_on_a_film_tile_resumes_its_film_where_it_stopped() {
+        let mut app = films_on(1);
+        app.set_progress(store_with(PAPRIKA, at_position(754)));
+
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![Command::Play(
+                PathBuf::from("/media").join(PAPRIKA),
+                Some(749)
+            )]
+        );
+    }
+
+    #[test]
+    fn the_end_of_a_film_keeps_its_tile_focused() {
         let mut app = playing_film(0);
 
         let _ = app.playback_ended();
 
         assert!(app.progress_of(0).unwrap().watched);
-        assert_eq!(app.selected_series(), Some(0));
-        assert_eq!(app.zone(), Some(Zone::Grid));
-        assert_eq!(app.card(), Some(0));
+        assert_on_film_tile(&app, 0);
+    }
+
+    #[test]
+    fn back_before_the_watched_point_of_a_film_keeps_its_tile_focused() {
+        let mut app = playing_film(2);
+
+        back_at(&mut app, 3_000.0, TWO_HOURS);
+
+        assert!(!app.progress_of(2).unwrap().watched);
+        assert_on_film_tile(&app, 2);
+    }
+
+    #[test]
+    fn a_film_that_fails_to_play_keeps_its_tile_focused_and_shows_why() {
+        let mut app = films_on(1);
+        let _ = app.handle(Action::Confirm);
+
+        let _ = app.playback_failed("loading failed");
+
+        assert_eq!(
+            app.error(),
+            Some("Could not play Paprika (2006).mkv: loading failed")
+        );
+        assert_on_film_tile(&app, 1);
     }
 
     #[test]
@@ -2049,15 +2109,13 @@ mod tests {
     }
 
     #[test]
-    fn back_past_the_watched_point_of_a_film_keeps_its_card_focused() {
+    fn back_past_the_watched_point_of_a_film_keeps_its_tile_focused() {
         let mut app = playing_film(1);
 
         back_at(&mut app, 7_000.0, TWO_HOURS);
 
         assert!(app.progress_of(1).unwrap().watched);
-        assert_eq!(app.selected_series(), Some(1));
-        assert_eq!(app.zone(), Some(Zone::Grid));
-        assert_eq!(app.card(), Some(0));
+        assert_on_film_tile(&app, 1);
     }
 
     #[test]
@@ -2446,7 +2504,10 @@ mod tests {
         app.set_progress(store_with(AKIRA, unfinished_entry()));
         app.set_wall_clock(5_000);
 
-        assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Watched));
+        assert_eq!(
+            app.handle(Action::LongPressCard(0, 0)),
+            marked(Mark::Watched)
+        );
 
         let paprika = entry_of(&app, PAPRIKA);
         assert!(paprika.watched);
@@ -2461,11 +2522,11 @@ mod tests {
     fn a_film_tile_keeps_its_year_after_a_mark() {
         let mut app = films_on(1);
 
-        let _ = app.handle(Action::ToggleWatched);
+        let _ = app.handle(Action::LongPressCard(0, 0));
         assert!(app.progress_of(1).unwrap().watched);
         assert_eq!(tile_of(&app, 1), ("2006".to_owned(), false), "watched");
 
-        let _ = app.handle(Action::ToggleWatched);
+        let _ = app.handle(Action::LongPressCard(0, 0));
         assert!(!app.progress_of(1).unwrap().watched);
         assert_eq!(tile_of(&app, 1), ("2006".to_owned(), false), "new again");
     }

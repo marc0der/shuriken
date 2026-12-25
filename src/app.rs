@@ -495,8 +495,8 @@ impl App {
     }
 
     /// The played file reached its end: focus the series' next up, or the next card in its
-    /// season when it has none, or keep the played film's card in a film series. A file that a playback resumed at or past its end plays again
-    /// from 0:00 instead.
+    /// season when it has none, or keep the focus on the played film in a film series. A file
+    /// that a playback resumed at or past its end plays again from 0:00 instead.
     #[must_use]
     pub fn playback_ended(&mut self) -> Vec<Command> {
         let mut commands = match self.restart_after_resuming_past_the_end() {
@@ -942,7 +942,11 @@ mod tests {
     #[test]
     fn back_while_playing_keeps_the_played_series_and_season_selected() {
         let mut app = App::new(Path::new("/media"), None);
-        app.finish_scan(vec![video("A.mkv"), video("B/B - 01.mkv")]);
+        app.finish_scan(vec![
+            video("A.mkv"),
+            video("B/B - 01.mkv"),
+            video("B/B - 02.mkv"),
+        ]);
         let _ = app.handle(Action::Right);
         let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);

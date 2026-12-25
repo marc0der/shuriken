@@ -4,7 +4,7 @@
 use super::{Layout, Zone, scrolled_by, scrolled_to};
 use crate::app::next_up::NextUp;
 use crate::app::{Action, App, Command};
-use crate::shows::{Episode, Season, Series};
+use crate::shows::{Episode, EpisodeAt, Season, Series};
 
 impl App {
     pub(super) fn has_pills(&self) -> bool {
@@ -77,7 +77,7 @@ impl App {
         if !self.focus_card_at(row, column) {
             return Vec::new();
         }
-        self.play_focused_card()
+        self.play_focused()
     }
 
     /// Focuses the card at `row` from the grid's top and `column`, if it exists, and toggles
@@ -213,20 +213,54 @@ impl App {
         self.scroll_focus_into_view();
     }
 
-    pub(super) fn play_focused_card(&mut self) -> Vec<Command> {
+    /// Plays the focused card, or the focused film tile's film.
+    pub(super) fn play_focused(&mut self) -> Vec<Command> {
         let Some(video) = self.focused_video() else {
             return Vec::new();
         };
         self.start_playback(video)
     }
 
-    /// The video of the card last focused in the selected season, an index into the scanned
-    /// videos.
+    /// The video of the focused card or film tile, an index into the scanned videos.
     pub(in crate::app) fn focused_video(&self) -> Option<usize> {
-        let card = self.browse.card?;
-        self.selected_episodes()
-            .get(card)
-            .map(|episode| episode.video)
+        let place = self.focused_place()?;
+        let episode = self
+            .shows
+            .as_ref()?
+            .series
+            .get(place.series)?
+            .seasons
+            .get(place.season)?
+            .episodes
+            .get(place.episode)?;
+        Some(episode.video)
+    }
+
+    /// The series and place of the card last focused in the selected season, or of the focused
+    /// film tile, whose film is the first episode of its series
+    /// (`specs/026-home-screen.md, FR-15`).
+    pub(in crate::app) fn focused_place(&self) -> Option<EpisodeAt> {
+        let series = self.browse.series;
+        if let Some(episode) = self.browse.card {
+            return Some(EpisodeAt {
+                series,
+                season: self.browse.season,
+                episode,
+            });
+        }
+        self.on_film_tile().then_some(EpisodeAt {
+            series,
+            season: 0,
+            episode: 0,
+        })
+    }
+
+    /// Whether the home screen's focus is on the tile of a film.
+    pub(super) fn on_film_tile(&self) -> bool {
+        self.browse.zone == Some(Zone::Series)
+            && self
+                .selected_series_entry()
+                .is_some_and(|series| series.film)
     }
 
     /// The selected series, while the browse screen shows one.

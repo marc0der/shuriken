@@ -489,14 +489,17 @@ fn three_shelves() -> App {
     )
 }
 
-/// `three_shelves`, playing the one card of the series of tile `tile`.
+/// `three_shelves`, playing the one video of tile `tile`: A on a series tile opens its page and a
+/// second A plays its card, and A on a film tile plays the film.
 fn playing_tile_of_three_shelves(tile: usize) -> App {
     let mut app = three_shelves();
     for _ in 0..tile {
         let _ = app.handle(Action::Right);
     }
     let _ = app.handle(Action::Confirm);
-    let _ = app.handle(Action::Confirm);
+    if app.playing().is_none() {
+        let _ = app.handle(Action::Confirm);
+    }
     app
 }
 

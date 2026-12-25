@@ -247,6 +247,9 @@ impl App {
                     self.change_season(next);
                 }
             }
+            (Some(Zone::Series), Action::Confirm) if self.on_film_tile() => {
+                return self.play_focused();
+            }
             (Some(Zone::Series), Action::Confirm) => self.open_page(),
             (Some(Zone::Seasons), Action::Confirm | Action::Down) => self.enter_grid(),
             (Some(Zone::Seasons | Zone::Grid), Action::Back | Action::TapSeriesName) => {
@@ -267,7 +270,7 @@ impl App {
                 | Action::PageUp
                 | Action::PageDown,
             ) => self.move_in_grid(action),
-            (Some(Zone::Grid), Action::Confirm) => return self.play_focused_card(),
+            (Some(Zone::Grid), Action::Confirm) => return self.play_focused(),
             (Some(Zone::Grid), Action::ToggleWatched) => return self.toggle_watched(),
             (Some(_), Action::TapTile(offset)) => self.tap_tile(offset),
             (Some(_), Action::TapSeason(index)) => self.tap_season(index),
@@ -345,6 +348,7 @@ pub(super) mod tests {
     use crate::app::Screen;
     use crate::library::Video;
     use crate::progress::{Entry, Mark, Store};
+    use crate::shows::EpisodeAt;
 
     fn scanned(paths: &[&str]) -> App {
         let mut app = App::new(Path::new("/media"), None);
@@ -4140,7 +4144,7 @@ pub(super) mod tests {
 
     #[test]
     fn a_position_past_the_duration_shows_a_full_bar() {
-        let mut app = grid(1, 1, 1);
+        let mut app = grid(2, 1, 1);
         app.set_progress(store_of(&[("S/S - 01.mkv", unfinished(1300, 1200))]));
 
         assert_eq!(card_progress(&app), [(false, Some(1.0))]);
@@ -4187,14 +4191,89 @@ pub(super) mod tests {
 
     #[test]
     fn a_card_without_an_overline_shows_an_empty_one() {
-        let mut app = scanned(&["/media/Akira.mkv"]);
+        let mut app = scanned(&["/media/Akira/Akira.mkv", "/media/Akira/Akira - Extra.mkv"]);
+        app.set_layout(Layout {
+            tiles: 1,
+            columns: 2,
+            rows: 1,
+        });
         handle_all(&mut app, &[Action::Confirm]);
 
         let cards = app.cards();
 
-        assert_eq!(cards.len(), 1);
+        assert_eq!(cards.len(), 2);
         assert_eq!(cards[0].title, "Akira");
         assert_eq!(cards[0].overline, "");
+    }
+
+    /// The series `Show` of the shelf `Anime`, then the film Akira of the shelf `Films`, focused
+    /// on `Show`'s tile.
+    fn a_series_then_a_film() -> App {
+        let app = scanned(&[
+            "/media/Anime/Show/Show - 01.mkv",
+            "/media/Anime/Show/Show - 02.mkv",
+            "/media/Films/Akira (1988).mkv",
+        ]);
+        let series = &app.shows().unwrap().series;
+        assert_eq!((series[0].film, series[1].film), (false, true));
+        app
+    }
+
+    #[test]
+    fn a_film_tile_has_the_first_episode_of_its_series_as_its_focused_place() {
+        let mut app = a_series_then_a_film();
+        assert_eq!(app.focused_place(), None, "a series tile");
+
+        handle_all(&mut app, &[Action::Right]);
+
+        assert_eq!(
+            app.focused_place(),
+            Some(EpisodeAt {
+                series: 1,
+                season: 0,
+                episode: 0
+            })
+        );
+        assert_eq!(app.focused_video(), Some(2));
+    }
+
+    #[test]
+    fn a_focused_card_is_the_focused_place_in_its_season_of_its_series() {
+        let mut app = next_up_in_season_2();
+
+        handle_all(&mut app, &[Action::Right, Action::Confirm]);
+
+        assert_eq!(
+            app.focused_place(),
+            Some(EpisodeAt {
+                series: 1,
+                season: 1,
+                episode: 1
+            })
+        );
+        assert_eq!(app.focused_video(), Some(5));
+    }
+
+    #[test]
+    fn a_on_a_series_tile_opens_its_page_and_on_a_film_tile_plays_it() {
+        let mut app = a_series_then_a_film();
+
+        handle_all(&mut app, &[Action::Confirm]);
+
+        assert_eq!((app.zone(), app.card()), (Some(Zone::Grid), Some(0)));
+        assert_eq!(app.screen(), Screen::Browse);
+
+        handle_all(&mut app, &[Action::Back, Action::Right]);
+        let commands = app.handle(Action::Confirm);
+
+        assert_eq!(
+            commands,
+            vec![Command::Play(
+                PathBuf::from("/media/Films/Akira (1988).mkv"),
+                None
+            )]
+        );
+        assert_eq!((app.zone(), app.card()), (Some(Zone::Series), None));
     }
 
     #[test]

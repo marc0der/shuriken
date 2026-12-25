@@ -412,7 +412,6 @@ mod tests {
         let mut app = App::new(Path::new("/media"), None);
         app.finish_scan(vec![video("Akira (1988).mkv")]);
         let _ = app.handle(Action::Confirm);
-        let _ = app.handle(Action::Confirm);
         app
     }
 
@@ -1867,7 +1866,7 @@ mod tests {
     }
 
     #[test]
-    fn leave_keeps_the_film_card_focused() {
+    fn leave_keeps_the_film_tile_focused() {
         let mut app = playing_film();
         app.set_chapters(vec![chapter("Film", 0.0), chapter("End Credits", 6_600.0)]);
         app.set_duration(Some(7_200.0));
@@ -1897,7 +1896,7 @@ mod tests {
             ]
         );
         assert_eq!(app.screen(), Screen::Browse);
-        assert_eq!((app.zone(), app.card()), (Some(Zone::Grid), Some(0)));
+        assert_eq!((app.zone(), app.card()), (Some(Zone::Series), None));
         assert!(entry_of(&app, "Akira (1988).mkv").watched);
     }
 
