@@ -2,7 +2,6 @@
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
-use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::iter::Peekable;
@@ -79,24 +78,6 @@ pub enum FolderError {
     GivenTwice { path: PathBuf },
     #[error("{}: inside {}", path.display(), other.display())]
     Inside { path: PathBuf, other: PathBuf },
-}
-
-/// The media folder: the first argument after the program name, else the Videos folder `videos`
-/// gives, checked with `read_dir`.
-pub fn media_folder(
-    args: impl IntoIterator<Item = OsString>,
-    videos: impl FnOnce() -> Option<PathBuf>,
-) -> Result<PathBuf, FolderError> {
-    let path = args
-        .into_iter()
-        .nth(1)
-        .map(PathBuf::from)
-        .or_else(videos)
-        .ok_or(FolderError::Missing)?;
-    match fs::read_dir(&path) {
-        Ok(_) => Ok(path),
-        Err(source) => Err(FolderError::Unreadable { path, source }),
-    }
 }
 
 #[must_use]
@@ -328,99 +309,6 @@ pub fn format_size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn args(values: &[&str]) -> Vec<OsString> {
-        values.iter().map(OsString::from).collect()
-    }
-
-    fn no_videos_folder() -> Option<PathBuf> {
-        None
-    }
-
-    #[test]
-    fn missing_argument_without_a_videos_folder_gives_usage_error() {
-        let error = media_folder(args(&["shuriken"]), no_videos_folder).unwrap_err();
-        assert!(matches!(error, FolderError::Missing));
-        assert_eq!(error.to_string(), "usage: shuriken <media-folder>...");
-    }
-
-    #[test]
-    fn missing_folder_gives_path_and_reason() {
-        let root = tempfile::tempdir().unwrap();
-        let missing = root.path().join("absent");
-        let error = media_folder(
-            args(&["shuriken", missing.to_str().unwrap()]),
-            no_videos_folder,
-        )
-        .unwrap_err();
-        let FolderError::Unreadable { path, source } = &error else {
-            panic!("expected Unreadable, got {error:?}");
-        };
-        assert_eq!(path, &missing);
-        assert_eq!(source.kind(), io::ErrorKind::NotFound);
-        assert_eq!(
-            error.to_string(),
-            format!("{}: {source}", missing.display())
-        );
-    }
-
-    #[test]
-    fn file_argument_is_unreadable_as_folder() {
-        let root = tempfile::tempdir().unwrap();
-        let file = root.path().join("Movie.mkv");
-        fs::write(&file, b"").unwrap();
-        let error = media_folder(
-            args(&["shuriken", file.to_str().unwrap()]),
-            no_videos_folder,
-        )
-        .unwrap_err();
-        assert!(matches!(error, FolderError::Unreadable { path, .. } if path == file));
-    }
-
-    #[test]
-    fn readable_folder_is_returned_and_later_arguments_ignored() {
-        let root = tempfile::tempdir().unwrap();
-        let folder = root.path().to_str().unwrap();
-        assert_eq!(
-            media_folder(args(&["shuriken", folder, "extra"]), no_videos_folder).unwrap(),
-            root.path()
-        );
-    }
-
-    #[test]
-    fn missing_argument_opens_the_videos_folder() {
-        let videos = tempfile::tempdir().unwrap();
-        assert_eq!(
-            media_folder(args(&["shuriken"]), || Some(videos.path().to_owned())).unwrap(),
-            videos.path()
-        );
-    }
-
-    #[test]
-    fn an_argument_wins_over_the_videos_folder() {
-        let videos = tempfile::tempdir().unwrap();
-        let argument = tempfile::tempdir().unwrap();
-        let folder = argument.path().to_str().unwrap();
-        assert_eq!(
-            media_folder(args(&["shuriken", folder]), || Some(
-                videos.path().to_owned()
-            ))
-            .unwrap(),
-            argument.path()
-        );
-    }
-
-    #[test]
-    fn missing_argument_with_a_missing_videos_folder_gives_its_path_and_reason() {
-        let root = tempfile::tempdir().unwrap();
-        let missing = root.path().join("Videos");
-        let error = media_folder(args(&["shuriken"]), || Some(missing.clone())).unwrap_err();
-        let FolderError::Unreadable { path, source } = &error else {
-            panic!("expected Unreadable, got {error:?}");
-        };
-        assert_eq!(path, &missing);
-        assert_eq!(source.kind(), io::ErrorKind::NotFound);
-    }
 
     #[test]
     fn extension_match_ignores_case() {
