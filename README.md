@@ -22,7 +22,7 @@ Shuriken makes the decisions so you don't have to.
 ## What it does
 
 - **Finds your library.** It scans a media folder and its subfolders for MKV, MP4, WebM and other common video files.
-- **Groups your library.** Folders become series and seasons, and episode numbers are read from file names, so a messy download folder looks like a tidy shelf.
+- **Groups your library.** Folders become shelves, series and seasons, and a shelf of single videos becomes films, so anime, TV series and films can live side by side. Episode numbers are read from file names, and film names are tidied, with their year.
 - **Plays smoothly.** In Steam Gaming Mode it plays fullscreen at the screen's native resolution, and on a desktop in a normal window, with hardware decoding that keeps the CPU and battery cool.
 - **Picks the right tracks.** It plays Japanese audio with full English subtitles whenever a file has both, and the file's default tracks otherwise.
 - **Remembers where you were.** It saves your place in every episode and resumes it where you stopped. It marks an episode watched near its end and puts you on the next episode of each series.
@@ -92,6 +92,12 @@ Shuriken opens your Videos folder. To open a folder inside it, give its path as 
 
 ```console
 $ flatpak run io.github.marc0der.Shuriken ~/Videos/Anime
+```
+
+Shuriken takes several folders, each a shelf:
+
+```console
+$ flatpak run io.github.marc0der.Shuriken ~/Videos/Anime /run/media/deck/sd/Films
 ```
 
 A folder outside the Videos folder, such as on an SD card, also needs read access, granted once:
