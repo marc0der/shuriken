@@ -1,12 +1,11 @@
 # The Layer B steps, in order: on each line a step name, then the xdotool key names it presses.
 start
-move-right Right
-to-seasons Right Right Return Up
-into-grid Down
+open-series Right Return
+to-seasons Up
 back Escape
 to-long-season Page_Down Page_Down Right Return
 page-down Page_Down
-to-last-page Escape Page_Down Page_Down
+to-last-page Escape Page_Down Right
 play Return Return
 pause space space
 pause-info y Down

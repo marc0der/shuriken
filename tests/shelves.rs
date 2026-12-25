@@ -475,13 +475,69 @@ fn assert_one_series_shelf(root: &Path) {
     assert_eq!(shows.series, shows::group(root, &scan.videos).series);
 }
 
-#[test]
-fn test_library_layout_is_one_series_shelf() {
+/// Generates the test library in a folder of its own, scans it and shelves what the scan found.
+fn shelves_of_the_test_library() -> Shows {
     let parent = TempDir::new().unwrap();
-    let root = parent.path().join("Anime");
+    let root = parent.path().join("Videos");
     xtask::library::generate(&root).unwrap();
+    let roots = [root];
+    let scan = library::scan_roots(&roots);
+    assert!(scan.errors.is_empty(), "scan errors: {:?}", scan.errors);
+    shows::shelve(&roots, &scan.videos)
+}
 
-    assert_one_series_shelf(&root);
+#[test]
+fn test_library_layout_is_the_shelves_anime_films_and_tv_shows() {
+    let shows = shelves_of_the_test_library();
+
+    assert_eq!(shelf_names(&shows), ["Anime", "Films", "TV Shows"]);
+    let kinds: Vec<&str> = shows
+        .shelves
+        .iter()
+        .map(|shelf| match shelf.kind {
+            ShelfKind::Series => "series",
+            ShelfKind::Films(_) => "films",
+        })
+        .collect();
+    assert_eq!(kinds, ["series", "films", "series"]);
+}
+
+#[test]
+fn test_library_anime_shelf_holds_22_series_from_86_to_frieren() {
+    let shows = shelves_of_the_test_library();
+
+    let anime = series_of_shelf(&shows, 0);
+
+    assert_eq!(anime.len(), 22, "{anime:?}");
+    assert_eq!(anime.first(), Some(&"86 Eighty-Six"));
+    assert_eq!(anime.get(14), Some(&"One Piece"));
+    assert_eq!(anime.last(), Some(&"葬送のフリーレン"));
+}
+
+#[test]
+fn test_library_films_shelf_holds_7_films_named_from_files_and_folders() {
+    let shows = shelves_of_the_test_library();
+
+    assert_eq!(
+        film_titles(&shows, 1),
+        [
+            ("Akira", Some(1988)),
+            ("Amélie", Some(2001)),
+            ("My Neighbor Totoro", Some(1988)),
+            ("Paprika", Some(2006)),
+            ("Perfect Blue", Some(1997)),
+            ("Spirited Away", Some(2001)),
+            ("Tokyo Godfathers", Some(2003)),
+        ]
+    );
+}
+
+#[test]
+fn test_library_tv_shows_shelf_holds_2_series() {
+    let shows = shelves_of_the_test_library();
+
+    assert_eq!(series_of_shelf(&shows, 2).len(), 2);
+    assert!(series_of_shelf(&shows, 2).contains(&"Severance"));
 }
 
 #[test]

@@ -114,21 +114,20 @@ mod tests {
     }
 
     #[test]
-    fn repository_holds_eight_browse_then_five_playback_then_three_progress_steps_then_ask_quit() {
+    fn repository_holds_seven_browse_then_five_playback_then_three_progress_steps_then_ask_quit() {
         assert_eq!(
             repository().unwrap(),
             [
                 step("start", &[]),
-                step("move-right", &["Right"]),
-                step("to-seasons", &["Right", "Right", "Return", "Up"]),
-                step("into-grid", &["Down"]),
+                step("open-series", &["Right", "Return"]),
+                step("to-seasons", &["Up"]),
                 step("back", &["Escape"]),
                 step(
                     "to-long-season",
                     &["Page_Down", "Page_Down", "Right", "Return"]
                 ),
                 step("page-down", &["Page_Down"]),
-                step("to-last-page", &["Escape", "Page_Down", "Page_Down"]),
+                step("to-last-page", &["Escape", "Page_Down", "Right"]),
                 step("play", &["Return", "Return"]),
                 step("pause", &["space", "space"]),
                 step("pause-info", &["y", "Down"]),

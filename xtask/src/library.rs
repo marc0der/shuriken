@@ -130,23 +130,40 @@ mod tests {
     const LONG_NAME_CHARS: usize = 200;
     const LARGE_SEASON_FILES: usize = 50;
     const MANY_SEASONS: usize = 12;
+    const ANIME_SERIES: usize = 22;
+    const FILMS: usize = 7;
+    const SHELF_FOLDERS: [&str; 3] = ["Anime", "Films", "TV Shows"];
 
-    /// The listed paths below each top-level folder, keyed by that folder's name.
-    fn top_level_folders() -> BTreeMap<PathBuf, Vec<PathBuf>> {
+    /// The listed paths below each series folder of the shelves `Anime` and `TV Shows`, keyed by
+    /// the folder's path below the library root.
+    fn series_folders() -> BTreeMap<PathBuf, Vec<PathBuf>> {
         let mut folders: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
         for entry in entries().unwrap() {
             let mut components = entry.path.components();
-            let top = PathBuf::from(components.next().unwrap().as_os_str());
+            let shelf = components.next().unwrap().as_os_str();
+            if shelf == "Films" {
+                continue;
+            }
+            let series = PathBuf::from(shelf).join(components.next().unwrap());
             let below = components.as_path().to_owned();
             if !below.as_os_str().is_empty() {
-                folders.entry(top).or_default().push(below);
+                folders.entry(series).or_default().push(below);
             }
         }
         folders
     }
 
-    /// The names of the `Season ` folders directly inside a top-level folder, from the paths
-    /// listed below it.
+    /// The paths below the shelf folder `shelf`, one for each file listed in it.
+    fn below_shelf(shelf: &str) -> Vec<PathBuf> {
+        entries()
+            .unwrap()
+            .into_iter()
+            .filter_map(|entry| entry.path.strip_prefix(shelf).ok().map(Path::to_owned))
+            .collect()
+    }
+
+    /// The names of the `Season ` folders directly inside a series folder, from the paths listed
+    /// below it.
     fn season_folders(files: &[PathBuf]) -> BTreeSet<String> {
         files
             .iter()
@@ -181,8 +198,33 @@ mod tests {
     }
 
     #[test]
-    fn at_least_20_top_level_folders_hold_2_or_more_files() {
-        let series: Vec<_> = top_level_folders()
+    fn the_library_holds_the_shelf_folders_anime_films_and_tv_shows_and_nothing_at_its_top() {
+        let tops: BTreeSet<String> = entries()
+            .unwrap()
+            .iter()
+            .map(|entry| {
+                assert!(entry.path.components().count() > 1, "{:?}", entry.path);
+                let top = entry.path.components().next().unwrap();
+                top.as_os_str().to_string_lossy().into_owned()
+            })
+            .collect();
+
+        assert_eq!(tops, SHELF_FOLDERS.map(str::to_owned).into());
+    }
+
+    #[test]
+    fn the_anime_shelf_holds_22_series_folders() {
+        let series: BTreeSet<_> = below_shelf("Anime")
+            .iter()
+            .map(|path| path.components().next().unwrap().as_os_str().to_owned())
+            .collect();
+
+        assert_eq!(series.len(), ANIME_SERIES, "{series:?}");
+    }
+
+    #[test]
+    fn at_least_20_series_folders_hold_2_or_more_files() {
+        let series: Vec<_> = series_folders()
             .into_iter()
             .filter(|(_, files)| files.len() >= 2)
             .map(|(folder, _)| folder)
@@ -192,8 +234,8 @@ mod tests {
     }
 
     #[test]
-    fn a_top_level_folder_holds_2_or_more_season_folders() {
-        let has_seasons = top_level_folders()
+    fn a_series_folder_holds_2_or_more_season_folders() {
+        let has_seasons = series_folders()
             .values()
             .any(|files| season_folders(files).len() >= 2);
 
@@ -201,11 +243,11 @@ mod tests {
     }
 
     #[test]
-    fn a_top_level_folder_holds_12_season_folders() {
+    fn a_series_folder_holds_12_season_folders() {
         let twelve_seasons: BTreeSet<String> = (1..=MANY_SEASONS)
             .map(|season| format!("Season {season}"))
             .collect();
-        let seasons_per_folder: BTreeMap<_, _> = top_level_folders()
+        let seasons_per_folder: BTreeMap<_, _> = series_folders()
             .into_iter()
             .map(|(folder, files)| (folder, season_folders(&files)))
             .collect();
@@ -231,24 +273,53 @@ mod tests {
     }
 
     #[test]
-    fn a_film_has_a_top_level_folder_with_one_file_and_no_folder() {
-        let films: Vec<_> = top_level_folders()
+    fn the_films_shelf_holds_7_films() {
+        let films = below_shelf("Films");
+
+        assert_eq!(films.len(), FILMS, "{films:?}");
+    }
+
+    #[test]
+    fn films_lie_loose_in_the_films_shelf() {
+        let loose = below_shelf("Films")
+            .iter()
+            .filter(|path| path.components().count() == 1)
+            .count();
+
+        assert!(loose >= 2, "{loose} loose files");
+    }
+
+    #[test]
+    fn a_film_has_a_folder_of_its_own_in_the_films_shelf() {
+        let films: Vec<_> = below_shelf("Films")
             .into_iter()
-            .filter(|(_, files)| files.len() == 1 && files[0].components().count() == 1)
+            .filter(|path| path.components().count() == 2)
             .collect();
 
         assert!(!films.is_empty());
     }
 
     #[test]
-    fn files_lie_at_the_top_of_the_library() {
-        let loose = entries()
-            .unwrap()
-            .iter()
-            .filter(|entry| entry.path.components().count() == 1)
-            .count();
+    fn the_tv_shows_shelf_holds_severance_in_two_seasons() {
+        let folders = series_folders();
 
-        assert!(loose >= 2, "{loose} loose files");
+        let severance = &folders[Path::new("TV Shows/Severance")];
+
+        assert_eq!(season_folders(severance).len(), 2, "{severance:?}");
+    }
+
+    #[test]
+    fn the_tv_shows_shelf_holds_a_series_one_folder_below_its_own_folder() {
+        let folders = series_folders();
+
+        let nested = &folders[Path::new("TV Shows/Our Man In...")];
+
+        assert_eq!(
+            *nested,
+            [PathBuf::from(
+                "Our Man In Italy/James.May.Our.Man.In.S02E01.720p.mkv"
+            )]
+        );
     }
 
     #[test]
@@ -395,8 +466,8 @@ mod tests {
         assert_eq!(
             entries[0],
             Entry {
-                size: 3_042_687_774,
-                path: PathBuf::from("Akira (1988).mkv"),
+                size: 838_558_136,
+                path: PathBuf::from("Anime/86 Eighty-Six/86 Eighty-Six - S01E01 - Undertaker.mkv"),
             }
         );
     }

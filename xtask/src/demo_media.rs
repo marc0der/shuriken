@@ -32,6 +32,8 @@ pub const MADE_FILE: &str = "made.txt";
 /// listed path.
 pub const PARTIAL_FOLDER: &str = "partial";
 
+/// The folder at the top of the library that holds the films.
+const FILMS_FOLDER: &str = "Films";
 const FILM_SECONDS: u32 = 300;
 const EPISODE_SECONDS: u32 = 180;
 /// How long each episode of [`DEMO_SERIES`] lasts: 22:52.
@@ -55,9 +57,8 @@ const PICTURE: &str = concat!(
 const BEEPS: &str = r"aevalsrc=if(lt(mod(t\,10)\,0.1)\,0.5*sin(2*PI*1000*t)\,0):s=48000";
 
 /// How long a file of the test library's list at `path`, below the demo library, lasts: 300
-/// seconds for a film and 180 for an episode. A film is a file at the top of the library or in a
-/// folder whose name ends in a year in brackets, such as `Spirited Away (2001)`. A demo series
-/// episode lasts [`SERIES_SECONDS`] instead.
+/// seconds for a film and 180 for an episode. A film is a file below the `Films` folder
+/// (`specs/026-home-screen.md, Scope`). A demo series episode lasts [`SERIES_SECONDS`] instead.
 #[expect(
     clippy::too_long_first_doc_paragraph,
     reason = "debt: cut the first paragraph to one sentence under 200 characters"
@@ -72,18 +73,8 @@ pub fn seconds(path: &Path) -> u32 {
 }
 
 fn is_film(path: &Path) -> bool {
-    path.components().count() == 1
-        || path
-            .parent()
-            .and_then(Path::file_name)
-            .is_some_and(|folder| ends_in_bracketed_year(&folder.to_string_lossy()))
-}
-
-fn ends_in_bracketed_year(name: &str) -> bool {
-    let Some([b'(', year @ .., b')']) = name.as_bytes().last_chunk::<6>() else {
-        return false;
-    };
-    year.iter().all(u8::is_ascii_digit)
+    path.parent()
+        .is_some_and(|folder| folder.starts_with(FILMS_FOLDER))
 }
 
 /// The ASS script of a demo file: one cue of `name` for the whole of its `seconds`, bottom
@@ -376,7 +367,7 @@ mod tests {
     use std::os::unix::fs::symlink;
     use tempfile::TempDir;
 
-    const LISTED_FILMS: usize = 6;
+    const LISTED_FILMS: usize = 7;
 
     fn listed_paths() -> Vec<std::path::PathBuf> {
         library::entries()
@@ -387,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn seconds_is_300_for_exactly_6_listed_files_and_180_for_the_rest() {
+    fn seconds_is_300_for_exactly_7_listed_files_and_180_for_the_rest() {
         let paths = listed_paths();
         let films = paths
             .iter()
@@ -403,28 +394,31 @@ mod tests {
     }
 
     #[test]
-    fn seconds_is_300_for_a_file_at_the_top_or_in_a_year_folder() {
+    fn seconds_is_300_for_a_file_below_films() {
         for film in [
-            "Akira (1988).mkv",
-            "Paprika (2006).mp4",
-            "Spirited Away (2001)/Spirited Away (2001).mkv",
-            "Amélie (2001)/Amélie (2001).mkv",
+            "Films/Akira (1988).mkv",
+            "Films/Paprika (2006).mp4",
+            "Films/Spirited Away (2001)/Spirited Away (2001).mkv",
+            "Films/Amélie (2001)/Amélie (2001).mkv",
+            "Films/My.Neighbor.Totoro.1988.1080p.BluRay.X264-AMIABLE.mkv",
+            "Films/Collection/Season 1/Film.mkv",
         ] {
             assert_eq!(seconds(Path::new(film)), FILM_SECONDS, "{film}");
         }
     }
 
     #[test]
-    fn seconds_is_180_for_a_file_in_a_folder_that_does_not_end_in_a_year() {
+    fn seconds_is_180_for_a_file_outside_films() {
         for episode in [
-            "Cowboy Bebop/Cowboy Bebop - S01E01 - Asteroid Blues.mkv",
-            "Attack on Titan/Season 1/Attack on Titan - S01E01 - To You, in 2000 Years.mkv",
-            "Show (2001) Extras/Extra.mkv",
-            "Show (200)/Episode.mkv",
-            "Show (20x1)/Episode.mkv",
-            "Show 2001/Episode.mkv",
-            "Show [2001]/Episode.mkv",
-            "Show (2001/Episode.mkv",
+            "Anime/Cowboy Bebop/Cowboy Bebop - S01E01 - Asteroid Blues.mkv",
+            "Anime/Attack on Titan/Season 1/Attack on Titan - S01E01 - To You, in 2000 Years.mkv",
+            "TV Shows/Severance/Season 1/Severance - S01E01.mkv",
+            "Akira (1988).mkv",
+            "Spirited Away (2001)/Spirited Away (2001).mkv",
+            "Anime/Films/Akira (1988).mkv",
+            "Films Extra/Extra.mkv",
+            "Film/Extra.mkv",
+            "Films",
         ] {
             assert_eq!(seconds(Path::new(episode)), EPISODE_SECONDS, "{episode}");
         }

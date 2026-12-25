@@ -378,17 +378,18 @@ mod tests {
         }
     }
 
-    const FILM: &str = "Akira (1988).mkv";
-    const EPISODE: &str = "葬送のフリーレン/葬送のフリーレン 第01話 冒険の終わり.mkv";
-    const YEAR_FILM: &str = "Spirited Away (2001)/Spirited Away (2001).mp4";
+    const FILM: &str = "Films/Akira (1988).mkv";
+    const EPISODE: &str = "Anime/葬送のフリーレン/葬送のフリーレン 第01話 冒険の終わり.mkv";
+    const YEAR_FILM: &str = "Films/Spirited Away (2001)/Spirited Away (2001).mp4";
     /// The files of the test library's list that last 5 minutes; every other one is an episode.
-    const LISTED_FILMS: [&str; 6] = [
-        "Akira (1988).mkv",
-        "Paprika (2006).mp4",
-        "Tokyo Godfathers (2003).mkv",
-        "Amélie (2001)/Amélie (2001).mkv",
-        "Perfect Blue (1997)/Perfect Blue (1997).mkv",
-        "Spirited Away (2001)/Spirited Away (2001).mkv",
+    const LISTED_FILMS: [&str; 7] = [
+        "Films/Akira (1988).mkv",
+        "Films/Paprika (2006).mp4",
+        "Films/Tokyo Godfathers (2003).mkv",
+        "Films/Amélie (2001)/Amélie (2001).mkv",
+        "Films/Perfect Blue (1997)/Perfect Blue (1997).mkv",
+        "Films/Spirited Away (2001)/Spirited Away (2001).mkv",
+        "Films/My.Neighbor.Totoro.1988.1080p.BluRay.X264-AMIABLE.mkv",
     ];
 
     fn entries() -> Vec<Entry> {
@@ -627,7 +628,7 @@ mod tests {
         let stand_in = StandIn::new();
         let library = TempDir::new().unwrap();
         let blocked = library.path().join(FILM);
-        fs::create_dir(&blocked).unwrap();
+        fs::create_dir_all(&blocked).unwrap();
 
         let error =
             build_with(stand_in.path(), library.path(), &entries(), &[], |_| {}).unwrap_err();
@@ -1043,6 +1044,7 @@ mod tests {
         let stand_in = StandIn::new();
         let library = TempDir::new().unwrap();
         let stranger = library.path().join(FILM);
+        fs::create_dir_all(stranger.parent().unwrap()).unwrap();
         fs::write(&stranger, "mine").unwrap();
 
         let error =

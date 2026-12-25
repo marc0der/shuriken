@@ -16,7 +16,8 @@ use crate::tool::{self, ToolError};
 
 /// The test library file the clip replaces, below the library root: 葬送のフリーレン's first
 /// episode (006, its override of 003 FR-3).
-pub(crate) const CLIP_PATH: &str = "葬送のフリーレン/葬送のフリーレン 第01話 冒険の終わり.mkv";
+pub(crate) const CLIP_PATH: &str =
+    "Anime/葬送のフリーレン/葬送のフリーレン 第01話 冒険の終わり.mkv";
 
 pub(crate) const FFMPEG: &str = "ffmpeg";
 const FFPROBE: &str = "ffprobe";

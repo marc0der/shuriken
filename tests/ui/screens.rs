@@ -37,7 +37,7 @@ pub(crate) fn test_library() -> TestLibrary {
     let scan = library::scan(&folder);
     assert!(scan.errors.is_empty(), "{:?}", scan.errors);
     TestLibrary {
-        anime: folder.clone(),
+        anime: folder.join("Anime"),
         folder,
         home,
         videos: scan.videos,
@@ -308,9 +308,10 @@ fn an_anime_video_lies_in_the_anime_folder_and_is_reported_from_the_scan_root() 
 }
 
 #[test]
-fn the_anime_folder_is_a_folder_of_the_test_library() {
+fn the_anime_folder_is_the_anime_shelf_folder_that_holds_the_anime_series() {
     let library = test_library();
 
-    assert!(library.anime.is_dir(), "{:?} is no folder", library.anime);
-    assert!(library.anime.starts_with(&library.folder));
+    assert_eq!(library.anime, library.folder.join("Anime"));
+    assert!(library.anime.join(ATTACK_ON_TITAN).is_dir());
+    assert!(!library.folder.join(ATTACK_ON_TITAN).exists());
 }

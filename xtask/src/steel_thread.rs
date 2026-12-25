@@ -761,7 +761,7 @@ pub(crate) mod tests {
     /// unwatched, which keeps the stamp of its mark.
     const PROGRESS_JSON: &str = r#"{
   "episodes": {
-    "葬送のフリーレン/葬送のフリーレン 第01話 冒険の終わり.mkv": {
+    "Anime/葬送のフリーレン/葬送のフリーレン 第01話 冒険の終わり.mkv": {
       "position": null,
       "duration": 90,
       "watched": false,
