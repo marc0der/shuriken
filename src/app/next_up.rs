@@ -17,7 +17,7 @@ pub(super) struct NextUp {
 /// The series' next-up episode. `entry_of` gives the store's entry for an episode's `video`.
 /// Only episodes the scan found count, so a last played that is missing gives way to the newest
 /// one that is found, or, when no found episode has a last-played time, to the last one with
-/// progress in series order. A film series has none (FR-14).
+/// progress in series order. A film series has none (`specs/025-library-shelves.md, FR-15`).
 #[must_use]
 pub(super) fn next_up<'a>(
     series: &Series,
@@ -72,7 +72,7 @@ pub(super) fn episode_after(series: &Series, after: NextUp) -> Option<(NextUp, u
 }
 
 /// The index into `Season::episodes` of the season's episode with the newest `last_played`, as
-/// a film series' grid focuses on entry (`specs/007-watch-progress.md`, FR-14).
+/// a film series' grid focuses on entry (`specs/025-library-shelves.md, FR-15`).
 #[must_use]
 pub(super) fn last_played_in_season<'a>(
     season: &Season,
@@ -140,9 +140,9 @@ impl TileLabel {
     }
 }
 
-/// The label of a series tile (`specs/007-watch-progress.md`, FR-13, FR-14). A film series shows its
-/// short meta. Any other, also one with a single video, shows `Watched` when every episode is
-/// watched and next up is not unfinished, else its next up's label, else its short meta.
+/// The label of a series tile (`specs/007-watch-progress.md`, FR-13; `specs/025-library-shelves.md, FR-15`).
+/// A film series shows its short meta. Any other, also one with a single video, shows `Watched` when
+/// every episode is watched and next up is not unfinished, else its next up's label, else its short meta.
 #[must_use]
 pub(super) fn tile_label<'a>(
     series: &Series,
