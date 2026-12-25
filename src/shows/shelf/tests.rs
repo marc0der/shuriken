@@ -152,9 +152,11 @@ fn only_item(root: &str, paths: &[&str]) -> Item {
 #[test]
 fn a_loose_video_is_an_item_named_without_its_extension() {
     let item = only_item("/r", &["/r/Akira (1988).mkv"]);
-    assert_eq!(item.name, "Akira (1988)");
-    assert!(!item.folder);
-    assert_eq!(item.direct, [0]);
+    let Item::Loose { name, video } = item else {
+        panic!("{item:?} is no loose video");
+    };
+    assert_eq!(name, "Akira (1988)");
+    assert_eq!(video, 0);
 }
 
 #[test]
@@ -167,38 +169,71 @@ fn a_folder_is_an_item_named_after_it_with_its_direct_videos() {
             "/r/Akira/Akira CD2.mkv",
         ],
     );
-    assert_eq!(item.name, "Akira");
-    assert!(item.folder);
-    assert_eq!(item.direct, [0, 2]);
-    assert!(!item.has_season);
+    let Item::Folder {
+        name,
+        direct,
+        has_season,
+        ..
+    } = item
+    else {
+        panic!("{item:?} is no folder");
+    };
+    assert_eq!(name, "Akira");
+    assert_eq!(direct, [0, 2]);
+    assert!(!has_season);
 }
 
 #[test]
 fn a_season_named_folder_that_holds_a_video_gives_the_item_a_season() {
     let item = only_item("/r", &["/r/Show/Season 1/Show - 01.mkv"]);
-    assert!(item.has_season);
-    assert!(item.direct.is_empty());
+    let Item::Folder {
+        direct, has_season, ..
+    } = item
+    else {
+        panic!("{item:?} is no folder");
+    };
+    assert!(has_season);
+    assert!(direct.is_empty());
 }
 
 #[test]
 fn a_season_named_folder_below_another_folder_gives_no_season() {
     let item = only_item("/r", &["/r/Film/Extras/Season 1/Making of.mkv"]);
-    assert!(!item.has_season);
+    let Item::Folder { has_season, .. } = item else {
+        panic!("{item:?} is no folder");
+    };
+    assert!(!has_season);
 }
 
 #[test]
 fn a_season_folder_before_another_folder_still_gives_the_item_a_season() {
     let item = only_item("/r", &["/r/Show/Season 1/a.mkv", "/r/Show/Trailers/b.mkv"]);
-    assert!(item.has_season);
+    let Item::Folder { has_season, .. } = item else {
+        panic!("{item:?} is no folder");
+    };
+    assert!(has_season);
 }
 
 #[test]
 fn items_come_in_the_order_of_their_first_video_one_for_each_name() {
     let found = items("/r", &["/r/B/b.mkv", "/r/a.mkv", "/r/B/c.mkv"]);
-    let names: Vec<&str> = found.iter().map(|item| item.name.as_str()).collect();
-    assert_eq!(names, ["B", "a"]);
-    assert_eq!(found[0].direct, [0, 2]);
-    assert_eq!(found[1].direct, [1]);
+    let [
+        Item::Folder {
+            name: folder_name,
+            direct,
+            ..
+        },
+        Item::Loose {
+            name: loose_name,
+            video,
+        },
+    ] = found.as_slice()
+    else {
+        panic!("{found:?} is not a folder and a loose video");
+    };
+    assert_eq!((folder_name.as_str(), loose_name.as_str()), ("B", "a"));
+    assert_eq!(direct, &[0, 2]);
+    assert_eq!(*video, 1);
 }
 
 #[test]
@@ -375,8 +410,8 @@ fn looks_like_a_series_of(paths: &[&str]) -> bool {
 }
 
 #[test]
-fn an_item_holds_every_video_below_it_and_has_its_own_path() {
-    let folder = only_item(
+fn a_folder_item_holds_every_video_below_it_and_has_its_own_path() {
+    let item = only_item(
         "/r",
         &[
             "/r/Show/a.mkv",
@@ -384,12 +419,18 @@ fn an_item_holds_every_video_below_it_and_has_its_own_path() {
             "/r/Show/Extras/c.mkv",
         ],
     );
-    assert_eq!(folder.videos, [0, 1, 2]);
-    assert_eq!(folder.direct, [0]);
-    assert_eq!(folder.path, Path::new("/r/Show"));
-    let loose = only_item("/r", &["/r/Akira.mkv"]);
-    assert_eq!(loose.videos, [0]);
-    assert_eq!(loose.path, Path::new("/r/Akira.mkv"));
+    let Item::Folder {
+        path,
+        direct,
+        videos,
+        ..
+    } = item
+    else {
+        panic!("{item:?} is no folder");
+    };
+    assert_eq!(videos, [0, 1, 2]);
+    assert_eq!(direct, [0]);
+    assert_eq!(path, Path::new("/r/Show"));
 }
 
 #[test]
