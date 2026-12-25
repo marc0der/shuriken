@@ -1495,6 +1495,29 @@ mod tests {
         );
     }
 
+    #[test]
+    fn finish_scan_reports_a_missing_root() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let media = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        let missing = data.path().join("no such folder");
+        let scan = library::scan_roots(&[missing.clone(), media.path().to_path_buf()]);
+
+        shell.finish_scan(Scanned {
+            progress: Store::default(),
+            scan,
+        });
+
+        let lines = report_lines(&shell.report, data.path());
+        let missing = missing.display().to_string();
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("error: message=") && line.contains(&missing)),
+            "{lines:?}"
+        );
+    }
+
     fn stop_lines(lines: &[String]) -> usize {
         lines
             .iter()

@@ -185,6 +185,12 @@ fn a_season_named_folder_below_another_folder_gives_no_season() {
 }
 
 #[test]
+fn a_season_folder_before_another_folder_still_gives_the_item_a_season() {
+    let item = only_item("/r", &["/r/Show/Season 1/a.mkv", "/r/Show/Trailers/b.mkv"]);
+    assert!(item.has_season);
+}
+
+#[test]
 fn items_come_in_the_order_of_their_first_video_one_for_each_name() {
     let found = items("/r", &["/r/B/b.mkv", "/r/a.mkv", "/r/B/c.mkv"]);
     let names: Vec<&str> = found.iter().map(|item| item.name.as_str()).collect();
