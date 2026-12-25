@@ -22,10 +22,11 @@ use layout::{
     Check, FocusGrowth, REFERENCE_HEIGHT, TOLERANCE, Violation, assert_layout, check_layout,
     contains,
 };
-use shuriken::app::App;
+use shuriken::app::browse::Layout;
+use shuriken::app::{Action, App};
 use shuriken::library::Video;
 use shuriken::platform::{SizeLimits, size_limits};
-use shuriken::ui::AppWindow;
+use shuriken::ui::{self, AppWindow};
 use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 use tree::{ElementTree, Node, Rect};
 use xtask::profiles::{Profile, profile};
@@ -739,11 +740,13 @@ fn episodes(count: usize) -> Vec<Video> {
         .collect()
 }
 
-/// The browse screen of 12 episodes at `tv-1080`, the series row focused, and its element tree.
-fn browse_of_12_episodes_at_tv_1080() -> (AppWindow, ElementTree) {
+/// The series page of 12 episodes at `tv-1080`, its grid focused, and its element tree.
+fn page_of_12_episodes_at_tv_1080() -> (AppWindow, ElementTree) {
     let mut app = App::new(Path::new("/media"), None);
     app.finish_scan(episodes(12));
-    let window = screens::browse(&mut app, profile("tv-1080").unwrap(), |_| {});
+    let window = screens::browse(&mut app, profile("tv-1080").unwrap(), |app| {
+        screens::press(app, &[Action::Confirm]);
+    });
     let tree = ElementTree::read(&window);
     (window, tree)
 }
@@ -768,7 +771,7 @@ fn card_titles(tree: &ElementTree) -> Vec<&Node> {
 )]
 fn element_tree_links_each_child_to_its_parent_below_a_window_sized_root() {
     let tv_1080 = profile("tv-1080").unwrap();
-    let (_, tree) = browse_of_12_episodes_at_tv_1080();
+    let (_, tree) = page_of_12_episodes_at_tv_1080();
 
     let root = tree
         .nodes
@@ -797,7 +800,7 @@ fn element_tree_links_each_child_to_its_parent_below_a_window_sized_root() {
     reason = "debt: a named helper that turns a count or index into f32 and says how it rounds"
 )]
 fn element_tree_reads_each_card_title_with_its_text_place_and_natural_size() {
-    let (window, tree) = browse_of_12_episodes_at_tv_1080();
+    let (window, tree) = page_of_12_episodes_at_tv_1080();
 
     let columns = usize::try_from(window.get_grid_columns()).unwrap();
     let titles = card_titles(&tree);
@@ -827,25 +830,42 @@ fn element_tree_reads_each_card_title_with_its_text_place_and_natural_size() {
 }
 
 #[test]
-fn element_tree_marks_the_first_card_row_visible_and_the_rows_below_it_hidden() {
-    let (window, tree) = browse_of_12_episodes_at_tv_1080();
-
+fn element_tree_marks_the_card_rows_that_fit_visible_and_the_rows_below_them_hidden() {
+    let mut app = App::new(Path::new("/media"), None);
+    let (window, models) =
+        screens::browse_with_models(&mut app, profile("tv-1080").unwrap(), |app| {
+            app.finish_scan(episodes(20));
+            screens::press(app, &[Action::Confirm]);
+        });
     let columns = usize::try_from(window.get_grid_columns()).unwrap();
+    let rows = usize::try_from(window.get_grid_rows()).unwrap();
+    // The core hands the window two more card rows than fit, as it does until it takes the
+    // layout the window measures.
+    app.set_layout(Layout {
+        tiles: 1,
+        columns,
+        rows: rows + 2,
+    });
+    ui::sync(&window, &app, &models);
+    harness::finish_animations();
+    let tree = ElementTree::read(&window);
+
+    let fitting = columns * rows;
     let titles = card_titles(&tree);
-    assert_eq!(titles.len(), 12, "{tree:#?}");
+    assert_eq!(titles.len(), fitting + 2 * columns, "{tree:#?}");
     assert!(
-        titles[..columns].iter().all(|title| title.visible),
-        "the first row's titles are visible: {titles:#?}"
+        titles[..fitting].iter().all(|title| title.visible),
+        "the titles of the rows that fit are visible: {titles:#?}"
     );
     assert!(
-        titles[columns..].iter().all(|title| !title.visible),
-        "the titles below the first row are hidden: {titles:#?}"
+        titles[fitting..].iter().all(|title| !title.visible),
+        "the titles below the rows that fit are hidden: {titles:#?}"
     );
 }
 
 #[test]
 fn element_tree_flags_layouts_taps_clips_and_wraps_and_sizes_only_texts() {
-    let (_, tree) = browse_of_12_episodes_at_tv_1080();
+    let (_, tree) = page_of_12_episodes_at_tv_1080();
 
     assert!(tree.nodes.iter().any(|node| node.layout), "{tree:#?}");
     assert!(tree.nodes.iter().any(|node| node.taps), "{tree:#?}");

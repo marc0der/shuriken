@@ -9,7 +9,7 @@ use std::sync::Arc;
 use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, GenericFamily};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::app::browse::{CardView, Hint, Layout, PillView, QuitChoice, TileView, Zone};
+use crate::app::browse::{CardView, Hint, Layout, PillView, QuitChoice, TileView};
 use crate::app::{App, Screen, frame, osd};
 
 #[expect(unreachable_pub, reason = "Slint generates these items as `pub`")]
@@ -87,6 +87,12 @@ impl From<CardView> for CardData {
     }
 }
 
+/// Whether a pill has the focus.
+#[must_use]
+fn a_pill_has_focus(pills: &[PillData]) -> bool {
+    pills.iter().any(|pill| pill.focused)
+}
+
 /// The index of the selected pill, or -1 when no pill is selected.
 #[must_use]
 fn selected_pill(pills: &[PillData]) -> i32 {
@@ -135,12 +141,6 @@ pub fn show_info_rows(window: &AppWindow, rows: &[(&str, String)]) {
 pub fn hint_drawn_width(window: &AppWindow) -> f32 {
     let theme = window.global::<Theme>();
     theme.get_skip_hint_width() * theme.get_focus_scale()
-}
-
-/// Whether the browse screen uses its grid-focused layout: series row off screen, pills beside the name.
-#[must_use]
-fn grid_focused(zone: Option<Zone>) -> bool {
-    zone == Some(Zone::Grid)
 }
 
 /// The key of the pill line for the selected series' index `series`: 0 without one, else the
@@ -294,6 +294,7 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_selected_meta(SharedString::from(app.selected_meta()));
     let pills: Vec<PillData> = app.pills().into_iter().map(PillData::from).collect();
     window.set_selected_pill(selected_pill(&pills));
+    window.set_pills_focused(a_pill_has_focus(&pills));
     window.set_pill_line_key(pill_line_key(app.selected_series()));
     update_rows(&models.pills, pills);
     update_rows(
@@ -303,7 +304,7 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_hints(hint_model(app.hints()));
     window.set_position(SharedString::from(app.position().unwrap_or_default()));
     window.set_error_text(SharedString::from(app.error().unwrap_or_default()));
-    window.set_grid_focused(grid_focused(app.zone()));
+    window.set_page_open(app.page_open());
     window.set_first_tile(slint_index(app.first_tile()));
     let first_row = app.first_row();
     window.set_first_row(slint_index(first_row));
@@ -367,7 +368,7 @@ mod tests {
 
     use super::*;
     use crate::app::Action;
-    use crate::app::browse::{CardView, Hint, Layout, PillView, TileView, Zone};
+    use crate::app::browse::{CardView, Hint, Layout, PillView, TileView};
     use crate::input::map_key;
     use crate::shows;
 
@@ -572,6 +573,19 @@ mod tests {
     }
 
     #[test]
+    fn a_pill_has_focus_only_while_one_pill_does() {
+        let focused = PillData::from(PillView {
+            name: "Season 2".to_owned(),
+            selected: true,
+            focused: true,
+        });
+
+        assert!(a_pill_has_focus(&[pill("Season 1", false), focused]));
+        assert!(!a_pill_has_focus(&[pill("Season 1", true)]));
+        assert!(!a_pill_has_focus(&[]));
+    }
+
+    #[test]
     fn selected_pill_is_minus_one_without_a_selected_pill() {
         assert_eq!(selected_pill(&[]), -1);
         assert_eq!(selected_pill(&[pill("Season 1", false)]), -1);
@@ -638,14 +652,6 @@ mod tests {
 
         assert_eq!(row.label, "Frame rate");
         assert_eq!(row.value, "23.98 fps");
-    }
-
-    #[test]
-    fn grid_focused_only_while_the_grid_has_focus() {
-        assert!(grid_focused(Some(Zone::Grid)));
-        assert!(!grid_focused(Some(Zone::Seasons)));
-        assert!(!grid_focused(Some(Zone::Series)));
-        assert!(!grid_focused(None));
     }
 
     #[test]

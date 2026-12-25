@@ -180,10 +180,19 @@ pub(crate) fn browse(app: &mut App, profile: &Profile, drive: impl FnOnce(&mut A
     browse_with_models(app, profile, drive).0
 }
 
+/// Gives `app` the browse layout that `window` measures now.
+fn take_layout(app: &mut App, window: &AppWindow) {
+    app.set_layout(ui::browse_layout(
+        window.get_tiles_visible(),
+        window.get_grid_columns(),
+        window.get_grid_rows(),
+    ));
+}
+
 /// The window of `app` at `profile`, after `drive` has acted on `app` with the browse layout the
-/// window measures, then with the overlay sizes it measures once `app` has written what they are
-/// measured from, every animation finished, and the models it shows, so that a test can sync the
-/// window again.
+/// window measures, then with the layout and the overlay sizes it measures once `app` has written
+/// what they are measured from, every animation finished, and the models it shows, so that a test
+/// can sync the window again.
 pub(crate) fn browse_with_models(
     app: &mut App,
     profile: &Profile,
@@ -195,15 +204,12 @@ pub(crate) fn browse_with_models(
     models.show_in(&window);
     harness::show_at(&window, profile);
     harness::finish_animations();
-    app.set_layout(ui::browse_layout(
-        window.get_tiles_visible(),
-        window.get_grid_columns(),
-        window.get_grid_rows(),
-    ));
+    take_layout(app, &window);
     drive(app);
     ui::sync(&window, app, &models);
     // Slint fills the hint rows' repeaters only once it walks the item tree, as drawing does.
     let _ = harness::snapshot(&window);
+    take_layout(app, &window);
     app.set_overlay_sizes(window.get_overlay_sizes().into());
     ui::sync(&window, app, &models);
     harness::finish_animations();

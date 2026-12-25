@@ -342,44 +342,136 @@ fn each_pill_cause_shows_the_new_season_at_once() {
     }
 }
 
+/// Asserts that the grid area of `window` starts half a tile gap above the top card row and ends
+/// at the top of the error banner, which shows exactly when `banner` is true, else of the hint
+/// row; `at` names the render.
+fn assert_grid_area_spans_the_top_row_to_the_hint_bar_or_banner(
+    window: &AppWindow,
+    at: &str,
+    banner: bool,
+) {
+    let tree = ElementTree::read(window);
+    let area = grid_area(&tree).rect;
+    let top_card = tree
+        .named("::episode-card")
+        .next()
+        .unwrap_or_else(|| panic!("{at}: no card shows"));
+    let headroom = window.global::<Theme>().get_tile_gap() / 2.0;
+    let error_banner = tree.named("::error-banner").find(|node| node.visible);
+    assert_eq!(
+        error_banner.is_some(),
+        banner,
+        "{at}: the error banner shows only after a failure"
+    );
+    let hint_row = tree
+        .named("::hint-row")
+        .next()
+        .unwrap_or_else(|| panic!("{at}: no hint row shows"));
+    let bottom = error_banner.unwrap_or(hint_row).rect.y;
+
+    assert!(
+        near(area.y, top_card.rect.y - headroom),
+        "{at}: the grid area starts at {}, not half a tile gap ({headroom}) above the top row at \
+         {}",
+        area.y,
+        top_card.rect.y
+    );
+    assert!(
+        near(area.y + area.height, bottom),
+        "{at}: the grid area ends at {}, not at the top of the banner or hint row at {bottom}",
+        area.y + area.height
+    );
+}
+
 #[test]
 fn the_grid_area_spans_the_top_row_to_the_hint_bar_or_banner() {
     let library = screens::test_library();
     for profile in PROFILES {
-        for state in [State::Series, State::LongSeason, State::Failed] {
+        for state in [State::SeasonsGrid, State::LongSeason] {
             let at = format!("the {} state at {}", state.name(), profile.name);
             let (window, _) = screens::draw(state, &library, profile);
-            let tree = ElementTree::read(&window);
-            let area = grid_area(&tree).rect;
-            let top_card = tree
-                .named("::episode-card")
-                .next()
-                .unwrap_or_else(|| panic!("{at}: no card shows"));
-            let headroom = window.global::<Theme>().get_tile_gap() / 2.0;
-            let banner = tree.named("::error-banner").find(|node| node.visible);
-            assert_eq!(
-                banner.is_some(),
-                state == State::Failed,
-                "{at}: the error banner shows only after a failure"
-            );
-            let hint_row = tree
-                .named("::hint-row")
-                .next()
-                .unwrap_or_else(|| panic!("{at}: no hint row shows"));
-            let bottom = banner.unwrap_or(hint_row).rect.y;
+            assert_grid_area_spans_the_top_row_to_the_hint_bar_or_banner(&window, &at, false);
+        }
+        let mut app = App::new(&library.folder, Some(library.home.path()));
+        let window = screens::browse(&mut app, profile, |app| {
+            app.finish_scan(library.videos.clone());
+            select_series(app, "Attack on Titan");
+            press(app, &[Action::Confirm, Action::Confirm]);
+            let _ = app.playback_failed("loading failed");
+        });
+        let at = format!("the page after a failed playback at {}", profile.name);
+        assert_grid_area_spans_the_top_row_to_the_hint_bar_or_banner(&window, &at, true);
+    }
+}
 
+/// `count` as a float, for a count too small to lose any of its precision.
+fn as_float(count: impl TryInto<u16>) -> f32 {
+    f32::from(count.try_into().unwrap_or(u16::MAX))
+}
+
+/// The whole card rows that fit in `window`'s grid area from the top of its first card row, and
+/// that top.
+fn whole_card_rows_that_fit(window: &AppWindow, tree: &ElementTree) -> (f32, f32) {
+    let area = grid_area(tree).rect;
+    let theme = window.global::<Theme>();
+    let top = area.y + theme.get_tile_gap() / 2.0;
+    let pitch = theme.get_card_height() + theme.get_tile_gap();
+    let rows = (area.y + area.height - top + theme.get_tile_gap()) / pitch;
+    (rows.floor(), top)
+}
+
+#[test]
+fn the_grid_rows_are_the_whole_card_rows_below_the_grid_top_with_and_without_pills() {
+    let library = screens::test_library();
+    let with_pills = videos_with_a_second_season_of_one_piece(&library);
+    for profile in PROFILES {
+        for banner in [false, true] {
+            let mut tops = Vec::new();
+            let mut counts = Vec::new();
+            for (pills, videos) in [(false, &library.videos), (true, &with_pills)] {
+                let mut app = App::new(&library.folder, Some(library.home.path()));
+                let window = screens::browse(&mut app, profile, |app| {
+                    app.finish_scan(videos.clone());
+                    select_series(app, ONE_PIECE);
+                    press(app, &[Action::Confirm]);
+                    if banner {
+                        press(app, &[Action::Confirm]);
+                        let _ = app.playback_failed("loading failed");
+                    }
+                });
+                let at = format!(
+                    "{ONE_PIECE}'s page, pills {pills}, banner {banner}, at {}",
+                    profile.name
+                );
+                let tree = ElementTree::read(&window);
+                let (fitting, top) = whole_card_rows_that_fit(&window, &tree);
+                let mut drawn_tops: Vec<f32> = tree
+                    .named("::episode-card")
+                    .filter(|node| node.visible)
+                    .map(|node| node.rect.y)
+                    .collect();
+                drawn_tops.dedup_by(|a, b| near(*a, *b));
+
+                assert!(fitting >= 1.0, "{at}: no whole card row fits");
+                assert_eq!(as_float(window.get_grid_rows()), fitting, "{at}");
+                assert_eq!(as_float(drawn_tops.len()), fitting, "{at}: the rows drawn");
+                let theme = window.global::<Theme>();
+                tops.push((top, theme.get_pill_height() + theme.get_tile_gap()));
+                counts.push(fitting);
+            }
+            let [(without, _), (with, pill_line)] = tops[..] else {
+                unreachable!("one top for each of the two series");
+            };
             assert!(
-                near(area.y, top_card.rect.y - headroom),
-                "{at}: the grid area starts at {}, not half a tile gap ({headroom}) above the \
-                 top row at {}",
-                area.y,
-                top_card.rect.y
+                near(with - without, pill_line),
+                "at {}, the pill line pushes the grid down by {} and not by {pill_line}",
+                profile.name,
+                with - without
             );
             assert!(
-                near(area.y + area.height, bottom),
-                "{at}: the grid area ends at {}, not at the top of the banner or hint row at \
-                 {bottom}",
-                area.y + area.height
+                counts[1] <= counts[0],
+                "at {}, the pill line leaves room for more card rows, {counts:?}",
+                profile.name
             );
         }
     }
@@ -448,23 +540,33 @@ fn drag_grid_partway(
     );
 }
 
+/// `library`'s videos and a second season of one episode for `ONE_PIECE`, whose first season is
+/// longer than its grid shows, so that its page has two pills.
+fn videos_with_a_second_season_of_one_piece(library: &TestLibrary) -> Vec<Video> {
+    let mut videos = library.videos.clone();
+    videos.extend(series_videos(&library.folder, ONE_PIECE, &[0, 1]));
+    videos
+}
+
 #[test]
 fn a_season_change_stops_a_slide_to_another_row() {
     let library = screens::test_library();
     let tv_1080 = profile("tv-1080").unwrap();
+    let videos = videos_with_a_second_season_of_one_piece(&library);
     let mut app = App::new(&library.folder, Some(library.home.path()));
     let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
-        app.finish_scan(library.videos.clone());
+        app.finish_scan(videos);
         select_series(app, ONE_PIECE);
+        press(app, &[Action::Confirm]);
     });
-    let at = format!("Right during a slide down {ONE_PIECE}'s grid at tv-1080");
+    let at = format!("a tap on the second pill during a slide down {ONE_PIECE}'s grid at tv-1080");
     drag_grid_partway(&window, &mut app, &models, DRAGGED_ROWS, &at);
     let slide_row = app.first_row();
 
     assert_shows_at_once(&window, &mut app, &models, &at, |app| {
-        press(app, &[Action::Right])
+        press(app, &[Action::TapSeason(1)])
     });
-    assert_ne!(app.selected_name(), ONE_PIECE, "{at}");
+    assert_eq!(app.selected_season(), Some(1), "{at}");
     assert_ne!(
         app.first_row(),
         slide_row,
@@ -476,22 +578,24 @@ fn a_season_change_stops_a_slide_to_another_row() {
 fn a_season_change_stops_a_slide_to_the_same_row() {
     let library = screens::test_library();
     let tv_1080 = profile("tv-1080").unwrap();
+    let videos = videos_with_a_second_season_of_one_piece(&library);
     let mut app = App::new(&library.folder, Some(library.home.path()));
     let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
-        app.finish_scan(library.videos.clone());
+        app.finish_scan(videos);
         select_series(app, ONE_PIECE);
+        press(app, &[Action::Confirm]);
     });
     press(&mut app, &[Action::ScrollGrid(DRAGGED_ROWS)]);
     ui::sync(&window, &app, &models);
     harness::finish_animations();
-    let at = format!("Right during a slide up {ONE_PIECE}'s grid at tv-1080");
+    let at = format!("a tap on the second pill during a slide up {ONE_PIECE}'s grid at tv-1080");
     drag_grid_partway(&window, &mut app, &models, -DRAGGED_ROWS, &at);
     let slide_row = app.first_row();
 
     assert_shows_at_once(&window, &mut app, &models, &at, |app| {
-        press(app, &[Action::Right])
+        press(app, &[Action::TapSeason(1)])
     });
-    assert_ne!(app.selected_name(), ONE_PIECE, "{at}");
+    assert_eq!(app.selected_season(), Some(1), "{at}");
     assert_eq!(
         app.first_row(),
         slide_row,
@@ -507,6 +611,7 @@ fn a_sync_without_a_grid_change_lets_the_slide_end_on_time() {
     let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
         app.finish_scan(library.videos.clone());
         select_series(app, ONE_PIECE);
+        press(app, &[Action::Confirm]);
     });
     let at = format!("a second sync during a slide down {ONE_PIECE}'s grid at tv-1080");
     drag_grid_partway(&window, &mut app, &models, DRAGGED_ROWS, &at);

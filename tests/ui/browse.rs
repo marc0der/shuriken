@@ -12,7 +12,9 @@ use slint::{ComponentHandle, LogicalPosition};
 use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
-use crate::layout::{Check, FocusGrowth, REFERENCE_HEIGHT, assert_layout, check_layout};
+use crate::layout::{
+    Check, FocusGrowth, REFERENCE_HEIGHT, TOLERANCE, assert_layout, check_layout, near,
+};
 use crate::playback::{centre, same_point};
 use crate::reference::assert_matches_reference;
 use crate::screens::{self, State};
@@ -241,6 +243,17 @@ fn ut2_no_browse_text_splits_a_word() {
     }
 }
 
+/// The first visible node of `tree` that holds `text`, leaving out the series page's `::name`,
+/// which holds the series' name on one line.
+fn shown_in_a_tile_or_card<'a>(tree: &'a ElementTree, text: &str) -> &'a Node {
+    tree.nodes
+        .iter()
+        .find(|node| {
+            node.visible && !node.name.ends_with("::name") && node.text.as_deref() == Some(text)
+        })
+        .unwrap_or_else(|| panic!("no visible tile or card holds {text:?}"))
+}
+
 #[test]
 fn a_tile_name_wraps_to_three_lines_and_a_card_title_to_two_while_their_words_fit() {
     let tv_1080 = profile("tv-1080").unwrap();
@@ -257,20 +270,19 @@ fn a_tile_name_wraps_to_three_lines_and_a_card_title_to_two_while_their_words_fi
         app.finish_scan([library.videos.clone(), videos.into()].concat());
         screens::select_series(app, series);
     });
-    let tree = ElementTree::read(&window);
+    let row = ElementTree::read(&window);
+    let window = screens::browse(&mut app, tv_1080, |app| {
+        screens::press(app, &[Action::Confirm]);
+    });
+    let page = ElementTree::read(&window);
 
-    // The selected series' `::name` holds the series name too, on one line.
-    let shown = |text: &str| -> &Node {
-        tree.nodes
-            .iter()
-            .find(|node| {
-                node.visible && !node.name.ends_with("::name") && node.text.as_deref() == Some(text)
-            })
-            .unwrap_or_else(|| panic!("no visible tile or card holds {text:?}"))
-    };
-    let (name, title, word) = (shown(series), shown(title), shown(word));
+    let name = shown_in_a_tile_or_card(&row, series);
+    let (title, word) = (
+        shown_in_a_tile_or_card(&page, title),
+        shown_in_a_tile_or_card(&page, word),
+    );
     let longest_word = word.longest_word.expect("a text has a longest word");
-    let card_width = tree.nodes[word.parent.expect("a card title has a parent")]
+    let card_width = page.nodes[word.parent.expect("a card title has a parent")]
         .rect
         .width;
     assert!(
@@ -283,6 +295,104 @@ fn a_tile_name_wraps_to_three_lines_and_a_card_title_to_two_while_their_words_fi
     let lines = |node: &Node| (node.rect.height / word.rect.height).round();
     assert_eq!(lines(name), 3.0, "the tile name: {name:?}");
     assert_eq!(lines(title), 2.0, "the card title: {title:?}");
+}
+
+/// The number of visible items named `suffix` in `tree`.
+fn visible_count(tree: &ElementTree, suffix: &str) -> usize {
+    tree.named(suffix).filter(|node| node.visible).count()
+}
+
+#[test]
+fn the_series_row_and_the_series_page_never_show_together() {
+    let library = screens::test_library();
+    let page_parts = ["::name", "::series-meta", "::season-pill", "::episode-card"];
+    for profile in PROFILES {
+        for (state, page_shows) in [
+            (State::Series, false),
+            (State::Seasons, true),
+            (State::SeasonsGrid, true),
+        ] {
+            let (window, _) = screens::draw(state, &library, profile);
+            let tree = ElementTree::read(&window);
+            let at = format!("the {} state at {}", state.name(), profile.name);
+
+            assert_eq!(
+                visible_count(&tree, "::series-tile") > 0,
+                !page_shows,
+                "{at}: the series row"
+            );
+            for part in page_parts {
+                assert_eq!(visible_count(&tree, part) > 0, page_shows, "{at}: {part}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_series_page_lays_out_alike_whichever_zone_has_focus() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (pills_window, _) = screens::draw(State::Seasons, &library, profile);
+        let (grid_window, _) = screens::draw(State::SeasonsGrid, &library, profile);
+        let (pills, grid) = (
+            ElementTree::read(&pills_window),
+            ElementTree::read(&grid_window),
+        );
+        let rect_of = |tree: &ElementTree, suffix: &str| {
+            tree.named(suffix)
+                .find(|node| node.visible)
+                .unwrap_or_else(|| panic!("{} shows no {suffix}", profile.name))
+                .rect
+        };
+
+        for suffix in ["::name", "::series-meta", "::pill-line", "::grid-area"] {
+            assert_eq!(
+                rect_of(&pills, suffix),
+                rect_of(&grid, suffix),
+                "{suffix} at {}",
+                profile.name
+            );
+        }
+        let (name, meta, pill_line, grid_area) = (
+            rect_of(&grid, "::name"),
+            rect_of(&grid, "::series-meta"),
+            rect_of(&grid, "::pill-line"),
+            rect_of(&grid, "::grid-area"),
+        );
+        assert!(
+            near(name.y + name.height, meta.y) && meta.y + meta.height <= pill_line.y + TOLERANCE,
+            "the pill line at {} lies on a line of its own below the name and the meta",
+            profile.name
+        );
+        assert!(
+            pill_line.y + pill_line.height <= grid_area.y + TOLERANCE,
+            "the grid area at {} starts below the pill line",
+            profile.name
+        );
+    }
+}
+
+#[test]
+fn the_pill_line_cuts_its_sliding_pills_only_while_no_pill_has_focus() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        for (state, cuts) in [(State::SeasonsGrid, true), (State::Seasons, false)] {
+            let (window, _) = screens::draw(state, &library, profile);
+            let tree = ElementTree::read(&window);
+            let pill_line = tree
+                .named("::pill-line")
+                .next()
+                .unwrap_or_else(|| panic!("the {} state shows no pill line", state.name()));
+
+            assert_eq!(
+                tree.ancestors(pill_line).any(|node| node.clips),
+                cuts,
+                "the {} state at {}",
+                state.name(),
+                profile.name
+            );
+        }
+    }
 }
 
 /// What the browse screen shows of a state, as its `App` reports it.
