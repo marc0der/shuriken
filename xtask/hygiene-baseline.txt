@@ -4,7 +4,7 @@
 src/app/browse.rs 918
 src/app.rs 893
 src/diag.rs 837
-src/main.rs 938
+src/main.rs 936
 src/player.rs 966
 src/video.rs 536
 xtask/src/run.rs 1301
