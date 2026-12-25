@@ -1,7 +1,7 @@
 //! Which episode of a series the browse screen puts you on (`specs/007-watch-progress.md`, FR-9).
 
 use crate::progress::Entry;
-use crate::shows::{Season, Series};
+use crate::shows::Series;
 
 const UP_NEXT: &str = "Up next";
 const WATCHED: &str = "Watched";
@@ -69,21 +69,6 @@ pub(super) fn episode_after(series: &Series, after: NextUp) -> Option<(NextUp, u
     let places = places(series);
     let index = places.iter().position(|&(place, _)| place == after)?;
     places.get(index + 1).copied()
-}
-
-/// The index into `Season::episodes` of the season's episode with the newest `last_played`, as
-/// a film series' grid focuses on entry (`specs/025-library-shelves.md, FR-15`).
-#[must_use]
-pub(super) fn last_played_in_season<'a>(
-    season: &Season,
-    entry_of: impl Fn(usize) -> Option<&'a Entry>,
-) -> Option<usize> {
-    let indexed_videos = season
-        .episodes
-        .iter()
-        .map(|episode| episode.video)
-        .enumerate();
-    newest_last_played(indexed_videos, &entry_of).map(|(index, _, _)| index)
 }
 
 /// The newest `last_played` among the series' episodes that the scan found.
@@ -695,41 +680,6 @@ mod tests {
         let entries = [(10, played(2)), (99, played(50))];
 
         assert_eq!(newest_of(&two_seasons(), &entries), Some(2));
-    }
-
-    fn last_played_card(
-        series: &Series,
-        season: usize,
-        entries: &[(usize, Entry)],
-    ) -> Option<usize> {
-        let entries: HashMap<usize, Entry> = entries.iter().cloned().collect();
-        last_played_in_season(&series.seasons[season], |video| entries.get(&video))
-    }
-
-    #[test]
-    fn the_last_played_in_a_season_is_its_card_with_the_newest_stamp() {
-        let entries = [
-            (10, watched(9)),
-            (11, unfinished(300, played(4))),
-            (12, played(7)),
-        ];
-
-        assert_eq!(last_played_card(&two_seasons(), 0, &entries), Some(0));
-    }
-
-    #[test]
-    fn the_last_played_in_a_season_ignores_other_seasons() {
-        let entries = [(10, played(2)), (11, played(3)), (20, played(50))];
-
-        assert_eq!(last_played_card(&two_seasons(), 0, &entries), Some(1));
-        assert_eq!(last_played_card(&two_seasons(), 1, &entries), Some(0));
-    }
-
-    #[test]
-    fn a_season_without_stamps_has_no_last_played() {
-        let entries = [(20, marked()), (21, unfinished(300, Entry::default()))];
-
-        assert_eq!(last_played_card(&two_seasons(), 1, &entries), None);
     }
 
     fn label_of(series: &Series, season: usize, episode: usize) -> String {
