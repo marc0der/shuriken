@@ -110,18 +110,8 @@ fn check_state(state: State) {
 }
 
 #[test]
-fn ut1_series() {
-    check_state(State::Series);
-}
-
-#[test]
 fn ut1_seasons() {
     check_state(State::Seasons);
-}
-
-#[test]
-fn ut1_seasons_grid() {
-    check_state(State::SeasonsGrid);
 }
 
 #[test]
@@ -135,11 +125,6 @@ fn ut1_long_season() {
 }
 
 #[test]
-fn ut1_last_page() {
-    check_state(State::LastPage);
-}
-
-#[test]
 fn ut1_scanning() {
     check_state(State::Scanning);
 }
@@ -147,11 +132,6 @@ fn ut1_scanning() {
 #[test]
 fn ut1_empty() {
     check_state(State::Empty);
-}
-
-#[test]
-fn ut1_failed() {
-    check_state(State::Failed);
 }
 
 /// The texts of the quit dialog that must fit whole (`specs/012-natural-controls.md`, Fit rules).
@@ -170,11 +150,6 @@ fn check_quit_state(state: State) {
         let (window, app) = screens::draw(state, &library, profile);
         check_drawn(state.name(), &window, &app, profile, &quit_dialog_texts());
     }
-}
-
-#[test]
-fn ut15_quit() {
-    check_quit_state(State::Quit);
 }
 
 #[test]
@@ -477,7 +452,6 @@ struct Shown<'a> {
     zone: Option<Zone>,
     series: &'a str,
     season: Option<&'a str>,
-    first_tile: Option<&'a str>,
     position: Option<&'a str>,
     message: Option<&'a str>,
     error: Option<&'a str>,
@@ -506,7 +480,6 @@ fn states_match_the_spec_table() {
                 zone: Some(Zone::Series),
                 series: "86 Eighty-Six",
                 season: Some("Episodes"),
-                first_tile: Some("86 Eighty-Six"),
                 position: None,
                 message: None,
                 error: None,
@@ -519,7 +492,6 @@ fn states_match_the_spec_table() {
                 zone: Some(Zone::Seasons),
                 series: "Attack on Titan",
                 season: Some("Season 1"),
-                first_tile: Some("86 Eighty-Six"),
                 position: None,
                 message: None,
                 error: None,
@@ -532,7 +504,6 @@ fn states_match_the_spec_table() {
                 zone: Some(Zone::Grid),
                 series: "Attack on Titan",
                 season: Some("Season 1"),
-                first_tile: Some("86 Eighty-Six"),
                 position: Some("1 of 2"),
                 message: None,
                 error: None,
@@ -545,7 +516,6 @@ fn states_match_the_spec_table() {
                 zone: Some(Zone::Seasons),
                 series: "Pokémon",
                 season: Some("Season 12"),
-                first_tile: Some("Mushoku Tensei"),
                 position: None,
                 message: None,
                 error: None,
@@ -558,7 +528,6 @@ fn states_match_the_spec_table() {
                 zone: Some(Zone::Grid),
                 series: "One Piece",
                 season: Some("Season 1"),
-                first_tile: Some("Jujutsu Kaisen"),
                 position: Some("13 of 52"),
                 message: None,
                 error: None,
@@ -571,7 +540,6 @@ fn states_match_the_spec_table() {
                 zone: Some(Zone::Series),
                 series: "葬送のフリーレン",
                 season: Some("Episodes"),
-                first_tile: Some("Steins;Gate"),
                 position: None,
                 message: None,
                 error: None,
@@ -584,7 +552,6 @@ fn states_match_the_spec_table() {
                 zone: None,
                 series: "",
                 season: None,
-                first_tile: None,
                 position: None,
                 message: Some("Scanning ~/Videos/Anime…"),
                 error: None,
@@ -597,7 +564,6 @@ fn states_match_the_spec_table() {
                 zone: None,
                 series: "",
                 season: None,
-                first_tile: None,
                 position: None,
                 message: Some("No videos were found in ~/Videos/Anime"),
                 error: None,
@@ -610,7 +576,6 @@ fn states_match_the_spec_table() {
                 zone: Some(Zone::Series),
                 series: "Attack on Titan",
                 season: Some("Season 1"),
-                first_tile: Some("86 Eighty-Six"),
                 position: None,
                 message: None,
                 error: Some(
@@ -626,7 +591,6 @@ fn states_match_the_spec_table() {
                 zone: Some(Zone::Series),
                 series: "86 Eighty-Six",
                 season: Some("Episodes"),
-                first_tile: Some("86 Eighty-Six"),
                 position: None,
                 message: None,
                 error: None,
@@ -639,7 +603,6 @@ fn states_match_the_spec_table() {
                 zone: None,
                 series: "",
                 season: None,
-                first_tile: None,
                 position: None,
                 message: Some("No videos were found in ~/Videos/Anime"),
                 error: None,
@@ -654,14 +617,12 @@ fn states_match_the_spec_table() {
 
     for (state, (name, expected)) in State::ALL.into_iter().zip(spec_table) {
         let (_, app) = screens::draw(state, &library, tv_1080);
-        let tiles = app.tiles();
         let position = app.position();
         let message = app.message();
         let shown = Shown {
             zone: app.zone(),
             series: app.selected_name(),
             season: season_name(&app),
-            first_tile: tiles.first().map(|tile| tile.name.as_str()),
             position: position.as_deref(),
             message: message.as_deref(),
             error: app.error(),

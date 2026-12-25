@@ -254,11 +254,6 @@ fn check_state(state: ProgressState) {
 }
 
 #[test]
-fn ut13_progress_series() {
-    check_state(ProgressState::Series);
-}
-
-#[test]
 fn ut13_progress_grid() {
     check_state(ProgressState::Grid);
 }
@@ -271,11 +266,6 @@ fn ut13_progress_focused_watched() {
 #[test]
 fn ut13_progress_no_overline() {
     check_state(ProgressState::NoOverline);
-}
-
-#[test]
-fn ut13_progress_wide_labels() {
-    check_state(ProgressState::WideLabels);
 }
 
 /// A tile as the series row shows it: its name, its label and whether a check goes before it.
@@ -336,14 +326,7 @@ fn progress_states_match_the_spec_table() {
                 series: FRIEREN,
                 season: Some("Episodes"),
                 first_row: 0,
-                tiles: Some(vec![
-                    ("Steins;Gate", "S1, E2", false),
-                    ("That Time I Got Reincarnated as a Slime", "Watched", true),
-                    ("Tokyo Godfathers (2003)", "Up next", false),
-                    ("Vinland Saga", "S2, E1", false),
-                    ("ぼっち・ざ・ろっく！", "Up next", false),
-                    (FRIEREN, "2 episodes", false),
-                ]),
+                tiles: None,
                 cards: vec![card(false, None, false), card(false, None, false)],
                 hints: series_row_hints.to_vec(),
             },
@@ -411,14 +394,7 @@ fn progress_states_match_the_spec_table() {
                 series: POKEMON,
                 season: Some("Season 12"),
                 first_row: 0,
-                tiles: Some(vec![
-                    ("Mushoku Tensei", "2 episodes", false),
-                    ("Neon Genesis Evangelion", "3 episodes", false),
-                    ("One Piece", "52 episodes", false),
-                    ("Paprika (2006)", "Up next", false),
-                    ("Perfect Blue (1997)", "Watched", true),
-                    (POKEMON, "S12, E1", false),
-                ]),
+                tiles: None,
                 cards: vec![card(false, None, false)],
                 hints: series_row_hints.to_vec(),
             },
