@@ -9,8 +9,10 @@ use std::iter::Peekable;
 use std::path::{Path, PathBuf};
 use std::str::Chars;
 
+mod roots;
 mod user_dirs;
 
+pub use roots::{Roots, roots};
 pub use user_dirs::videos_folder;
 
 const VIDEO_EXTENSIONS: [&str; 9] = [
