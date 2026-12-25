@@ -2,7 +2,7 @@
 # Never raise a count or add a file. Lower a count when its file shrinks, and drop the line once
 # the file is at or under the limit. Format: specs/024-code-hygiene.md, FR-8.
 src/app/browse.rs 918
-src/app.rs 927
+src/app.rs 893
 src/diag.rs 837
 src/main.rs 938
 src/player.rs 966
