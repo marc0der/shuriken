@@ -1981,14 +1981,13 @@ mod tests {
         assert_eq!(app.card(), Some(1));
     }
 
+    const AKIRA: &str = "Akira (1988).mkv";
+    const PAPRIKA: &str = "Paprika (2006).mkv";
+
     /// Three loose films, which a films shelf shows as the film series Akira, Paprika and Perfect
-    /// Blue, playing the film of tile `card` after its first frame.
-    fn playing_film(card: usize) -> App {
-        let mut app = scanned(&[
-            "Akira (1988).mkv",
-            "Paprika (2006).mkv",
-            "Perfect Blue (1997).mkv",
-        ]);
+    /// Blue, with the grid focused on the card of the film of tile `card`.
+    fn films_on(card: usize) -> App {
+        let mut app = scanned(&[AKIRA, PAPRIKA, "Perfect Blue (1997).mkv"]);
         app.set_layout(Layout {
             tiles: 3,
             columns: 1,
@@ -2000,9 +1999,21 @@ mod tests {
         assert_eq!(app.selected_series(), Some(card));
         let _ = app.handle(Action::Down);
         assert_eq!(app.card(), Some(0));
+        app
+    }
+
+    /// `films_on(card)`, playing its film after its first frame.
+    fn playing_film(card: usize) -> App {
+        let mut app = films_on(card);
         let _ = app.handle(Action::Confirm);
         let _ = app.playback_started();
         app
+    }
+
+    /// The meta and the check of tile `index` as the browse screen draws it.
+    fn tile_of(app: &App, index: usize) -> (String, bool) {
+        let tile = app.tiles().remove(index);
+        (tile.meta, tile.watched)
     }
 
     #[test]
@@ -2019,22 +2030,18 @@ mod tests {
 
     #[test]
     fn a_film_tile_keeps_its_year_as_films_play() {
-        let tile = |app: &App, index: usize| {
-            let tile = app.tiles().remove(index);
-            (tile.meta, tile.watched)
-        };
         let mut app = playing_film(0);
         assert!(app.progress_of(0).unwrap().played);
-        assert_eq!(tile(&app, 0), ("1988".to_owned(), false), "played");
+        assert_eq!(tile_of(&app, 0), ("1988".to_owned(), false), "played");
 
         let _ = app.playback_ended();
         assert!(app.progress_of(0).unwrap().watched);
-        assert_eq!(tile(&app, 0), ("1988".to_owned(), false), "watched");
+        assert_eq!(tile_of(&app, 0), ("1988".to_owned(), false), "watched");
 
         let mut app = playing_film(1);
         back_at(&mut app, 3_000.0, TWO_HOURS);
         assert_eq!(app.progress_of(1).unwrap().position, Some(3_000));
-        assert_eq!(tile(&app, 1), ("2006".to_owned(), false), "unfinished");
+        assert_eq!(tile_of(&app, 1), ("2006".to_owned(), false), "unfinished");
     }
 
     #[test]
