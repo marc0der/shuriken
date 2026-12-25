@@ -1,6 +1,7 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -49,6 +50,18 @@ fn assert_window_error(output: &Output) {
         stderr.starts_with("Error: window: "),
         "unexpected stderr: {stderr}"
     );
+}
+
+fn assert_exits_before_the_window_with(output: &Output, data_home: &Path, message: &str) {
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr
+            .lines()
+            .any(|line| line == format!("Error: {message}")),
+        "unexpected stderr: {stderr}"
+    );
+    assert_error_logged_with_empty_mpv_log(data_home);
 }
 
 fn read_report(data_home: &Path) -> String {
@@ -138,6 +151,71 @@ fn an_argument_wins_over_the_videos_folder() {
     write_videos_folder(data_home.path(), &data_home.path().join("no-such-videos"));
 
     let output = run_without_display(data_home.path(), &[media_folder.path()]);
+
+    assert_window_error(&output);
+}
+
+#[test]
+fn a_root_given_twice_exits_with_its_error() {
+    let data_home = TempDir::new().unwrap();
+    let root = TempDir::new().unwrap();
+
+    let output = run_without_display(data_home.path(), &[root.path(), root.path()]);
+
+    assert_exits_before_the_window_with(
+        &output,
+        data_home.path(),
+        &format!("{}: given twice", root.path().display()),
+    );
+}
+
+#[test]
+fn a_root_inside_another_through_a_link_exits_with_its_error() {
+    let data_home = TempDir::new().unwrap();
+    let other = TempDir::new().unwrap();
+    fs::create_dir(other.path().join("Shows")).unwrap();
+    let links = TempDir::new().unwrap();
+    let link = links.path().join("Link");
+    symlink(other.path().join("Shows"), &link).unwrap();
+
+    let output = run_without_display(data_home.path(), &[other.path(), &link]);
+
+    assert_exits_before_the_window_with(
+        &output,
+        data_home.path(),
+        &format!("{}: inside {}", link.display(), other.path().display()),
+    );
+}
+
+#[test]
+fn no_readable_root_exits_with_the_first_error() {
+    let data_home = TempDir::new().unwrap();
+    let first = data_home.path().join("first-missing");
+    let second = data_home.path().join("second-missing");
+
+    let output = run_without_display(data_home.path(), &[&first, &second]);
+
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let expected_start = format!("Error: {}: ", first.display());
+    assert!(
+        stderr.starts_with(&expected_start),
+        "unexpected stderr: {stderr}"
+    );
+    assert!(
+        !stderr.contains("second-missing"),
+        "the second error was reported: {stderr}"
+    );
+    assert_error_logged_with_empty_mpv_log(data_home.path());
+}
+
+#[test]
+fn a_missing_root_beside_a_readable_one_reaches_the_window() {
+    let data_home = TempDir::new().unwrap();
+    let missing = data_home.path().join("unmounted-card");
+    let readable = TempDir::new().unwrap();
+
+    let output = run_without_display(data_home.path(), &[&missing, readable.path()]);
 
     assert_window_error(&output);
 }
