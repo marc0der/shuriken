@@ -5,8 +5,8 @@ use std::ffi::OsStr;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
-use super::{Film, Series, Shows, group};
-use crate::library::Video;
+use super::{Episode, Film, LOOSE_SEASON, Season, Series, Shows, group};
+use crate::library::{Video, compare_paths, format_size, natural_cmp_ignoring_case};
 
 /// A named group of items, read from one folder of the library.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,10 +41,19 @@ pub fn shelve(roots: &[PathBuf], videos: &[Video]) -> Shows {
     }
     let mut shows = Shows::default();
     for (root, members) in roots.iter().zip(members) {
-        let kind =
-            films_of(&items_of(videos, &members, root)).map_or(ShelfKind::Series, ShelfKind::Films);
+        let (kind, mut row) = match films_of(&items_of(videos, &members, root)) {
+            Some(mut films) => {
+                sort_films(&mut films, videos);
+                let row = films
+                    .iter()
+                    .map(|film| film_series(film, &videos[film.video]))
+                    .collect();
+                (ShelfKind::Films(films), row)
+            }
+            None => (ShelfKind::Series, series_of(root, videos, &members)),
+        };
         let first_series = shows.series.len();
-        shows.series.append(&mut series_of(root, videos, &members));
+        shows.series.append(&mut row);
         shows.shelves.push(Shelf {
             name: root_name(root),
             items: first_series..shows.series.len(),
@@ -160,6 +169,42 @@ fn films_of(items: &[Item]) -> Option<Vec<Film>> {
             Some(Film::named(&item.name, video))
         })
         .collect()
+}
+
+/// Sorts by title in natural order, then by year, a film without one first, then by path
+/// (`specs/025-library-shelves.md, FR-9`).
+fn sort_films(films: &mut [Film], videos: &[Video]) {
+    films.sort_by(|a, b| {
+        natural_cmp_ignoring_case(&a.title, &b.title)
+            .then(a.year.cmp(&b.year))
+            .then_with(|| compare_paths(&videos[a.video].path, &videos[b.video].path))
+    });
+}
+
+/// The series of one episode that stands for `film` in the row
+/// (`specs/025-library-shelves.md, FR-14`).
+fn film_series(film: &Film, video: &Video) -> Series {
+    let size = format_size(video.size);
+    let meta = film
+        .year
+        .map_or_else(|| size.clone(), |year| year.to_string());
+    Series {
+        name: film.title.clone(),
+        meta: meta.clone(),
+        short_meta: meta,
+        tint: film.tint,
+        film: true,
+        seasons: vec![Season {
+            name: LOOSE_SEASON.to_owned(),
+            episodes: vec![Episode {
+                title: film.title.clone(),
+                overline: None,
+                number: None,
+                meta: size,
+                video: film.video,
+            }],
+        }],
+    }
 }
 
 /// The folder's own name, or the path as given when it ends in no name, as `/` and `.` do.
@@ -419,5 +464,129 @@ mod tests {
     #[test]
     fn no_item_gives_no_films() {
         assert!(films_of(&[]).is_none());
+    }
+
+    fn sized_video(root: &str, path: &str, size: u64) -> Video {
+        Video::new(Path::new(root), PathBuf::from(path), size)
+    }
+
+    fn films_shelf(paths: &[&str]) -> Shows {
+        let videos: Vec<Video> = paths.iter().map(|path| video("/r", path)).collect();
+        let shows = shelve(&roots(&["/r"]), &videos);
+        assert!(matches!(shows.shelves[0].kind, ShelfKind::Films(_)));
+        shows
+    }
+
+    fn film_videos(shows: &Shows) -> Vec<usize> {
+        shows
+            .series
+            .iter()
+            .map(|series| series.seasons[0].episodes[0].video)
+            .collect()
+    }
+
+    #[test]
+    fn loose_films_give_film_series_in_title_order() {
+        let shows = films_shelf(&["/r/film 10.mkv", "/r/Zeta.mkv", "/r/Film 2.mkv"]);
+        assert_eq!(series_names(&shows), ["Film 2", "film 10", "Zeta"]);
+        assert_eq!(film_videos(&shows), [2, 0, 1]);
+    }
+
+    #[test]
+    fn films_of_one_title_sort_by_year_with_the_film_without_one_first() {
+        let shows = films_shelf(&["/r/Akira (1988).mkv", "/r/Akira.mp4", "/r/Akira (1987).mkv"]);
+        assert_eq!(film_videos(&shows), [1, 2, 0]);
+    }
+
+    #[test]
+    fn films_of_one_title_and_year_sort_by_path() {
+        let shows = films_shelf(&["/r/Akira (1988).mp4", "/r/Akira (1988).mkv"]);
+        assert_eq!(film_videos(&shows), [1, 0]);
+    }
+
+    #[test]
+    fn the_films_of_a_shelf_are_in_the_order_of_its_film_series() {
+        let shows = films_shelf(&["/r/b.mkv", "/r/c.mkv", "/r/a.mkv"]);
+        let ShelfKind::Films(films) = &shows.shelves[0].kind else {
+            unreachable!("films_shelf checks the kind");
+        };
+        let titles: Vec<&str> = films.iter().map(|film| film.title.as_str()).collect();
+        assert_eq!(titles, ["a", "b", "c"]);
+        assert_eq!(film_videos(&shows), [2, 0, 1]);
+        assert_eq!(shows.shelves[0].items, 0..3);
+    }
+
+    #[test]
+    fn a_film_series_has_one_episodes_season_of_one_episode_titled_as_the_film() {
+        let videos = [sized_video("/r", "/r/Akira 2.1988.mkv", 1536)];
+        let shows = shelve(&roots(&["/r"]), &videos);
+        let series = &shows.series[0];
+        assert!(series.film);
+        assert_eq!(series.name, "Akira 2");
+        assert_eq!(series.tint, crate::shows::tint_index("Akira 2"));
+        assert_eq!(series.seasons.len(), 1);
+        assert_eq!(series.seasons[0].name, LOOSE_SEASON);
+        assert_eq!(
+            series.seasons[0].episodes,
+            [Episode {
+                title: "Akira 2".to_owned(),
+                overline: None,
+                number: None,
+                meta: "1.5 KB".to_owned(),
+                video: 0,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_film_series_shows_the_year_as_both_metas_and_the_size_as_its_episodes() {
+        let videos = [sized_video("/r", "/r/Akira (1988).mkv", 2048)];
+        let series = &shelve(&roots(&["/r"]), &videos).series[0];
+        assert_eq!(
+            (series.meta.as_str(), series.short_meta.as_str()),
+            ("1988", "1988")
+        );
+        assert_eq!(series.seasons[0].episodes[0].meta, "2.0 KB");
+    }
+
+    #[test]
+    fn a_film_series_without_a_year_shows_the_size_as_both_metas() {
+        let videos = [sized_video("/r", "/r/Akira.mkv", 2048)];
+        let series = &shelve(&roots(&["/r"]), &videos).series[0];
+        assert_eq!(
+            (series.meta.as_str(), series.short_meta.as_str()),
+            ("2.0 KB", "2.0 KB")
+        );
+    }
+
+    #[test]
+    fn a_film_whose_name_gives_a_number_has_no_overline_or_number() {
+        let shows = films_shelf(&["/r/Rambo - 2.mkv"]);
+        let episode = &shows.series[0].seasons[0].episodes[0];
+        assert_eq!(episode.title, "Rambo - 2");
+        assert_eq!((episode.overline.as_deref(), episode.number), (None, None));
+    }
+
+    #[test]
+    fn a_films_shelf_holds_one_film_series_and_a_series_shelf_holds_none() {
+        let videos = [
+            video("/a", "/a/Akira.mkv"),
+            video("/b", "/b/Bleach/Season 1/Bleach - 01.mkv"),
+            video("/b", "/b/Lone.mkv"),
+            video("/c", "/c/Perfect Blue.mkv"),
+        ];
+        let shows = shelve(&roots(&["/a", "/b", "/c"]), &videos);
+        assert_eq!(
+            series_names(&shows),
+            ["Akira", "Bleach", "Lone", "Perfect Blue"]
+        );
+        let flags: Vec<bool> = shows.series.iter().map(|series| series.film).collect();
+        assert_eq!(flags, [true, false, false, true]);
+        let ranges: Vec<_> = shows
+            .shelves
+            .iter()
+            .map(|shelf| shelf.items.clone())
+            .collect();
+        assert_eq!(ranges, [0..1, 1..3, 3..4]);
     }
 }

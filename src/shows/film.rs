@@ -29,7 +29,7 @@ impl Film {
     /// The source name is the file name of a loose video without its extension, or the name of
     /// its folder (`specs/025-library-shelves.md, FR-7`).
     #[must_use]
-    pub fn named(source_name: &str, video: usize) -> Self {
+    pub(super) fn named(source_name: &str, video: usize) -> Self {
         let words = separate_words(source_name);
         let year = year_in(&words);
         let before_year = year
