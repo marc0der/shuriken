@@ -1,6 +1,8 @@
 //! What the browse screen draws: the series tiles, the season pills, the episode cards and the
 //! selected series' name and meta.
 
+use std::ops::Range;
+
 use super::home::Row;
 use super::{Layout, Zone};
 use crate::app::next_up::tile_label;
@@ -87,14 +89,21 @@ impl App {
     /// The tiles of `row` that show from its first tile, with its current tile focused when
     /// `focused`.
     pub(super) fn row_tiles(&self, row: &Row, focused: bool) -> Vec<TileView> {
+        let first = row.first_shown(self.layout.tiles);
+        self.tiles_at(row, first..first.saturating_add(self.layout.tiles), focused)
+    }
+
+    /// The tiles of `row` at `positions` among its items, with its current tile focused when
+    /// `focused`.
+    fn tiles_at(&self, row: &Row, positions: Range<usize>, focused: bool) -> Vec<TileView> {
         let Some(shows) = &self.shows else {
             return Vec::new();
         };
         row.items
             .iter()
             .enumerate()
-            .skip(row.first_shown(self.layout.tiles))
-            .take(self.layout.tiles)
+            .skip(positions.start)
+            .take(positions.len())
             .filter_map(|(position, &index)| Some((position, shows.series.get(index)?)))
             .map(|(position, series)| {
                 let label = tile_label(series, |video| self.progress_of(video));
