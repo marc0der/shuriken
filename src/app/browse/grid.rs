@@ -22,6 +22,7 @@ impl App {
     /// without a next up, on the card last focused on its page, else on its first card
     /// (`specs/026-home-screen.md, FR-17`).
     pub(super) fn open_page(&mut self) {
+        self.browse.season_cards.clear();
         self.select_series_for_next_up(self.browse.series);
         if self.browse.pending_next_up.is_none() {
             self.browse.select_last_place();
@@ -45,7 +46,8 @@ impl App {
     }
 
     /// Selects `season` unless it is already selected, which keeps its card and scroll, and
-    /// shows next up's row when next up is in `season`.
+    /// shows the card last focused in `season` since the page opened, else next up's row when
+    /// next up is in `season`.
     pub(super) fn change_season(&mut self, season: usize) {
         if season != self.browse.season {
             self.browse.select_season(season);
