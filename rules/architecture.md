@@ -23,7 +23,7 @@ How Shuriken's code is divided into modules, where application state lives, how 
   - `app`: application state and action handling
   - `input`: gamepad, keyboard and touch events to `Action`
   - `library`: finding media files
-  - `shows`: grouping videos into series, seasons and episodes, with their labels
+  - `shows`: grouping videos into shelves, series, seasons, episodes and films, with their labels
   - `player`: mpv commands, properties and events
   - `tracks`: choosing the audio and subtitle tracks a file plays
   - `segments`: finding a file's recap, intro and credits from its chapters
