@@ -325,7 +325,7 @@ impl App {
     pub fn finish_scan(&mut self, videos: Vec<Video>) {
         let shows = shows::shelve(&self.roots, &videos);
         self.keys = videos.iter().map(progress::key).collect();
-        self.browse.after_scan(&shows);
+        self.browse.after_scan(&shows, self.layout.tiles);
         self.shows = Some(shows);
         self.videos = Some(videos);
         self.select_most_recently_played_series();

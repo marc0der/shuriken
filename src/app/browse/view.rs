@@ -95,7 +95,12 @@ impl App {
 
     /// The tiles of `row` at `positions` among its items, with its current tile focused when
     /// `focused`.
-    fn tiles_at(&self, row: &Row, positions: Range<usize>, focused: bool) -> Vec<TileView> {
+    pub(super) fn tiles_at(
+        &self,
+        row: &Row,
+        positions: Range<usize>,
+        focused: bool,
+    ) -> Vec<TileView> {
         let Some(shows) = &self.shows else {
             return Vec::new();
         };

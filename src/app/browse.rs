@@ -83,11 +83,11 @@ impl Browse {
     }
 
     /// The focus on the first series tile, or on nothing when `shows` has no series, and the
-    /// roots' errors kept.
-    pub(super) fn after_scan(&mut self, shows: &Shows) {
+    /// roots' errors kept, with `columns` tiles across.
+    pub(super) fn after_scan(&mut self, shows: &Shows, columns: usize) {
         *self = Self {
             zone: (!shows.series.is_empty()).then_some(Zone::Series),
-            home: self.home.rebuilt(&shows.shelves),
+            home: self.home.rebuilt(&shows.shelves, columns),
             root_errors: std::mem::take(&mut self.root_errors),
             ..Self::default()
         };
@@ -247,6 +247,7 @@ impl App {
             columns: layout.columns.max(1),
             rows: layout.rows.max(1),
         };
+        self.browse.home.scroll_to_focus(self.layout.tiles);
         self.scroll_focus_into_view();
     }
 

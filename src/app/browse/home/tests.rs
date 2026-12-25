@@ -877,8 +877,8 @@ fn a_rebuilt_home_scrolls_to_its_focused_row_by_the_lengths_it_kept() {
         ..Home::default()
     };
 
-    assert_eq!(home(900.0).rebuilt(&shelves).scroll, 0.0);
-    assert_eq!(home(100.0).rebuilt(&shelves).scroll, 33.0);
+    assert_eq!(home(900.0).rebuilt(&shelves, 2).scroll, 0.0);
+    assert_eq!(home(100.0).rebuilt(&shelves, 2).scroll, 33.0);
 }
 
 /// `count` series of two episodes each, `S00` on, the only shelf of the library, scanned with
@@ -1019,6 +1019,10 @@ fn left_and_right_flow_across_the_lines_of_the_only_shelf_and_stop_at_its_ends()
 #[test]
 fn the_only_shelf_hands_its_focused_line_as_its_tiles_and_its_first_tile() {
     let mut app = one_shelf(8, 3);
+    app.set_home_metrics(Metrics {
+        area: 100.0,
+        ..METRICS
+    });
     let line_of_the_focus = |app: &App| {
         let focused = app.tiles().iter().position(|tile| tile.focused);
         let row = app.home().rows.remove(0);
@@ -1145,4 +1149,248 @@ fn up_from_the_first_line_and_down_from_the_last_line_of_a_wrapping_row_go_to_th
             (1, Some(7)),
         ]
     );
+}
+
+/// The series `S00` to `S07` as the shelf grid of `tiles` tiles across, below a row of `S05` and
+/// `S06` and above a row of `S03` and `S02`, the grid focused on `S00`, placed by `METRICS`.
+fn grid_between_two_rows(tiles: usize) -> App {
+    let mut app = one_shelf(8, tiles);
+    app.browse.home = Home {
+        rows: vec![
+            row_of(&[5, 6], 0, 0),
+            Row {
+                wraps: true,
+                ..row_of(&[0, 1, 2, 3, 4, 5, 6, 7], 0, 0)
+            },
+            row_of(&[3, 2], 0, 0),
+        ],
+        focused: 1,
+        ..Home::default()
+    };
+    app.set_home_metrics(METRICS);
+    app
+}
+
+#[test]
+fn home_places_each_row_below_every_line_of_the_shelf_grid_above_it() {
+    let app = grid_between_two_rows(3);
+
+    assert_eq!(row_tops(&app), [0.0, 113.0, 113.0 + 327.0]);
+}
+
+#[test]
+fn home_places_the_rows_again_when_a_new_width_changes_the_lines_of_the_shelf_grid() {
+    let mut app = grid_between_two_rows(3);
+
+    app.set_layout(Layout {
+        tiles: 2,
+        columns: 1,
+        rows: 1,
+    });
+
+    assert_eq!(
+        row_tops(&app),
+        [0.0, 113.0, 113.0 + 10.0 + 400.0 + 21.0 + 3.0]
+    );
+}
+
+#[test]
+fn home_scrolls_the_page_to_the_line_of_the_focus_in_the_shelf_grid_and_to_the_row_on_its_first() {
+    let mut app = grid_between_two_rows(3);
+    assert_eq!(scroll(&app), 113.0);
+
+    for (action, scroll_to) in [
+        (Action::Down, 230.0),
+        (Action::Down, 337.0),
+        (Action::Down, 113.0 + 327.0),
+        (Action::Up, 337.0),
+        (Action::Up, 230.0),
+        (Action::Up, 113.0),
+        (Action::Up, 0.0),
+    ] {
+        assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+        assert_eq!(scroll(&app), scroll_to, "{action:?}");
+    }
+}
+
+#[test]
+fn the_page_follows_each_move_that_crosses_a_line_of_the_shelf_grid_and_no_other() {
+    let mut app = grid_between_two_rows(3);
+    let moves = [
+        (Action::Right, 113.0),
+        (Action::Right, 113.0),
+        (Action::Right, 230.0),
+        (Action::PageDown, 337.0),
+        (Action::PageUp, 230.0),
+        (Action::Left, 113.0),
+        (Action::Down, 230.0),
+        (Action::TapTile(2), 230.0),
+        (Action::TapTile(0), 230.0),
+    ];
+
+    for (action, scroll_to) in moves {
+        assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+        assert_eq!(scroll(&app), scroll_to, "{action:?}");
+    }
+}
+
+#[test]
+fn taking_other_lengths_scrolls_the_page_to_the_focused_line_of_the_shelf_grid_again() {
+    let mut app = grid_between_two_rows(3);
+    let _ = series_after_each(&mut app, &[Action::Down, Action::Down]);
+    assert_eq!(scroll(&app), 337.0);
+
+    app.set_home_metrics(Metrics {
+        tile: 50.0,
+        line_gap: 2.0,
+        ..METRICS
+    });
+
+    assert_eq!(scroll(&app), 63.0 + 10.0 + 2.0 * 52.0);
+}
+
+#[test]
+fn a_new_width_scrolls_the_page_to_the_line_that_the_focused_tile_is_on_by_then() {
+    let mut app = grid_between_two_rows(3);
+    let _ = series_after_each(&mut app, &[Action::Down, Action::Down, Action::Right]);
+    assert_eq!((app.selected_series(), scroll(&app)), (Some(7), 337.0));
+
+    app.set_layout(Layout {
+        tiles: 2,
+        columns: 1,
+        rows: 1,
+    });
+    assert_eq!(scroll(&app), 113.0 + 10.0 + 3.0 * 107.0);
+
+    app.set_layout(Layout {
+        tiles: 8,
+        columns: 1,
+        rows: 1,
+    });
+    assert_eq!(scroll(&app), 113.0);
+}
+
+#[test]
+fn a_scan_scrolls_the_page_to_the_line_of_the_series_played_last_in_the_shelf_grid() {
+    let mut store = Store::default();
+    store.entry_mut("S05/S05 - 02.mkv").last_played = Some(9);
+    let mut app = App::new(Path::new("/media"), None);
+    app.set_layout(Layout {
+        tiles: 3,
+        columns: 1,
+        rows: 1,
+    });
+    app.set_home_metrics(METRICS);
+    app.set_progress(store);
+    let files: Vec<String> = (0..8)
+        .flat_map(|series| {
+            (1..=2).map(move |episode| format!("S{series:02}/S{series:02} - {episode:02}.mkv"))
+        })
+        .collect();
+
+    app.finish_scan(files.iter().map(|file| video(file)).collect());
+
+    assert_eq!(app.selected_series(), Some(5));
+    assert_eq!(scroll(&app), 10.0 + 107.0);
+}
+
+/// The names of the tiles of the shelf grid that `app.home()` hands, with the position of the
+/// first, and the names of the focused ones.
+fn grid_tiles(app: &App) -> (usize, Vec<String>, Vec<String>) {
+    let row = app.home().rows.remove(0);
+    let focused = row.tiles.iter().filter(|tile| tile.focused);
+    let focused = focused.map(|tile| tile.name.clone()).collect();
+    let names = row.tiles.into_iter().map(|tile| tile.name).collect();
+    (row.first, names, focused)
+}
+
+#[test]
+fn the_shelf_grid_hands_the_lines_from_the_first_that_shows_to_the_one_the_area_cuts() {
+    let mut app = one_shelf(8, 3);
+    app.set_home_metrics(Metrics {
+        area: 220.0,
+        ..METRICS
+    });
+    let each = [
+        (
+            None,
+            (0, &["S00", "S01", "S02", "S03", "S04", "S05"][..], "S00"),
+        ),
+        (
+            Some(Action::Down),
+            (3, &["S03", "S04", "S05", "S06", "S07"], "S03"),
+        ),
+        (Some(Action::Down), (6, &["S06", "S07"], "S06")),
+        (
+            Some(Action::Up),
+            (3, &["S03", "S04", "S05", "S06", "S07"], "S03"),
+        ),
+        (
+            Some(Action::Up),
+            (0, &["S00", "S01", "S02", "S03", "S04", "S05"], "S00"),
+        ),
+    ];
+
+    for (action, (first, names, focused)) in each {
+        if let Some(action) = action {
+            assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+        }
+        let expected = (first, owned(names), owned(&[focused]));
+        assert_eq!(grid_tiles(&app), expected, "{action:?}");
+    }
+}
+
+#[test]
+fn a_line_that_starts_below_the_rows_area_is_not_handed_and_one_that_it_cuts_is() {
+    let mut app = one_shelf(8, 3);
+    let handed = |app: &mut App, area| {
+        app.set_home_metrics(Metrics { area, ..METRICS });
+        grid_tiles(app).1.len()
+    };
+
+    assert_eq!(handed(&mut app, 100.0), 3);
+    assert_eq!(handed(&mut app, 117.0), 3);
+    assert_eq!(handed(&mut app, 118.0), 6);
+}
+
+#[test]
+fn a_shelf_grid_below_the_focused_row_hands_the_lines_that_start_within_the_area() {
+    let mut app = grid_between_two_rows(3);
+    let _ = series_after_each(&mut app, &[Action::Up]);
+    assert_eq!(scroll(&app), 0.0);
+    let grid_after = |app: &mut App, area| {
+        app.set_home_metrics(Metrics { area, ..METRICS });
+        let row = app.home().rows.remove(1);
+        (
+            row.first,
+            row.tiles.len(),
+            row.tiles.iter().any(|tile| tile.focused),
+        )
+    };
+
+    assert_eq!(grid_after(&mut app, 123.0), (0, 0, false));
+    assert_eq!(grid_after(&mut app, 124.0), (0, 3, false));
+    assert_eq!(grid_after(&mut app, 231.0), (0, 6, false));
+    assert_eq!(grid_after(&mut app, 900.0), (0, 8, false));
+}
+
+#[test]
+fn the_shelf_grid_hands_no_tile_until_the_window_measures_its_lengths() {
+    let app = one_shelf(8, 3);
+
+    assert_eq!(grid_tiles(&app), (0, Vec::new(), Vec::new()));
+}
+
+#[test]
+fn a_row_that_does_not_wrap_hands_its_tiles_whatever_the_area_shows() {
+    let mut app = three_shelves(2);
+    let handed = |app: &App| rows_as_names(app).remove(0).2;
+    assert_eq!(handed(&app), ["A", "B"]);
+
+    app.set_home_metrics(Metrics {
+        area: 1.0,
+        ..METRICS
+    });
+
+    assert_eq!(handed(&app), ["A", "B"]);
 }

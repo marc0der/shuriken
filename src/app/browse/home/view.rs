@@ -1,6 +1,8 @@
 //! What the home screen draws: its rows, each under its heading, with the tiles that show.
 
-use super::geometry::row_tops;
+use std::ops::Range;
+
+use super::geometry::{row_tops, shown_lines};
 use super::{Row, RowId};
 use crate::app::App;
 use crate::app::browse::TileView;
@@ -37,8 +39,8 @@ impl App {
     /// Every row of the home screen in order, none without a zone.
     ///
     /// Only the focused row's current tile is focused. A row's `top` is where the lengths of
-    /// `set_home_metrics` place it, and `scroll` is how far the page scrolls to the focused row.
-    /// A row that wraps hands the tiles of its focused line.
+    /// `set_home_metrics` place it, and `scroll` is how far the page scrolls to the focused line.
+    /// A row that wraps hands the tiles of the lines that the rows area shows at that scroll.
     #[must_use]
     pub fn home(&self) -> HomeView {
         let home = &self.browse.home;
@@ -48,16 +50,19 @@ impl App {
             let tiles_hold_focus = self.tiles_hold_focus();
             home.rows
                 .iter()
-                .zip(row_tops(&home.rows, home.metrics))
+                .zip(row_tops(&home.rows, home.metrics, self.layout.tiles))
                 .enumerate()
-                .map(|(index, (row, top))| RowView {
-                    id: row.id,
-                    heading: self.row_heading(row.id),
-                    message: self.row_message(row),
-                    tiles: self.row_tiles(row, tiles_hold_focus && index == home.focused),
-                    first: row.first_shown(self.layout.tiles),
-                    top,
-                    wraps: row.wraps,
+                .map(|(index, (row, top))| {
+                    let shown = self.shown_positions(row, top);
+                    RowView {
+                        id: row.id,
+                        heading: self.row_heading(row.id),
+                        message: self.row_message(row),
+                        first: shown.start,
+                        tiles: self.tiles_at(row, shown, tiles_hold_focus && index == home.focused),
+                        top,
+                        wraps: row.wraps,
+                    }
                 })
                 .collect()
         };
@@ -65,6 +70,20 @@ impl App {
             rows,
             scroll: home.scroll,
         }
+    }
+
+    /// The positions among `row`'s items of the tiles that show: `layout.tiles` tiles from its
+    /// first, or, in a row that wraps and starts `top` below the top of the page, the tiles of
+    /// the lines that the rows area shows. The last line may reach past the row's last item.
+    fn shown_positions(&self, row: &Row, top: f32) -> Range<usize> {
+        let columns = self.layout.tiles;
+        if !row.wraps {
+            let first = row.first_shown(columns);
+            return first..first.saturating_add(columns);
+        }
+        let home = &self.browse.home;
+        let lines = shown_lines(row.line_count(columns), top, home.scroll, home.metrics);
+        lines.start.saturating_mul(columns)..lines.end.saturating_mul(columns)
     }
 
     /// What stands in place of the tiles of an empty shelf's row, and nothing for any other row:
