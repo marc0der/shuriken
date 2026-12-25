@@ -1,0 +1,222 @@
+//! The roots: the folders given on the command line, or the Videos folder when none is given.
+
+use std::ffi::OsString;
+use std::fs;
+use std::path::PathBuf;
+
+use super::{FolderError, videos_folder};
+
+/// Every root in command-line order, and why some of them cannot be read.
+#[derive(Debug)]
+pub struct Roots {
+    pub folders: Vec<PathBuf>,
+    pub unreadable: Vec<FolderError>,
+}
+
+/// The roots: each argument after the program name, else the Videos folder that `lookup` leads
+/// to, each checked with `read_dir`.
+///
+/// `Roots::unreadable` holds the failures of the roots that cannot be read, in the order of
+/// `Roots::folders`. When none can be read, the first of them is the error.
+pub fn roots(
+    args: impl IntoIterator<Item = OsString>,
+    lookup: impl Fn(&str) -> Option<OsString>,
+) -> Result<Roots, FolderError> {
+    let mut folders: Vec<PathBuf> = args.into_iter().skip(1).map(PathBuf::from).collect();
+    if folders.is_empty() {
+        folders.push(videos_folder(lookup).ok_or(FolderError::Missing)?);
+    }
+    let mut unreadable = Vec::new();
+    for path in &folders {
+        if let Err(source) = fs::read_dir(path) {
+            unreadable.push(FolderError::Unreadable {
+                path: path.clone(),
+                source,
+            });
+        }
+    }
+    if unreadable.len() == folders.len()
+        && let Some(first) = unreadable.drain(..).next()
+    {
+        return Err(first);
+    }
+    Ok(Roots {
+        folders,
+        unreadable,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::path::Path;
+
+    use super::*;
+
+    fn arguments(folders: &[&Path]) -> Vec<OsString> {
+        let program = OsString::from("shuriken");
+        let folders = folders.iter().map(|folder| folder.as_os_str().to_owned());
+        std::iter::once(program).chain(folders).collect()
+    }
+
+    fn no_environment(_: &str) -> Option<OsString> {
+        None
+    }
+
+    fn environment_with_videos_folder(
+        config_home: &Path,
+        videos: &Path,
+    ) -> impl Fn(&str) -> Option<OsString> + use<> {
+        let user_dirs = format!("XDG_VIDEOS_DIR=\"{}\"\n", videos.display());
+        fs::write(config_home.join("user-dirs.dirs"), user_dirs).unwrap();
+        let config_home = config_home.as_os_str().to_owned();
+        move |name| (name == "XDG_CONFIG_HOME").then(|| config_home.clone())
+    }
+
+    fn unreadable_path(error: &FolderError) -> &Path {
+        let FolderError::Unreadable { path, .. } = error else {
+            panic!("expected Unreadable, got {error:?}");
+        };
+        path
+    }
+
+    #[test]
+    fn every_argument_after_the_program_name_is_a_root_in_order() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+
+        let roots = roots(arguments(&[first.path(), second.path()]), no_environment).unwrap();
+
+        assert_eq!(roots.folders, [first.path(), second.path()]);
+        assert!(roots.unreadable.is_empty());
+    }
+
+    #[test]
+    fn an_argument_wins_over_the_videos_folder() {
+        let argument = tempfile::tempdir().unwrap();
+        let videos = tempfile::tempdir().unwrap();
+        let config_home = tempfile::tempdir().unwrap();
+        let environment = environment_with_videos_folder(config_home.path(), videos.path());
+
+        let roots = roots(arguments(&[argument.path()]), environment).unwrap();
+
+        assert_eq!(roots.folders, [argument.path()]);
+    }
+
+    #[test]
+    fn without_an_argument_the_videos_folder_is_the_only_root() {
+        let videos = tempfile::tempdir().unwrap();
+        let config_home = tempfile::tempdir().unwrap();
+        let environment = environment_with_videos_folder(config_home.path(), videos.path());
+
+        let roots = roots(arguments(&[]), environment).unwrap();
+
+        assert_eq!(roots.folders, [videos.path()]);
+        assert!(roots.unreadable.is_empty());
+    }
+
+    #[test]
+    fn without_an_argument_or_a_videos_folder_the_usage_is_the_error() {
+        let error = roots(arguments(&[]), no_environment).unwrap_err();
+
+        assert!(matches!(error, FolderError::Missing));
+        assert_eq!(error.to_string(), "usage: shuriken <media-folder>...");
+    }
+
+    #[test]
+    fn without_an_argument_a_missing_videos_folder_gives_its_path_and_reason() {
+        let base = tempfile::tempdir().unwrap();
+        let missing = base.path().join("Videos");
+        let config_home = tempfile::tempdir().unwrap();
+        let environment = environment_with_videos_folder(config_home.path(), &missing);
+
+        let error = roots(arguments(&[]), environment).unwrap_err();
+
+        let FolderError::Unreadable { path, source } = &error else {
+            panic!("expected Unreadable, got {error:?}");
+        };
+        assert_eq!(path, &missing);
+        assert_eq!(source.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn a_missing_root_beside_readable_ones_stays_a_root_and_is_listed_as_unreadable() {
+        let first = tempfile::tempdir().unwrap();
+        let base = tempfile::tempdir().unwrap();
+        let missing = base.path().join("absent");
+        let last = tempfile::tempdir().unwrap();
+
+        let roots = roots(
+            arguments(&[first.path(), &missing, last.path()]),
+            no_environment,
+        )
+        .unwrap();
+
+        assert_eq!(roots.folders, [first.path(), &missing, last.path()]);
+        let [error] = roots.unreadable.as_slice() else {
+            panic!("expected one failure, got {:?}", roots.unreadable);
+        };
+        let FolderError::Unreadable { path, source } = error else {
+            panic!("expected Unreadable, got {error:?}");
+        };
+        assert_eq!(path, &missing);
+        assert_eq!(source.kind(), io::ErrorKind::NotFound);
+        assert_eq!(
+            error.to_string(),
+            format!("{}: {source}", missing.display())
+        );
+    }
+
+    #[test]
+    fn a_file_given_as_a_root_is_unreadable_and_the_others_are_kept() {
+        let base = tempfile::tempdir().unwrap();
+        let file = base.path().join("Movie.mkv");
+        fs::write(&file, b"").unwrap();
+
+        let roots = roots(arguments(&[&file, base.path()]), no_environment).unwrap();
+
+        assert_eq!(roots.folders, [file.as_path(), base.path()]);
+        let [error] = roots.unreadable.as_slice() else {
+            panic!("expected one failure, got {:?}", roots.unreadable);
+        };
+        assert_eq!(unreadable_path(error), file);
+    }
+
+    #[test]
+    fn unreadable_roots_are_listed_in_the_order_of_the_folders() {
+        let base = tempfile::tempdir().unwrap();
+        let readable = tempfile::tempdir().unwrap();
+        let first = base.path().join("first");
+        let second = base.path().join("second");
+
+        let roots = roots(
+            arguments(&[&second, readable.path(), &first]),
+            no_environment,
+        )
+        .unwrap();
+
+        let listed: Vec<&Path> = roots.unreadable.iter().map(unreadable_path).collect();
+        assert_eq!(listed, [second.as_path(), first.as_path()]);
+    }
+
+    #[test]
+    fn no_readable_root_returns_the_first_error() {
+        let base = tempfile::tempdir().unwrap();
+        let first = base.path().join("first");
+        let second = base.path().join("second");
+
+        let error = roots(arguments(&[&first, &second]), no_environment).unwrap_err();
+
+        assert_eq!(unreadable_path(&error), first);
+    }
+
+    #[test]
+    fn a_single_unreadable_root_returns_its_error() {
+        let base = tempfile::tempdir().unwrap();
+        let missing = base.path().join("absent");
+
+        let error = roots(arguments(&[&missing]), no_environment).unwrap_err();
+
+        assert_eq!(unreadable_path(&error), missing);
+    }
+}
