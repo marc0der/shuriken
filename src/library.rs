@@ -26,7 +26,7 @@ const SIZE_UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
 pub struct Video {
     pub path: PathBuf,
     pub name: String,
-    /// The parent folder relative to the media folder, empty for files in the media folder itself.
+    /// The parent folder relative to its root, empty for files in the root itself.
     pub folder: String,
     pub size: u64,
 }
@@ -53,7 +53,8 @@ impl Video {
     }
 }
 
-/// The media folder's videos in natural path order, and the folders the scan could not read.
+/// The videos of every root scanned, each root's in natural path order, and the folders the scan
+/// could not read.
 #[derive(Debug, Default)]
 pub struct Scan {
     pub videos: Vec<Video>,
@@ -116,32 +117,62 @@ fn list_folder(folder: &Path) -> io::Result<Vec<PathBuf>> {
 /// read, are recorded and skipped. A child that no longer exists, and is no link, is skipped
 /// without a record.
 #[must_use]
-fn scan_with<F>(root: &Path, mut read_dir: F) -> Scan
+fn scan_with<F>(root: &Path, read_dir: F) -> Scan
+where
+    F: FnMut(&Path) -> io::Result<Vec<PathBuf>>,
+{
+    scan_roots_with(&[root.to_path_buf()], read_dir)
+}
+
+/// Scans every root, in command-line order, as `scan_with` scans its root, into one list: each
+/// root's videos in natural path order, one root after the other. A real folder that lies in a
+/// root is scanned only by that root's walk, at its real location. A folder that lies in none is
+/// scanned once, by the first root to reach it (`specs/025-library-shelves.md`, FR-2).
+#[must_use]
+fn scan_roots_with<F>(roots: &[PathBuf], mut read_dir: F) -> Scan
 where
     F: FnMut(&Path) -> io::Result<Vec<PathBuf>>,
 {
     let mut scan = Scan::default();
-    let real_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let real_roots: Vec<PathBuf> = roots
+        .iter()
+        .map(|root| fs::canonicalize(root).unwrap_or_else(|_| root.clone()))
+        .collect();
     let mut visited = HashSet::new();
-    let mut folders = vec![root.to_path_buf()];
-    while let Some(folder) = folders.pop() {
-        let real_folder = fs::canonicalize(&folder).unwrap_or_else(|_| folder.clone());
-        if let Ok(below_root) = real_folder.strip_prefix(&real_root) {
-            if folder != root.join(below_root) {
-                continue;
+    for (index, root) in roots.iter().enumerate() {
+        let first_video = scan.videos.len();
+        let mut folders = vec![root.clone()];
+        while let Some(folder) = folders.pop() {
+            let real_folder = fs::canonicalize(&folder).unwrap_or_else(|_| folder.clone());
+            let owner = real_roots
+                .iter()
+                .enumerate()
+                .find_map(|(owner, real_root)| {
+                    let below_root = real_folder.strip_prefix(real_root).ok()?;
+                    Some((owner, below_root))
+                });
+            match owner {
+                Some((owner, below_root)) => {
+                    if owner != index || folder != root.join(below_root) {
+                        continue;
+                    }
+                }
+                None => {
+                    if !visited.insert(real_folder) {
+                        continue;
+                    }
+                }
             }
-        } else if !visited.insert(real_folder) {
-            continue;
+            match read_dir(&folder) {
+                Ok(children) => folders.extend(take_children(root, children, &mut scan)),
+                Err(error) => scan.errors.push(ScanError {
+                    path: folder,
+                    reason: error.to_string(),
+                }),
+            }
         }
-        match read_dir(&folder) {
-            Ok(children) => folders.extend(take_children(root, children, &mut scan)),
-            Err(error) => scan.errors.push(ScanError {
-                path: folder,
-                reason: error.to_string(),
-            }),
-        }
+        scan.videos[first_video..].sort_by(|a, b| compare_paths(&a.path, &b.path));
     }
-    scan.videos.sort_by(|a, b| compare_paths(&a.path, &b.path));
     scan
 }
 
@@ -184,6 +215,11 @@ fn take_children(root: &Path, children: Vec<PathBuf>, scan: &mut Scan) -> Vec<Pa
     }
     child_folders.reverse();
     child_folders
+}
+
+#[must_use]
+pub fn scan_roots(roots: &[PathBuf]) -> Scan {
+    scan_roots_with(roots, list_folder)
 }
 
 fn is_hidden(path: &Path) -> bool {
