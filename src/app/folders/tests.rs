@@ -3,8 +3,10 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::app::Action;
+use crate::app::browse::Layout;
 use crate::library::{FolderError, Video};
-use crate::shows::{LOOSE_SEASON, ReportLine, Series, ShelfKind};
+use crate::progress::{Entry, Store};
+use crate::shows::{LOOSE_SEASON, ReportLine, Series, Shelf, ShelfKind};
 
 fn roots_of(folders: &[&str]) -> Roots {
     Roots {
@@ -405,4 +407,172 @@ fn library_lines_after_an_empty_scan_name_each_root_as_an_empty_series_shelf() {
             empty_shelf("Films"),
         ]
     );
+}
+
+/// Three roots, the second without a video: two series of `/sd/Anime`, then two films of
+/// `/sd/Films`, which the series row holds in that order.
+fn three_shelves() -> App {
+    scanned_app(
+        &["/sd/Anime", "/sd/Empty", "/sd/Films"],
+        &[
+            ("/sd/Anime", "Bleach/Season 1/Bleach - 01.mkv"),
+            ("/sd/Anime", "Naruto/Season 1/Naruto - 01.mkv"),
+            ("/sd/Films", "Akira (1988).mkv"),
+            ("/sd/Films", "Totoro.mkv"),
+        ],
+    )
+}
+
+/// `three_shelves`, playing the one card of the series of tile `tile`.
+fn playing_tile_of_three_shelves(tile: usize) -> App {
+    let mut app = three_shelves();
+    for _ in 0..tile {
+        let _ = app.handle(Action::Right);
+    }
+    let _ = app.handle(Action::Down);
+    let _ = app.handle(Action::Confirm);
+    app
+}
+
+fn shelf_of_series(shows: &Shows, series: usize) -> &Shelf {
+    shows
+        .shelves
+        .iter()
+        .find(|shelf| shelf.items.contains(&series))
+        .expect("every series of the row belongs to a shelf")
+}
+
+fn video_of_the_only_episode(shows: &Shows, series: usize) -> usize {
+    shows.series[series].seasons[0].episodes[0].video
+}
+
+#[test]
+fn shelves_of_three_roots_fill_the_row_shelf_by_shelf_and_the_empty_one_adds_nothing() {
+    let mut app = three_shelves();
+    app.set_layout(Layout {
+        tiles: 4,
+        columns: 1,
+        rows: 1,
+    });
+
+    let shows = app.shows().unwrap();
+    let row: Vec<(&str, bool)> = shows
+        .series
+        .iter()
+        .map(|series| (series.name.as_str(), series.film))
+        .collect();
+    let ranges: Vec<_> = shows
+        .shelves
+        .iter()
+        .map(|shelf| shelf.items.clone())
+        .collect();
+    let tiles: Vec<String> = app.tiles().into_iter().map(|tile| tile.name).collect();
+
+    assert_eq!(
+        row,
+        [
+            ("Bleach", false),
+            ("Naruto", false),
+            ("Akira", true),
+            ("Totoro", true),
+        ]
+    );
+    assert_eq!(ranges, [0..2, 2..2, 2..4]);
+    assert_eq!(tiles, ["Bleach", "Naruto", "Akira", "Totoro"]);
+}
+
+#[test]
+fn shelves_of_one_root_key_a_video_by_its_path_through_the_shelf_folder() {
+    const EPISODE_KEY: &str = "Anime/Bleach/Season 1/Bleach - 01.mkv";
+    const FILM_KEY: &str = "Films/Akira (1988).mkv";
+    let mut app = scanned_app(&["/sd"], &[("/sd", EPISODE_KEY), ("/sd", FILM_KEY)]);
+    let mut store = Store::default();
+    for (key, position) in [(EPISODE_KEY, 11), (FILM_KEY, 22)] {
+        *store.entry_mut(key) = Entry {
+            position: Some(position),
+            ..Entry::default()
+        };
+    }
+    app.set_progress(store);
+
+    let shows = app.shows().unwrap();
+    let names: Vec<&str> = shows
+        .shelves
+        .iter()
+        .map(|shelf| shelf.name.as_str())
+        .collect();
+    let episode = video_of_the_only_episode(shows, 0);
+    let film = video_of_the_only_episode(shows, 1);
+
+    assert_eq!(names, ["Anime", "Films"]);
+    assert_eq!(
+        app.progress_of(episode).and_then(|entry| entry.position),
+        Some(11)
+    );
+    assert_eq!(
+        app.progress_of(film).and_then(|entry| entry.position),
+        Some(22)
+    );
+}
+
+#[test]
+fn shelves_of_two_roots_share_one_entry_for_the_same_relative_path() {
+    let mut app = scanned_app(
+        &["/sd/A", "/sd/B"],
+        &[
+            ("/sd/A", "Show/Season 1/Show - 01.mkv"),
+            ("/sd/B", "Show/Season 1/Show - 01.mkv"),
+        ],
+    );
+    let _ = app.handle(Action::Down);
+    let _ = app.handle(Action::Confirm);
+    assert_eq!(
+        app.playing().map(|video| video.path.as_path()),
+        Some(Path::new("/sd/A/Show/Season 1/Show - 01.mkv"))
+    );
+
+    let _ = app.playback_started();
+    let _ = app.playback_ended();
+
+    assert!(app.progress_of(1).unwrap().watched, "the video of root B");
+    assert_eq!(app.progress_snapshot().len(), 1);
+}
+
+#[test]
+fn shelves_a_playing_film_is_its_film_series_and_its_video_is_in_its_films_shelf() {
+    let app = playing_tile_of_three_shelves(3);
+
+    let at = app.playing_episode().unwrap();
+    let shows = app.shows().unwrap();
+    let series = &shows.series[at.series];
+    let video = series.seasons[at.season].episodes[at.episode].video;
+    let shelf = shelf_of_series(shows, at.series);
+    let ShelfKind::Films(films) = &shelf.kind else {
+        panic!("the shelf of a playing film holds films");
+    };
+
+    assert_eq!((series.name.as_str(), series.film), ("Totoro", true));
+    assert_eq!(shelf.name, "Films");
+    assert_eq!(films[at.series - shelf.items.start].video, video);
+    assert_eq!(
+        app.playing().map(|video| video.name.as_str()),
+        Some("Totoro.mkv")
+    );
+}
+
+#[test]
+fn shelves_a_playing_episode_is_in_a_series_that_is_not_a_film_series() {
+    let app = playing_tile_of_three_shelves(0);
+
+    let at = app.playing_episode().unwrap();
+    let shows = app.shows().unwrap();
+    let series = &shows.series[at.series];
+
+    assert_eq!(
+        series.seasons[at.season].episodes.len(),
+        1,
+        "a series of one video"
+    );
+    assert_eq!((series.name.as_str(), series.film), ("Bleach", false));
+    assert_eq!(shelf_of_series(shows, at.series).kind, ShelfKind::Series);
 }
