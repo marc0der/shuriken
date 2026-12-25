@@ -360,7 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn media_folder_videos_with_one_stem_stay_separate_series() {
+    fn root_videos_with_one_stem_stay_separate_series() {
         let shows = grouped(&["/media/Movie.mkv", "/media/Movie.mp4"]);
 
         assert_eq!(series_names(&shows), ["Movie", "Movie"]);
