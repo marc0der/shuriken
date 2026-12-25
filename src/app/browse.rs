@@ -1,7 +1,7 @@
 //! Focus and selection on the browse screen: the series row, the season pills and the episode
 //! grid.
 
-use super::next_up::{self, NextUp, tile_label};
+use super::next_up::{NextUp, tile_label};
 use super::{Action, App, Command, osd};
 use crate::progress::Entry;
 use crate::shows::{Episode, Season, Series, Shows};
@@ -152,9 +152,6 @@ pub(super) struct Browse {
     card: Option<usize>,
     /// The selected series' next up, until a card gets focus.
     pending_next_up: Option<NextUp>,
-    /// Whether the selected series is a film series and no card has had focus since it was selected,
-    /// so entering a grid focuses that season's last-played film (`specs/025-library-shelves.md, FR-15`).
-    film_pending: bool,
     /// The series shown on the series row's first tile.
     first_tile: usize,
     /// The card row shown at the grid's top.
@@ -171,12 +168,11 @@ impl Browse {
     }
 
     /// Selects `series` with the season of its `next_up`, or its first season without one, no
-    /// card focused yet and its grid at the top. `movies` marks the series as a film series.
-    fn select_series(&mut self, series: usize, next_up: Option<NextUp>, movies: bool) {
+    /// card focused yet and its grid at the top.
+    fn select_series(&mut self, series: usize, next_up: Option<NextUp>) {
         self.series = series;
         self.select_season(next_up.map_or(0, |next_up| next_up.season));
         self.pending_next_up = next_up;
-        self.film_pending = movies;
     }
 
     /// Selects `season` of the selected series, no card focused yet and its grid at the top.
@@ -187,9 +183,9 @@ impl Browse {
     }
 
     /// Focuses the card last focused in the selected season, or else next up's card when next up
-    /// is in that season, or else `fallback`, or else its first card.
-    fn enter_grid(&mut self, fallback: Option<usize>) {
-        self.focus_card(self.card.or(self.next_up_card()).or(fallback).unwrap_or(0));
+    /// is in that season, or else its first card.
+    fn enter_grid(&mut self) {
+        self.focus_card(self.card.or(self.next_up_card()).unwrap_or(0));
     }
 
     /// The card of the pending next up, when it is in the selected season.
@@ -199,12 +195,11 @@ impl Browse {
             .map(|next_up| next_up.episode)
     }
 
-    /// Focuses `card` in the grid, which ends the wait for next up's card or the film's.
+    /// Focuses `card` in the grid, which ends the wait for next up's card.
     fn focus_card(&mut self, card: usize) {
         self.zone = Some(Zone::Grid);
         self.card = Some(card);
         self.pending_next_up = None;
-        self.film_pending = false;
     }
 
     /// Selects the season of `next_up` and focuses its card.
@@ -426,7 +421,7 @@ impl App {
                 if self.has_pills() {
                     self.browse.zone = Some(Zone::Seasons);
                 } else {
-                    self.browse.enter_grid(self.pending_film_card());
+                    self.browse.enter_grid();
                 }
             }
             (Some(Zone::Seasons), Action::Left) => {
@@ -442,7 +437,7 @@ impl App {
             }
             (Some(Zone::Series | Zone::Seasons), Action::Confirm)
             | (Some(Zone::Seasons), Action::Down) => {
-                self.browse.enter_grid(self.pending_film_card());
+                self.browse.enter_grid();
             }
             (Some(Zone::Seasons | Zone::Grid), Action::Back | Action::TapSeriesName) => {
                 self.back_to_the_tile();
@@ -514,16 +509,10 @@ impl App {
     }
 
     /// Selects `series` on the season of its next up, which the grid focuses until a card has
-    /// focus, or on its first season when it has none. In a film series, the grid focuses each season's
-    /// last-played film until a card has focus.
+    /// focus, or on its first season when it has none.
     pub(super) fn select_series_for_next_up(&mut self, series: usize) {
         let next_up = self.series_next_up(series);
-        let movies = self
-            .shows
-            .as_ref()
-            .and_then(|shows| shows.series.get(series))
-            .is_some_and(|series| series.film);
-        self.browse.select_series(series, next_up, movies);
+        self.browse.select_series(series, next_up);
         self.scroll_grid_to_focus();
     }
 
@@ -537,15 +526,6 @@ impl App {
             self.select_series_for_next_up(series);
         }
         self.browse.zone = Some(Zone::Series);
-    }
-
-    /// The selected season's last-played film, while a film series waits for its first card focus.
-    fn pending_film_card(&self) -> Option<usize> {
-        if !self.browse.film_pending {
-            return None;
-        }
-        let season = self.selected_seasons().get(self.browse.season)?;
-        next_up::last_played_in_season(season, |video| self.progress_of(video))
     }
 
     /// Selects the series with the most recently played episode, as `select_series_for_next_up`
@@ -2185,7 +2165,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn entering_another_season_outside_movies_does_not_focus_its_last_played_episode() {
+    fn entering_another_season_does_not_focus_its_last_played_episode() {
         let watched = Entry {
             watched: true,
             ..played_at(5)
