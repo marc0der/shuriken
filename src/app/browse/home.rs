@@ -1,6 +1,7 @@
 //! The home screen's focus: its rows of tiles, the tile each row returns to, how each row
 //! scrolled and how far the page scrolls.
 
+use super::grid::card_in_row;
 use super::{Zone, scrolled_by, scrolled_to};
 use crate::app::{Action, App};
 use crate::shows::Shelf;
@@ -32,8 +33,23 @@ pub struct Row {
     pub items: Vec<usize>,
     /// The position in `items` of the tile last focused in the row.
     pub current: usize,
-    /// The position in `items` of the tile shown first.
+    /// The position in `items` of the tile shown first, as long as the row does not wrap.
     pub first: usize,
+    /// Whether the tiles fill lines of the width of the screen, as the shelf grid does, instead of
+    /// one line that scrolls sideways.
+    pub wraps: bool,
+}
+
+impl Row {
+    /// The position in `items` of the first tile that shows, with `line` tiles across: `first`,
+    /// or the first tile of the focused line in a row that wraps.
+    pub(super) fn first_shown(&self, line: usize) -> usize {
+        if self.wraps {
+            self.current - self.current % line
+        } else {
+            self.first
+        }
+    }
 }
 
 /// The rows of the home screen, the one that has the focus, the lengths that place them and how
@@ -49,7 +65,8 @@ pub struct Home {
 
 impl Home {
     /// One row for each of `shelves`, in order, with the focus on the first tile of the first row
-    /// that has tiles (`specs/026-home-screen.md, FR-6`).
+    /// that has tiles (`specs/026-home-screen.md, FR-6`). The row of a library's only shelf wraps
+    /// (`specs/026-home-screen.md, FR-4`).
     pub(super) fn of_shelves(shelves: &[Shelf]) -> Self {
         let rows: Vec<Row> = shelves
             .iter()
@@ -59,6 +76,7 @@ impl Home {
                 items: shelf.items.clone().collect(),
                 current: 0,
                 first: 0,
+                wraps: shelves.len() == 1,
             })
             .collect();
         let focused = first_with_tiles(rows.iter().enumerate()).unwrap_or(0);
@@ -87,9 +105,9 @@ impl Home {
         row.items.get(row.current).copied()
     }
 
-    /// The position of the tile that the focused row shows first.
-    pub(super) fn first_tile(&self) -> usize {
-        self.focused_row().map_or(0, |row| row.first)
+    /// The position of the tile that the focused row shows first, with `line` tiles across.
+    pub(super) fn first_tile(&self, line: usize) -> usize {
+        self.focused_row().map_or(0, |row| row.first_shown(line))
     }
 
     /// Makes tile `tile` the current tile of the focused row.
@@ -170,9 +188,15 @@ impl App {
         }
     }
 
-    /// Moves the focus to the current tile of the nearest row above or below that has tiles, and
-    /// keeps it where it is on the first or last such row (`specs/026-home-screen.md, FR-6`).
-    pub(super) fn move_between_rows(&mut self, action: Action) {
+    /// Moves the focus one line up or down in a row that wraps, and from its first or last line, or
+    /// in any other row, to the current tile of the nearest row above or below that has tiles. It
+    /// keeps the focus where it is on the first or last such row
+    /// (`specs/026-home-screen.md, FR-6`).
+    pub(super) fn move_up_or_down(&mut self, action: Action) {
+        if let Some(tile) = self.tile_a_line_away(action) {
+            self.change_series(tile);
+            return;
+        }
         let home = &self.browse.home;
         let row = match action {
             Action::Up => home.row_above(),
@@ -182,6 +206,21 @@ impl App {
         if let Some(row) = row {
             self.browse.home.focus_row(row);
         }
+    }
+
+    /// The tile one line above or below the current tile of the focused row, in its column, when
+    /// the row wraps and has that line: the line's last tile when it is shorter.
+    fn tile_a_line_away(&self, action: Action) -> Option<usize> {
+        let row = self.browse.home.focused_row().filter(|row| row.wraps)?;
+        let last = row.items.len().checked_sub(1)?;
+        let columns = self.layout.tiles;
+        let (line, column) = (row.current / columns, row.current % columns);
+        let target = match action {
+            Action::Up => line.checked_sub(1)?,
+            Action::Down => Some(line + 1).filter(|&below| below <= last / columns)?,
+            _ => return None,
+        };
+        Some(card_in_row(target, column, columns, last))
     }
 
     /// Moves the current tile one tile or one page, stopping on the first and last tiles.
@@ -210,7 +249,7 @@ impl App {
             return;
         };
         let Some(tile) = row
-            .first
+            .first_shown(self.layout.tiles)
             .checked_add(offset)
             .filter(|&tile| tile < row.items.len())
         else {
@@ -236,7 +275,7 @@ impl App {
         let Some(row) = self.browse.home.focused_row() else {
             return;
         };
-        let first = row.first;
+        let first = row.first_shown(tiles);
         if (first..first.saturating_add(tiles)).contains(&row.current) {
             return;
         }

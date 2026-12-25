@@ -227,10 +227,11 @@ impl App {
         self.browse.card.filter(|_| self.page_open())
     }
 
-    /// The position of the tile the focused row shows first.
+    /// The position of the tile the focused row shows first: the first tile of its focused line
+    /// when it wraps.
     #[must_use]
     pub fn first_tile(&self) -> usize {
-        self.browse.home.first_tile()
+        self.browse.home.first_tile(self.layout.tiles)
     }
 
     /// The card row shown at the grid's top.
@@ -279,7 +280,7 @@ impl App {
             (Some(Zone::Series), Action::ToggleWatched) if self.on_film_tile() => {
                 return self.toggle_watched();
             }
-            (Some(Zone::Series), Action::Up | Action::Down) => self.move_between_rows(action),
+            (Some(Zone::Series), Action::Up | Action::Down) => self.move_up_or_down(action),
             (Some(Zone::Series), Action::Confirm) => self.open_page(),
             (Some(Zone::Seasons), Action::Confirm | Action::Down) => self.enter_grid(),
             (Some(Zone::Seasons | Zone::Grid), Action::Back | Action::TapSeriesName) => {
@@ -402,7 +403,6 @@ pub(super) mod tests {
         app
     }
 
-    /// Series `A` with one season of two episodes, `B` with two seasons, and `C` with one.
     fn scanned(paths: &[&str]) -> App {
         scan(App::new(Path::new("/media"), None), paths)
     }
@@ -412,6 +412,7 @@ pub(super) mod tests {
         scan(app_over_a_row(), paths)
     }
 
+    /// Series `A` with one season of two episodes, `B` with two seasons, and `C` with one.
     fn library() -> App {
         scanned_in_a_row(&[
             "/media/A/A - 01.mkv",

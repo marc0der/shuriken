@@ -1,9 +1,10 @@
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::app::browse::{Layout, Zone};
 use crate::app::tests::video;
+use crate::library::{Roots, Video};
 use crate::progress::{Entry, Store};
 use crate::shows::{Shelf, ShelfKind};
 
@@ -70,6 +71,7 @@ fn row_of(items: &[usize], current: usize, first: usize) -> Row {
         items: items.to_vec(),
         current,
         first,
+        wraps: false,
     }
 }
 
@@ -190,7 +192,7 @@ fn home_before_a_scan_has_no_rows_and_no_series() {
 
     assert!(home.rows.is_empty());
     assert_eq!(home.series(), None);
-    assert_eq!(home.first_tile(), 0);
+    assert_eq!(home.first_tile(2), 0);
 }
 
 #[test]
@@ -224,10 +226,10 @@ fn the_first_tile_is_the_first_of_the_focused_row() {
         focused: 0,
         ..Home::default()
     };
-    assert_eq!(home.first_tile(), 1);
+    assert_eq!(home.first_tile(2), 1);
 
     home.focused = 1;
-    assert_eq!(home.first_tile(), 2);
+    assert_eq!(home.first_tile(2), 2);
 }
 
 #[test]
@@ -620,12 +622,14 @@ fn a_continue_row_has_its_own_heading_and_focus_while_its_twin_tile_has_none() {
                 items: vec![2, 0],
                 current: 0,
                 first: 0,
+                wraps: false,
             },
             Row {
                 id: RowId::Shelf(0),
                 items: vec![0, 1, 2],
                 current: 2,
                 first: 1,
+                wraps: false,
             },
         ],
         focused: 1,
@@ -875,4 +879,270 @@ fn a_rebuilt_home_scrolls_to_its_focused_row_by_the_lengths_it_kept() {
 
     assert_eq!(home(900.0).rebuilt(&shelves).scroll, 0.0);
     assert_eq!(home(100.0).rebuilt(&shelves).scroll, 33.0);
+}
+
+/// `count` series of two episodes each, `S00` on, the only shelf of the library, scanned with
+/// `tiles` tiles across.
+fn one_shelf(count: usize, tiles: usize) -> App {
+    let files: Vec<String> = (0..count)
+        .flat_map(|series| {
+            (1..=2).map(move |episode| format!("S{series:02}/S{series:02} - {episode:02}.mkv"))
+        })
+        .collect();
+    scanned(&files.iter().map(String::as_str).collect::<Vec<_>>(), tiles)
+}
+
+/// The series that has the focus after each of `actions`.
+fn series_after_each(app: &mut App, actions: &[Action]) -> Vec<Option<usize>> {
+    actions
+        .iter()
+        .map(|&action| {
+            assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+            app.selected_series()
+        })
+        .collect()
+}
+
+fn names_of_tiles(app: &App) -> Vec<String> {
+    app.tiles().into_iter().map(|tile| tile.name).collect()
+}
+
+#[test]
+fn the_row_of_a_library_of_one_shelf_wraps_and_a_scan_of_several_shelves_wraps_no_row() {
+    let wraps = |app: &App| -> Vec<bool> { app.home().rows.iter().map(|row| row.wraps).collect() };
+
+    assert_eq!(wraps(&one_shelf(3, 2)), [true]);
+    assert_eq!(wraps(&three_shelves(2)), [false, false, false]);
+}
+
+/// An app over the roots `/media` and `/other`, scanned with `media` series of two episodes below
+/// the first and `other` below the second, with two tiles across.
+fn two_roots(media: usize, other: usize) -> App {
+    let roots = Roots {
+        folders: vec![PathBuf::from("/media"), PathBuf::from("/other")],
+        unreadable: Vec::new(),
+    };
+    let videos_below = |root: &'static str, count: usize| {
+        (0..count).flat_map(move |series| {
+            (1..=2).map(move |episode| {
+                let path = format!("{root}/S{series:02}/S{series:02} - {episode:02}.mkv");
+                Video::new(Path::new(root), PathBuf::from(path), 0)
+            })
+        })
+    };
+    let mut app = App::with_roots(&roots, None);
+    app.set_layout(Layout {
+        tiles: 2,
+        columns: 1,
+        rows: 1,
+    });
+    app.finish_scan(
+        videos_below("/media", media)
+            .chain(videos_below("/other", other))
+            .collect(),
+    );
+    app
+}
+
+#[test]
+fn several_roots_never_wrap_so_down_leaves_the_row_instead_of_moving_a_line() {
+    let mut one_with_videos = two_roots(4, 0);
+    let mut both_with_videos = two_roots(3, 1);
+
+    for app in [&one_with_videos, &both_with_videos] {
+        let wraps: Vec<bool> = app.home().rows.iter().map(|row| row.wraps).collect();
+        assert_eq!(wraps, [false, false]);
+    }
+    assert_eq!(
+        series_after_each(&mut one_with_videos, &[Action::Down]),
+        [Some(0)]
+    );
+    assert_eq!(
+        series_after_each(&mut both_with_videos, &[Action::Down]),
+        [Some(3)]
+    );
+}
+
+#[test]
+fn up_and_down_move_one_line_of_the_only_shelf_in_the_column_and_stop_on_its_first_and_last_line() {
+    for (up, down) in [
+        (Action::Up, Action::Down),
+        (Action::MoveUp, Action::MoveDown),
+    ] {
+        let mut app = one_shelf(8, 3);
+
+        let after_each =
+            series_after_each(&mut app, &[Action::Right, down, down, down, up, up, up]);
+
+        assert_eq!(
+            after_each,
+            [1, 4, 7, 7, 4, 1, 1].map(Some),
+            "{up:?} and {down:?}"
+        );
+        assert_eq!(app.zone(), Some(Zone::Series));
+    }
+}
+
+#[test]
+fn down_from_a_column_that_the_last_line_lacks_goes_to_its_last_tile() {
+    let mut app = one_shelf(8, 3);
+    let actions = [
+        Action::Right,
+        Action::Right,
+        Action::Down,
+        Action::Down,
+        Action::Up,
+    ];
+
+    assert_eq!(
+        series_after_each(&mut app, &actions),
+        [1, 2, 5, 7, 4].map(Some)
+    );
+}
+
+#[test]
+fn left_and_right_flow_across_the_lines_of_the_only_shelf_and_stop_at_its_ends() {
+    let mut app = one_shelf(8, 3);
+    let rights = [Action::Right; 9];
+    let lefts = [Action::Left; 9];
+
+    assert_eq!(
+        series_after_each(&mut app, &rights),
+        [1, 2, 3, 4, 5, 6, 7, 7, 7].map(Some)
+    );
+    assert_eq!(
+        series_after_each(&mut app, &lefts),
+        [6, 5, 4, 3, 2, 1, 0, 0, 0].map(Some)
+    );
+}
+
+#[test]
+fn the_only_shelf_hands_its_focused_line_as_its_tiles_and_its_first_tile() {
+    let mut app = one_shelf(8, 3);
+    let line_of_the_focus = |app: &App| {
+        let focused = app.tiles().iter().position(|tile| tile.focused);
+        let row = app.home().rows.remove(0);
+        (names_of_tiles(app), focused, app.first_tile(), row.first)
+    };
+    assert_eq!(
+        line_of_the_focus(&app),
+        (owned(&["S00", "S01", "S02"]), Some(0), 0, 0)
+    );
+
+    let _ = series_after_each(&mut app, &[Action::Right, Action::Down]);
+    assert_eq!(
+        line_of_the_focus(&app),
+        (owned(&["S03", "S04", "S05"]), Some(1), 3, 3)
+    );
+
+    let _ = series_after_each(&mut app, &[Action::Down]);
+    assert_eq!(
+        line_of_the_focus(&app),
+        (owned(&["S06", "S07"]), Some(1), 6, 6)
+    );
+    assert_eq!(rows_as_names(&app)[0].2, ["S06", "S07"]);
+}
+
+#[test]
+fn a_new_width_cuts_the_lines_of_the_only_shelf_again_around_the_focused_tile() {
+    let mut app = one_shelf(8, 3);
+    let _ = series_after_each(&mut app, &[Action::Right, Action::Down]);
+    assert_eq!(app.selected_series(), Some(4));
+    let layout = |tiles| Layout {
+        tiles,
+        columns: 1,
+        rows: 1,
+    };
+
+    app.set_layout(layout(2));
+    assert_eq!(
+        (app.first_tile(), names_of_tiles(&app)),
+        (4, owned(&["S04", "S05"]))
+    );
+
+    app.set_layout(layout(4));
+    assert_eq!(
+        (app.first_tile(), names_of_tiles(&app)),
+        (4, owned(&["S04", "S05", "S06", "S07"]))
+    );
+    assert_eq!(app.selected_series(), Some(4));
+}
+
+#[test]
+fn a_tap_reaches_a_tile_of_the_focused_line_of_the_only_shelf() {
+    let mut app = one_shelf(8, 3);
+    let _ = series_after_each(&mut app, &[Action::Right, Action::Down]);
+
+    let taps = [Action::TapTile(2), Action::TapTile(0)];
+    assert_eq!(series_after_each(&mut app, &taps), [5, 3].map(Some));
+
+    let _ = series_after_each(&mut app, &[Action::Down, Action::Down]);
+    assert_eq!(app.selected_series(), Some(6));
+    let taps = [Action::TapTile(1), Action::TapTile(2)];
+    assert_eq!(series_after_each(&mut app, &taps), [7, 7].map(Some));
+}
+
+#[test]
+fn a_sideways_drag_leaves_the_focus_and_the_line_of_the_only_shelf_where_they_are() {
+    let mut app = one_shelf(8, 3);
+    let _ = series_after_each(&mut app, &[Action::Right, Action::Down]);
+
+    let after_the_drag = series_after_each(&mut app, &[Action::ScrollTiles(-2)]);
+    assert_eq!((after_the_drag, app.first_tile()), (vec![Some(4)], 3));
+
+    let after_its_end = series_after_each(&mut app, &[Action::TilesDragEnded]);
+    assert_eq!((after_its_end, app.first_tile()), (vec![Some(4)], 3));
+}
+
+#[test]
+fn up_from_the_first_line_and_down_from_the_last_line_of_a_wrapping_row_go_to_the_next_row_with_tiles()
+ {
+    let mut app = one_shelf(8, 3);
+    let wrapping = Row {
+        wraps: true,
+        ..row_of(&[0, 1, 2, 3, 4, 5, 6, 7], 4, 0)
+    };
+    app.browse.home = Home {
+        rows: vec![
+            row_of(&[5, 6], 1, 0),
+            wrapping,
+            row_of(&[], 0, 0),
+            row_of(&[3, 2], 0, 0),
+        ],
+        focused: 1,
+        ..Home::default()
+    };
+    let actions = [
+        Action::Up,
+        Action::Up,
+        Action::Up,
+        Action::Down,
+        Action::Down,
+        Action::Down,
+        Action::Down,
+        Action::Down,
+        Action::Up,
+    ];
+    let places: Vec<(usize, Option<usize>)> = actions
+        .iter()
+        .map(|&action| {
+            assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+            (app.browse.home.focused, app.selected_series())
+        })
+        .collect();
+
+    assert_eq!(
+        places,
+        [
+            (1, Some(1)),
+            (0, Some(6)),
+            (0, Some(6)),
+            (1, Some(1)),
+            (1, Some(4)),
+            (1, Some(7)),
+            (3, Some(3)),
+            (3, Some(3)),
+            (1, Some(7)),
+        ]
+    );
 }

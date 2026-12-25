@@ -38,7 +38,7 @@ impl App {
     ///
     /// Only the focused row's current tile is focused. A row's `top` is where the lengths of
     /// `set_home_metrics` place it, and `scroll` is how far the page scrolls to the focused row.
-    /// `wraps` holds its empty value: this wraps no row yet.
+    /// A row that wraps hands the tiles of its focused line.
     #[must_use]
     pub fn home(&self) -> HomeView {
         let home = &self.browse.home;
@@ -55,9 +55,9 @@ impl App {
                     heading: self.row_heading(row.id),
                     message: self.row_message(row),
                     tiles: self.row_tiles(row, tiles_hold_focus && index == home.focused),
-                    first: row.first,
+                    first: row.first_shown(self.layout.tiles),
                     top,
-                    wraps: false,
+                    wraps: row.wraps,
                 })
                 .collect()
         };

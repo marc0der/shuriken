@@ -290,6 +290,6 @@ impl App {
 
 /// The card in `column` of `row`, or of the last row when `row` is past it, or that row's last
 /// card, `last`, when the row is shorter.
-fn card_in_row(row: usize, column: usize, columns: usize, last: usize) -> usize {
+pub(super) fn card_in_row(row: usize, column: usize, columns: usize, last: usize) -> usize {
     (row.min(last / columns) * columns + column).min(last)
 }

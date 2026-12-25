@@ -93,7 +93,7 @@ impl App {
         row.items
             .iter()
             .enumerate()
-            .skip(row.first)
+            .skip(row.first_shown(self.layout.tiles))
             .take(self.layout.tiles)
             .filter_map(|(position, &index)| Some((position, shows.series.get(index)?)))
             .map(|(position, series)| {

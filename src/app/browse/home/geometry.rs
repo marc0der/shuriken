@@ -79,6 +79,7 @@ mod tests {
             items: items.to_vec(),
             current: 0,
             first: 0,
+            wraps: false,
         }
     }
 
