@@ -291,4 +291,66 @@ mod tests {
         assert_eq!(names, ["Dune", "Dune", "Dune"]);
         assert_eq!(metas, ["1.5 MB", "1984", "2021"]);
     }
+
+    /// The header's count after a scan of `/sd/Anime` and `/sd/Films`, with a video at each of
+    /// `anime` and `films`, which name paths below their roots.
+    fn header_count_after_scanning(anime: &[&str], films: &[&str]) -> Option<String> {
+        let mut app = App::with_roots(&roots_of(&["/sd/Anime", "/sd/Films"]), None);
+        let videos = [("/sd/Anime", anime), ("/sd/Films", films)]
+            .into_iter()
+            .flat_map(|(root, paths)| {
+                let root = Path::new(root);
+                paths
+                    .iter()
+                    .map(move |path| Video::new(root, root.join(path), 0))
+            })
+            .collect();
+        app.finish_scan(videos);
+        app.header_count()
+    }
+
+    const TWO_SERIES: [&str; 2] = [
+        "Bleach/Season 1/Bleach - 01.mkv",
+        "Naruto/Season 1/Naruto - 01.mkv",
+    ];
+
+    #[test]
+    fn header_count_of_series_only_names_the_series() {
+        let count = header_count_after_scanning(&TWO_SERIES, &[]);
+
+        assert_eq!(count.as_deref(), Some(" · 2 series"));
+    }
+
+    #[test]
+    fn header_count_of_films_only_names_the_films_and_leaves_out_the_series() {
+        let count =
+            header_count_after_scanning(&[], &["Akira (1988).mkv", "Totoro.mkv", "Ponyo.mkv"]);
+
+        assert_eq!(count.as_deref(), Some(" · 3 films"));
+    }
+
+    #[test]
+    fn header_count_of_series_and_films_names_both() {
+        let count =
+            header_count_after_scanning(&TWO_SERIES[..1], &["Akira (1988).mkv", "Totoro.mkv"]);
+
+        assert_eq!(count.as_deref(), Some(" · 1 series · 2 films"));
+    }
+
+    #[test]
+    fn header_count_of_one_film_is_singular() {
+        let count = header_count_after_scanning(&[], &["Akira (1988).mkv"]);
+
+        assert_eq!(count.as_deref(), Some(" · 1 film"));
+    }
+
+    #[test]
+    fn header_count_of_an_empty_scan_names_no_series() {
+        let mut app = App::with_roots(&three_roots(), None);
+        assert_eq!(app.header_count(), None);
+
+        app.finish_scan(Vec::new());
+
+        assert_eq!(app.header_count().as_deref(), Some(" · 0 series"));
+    }
 }
