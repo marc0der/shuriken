@@ -144,38 +144,47 @@ impl Source {
 /// The shelves of a lone `root`: its folders and its loose videos when the folders are shelves, and
 /// else the root alone (`specs/025-library-shelves.md, FR-4`).
 fn sources_of_one_root(videos: &[Video], root: &Path, members: Vec<usize>) -> Vec<Source> {
-    let (folders, loose): (Vec<Item>, Vec<Item>) = items_of(videos, &members, root)
-        .into_iter()
-        .partition(|item| item.folder);
-    if !are_shelves(videos, &folders) {
+    let items = items_of(videos, &members, root);
+    if !are_shelves(videos, &items) {
         return vec![Source::of_root(root, members)];
     }
-    let mut sources: Vec<Source> = folders
-        .into_iter()
-        .map(|folder| Source {
-            name: folder.name,
-            folder: folder.path,
-            videos: folder.videos,
-        })
-        .collect();
+    let mut sources = Vec::new();
+    let mut loose_videos = Vec::new();
+    for item in items {
+        match item {
+            Item::Loose { video, .. } => loose_videos.push(video),
+            Item::Folder {
+                name, path, videos, ..
+            } => sources.push(Source {
+                name,
+                folder: path,
+                videos,
+            }),
+        }
+    }
     sources.sort_by(|a, b| natural_cmp_ignoring_case(&a.name, &b.name));
-    if !loose.is_empty() {
-        let loose_videos = loose.into_iter().flat_map(|item| item.videos).collect();
+    if !loose_videos.is_empty() {
         sources.push(Source::of_root(root, loose_videos));
     }
     sources
 }
 
-/// Whether a root's `folders` are shelves: there is one, none looks like a series, and one would
-/// be a series shelf.
-fn are_shelves(videos: &[Video], folders: &[Item]) -> bool {
-    !folders.is_empty()
-        && !folders
-            .iter()
-            .any(|folder| looks_like_a_series(folder, videos))
-        && folders
-            .iter()
-            .any(|folder| films_of(&items_of(videos, &folder.videos, &folder.path)).is_none())
+/// Whether the folders among a root's `items` are shelves: there is one, none looks like a
+/// series, and one would be a series shelf.
+fn are_shelves(videos: &[Video], items: &[Item]) -> bool {
+    let folders = || {
+        items.iter().filter_map(|item| match item {
+            Item::Folder {
+                path,
+                videos: below,
+                ..
+            } => Some((item, path, below)),
+            Item::Loose { .. } => None,
+        })
+    };
+    folders().next().is_some()
+        && !folders().any(|(folder, _, _)| looks_like_a_series(folder, videos))
+        && folders().any(|(_, path, below)| films_of(&items_of(videos, below, path)).is_none())
 }
 
 /// Adds the shelf read from `source`, and its items to the series row.
@@ -232,19 +241,25 @@ fn root_of(roots: &[PathBuf], path: &Path) -> Option<usize> {
 }
 
 /// What lies directly inside a shelf's folder: a loose video, or a folder that holds videos.
+///
+/// The `name` is a film's source name: a loose video's name without its extension, or the
+/// folder's name.
 #[derive(Debug)]
-struct Item {
-    /// A film's source name: the folder's name, or a loose video's name without its extension.
-    name: String,
-    /// The folder, or the loose video.
-    path: PathBuf,
-    folder: bool,
-    /// The videos directly inside the folder, or the loose video itself.
-    direct: Vec<usize>,
-    /// Every video below the folder, or the loose video itself.
-    videos: Vec<usize>,
-    /// A season-named folder directly inside the folder holds a video.
-    has_season: bool,
+enum Item {
+    Loose {
+        name: String,
+        video: usize,
+    },
+    Folder {
+        name: String,
+        path: PathBuf,
+        /// The videos directly inside the folder.
+        direct: Vec<usize>,
+        /// Every video below the folder.
+        videos: Vec<usize>,
+        /// A season-named folder directly inside the folder holds a video.
+        has_season: bool,
+    },
 }
 
 /// The items of `folder`, one for each first path component below it that leads to one of the
@@ -266,25 +281,35 @@ fn items_of(videos: &[Video], members: &[usize], folder: &Path) -> Vec<Item> {
             continue;
         };
         let at = *item_at.entry(first).or_insert_with(|| {
-            let name = if below.is_empty() {
-                Path::new(first).file_stem().unwrap_or(first)
+            items.push(if below.is_empty() {
+                let name = Path::new(first).file_stem().unwrap_or(first);
+                Item::Loose {
+                    name: name.to_string_lossy().into_owned(),
+                    video,
+                }
             } else {
-                first
-            };
-            items.push(Item {
-                name: name.to_string_lossy().into_owned(),
-                path: folder.join(first),
-                folder: !below.is_empty(),
-                direct: Vec::new(),
-                videos: Vec::new(),
-                has_season: false,
+                Item::Folder {
+                    name: first.to_string_lossy().into_owned(),
+                    path: folder.join(first),
+                    direct: Vec::new(),
+                    videos: Vec::new(),
+                    has_season: false,
+                }
             });
             items.len() - 1
         });
-        items[at].videos.push(video);
-        match below {
-            [] | [_] => items[at].direct.push(video),
-            [child, ..] => items[at].has_season |= is_season_named(&child.to_string_lossy()),
+        if let Item::Folder {
+            direct,
+            videos: below_videos,
+            has_season,
+            ..
+        } = &mut items[at]
+        {
+            below_videos.push(video);
+            match below {
+                [] | [_] => direct.push(video),
+                [child, ..] => *has_season |= is_season_named(&child.to_string_lossy()),
+            }
         }
     }
     items
@@ -306,18 +331,29 @@ fn is_season_named(name: &str) -> bool {
 /// A folder with a season folder, or one that directly holds two videos whose names give an
 /// episode number (`specs/025-library-shelves.md`, Terms).
 fn looks_like_a_series(item: &Item, videos: &[Video]) -> bool {
-    item.has_season
-        || item
-            .direct
-            .iter()
-            .filter(|&&video| number::episode_number(&stem(&videos[video].path)).is_some())
-            .count()
-            >= 2
+    match item {
+        Item::Loose { .. } => false,
+        Item::Folder {
+            direct, has_season, ..
+        } => {
+            *has_season
+                || direct
+                    .iter()
+                    .filter(|&&video| number::episode_number(&stem(&videos[video].path)).is_some())
+                    .count()
+                    >= 2
+        }
+    }
 }
 
 /// A loose video, or a folder that directly holds exactly one video and has no season folder.
 fn is_film_shaped(item: &Item) -> bool {
-    !item.folder || (item.direct.len() == 1 && !item.has_season)
+    match item {
+        Item::Loose { .. } => true,
+        Item::Folder {
+            direct, has_season, ..
+        } => direct.len() == 1 && !has_season,
+    }
 }
 
 /// The films of `items`, when there is an item and every one is film-shaped.
@@ -327,9 +363,9 @@ fn films_of(items: &[Item]) -> Option<Vec<Film>> {
     }
     items
         .iter()
-        .map(|item| {
-            let &video = item.direct.first()?;
-            Some(Film::named(&item.name, video))
+        .map(|item| match item {
+            Item::Loose { name, video } => Some(Film::named(name, *video)),
+            Item::Folder { name, direct, .. } => Some(Film::named(name, *direct.first()?)),
         })
         .collect()
 }
