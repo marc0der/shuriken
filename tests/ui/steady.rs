@@ -387,20 +387,15 @@ fn assert_grid_area_spans_the_top_row_to_the_hint_bar_or_banner(
 fn the_grid_area_spans_the_top_row_to_the_hint_bar_or_banner() {
     let library = screens::test_library();
     for profile in PROFILES {
-        for state in [State::SeasonsGrid, State::LongSeason] {
+        for (state, banner) in [
+            (State::SeriesPage, false),
+            (State::LongSeason, false),
+            (State::Failed, true),
+        ] {
             let at = format!("the {} state at {}", state.name(), profile.name);
             let (window, _) = screens::draw(state, &library, profile);
-            assert_grid_area_spans_the_top_row_to_the_hint_bar_or_banner(&window, &at, false);
+            assert_grid_area_spans_the_top_row_to_the_hint_bar_or_banner(&window, &at, banner);
         }
-        let mut app = App::new(&library.folder, Some(library.home.path()));
-        let window = screens::browse(&mut app, profile, |app| {
-            app.finish_scan(library.videos.clone());
-            select_series(app, "Attack on Titan");
-            press(app, &[Action::Confirm, Action::Confirm]);
-            let _ = app.playback_failed("loading failed");
-        });
-        let at = format!("the page after a failed playback at {}", profile.name);
-        assert_grid_area_spans_the_top_row_to_the_hint_bar_or_banner(&window, &at, true);
     }
 }
 

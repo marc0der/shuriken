@@ -102,7 +102,8 @@ pub(crate) fn check_drawn(
 }
 
 /// Draws `state` at every profile, runs every layout check with the fit rules of
-/// `specs/005-browse-screen.md`, and compares the render with its recorded pixel hash (UT-1).
+/// `specs/005-browse-screen.md`, and compares the render with its recorded pixel hash (UT-1 and
+/// UT-38).
 fn check_state(state: State) {
     let library = screens::test_library();
     for profile in PROFILES {
@@ -134,6 +135,44 @@ fn ut1_scanning() {
 #[test]
 fn ut1_empty() {
     check_state(State::Empty);
+}
+
+#[test]
+fn ut38_series_page() {
+    check_state(State::SeriesPage);
+}
+
+#[test]
+fn ut38_failed() {
+    check_state(State::Failed);
+}
+
+#[test]
+fn ut38_failed_shows_a_whole_card_row_above_the_error_banner() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, _) = screens::draw(State::Failed, &library, profile);
+        let tree = ElementTree::read(&window);
+        let at = format!("the failed state at {}", profile.name);
+
+        let banner = tree
+            .named("::error-banner")
+            .find(|node| node.visible)
+            .unwrap_or_else(|| panic!("{at} shows no error banner"));
+        let cards: Vec<_> = tree
+            .named("::episode-card")
+            .filter(|node| node.visible)
+            .collect();
+        assert!(!cards.is_empty(), "{at} shows no card row above the banner");
+        for card in cards {
+            assert!(
+                card.rect.y + card.rect.height <= banner.rect.y + TOLERANCE,
+                "{at}: the card at {:?} reaches the error banner at {:?}",
+                card.rect,
+                banner.rect
+            );
+        }
+    }
 }
 
 /// The texts of the quit dialog that must fit whole (`specs/012-natural-controls.md`, Fit rules).
@@ -310,7 +349,7 @@ fn the_series_row_and_the_series_page_never_show_together() {
         for (state, page_shows) in [
             (State::Series, false),
             (State::Seasons, true),
-            (State::SeasonsGrid, true),
+            (State::SeriesPage, true),
         ] {
             let (window, _) = screens::draw(state, &library, profile);
             let tree = ElementTree::read(&window);
@@ -333,7 +372,7 @@ fn the_series_page_lays_out_alike_whichever_zone_has_focus() {
     let library = screens::test_library();
     for profile in PROFILES {
         let (pills_window, _) = screens::draw(State::Seasons, &library, profile);
-        let (grid_window, _) = screens::draw(State::SeasonsGrid, &library, profile);
+        let (grid_window, _) = screens::draw(State::SeriesPage, &library, profile);
         let (pills, grid) = (
             ElementTree::read(&pills_window),
             ElementTree::read(&grid_window),
@@ -376,7 +415,7 @@ fn the_series_page_lays_out_alike_whichever_zone_has_focus() {
 fn the_pill_line_cuts_its_sliding_pills_only_while_no_pill_has_focus() {
     let library = screens::test_library();
     for profile in PROFILES {
-        for (state, cuts) in [(State::SeasonsGrid, true), (State::Seasons, false)] {
+        for (state, cuts) in [(State::SeriesPage, true), (State::Seasons, false)] {
             let (window, _) = screens::draw(state, &library, profile);
             let tree = ElementTree::read(&window);
             let pill_line = tree
@@ -436,24 +475,24 @@ fn states_match_the_spec_table() {
             },
         ),
         (
-            "seasons",
+            "series-page",
             Shown {
-                zone: Some(Zone::Seasons),
+                zone: Some(Zone::Grid),
                 series: "Attack on Titan",
                 season: Some("Season 1"),
-                position: None,
+                position: Some("1 of 2"),
                 message: None,
                 error: None,
                 quit_dialog: None,
             },
         ),
         (
-            "seasons-grid",
+            "seasons",
             Shown {
-                zone: Some(Zone::Grid),
+                zone: Some(Zone::Seasons),
                 series: "Attack on Titan",
                 season: Some("Season 1"),
-                position: Some("1 of 2"),
+                position: None,
                 message: None,
                 error: None,
                 quit_dialog: None,
@@ -522,10 +561,10 @@ fn states_match_the_spec_table() {
         (
             "failed",
             Shown {
-                zone: Some(Zone::Series),
+                zone: Some(Zone::Grid),
                 series: "Attack on Titan",
                 season: Some("Season 1"),
-                position: None,
+                position: Some("1 of 2"),
                 message: None,
                 error: Some(
                     "Could not play Attack on Titan - S01E01 - To You, in 2000 Years.mkv: \

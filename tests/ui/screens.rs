@@ -42,8 +42,8 @@ const ATTACK_ON_TITAN: &str = "Attack on Titan";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum State {
     Series,
+    SeriesPage,
     Seasons,
-    SeasonsGrid,
     ManySeasons,
     LongSeason,
     LastPage,
@@ -58,8 +58,8 @@ impl State {
     /// Every state, in the order of the specs' tables.
     pub(crate) const ALL: [Self; 11] = [
         Self::Series,
+        Self::SeriesPage,
         Self::Seasons,
-        Self::SeasonsGrid,
         Self::ManySeasons,
         Self::LongSeason,
         Self::LastPage,
@@ -70,12 +70,12 @@ impl State {
         Self::QuitEmpty,
     ];
 
-    /// The state's name in the spec's table, such as `seasons-grid`.
+    /// The state's name in the spec's table, such as `series-page`.
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Series => "series",
+            Self::SeriesPage => "series-page",
             Self::Seasons => "seasons",
-            Self::SeasonsGrid => "seasons-grid",
             Self::ManySeasons => "many-seasons",
             Self::LongSeason => "long-season",
             Self::LastPage => "last-page",
@@ -96,13 +96,13 @@ impl State {
         };
         app.finish_scan(scanned);
         match self {
+            Self::SeriesPage => {
+                select_series(app, ATTACK_ON_TITAN);
+                press(app, &[Action::Confirm]);
+            }
             Self::Seasons => {
                 select_series(app, ATTACK_ON_TITAN);
                 press(app, &[Action::Confirm, Action::Up]);
-            }
-            Self::SeasonsGrid => {
-                select_series(app, ATTACK_ON_TITAN);
-                press(app, &[Action::Confirm]);
             }
             Self::ManySeasons => {
                 select_series(app, "Pokémon");
@@ -120,7 +120,6 @@ impl State {
                 select_series(app, ATTACK_ON_TITAN);
                 press(app, &[Action::Confirm, Action::Confirm]);
                 let _ = app.playback_failed("loading failed");
-                press(app, &[Action::Back]);
             }
             Self::Quit => press(app, &[Action::Back]),
             Self::QuitEmpty => press(app, &[Action::Back, Action::Right]),
