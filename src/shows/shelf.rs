@@ -46,7 +46,7 @@ pub struct ReportLine {
 
 /// Groups `videos` into shelves, and the shelves' items into the series row.
 ///
-/// A video belongs to the longest root its path starts with, or else to the first root
+/// A video belongs to the longest root its folder lies in, or else to the first root
 /// (`specs/025-library-shelves.md, FR-3`). Each root is one shelf, in the order of `roots`. A lone
 /// root gives instead one shelf for each of its folders when they are shelves, and one for its
 /// loose videos (`specs/025-library-shelves.md, FR-4`). Every episode's `video` indexes `videos`.
@@ -224,7 +224,7 @@ fn root_of(roots: &[PathBuf], path: &Path) -> Option<usize> {
     roots
         .iter()
         .enumerate()
-        .filter(|(_, root)| path.starts_with(root))
+        .filter(|(_, root)| path.parent().is_some_and(|folder| folder.starts_with(root)))
         .max_by_key(|(_, root)| root.components().count())
         .map(|(index, _)| index)
         .or_else(|| (!roots.is_empty()).then_some(0))
@@ -476,6 +476,16 @@ mod tests {
         assert_eq!(shows.shelves[0].items, 0..0);
         assert_eq!(shows.shelves[1].items, 0..1);
         assert_eq!(series_names(&shows), ["Bleach"]);
+        let reversed = shelve(&roots(&["/media/anime", "/media"]), &videos);
+        assert_eq!(reversed.shelves[0].items, 0..1);
+    }
+
+    #[test]
+    fn a_video_whose_path_is_a_root_belongs_to_the_root_above_it() {
+        let videos = [video("/v", "/v/Movie.mkv")];
+        let shows = shelve(&roots(&["/v/Movie.mkv", "/v"]), &videos);
+        assert_eq!(shows.shelves[0].items, 0..0);
+        assert!(matches!(shows.shelves[1].kind, ShelfKind::Films(_)));
     }
 
     #[test]
