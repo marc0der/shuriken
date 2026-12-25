@@ -5,6 +5,10 @@ use super::{Zone, scrolled_by, scrolled_to};
 use crate::app::{Action, App};
 use crate::shows::Shelf;
 
+mod view;
+
+pub use view::{HomeView, RowView};
+
 #[cfg(test)]
 mod tests;
 

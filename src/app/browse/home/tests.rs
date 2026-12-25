@@ -2,7 +2,7 @@ use std::ops::Range;
 use std::path::Path;
 
 use super::*;
-use crate::app::browse::Layout;
+use crate::app::browse::{Layout, Zone};
 use crate::app::tests::video;
 use crate::progress::{Entry, Store};
 use crate::shows::{Shelf, ShelfKind};
@@ -476,4 +476,194 @@ fn a_tap_and_a_drag_act_on_the_tiles_of_the_focused_row_alone() {
         current_and_first_of_each_row(&app),
         [(0, 0), (0, 0), (0, 0)]
     );
+}
+
+fn owned(names: &[&str]) -> Vec<String> {
+    names.iter().map(|&name| name.to_owned()).collect()
+}
+
+/// Each row of `app.home()` as its id, its heading and the names of its tiles.
+fn rows_as_names(app: &App) -> Vec<(RowId, String, Vec<String>)> {
+    app.home()
+        .rows
+        .into_iter()
+        .map(|row| {
+            let names = row.tiles.into_iter().map(|tile| tile.name).collect();
+            (row.id, row.heading, names)
+        })
+        .collect()
+}
+
+/// The `(row, name)` of every focused tile of `app.home()`.
+fn focused_tiles(app: &App) -> Vec<(usize, String)> {
+    let home = app.home();
+    home.rows
+        .into_iter()
+        .enumerate()
+        .flat_map(|(row, view)| {
+            view.tiles
+                .into_iter()
+                .filter(|tile| tile.focused)
+                .map(move |tile| (row, tile.name))
+        })
+        .collect()
+}
+
+#[test]
+fn home_gives_a_row_for_each_shelf_in_shelf_order_under_the_name_of_its_shelf() {
+    let app = three_shelves(3);
+
+    assert_eq!(
+        rows_as_names(&app),
+        [
+            (RowId::Shelf(0), "Anime".to_owned(), owned(&["A", "B", "C"])),
+            (
+                RowId::Shelf(1),
+                "Films".to_owned(),
+                owned(&["Akira", "Totoro"])
+            ),
+            (RowId::Shelf(2), "TV Shows".to_owned(), owned(&["D", "E"])),
+        ]
+    );
+}
+
+#[test]
+fn a_row_of_home_shows_layout_tiles_tiles_from_its_own_first_tile() {
+    let mut app = three_shelves(2);
+    for action in [Action::Right, Action::Right] {
+        let _ = app.handle(action);
+    }
+    let _ = app.handle(Action::Down);
+
+    let shown: Vec<_> = app
+        .home()
+        .rows
+        .into_iter()
+        .map(|row| (row.first, row.tiles.len()))
+        .collect();
+    assert_eq!(shown, [(1, 2), (0, 2), (0, 2)]);
+    let anime: Vec<_> = rows_as_names(&app).remove(0).2;
+    assert_eq!(anime, ["B", "C"]);
+}
+
+#[test]
+fn the_tiles_of_a_row_of_home_are_built_as_the_tiles_of_the_focused_row_are() {
+    let mut app = three_shelves(2);
+
+    for action in [None, Some(Action::Down), Some(Action::Right)] {
+        if let Some(action) = action {
+            let _ = app.handle(action);
+        }
+        let home = app.home();
+        assert_eq!(home.rows[app.browse.home.focused].tiles, app.tiles());
+    }
+    let films = &app.home().rows[1];
+    assert!(films.tiles.iter().all(|tile| tile.film));
+    assert!(app.home().rows[0].tiles.iter().all(|tile| !tile.film));
+}
+
+#[test]
+fn only_the_current_tile_of_the_focused_row_of_home_is_focused() {
+    let mut app = three_shelves(3);
+    assert_eq!(focused_tiles(&app), [(0, "A".to_owned())]);
+
+    for (action, focused) in [
+        (Action::Right, (0, "B")),
+        (Action::Down, (1, "Akira")),
+        (Action::Right, (1, "Totoro")),
+        (Action::Down, (2, "D")),
+        (Action::Up, (1, "Totoro")),
+        (Action::Up, (0, "B")),
+    ] {
+        let _ = app.handle(action);
+        assert_eq!(
+            focused_tiles(&app),
+            [(focused.0, focused.1.to_owned())],
+            "{action:?}"
+        );
+    }
+}
+
+#[test]
+fn no_tile_of_home_is_focused_while_the_quit_dialog_shows() {
+    let mut app = three_shelves(3);
+
+    let _ = app.handle(Action::Back);
+
+    assert!(app.quit_dialog().is_some());
+    assert!(focused_tiles(&app).is_empty());
+    assert_eq!(rows_as_names(&app).len(), 3);
+}
+
+#[test]
+fn no_tile_of_home_is_focused_while_a_series_page_is_open() {
+    let mut app = three_shelves(3);
+
+    let _ = app.handle(Action::Confirm);
+
+    assert_eq!(app.browse.zone, Some(Zone::Grid));
+    assert!(focused_tiles(&app).is_empty());
+    assert_eq!(rows_as_names(&app).len(), 3);
+}
+
+#[test]
+fn a_continue_row_has_its_own_heading_and_focus_while_its_twin_tile_has_none() {
+    let mut app = three_series(2);
+    app.browse.home = Home {
+        rows: vec![
+            Row {
+                id: RowId::Continue,
+                items: vec![2, 0],
+                current: 0,
+                first: 0,
+            },
+            Row {
+                id: RowId::Shelf(0),
+                items: vec![0, 1, 2],
+                current: 2,
+                first: 1,
+            },
+        ],
+        focused: 1,
+    };
+
+    assert_eq!(
+        rows_as_names(&app),
+        [
+            (
+                RowId::Continue,
+                "Continue watching".to_owned(),
+                owned(&["C", "A"])
+            ),
+            (RowId::Shelf(0), "media".to_owned(), owned(&["B", "C"])),
+        ]
+    );
+    assert_eq!(focused_tiles(&app), [(1, "C".to_owned())]);
+
+    app.browse.home.focused = 0;
+    assert_eq!(focused_tiles(&app), [(0, "C".to_owned())]);
+}
+
+#[test]
+fn home_has_no_rows_before_a_scan_and_for_a_library_without_videos() {
+    let mut app = App::new(Path::new("/media"), None);
+    assert!(app.home().rows.is_empty());
+
+    app.finish_scan(Vec::new());
+
+    assert!(app.home().rows.is_empty());
+}
+
+#[test]
+fn a_row_of_home_has_no_message_no_top_no_lines_and_the_page_no_scroll_yet() {
+    let app = three_shelves(2);
+
+    let home = app.home();
+
+    assert_eq!(home.scroll, 0.0);
+    for row in home.rows {
+        assert_eq!(row.message, "");
+        assert_eq!(row.top, 0.0);
+        assert!(!row.wraps);
+    }
 }
