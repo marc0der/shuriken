@@ -1,6 +1,6 @@
 //! Shuriken's screens, built through the testable core and drawn at a display profile.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use shuriken::app::{Action, App};
@@ -16,8 +16,17 @@ use crate::harness;
 /// folder, which is removed when this is dropped.
 pub(crate) struct TestLibrary {
     pub folder: PathBuf,
+    /// The folder of the anime series, where a test puts a video that it adds to the library.
+    pub anime: PathBuf,
     pub home: TempDir,
     pub videos: Vec<Video>,
+}
+
+impl TestLibrary {
+    /// The video at `path` below the anime folder, as a scan of `folder` reports it.
+    pub(crate) fn anime_video(&self, path: &str, size: u64) -> Video {
+        Video::new(&self.folder, self.anime.join(path), size)
+    }
 }
 
 /// Generates and scans the test library.
@@ -28,10 +37,35 @@ pub(crate) fn test_library() -> TestLibrary {
     let scan = library::scan(&folder);
     assert!(scan.errors.is_empty(), "{:?}", scan.errors);
     TestLibrary {
+        anime: folder.clone(),
         folder,
         home,
         videos: scan.videos,
     }
+}
+
+/// The test library with its anime folder moved to `Shelf` below its folder, so that a video
+/// built below the library's folder in place of `anime` shows.
+pub(crate) fn test_library_with_a_shelf() -> TestLibrary {
+    let mut library = test_library();
+    library.anime = library.folder.join("Shelf");
+    library
+}
+
+/// Asserts that `video` lies in the anime folder of `library`, and reports it in the `Shelf`
+/// folder, as `test_library_with_a_shelf` names it.
+pub(crate) fn assert_in_the_shelf(library: &TestLibrary, video: &Video) {
+    assert!(
+        video.path.starts_with(&library.anime),
+        "{:?} lies outside {:?}",
+        video.path,
+        library.anime
+    );
+    assert!(
+        Path::new(&video.folder).starts_with("Shelf"),
+        "{:?} is not reported in the Shelf folder",
+        video.folder
+    );
 }
 
 pub(crate) const ATTACK_ON_TITAN: &str = "Attack on Titan";
@@ -252,4 +286,31 @@ fn browse_with_models_returns_the_models_the_window_shows() {
     let expected: Vec<String> = app.cards().into_iter().map(|card| card.title).collect();
     assert_eq!(expected.len(), 2);
     assert_eq!(shown, expected);
+}
+
+#[test]
+fn an_anime_video_lies_in_the_anime_folder_and_is_reported_from_the_scan_root() {
+    let library = test_library_with_a_shelf();
+
+    let video = library.anime_video("A Series/Season 2/Episode 01.mkv", 42);
+
+    assert_in_the_shelf(&library, &video);
+    assert_eq!(
+        video.path,
+        library.anime.join("A Series/Season 2/Episode 01.mkv")
+    );
+    assert_eq!(video.name, "Episode 01.mkv");
+    assert_eq!(video.size, 42);
+    assert_eq!(
+        library.folder.join(&video.folder),
+        library.anime.join("A Series/Season 2")
+    );
+}
+
+#[test]
+fn the_anime_folder_is_a_folder_of_the_test_library() {
+    let library = test_library();
+
+    assert!(library.anime.is_dir(), "{:?} is no folder", library.anime);
+    assert!(library.anime.starts_with(&library.folder));
 }

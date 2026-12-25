@@ -138,14 +138,14 @@ fn assert_shows_at_once(
     }
 }
 
-/// The episodes of the series called `name`, which exist only as scan results: the count of each
-/// season's episodes in `seasons`, the first season first.
-fn series_videos(root: &Path, name: &str, seasons: &[u32]) -> Vec<Video> {
+/// The episodes of the series called `name` in `folder`, scanned from `root`, which exist only as
+/// scan results: the count of each season's episodes in `seasons`, the first season first.
+fn series_videos(root: &Path, folder: &Path, name: &str, seasons: &[u32]) -> Vec<Video> {
     (1..)
         .zip(seasons)
         .flat_map(|(season, &episodes)| {
             (1..=episodes).map(move |episode| {
-                let path = root.join(format!(
+                let path = folder.join(format!(
                     "{name}/Season {season}/{name} - S{season:02}E{episode:02}.mkv"
                 ));
                 Video::new(root, path, 1_400_000_000)
@@ -154,9 +154,14 @@ fn series_videos(root: &Path, name: &str, seasons: &[u32]) -> Vec<Video> {
         .collect()
 }
 
-/// `POKEMON_HORIZONS`' episodes.
-fn horizons(root: &Path) -> Vec<Video> {
-    series_videos(root, POKEMON_HORIZONS, &HORIZONS_SEASONS)
+/// `POKEMON_HORIZONS`' episodes, in the anime folder of `library`.
+fn horizons(library: &TestLibrary) -> Vec<Video> {
+    series_videos(
+        &library.folder,
+        &library.anime,
+        POKEMON_HORIZONS,
+        &HORIZONS_SEASONS,
+    )
 }
 
 /// A seed with `POKEMON_HORIZONS`' first thirty episodes watched, so that its page opens on next
@@ -381,7 +386,7 @@ fn ut40_a_pill_move_shows_the_grid_at_once() {
 fn a_pill_move_off_next_up_s_row_shows_the_grid_at_once() {
     let library = screens::test_library();
     let mut videos = library.videos.clone();
-    videos.extend(horizons(&library.folder));
+    videos.extend(horizons(&library));
     let store = horizons_seed(&videos).store;
     for profile in PROFILES {
         let (mut app, window, models) =
@@ -403,7 +408,7 @@ fn a_pill_move_off_next_up_s_row_shows_the_grid_at_once() {
 fn a_page_reopened_in_one_frame_shows_its_grid_at_once() {
     let library = screens::test_library();
     let mut videos = library.videos.clone();
-    videos.extend(horizons(&library.folder));
+    videos.extend(horizons(&library));
     let store = horizons_seed(&videos).store;
     for profile in PROFILES {
         let (mut app, window, models) =
@@ -452,7 +457,7 @@ fn browse_pokemon_on_its_last_season(
     profile: &Profile,
 ) -> (App, AppWindow, BrowseModels) {
     let mut videos = library.videos.clone();
-    videos.extend(horizons(&library.folder));
+    videos.extend(horizons(library));
     let store = horizons_seed(&videos).watched("S11E01").store;
     let mut app = App::new(&library.folder, Some(library.home.path()));
     let (window, models) = screens::browse_with_models(&mut app, profile, |app| {
@@ -504,7 +509,7 @@ fn each_pill_cause_shows_the_new_season_at_once() {
     let library = screens::test_library();
     let tv_1080 = profile("tv-1080").unwrap();
     let mut videos = library.videos.clone();
-    videos.extend(horizons(&library.folder));
+    videos.extend(horizons(&library));
     let mut app = App::new(&library.folder, Some(library.home.path()));
     let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
         app.set_progress(horizons_seed(&videos).store);
@@ -678,7 +683,7 @@ fn a_return_from_playback_shows_the_next_season_at_once() {
     let tv_1080 = profile("tv-1080").unwrap();
     let mut app = App::new(root, None);
     let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
-        app.finish_scan(series_videos(root, "Series", &[16, 2]));
+        app.finish_scan(series_videos(root, root, "Series", &[16, 2]));
         press(app, &[Action::Confirm]);
         press(app, &[Action::Right; 15]);
     });
@@ -739,8 +744,28 @@ fn drag_grid_partway(
 /// longer than its grid shows, so that its page has two pills.
 fn videos_with_a_second_season_of_one_piece(library: &TestLibrary) -> Vec<Video> {
     let mut videos = library.videos.clone();
-    videos.extend(series_videos(&library.folder, ONE_PIECE, &[0, 1]));
+    videos.extend(series_videos(
+        &library.folder,
+        &library.anime,
+        ONE_PIECE,
+        &[0, 1],
+    ));
     videos
+}
+
+#[test]
+fn the_videos_added_to_the_test_library_lie_in_its_anime_folder() {
+    let library = screens::test_library_with_a_shelf();
+
+    let horizons = horizons(&library);
+    let with_one_piece = videos_with_a_second_season_of_one_piece(&library);
+    let added_one_piece = &with_one_piece[library.videos.len()..];
+
+    assert!(!horizons.is_empty());
+    assert_eq!(added_one_piece.len(), 1);
+    for video in horizons.iter().chain(added_one_piece) {
+        screens::assert_in_the_shelf(&library, video);
+    }
 }
 
 #[test]

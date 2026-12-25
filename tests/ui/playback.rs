@@ -3,7 +3,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::ops::RangeInclusive;
-use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -137,7 +136,7 @@ impl OsdState {
     /// Brings `app`, made for `library` and not yet scanned, into this state at `profile`.
     fn drive(self, app: &mut App, library: &TestLibrary, profile: &Profile) {
         if self == Self::PausedLong {
-            let long_titled = long_titled_video(&library.folder);
+            let long_titled = long_titled_video(library);
             app.finish_scan([library.videos.clone(), vec![long_titled]].concat());
             select_series(app, LONG_SERIES);
         } else {
@@ -191,10 +190,16 @@ impl OsdState {
     }
 }
 
-/// The only episode of `LONG_SERIES`, below `folder`.
-fn long_titled_video(folder: &Path) -> Video {
-    let path = folder.join(LONG_SERIES).join(format!("{LONG_TITLE}.mkv"));
-    Video::new(folder, path, 1_400_000_000)
+/// The only episode of `LONG_SERIES`, in the anime folder of `library`.
+fn long_titled_video(library: &TestLibrary) -> Video {
+    library.anime_video(&format!("{LONG_SERIES}/{LONG_TITLE}.mkv"), 1_400_000_000)
+}
+
+#[test]
+fn the_long_titled_episode_lies_in_the_anime_folder() {
+    let library = screens::test_library_with_a_shelf();
+
+    screens::assert_in_the_shelf(&library, &long_titled_video(&library));
 }
 
 fn track(kind: TrackKind, language: &str, title: Option<&str>) -> Track {

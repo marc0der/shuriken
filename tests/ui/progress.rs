@@ -1,8 +1,6 @@
 //! The watch progress states of `specs/007-watch-progress.md` (UT-13), drawn through the testable
 //! core with progress seeded before the scan.
 
-use std::path::Path;
-
 use shuriken::app::browse::Zone;
 use shuriken::app::{Action, App};
 use shuriken::library::Video;
@@ -75,7 +73,7 @@ impl ProgressState {
     fn videos(self, library: &TestLibrary) -> Vec<Video> {
         let mut videos = library.videos.clone();
         if self == Self::NoOverline {
-            videos.extend(short_films(&library.folder));
+            videos.extend(short_films(library));
         }
         videos
     }
@@ -131,8 +129,8 @@ impl ProgressState {
     }
 }
 
-/// `SHORT_FILMS`' episodes, which exist only as scan results.
-fn short_films(root: &Path) -> Vec<Video> {
+/// `SHORT_FILMS`' episodes, which exist only as scan results, in the anime folder of `library`.
+fn short_films(library: &TestLibrary) -> Vec<Video> {
     let sizes = [
         412_000_000,
         655_000_000,
@@ -144,11 +142,20 @@ fn short_films(root: &Path) -> Vec<Video> {
     SHORT_FILM_TITLES
         .into_iter()
         .zip(sizes)
-        .map(|(title, size)| {
-            let path = root.join(format!("{SHORT_FILMS}/{title}.mkv"));
-            Video::new(root, path, size)
-        })
+        .map(|(title, size)| library.anime_video(&format!("{SHORT_FILMS}/{title}.mkv"), size))
         .collect()
+}
+
+#[test]
+fn the_short_films_lie_in_the_anime_folder() {
+    let library = screens::test_library_with_a_shelf();
+
+    let films = short_films(&library);
+
+    assert_eq!(films.len(), SHORT_FILM_TITLES.len());
+    for film in &films {
+        screens::assert_in_the_shelf(&library, film);
+    }
 }
 
 /// A store being filled with the episodes a state has played, oldest first.

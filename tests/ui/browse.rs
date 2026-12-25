@@ -300,10 +300,8 @@ fn a_tile_name_wraps_to_three_lines_and_a_card_title_to_two_while_their_words_fi
     let series = "A series name of short words that fills more than three lines of its tile";
     let title = "A title of short words that fills more than two lines of its episode card";
     let word = "Electroencephalographs";
-    let videos = [title, word].map(|file_name| {
-        let path = library.folder.join(format!("{series}/{file_name}.mkv"));
-        Video::new(&library.folder, path, 1_400_000_000)
-    });
+    let videos = [title, word]
+        .map(|file_name| library.anime_video(&format!("{series}/{file_name}.mkv"), 1_400_000_000));
     let mut app = App::new(&library.folder, Some(library.home.path()));
     let window = screens::browse(&mut app, tv_1080, |app| {
         app.finish_scan([library.videos.clone(), videos.into()].concat());
