@@ -124,6 +124,7 @@ impl Shows {
 }
 
 /// The folder a shelf is read from, with the videos it holds.
+#[derive(Debug)]
 struct Source {
     name: String,
     folder: PathBuf,
@@ -231,6 +232,7 @@ fn root_of(roots: &[PathBuf], path: &Path) -> Option<usize> {
 }
 
 /// What lies directly inside a shelf's folder: a loose video, or a folder that holds videos.
+#[derive(Debug)]
 struct Item {
     /// A film's source name: the folder's name, or a loose video's name without its extension.
     name: String,
