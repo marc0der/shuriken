@@ -1,10 +1,21 @@
 use std::fs;
+use std::path::Path;
 
 use shuriken::library::{self, Video};
 use shuriken::shows::{self, Film, Series, ShelfKind, Shows};
 use tempfile::TempDir;
 
 type RootLayout<'a> = (&'a str, &'a [&'a str]);
+
+/// Creates `root` and an empty file at each relative path of `files` below it.
+fn touch_files<P: AsRef<Path>>(root: &Path, files: impl IntoIterator<Item = P>) {
+    fs::create_dir_all(root).unwrap();
+    for file in files {
+        let path = root.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::File::create(&path).unwrap();
+    }
+}
 
 /// Builds one root folder for each layout, scans them all and shelves what the scan found.
 ///
@@ -22,12 +33,7 @@ fn shelves_and_videos_of(layouts: &[RootLayout]) -> (Shows, Vec<Video>) {
         .zip(&parents)
         .map(|((name, files), parent)| {
             let root = parent.path().join(name);
-            fs::create_dir_all(&root).unwrap();
-            for file in *files {
-                let path = root.join(file);
-                fs::create_dir_all(path.parent().unwrap()).unwrap();
-                fs::File::create(&path).unwrap();
-            }
+            touch_files(&root, *files);
             root
         })
         .collect();
