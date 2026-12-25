@@ -1,7 +1,7 @@
 ---
 id: "025"
 title: "Library Shelves"
-status: draft
+status: implemented
 created: 2026-12-24
 amends: ["001", "004", "005", "007", "009", "016", "019", "020"]
 ---
