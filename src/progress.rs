@@ -134,7 +134,7 @@ impl Store {
     }
 }
 
-/// The video's path relative to the media folder, which names its entry in the store.
+/// The video's path relative to its root, which names its entry in the store.
 #[must_use]
 pub fn key(video: &Video) -> String {
     if video.folder.is_empty() {
