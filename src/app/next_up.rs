@@ -27,11 +27,8 @@ pub(super) fn next_up<'a>(
         return None;
     }
     let places = places(series);
-    let (last_played, entry) = newest_played(&places, &entry_of)
-        .map(|(index, entry, _)| (index, entry))
-        .or_else(|| last_with_progress(&places, &entry_of))?;
-    let follows_last_played = entry.watched && entry.position.is_none();
-    let next = if follows_last_played {
+    let (last_played, entry) = last_played(&places, &entry_of)?;
+    let next = if next_up_follows(entry) {
         (last_played + 1) % places.len()
     } else {
         last_played
@@ -182,6 +179,23 @@ fn places(series: &Series) -> Vec<(NextUp, usize)> {
                 .map(move |(episode, found)| (NextUp { season, episode }, found.video))
         })
         .collect()
+}
+
+/// The series' last-played episode: its index in `places` and its entry
+/// (`specs/007-watch-progress.md`, FR-9).
+fn last_played<'a>(
+    places: &[(NextUp, usize)],
+    entry_of: &impl Fn(usize) -> Option<&'a Entry>,
+) -> Option<(usize, &'a Entry)> {
+    newest_played(places, entry_of)
+        .map(|(index, entry, _)| (index, entry))
+        .or_else(|| last_with_progress(places, entry_of))
+}
+
+/// Whether next up is the episode after the last played, which `entry` holds: it is watched and
+/// not unfinished.
+fn next_up_follows(entry: &Entry) -> bool {
+    entry.watched && entry.position.is_none()
 }
 
 /// The episode with the newest `last_played`: its index in `places`, its entry and its stamp.
