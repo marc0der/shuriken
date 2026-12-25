@@ -1,7 +1,9 @@
 //! The shelves of a library: named groups of series or films, read from its folders.
 
+use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use super::{Film, Shows, group};
 use crate::library::Video;
@@ -23,11 +25,12 @@ pub enum ShelfKind {
     Films(Vec<Film>),
 }
 
-/// Groups `videos` into one series shelf for each of `roots`, in the order of `roots`.
+/// Groups `videos` into one shelf for each of `roots`, in the order of `roots`.
 ///
 /// A video belongs to the longest root its path starts with, or else to the first root
-/// (`specs/025-library-shelves.md, FR-3`). Every episode's `video` indexes `videos`. Without a
-/// root there is nothing to shelve, so the result is empty.
+/// (`specs/025-library-shelves.md, FR-3`). A shelf whose every item is film-shaped is a films
+/// shelf, and any other is a series shelf (`specs/025-library-shelves.md, FR-6`). Every episode's
+/// `video` indexes `videos`. Without a root there is nothing to shelve, so the result is empty.
 #[must_use]
 pub fn shelve(roots: &[PathBuf], videos: &[Video]) -> Shows {
     let mut members: Vec<Vec<usize>> = vec![Vec::new(); roots.len()];
@@ -48,12 +51,14 @@ pub fn shelve(roots: &[PathBuf], videos: &[Video]) -> Shows {
         {
             episode.video = members[episode.video];
         }
+        let kind =
+            films_of(&items_of(videos, &members, root)).map_or(ShelfKind::Series, ShelfKind::Films);
         let first_series = shows.series.len();
         shows.series.append(&mut grouped.series);
         shows.shelves.push(Shelf {
             name: root_name(root),
             items: first_series..shows.series.len(),
-            kind: ShelfKind::Series,
+            kind,
         });
     }
     shows
@@ -67,6 +72,89 @@ fn root_of(roots: &[PathBuf], path: &Path) -> Option<usize> {
         .max_by_key(|(_, root)| root.components().count())
         .map(|(index, _)| index)
         .or_else(|| (!roots.is_empty()).then_some(0))
+}
+
+/// What lies directly inside a shelf's folder: a loose video, or a folder that holds videos.
+struct Item {
+    /// A film's source name: the folder's name, or a loose video's name without its extension.
+    name: String,
+    folder: bool,
+    /// The videos directly inside the folder, or the loose video itself.
+    direct: Vec<usize>,
+    /// A season-named folder directly inside the folder holds a video.
+    has_season: bool,
+}
+
+/// The items of `folder`, one for each first path component below it that leads to one of the
+/// `members` of `videos`, in the order their first video comes.
+fn items_of(videos: &[Video], members: &[usize], folder: &Path) -> Vec<Item> {
+    let mut items: Vec<Item> = Vec::new();
+    let mut item_at: HashMap<&OsStr, usize> = HashMap::new();
+    for &video in members {
+        let path = &videos[video].path;
+        let relative = path.strip_prefix(folder).unwrap_or(path);
+        let names: Vec<&OsStr> = relative
+            .components()
+            .filter_map(|component| match component {
+                Component::Normal(name) => Some(name),
+                _ => None,
+            })
+            .collect();
+        let Some((&first, below)) = names.split_first() else {
+            continue;
+        };
+        let at = *item_at.entry(first).or_insert_with(|| {
+            let name = if below.is_empty() {
+                Path::new(first).file_stem().unwrap_or(first)
+            } else {
+                first
+            };
+            items.push(Item {
+                name: name.to_string_lossy().into_owned(),
+                folder: !below.is_empty(),
+                direct: Vec::new(),
+                has_season: false,
+            });
+            items.len() - 1
+        });
+        match below {
+            [] | [_] => items[at].direct.push(video),
+            [child, ..] => items[at].has_season |= is_season_named(&child.to_string_lossy()),
+        }
+    }
+    items
+}
+
+/// Whether the whole name, ignoring case, is `Specials`, or `Season`, `Series` or `S` and one to
+/// four digits, with or without one space between (`specs/025-library-shelves.md`, Terms).
+fn is_season_named(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name == "specials"
+        || ["season", "series", "s"].iter().any(|word| {
+            name.strip_prefix(word).is_some_and(|number| {
+                let digits = number.strip_prefix(' ').unwrap_or(number);
+                (1..=4).contains(&digits.len()) && digits.bytes().all(|byte| byte.is_ascii_digit())
+            })
+        })
+}
+
+/// A loose video, or a folder that directly holds exactly one video and has no season folder.
+fn is_film_shaped(item: &Item) -> bool {
+    !item.folder || (item.direct.len() == 1 && !item.has_season)
+}
+
+/// The films of `items`, when there is an item and every one is film-shaped.
+fn films_of(items: &[Item]) -> Option<Vec<Film>> {
+    if items.is_empty() || !items.iter().all(is_film_shaped) {
+        return None;
+    }
+    items
+        .iter()
+        .map(|item| {
+            let &video = item.direct.first()?;
+            Some(Film::named(&item.name, video))
+        })
+        .collect()
 }
 
 /// The folder's own name, or the path as given when it ends in no name, as `/` and `.` do.
@@ -116,8 +204,8 @@ mod tests {
     #[test]
     fn two_roots_give_two_series_shelves_in_argument_order() {
         let videos = [
-            video("/b", "/b/Bleach/Bleach - 01.mkv"),
-            video("/a", "/a/Gantz/Gantz - 01.mkv"),
+            video("/b", "/b/Bleach/Season 1/Bleach - 01.mkv"),
+            video("/a", "/a/Gantz/Season 1/Gantz - 01.mkv"),
         ];
         let shows = shelve(&roots(&["/b", "/a"]), &videos);
         assert_eq!(shelf_names(&shows), ["b", "a"]);
@@ -205,5 +293,126 @@ mod tests {
     fn no_roots_give_no_shelves_and_no_series() {
         let videos = [video("/a", "/a/Show/Show - 01.mkv")];
         assert_eq!(shelve(&[], &videos), Shows::default());
+    }
+    fn items(root: &str, paths: &[&str]) -> Vec<Item> {
+        let videos: Vec<Video> = paths.iter().map(|path| video(root, path)).collect();
+        let members: Vec<usize> = (0..videos.len()).collect();
+        items_of(&videos, &members, Path::new(root))
+    }
+
+    fn only_item(root: &str, paths: &[&str]) -> Item {
+        let mut found = items(root, paths);
+        assert_eq!(found.len(), 1);
+        found.remove(0)
+    }
+
+    #[test]
+    fn a_loose_video_is_an_item_named_without_its_extension() {
+        let item = only_item("/r", &["/r/Akira (1988).mkv"]);
+        assert_eq!(item.name, "Akira (1988)");
+        assert!(!item.folder);
+        assert_eq!(item.direct, [0]);
+    }
+
+    #[test]
+    fn a_folder_is_an_item_named_after_it_with_its_direct_videos() {
+        let item = only_item(
+            "/r",
+            &[
+                "/r/Akira/Akira.mkv",
+                "/r/Akira/Extras/Trailer.mkv",
+                "/r/Akira/Akira CD2.mkv",
+            ],
+        );
+        assert_eq!(item.name, "Akira");
+        assert!(item.folder);
+        assert_eq!(item.direct, [0, 2]);
+        assert!(!item.has_season);
+    }
+
+    #[test]
+    fn a_season_named_folder_that_holds_a_video_gives_the_item_a_season() {
+        let item = only_item("/r", &["/r/Show/Season 1/Show - 01.mkv"]);
+        assert!(item.has_season);
+        assert!(item.direct.is_empty());
+    }
+
+    #[test]
+    fn a_season_named_folder_below_another_folder_gives_no_season() {
+        let item = only_item("/r", &["/r/Film/Extras/Season 1/Making of.mkv"]);
+        assert!(!item.has_season);
+    }
+
+    #[test]
+    fn items_come_in_the_order_of_their_first_video_one_for_each_name() {
+        let found = items("/r", &["/r/B/b.mkv", "/r/a.mkv", "/r/B/c.mkv"]);
+        let names: Vec<&str> = found.iter().map(|item| item.name.as_str()).collect();
+        assert_eq!(names, ["B", "a"]);
+        assert_eq!(found[0].direct, [0, 2]);
+        assert_eq!(found[1].direct, [1]);
+    }
+
+    #[test]
+    fn season_names_are_specials_or_a_word_and_up_to_four_digits() {
+        for name in [
+            "Specials",
+            "SPECIALS",
+            "Season 1",
+            "season 01",
+            "Season1",
+            "Series 2",
+            "S1",
+            "s 12",
+            "S1234",
+        ] {
+            assert!(is_season_named(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn other_names_are_not_season_names() {
+        for name in [
+            "Season",
+            "S",
+            "Season 12345",
+            "Season  1",
+            "Seasons 1",
+            "Season 1 Extras",
+            "Specials 1",
+            "Extras",
+            "S01E01",
+            "Part 1",
+            "Season \u{0661}",
+            "Season \u{ff11}",
+        ] {
+            assert!(!is_season_named(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_loose_video_and_a_folder_of_one_video_are_film_shaped() {
+        assert!(is_film_shaped(&only_item("/r", &["/r/Akira.mkv"])));
+        assert!(is_film_shaped(&only_item("/r", &["/r/Akira/Akira.mkv"])));
+    }
+
+    #[test]
+    fn a_film_folder_stays_film_shaped_with_extras_below_it() {
+        let paths = ["/r/Akira/Akira.mkv", "/r/Akira/Extras/Trailer.mkv"];
+        assert!(is_film_shaped(&only_item("/r", &paths)));
+    }
+
+    #[test]
+    fn a_folder_of_two_videos_a_season_or_no_direct_video_is_not_film_shaped() {
+        let two = ["/r/Film/CD1.mkv", "/r/Film/CD2.mkv"];
+        let season = ["/r/Show/Intro.mkv", "/r/Show/Season 1/Show - 01.mkv"];
+        let extras_only = ["/r/Film/Extras/Trailer.mkv"];
+        for paths in [&two[..], &season[..], &extras_only[..]] {
+            assert!(!is_film_shaped(&only_item("/r", paths)), "{paths:?}");
+        }
+    }
+
+    #[test]
+    fn no_item_gives_no_films() {
+        assert!(films_of(&[]).is_none());
     }
 }
