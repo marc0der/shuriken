@@ -18,6 +18,7 @@ pub struct Film {
     pub video: usize,
 }
 
+#[derive(Debug)]
 struct Year {
     value: u16,
     start: usize,
