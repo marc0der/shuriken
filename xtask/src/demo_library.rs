@@ -1384,11 +1384,14 @@ mod tests {
 
     #[test]
     fn demo_series_stops_on_a_gantz_file_it_did_not_make() {
-        for stranger in [demo_media::DEMO_SERIES[0].path, "Gantz/Gantz - S01E04.mkv"] {
+        for stranger in [
+            demo_media::DEMO_SERIES[0].path,
+            "Anime/Gantz/Gantz - S01E04.mkv",
+        ] {
             let stand_in = StandIn::new();
             let library = TempDir::new().unwrap();
             let stranger_file = library.path().join(stranger);
-            fs::create_dir(stranger_file.parent().unwrap()).unwrap();
+            fs::create_dir_all(stranger_file.parent().unwrap()).unwrap();
             fs::write(&stranger_file, "mine").unwrap();
             let mut reported = 0;
 

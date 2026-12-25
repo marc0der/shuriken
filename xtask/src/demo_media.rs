@@ -112,15 +112,15 @@ pub struct Chapter {
 /// [`SERIES_SECONDS`].
 pub const DEMO_SERIES: [SeriesEpisode; 3] = [
     SeriesEpisode {
-        path: "Gantz/Gantz - S01E01.mkv",
+        path: "Anime/Gantz/Gantz - S01E01.mkv",
         part_b: 674,
     },
     SeriesEpisode {
-        path: "Gantz/Gantz - S01E02.mkv",
+        path: "Anime/Gantz/Gantz - S01E02.mkv",
         part_b: 640,
     },
     SeriesEpisode {
-        path: "Gantz/Gantz - S01E03.mkv",
+        path: "Anime/Gantz/Gantz - S01E03.mkv",
         part_b: 717,
     },
 ];
@@ -467,9 +467,9 @@ mod tests {
         assert_eq!(
             DEMO_SERIES.map(|episode| (episode.path, episode.part_b)),
             [
-                ("Gantz/Gantz - S01E01.mkv", 674),
-                ("Gantz/Gantz - S01E02.mkv", 640),
-                ("Gantz/Gantz - S01E03.mkv", 717),
+                ("Anime/Gantz/Gantz - S01E01.mkv", 674),
+                ("Anime/Gantz/Gantz - S01E02.mkv", 640),
+                ("Anime/Gantz/Gantz - S01E03.mkv", 717),
             ]
         );
     }
@@ -722,11 +722,11 @@ mod tests {
             "title=Full Subtitles",
             "-disposition:s:0",
             "default",
-            "/library/Gantz/Gantz - S01E01.mkv",
+            "/library/Anime/Gantz/Gantz - S01E01.mkv",
         ];
 
         assert_eq!(
-            series_mux_arguments(Path::new("/library/Gantz/Gantz - S01E01.mkv")),
+            series_mux_arguments(Path::new("/library/Anime/Gantz/Gantz - S01E01.mkv")),
             expected.map(OsString::from)
         );
     }

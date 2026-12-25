@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use shuriken::library::{self, Video};
 use shuriken::shows::{self, Film, Series, ShelfKind, Shows};
@@ -38,9 +38,14 @@ fn shelves_and_videos_of(layouts: &[RootLayout]) -> (Shows, Vec<Video>) {
             root
         })
         .collect();
-    let scan = library::scan_roots(&roots);
+    shelve_roots(&roots)
+}
+
+/// Scans `roots` and shelves what the scan found, with the scanned videos.
+fn shelve_roots(roots: &[PathBuf]) -> (Shows, Vec<Video>) {
+    let scan = library::scan_roots(roots);
     assert!(scan.errors.is_empty(), "scan errors: {:?}", scan.errors);
-    (shows::shelve(&roots, &scan.videos), scan.videos)
+    (shows::shelve(roots, &scan.videos), scan.videos)
 }
 
 fn shelf_names(shows: &Shows) -> Vec<&str> {
@@ -458,32 +463,23 @@ fn one_root_of_loose_videos_is_one_films_shelf_named_after_the_root() {
     assert_eq!(film_flags, [true, true]);
 }
 
-/// Asserts that `root` reads as one series shelf, named after the folder, that holds the series
-/// `shows::group` makes of the same videos.
-fn assert_one_series_shelf(root: &Path) {
-    let roots = [root.to_path_buf()];
-    let scan = library::scan_roots(&roots);
-    assert!(scan.errors.is_empty(), "scan errors: {:?}", scan.errors);
-    assert!(!scan.videos.is_empty(), "no video below {}", root.display());
-
-    let shows = shows::shelve(&roots, &scan.videos);
-
-    let name = root.file_name().unwrap().to_str().unwrap();
-    assert_eq!(shelf_names(&shows), [name]);
-    assert_eq!(shows.shelves[0].kind, ShelfKind::Series);
-    assert_eq!(shows.shelves[0].items, 0..shows.series.len());
-    assert_eq!(shows.series, shows::group(root, &scan.videos).series);
-}
-
 /// Generates the test library in a folder of its own, scans it and shelves what the scan found.
 fn shelves_of_the_test_library() -> Shows {
     let parent = TempDir::new().unwrap();
     let root = parent.path().join("Videos");
     xtask::library::generate(&root).unwrap();
-    let roots = [root];
-    let scan = library::scan_roots(&roots);
-    assert!(scan.errors.is_empty(), "scan errors: {:?}", scan.errors);
-    shows::shelve(&roots, &scan.videos)
+    shelve_roots(&[root]).0
+}
+
+fn shelf_kinds(shows: &Shows) -> Vec<&'static str> {
+    shows
+        .shelves
+        .iter()
+        .map(|shelf| match shelf.kind {
+            ShelfKind::Series => "series",
+            ShelfKind::Films(_) => "films",
+        })
+        .collect()
 }
 
 #[test]
@@ -491,15 +487,7 @@ fn test_library_layout_is_the_shelves_anime_films_and_tv_shows() {
     let shows = shelves_of_the_test_library();
 
     assert_eq!(shelf_names(&shows), ["Anime", "Films", "TV Shows"]);
-    let kinds: Vec<&str> = shows
-        .shelves
-        .iter()
-        .map(|shelf| match shelf.kind {
-            ShelfKind::Series => "series",
-            ShelfKind::Films(_) => "films",
-        })
-        .collect();
-    assert_eq!(kinds, ["series", "films", "series"]);
+    assert_eq!(shelf_kinds(&shows), ["series", "films", "series"]);
 }
 
 #[test]
@@ -540,10 +528,11 @@ fn test_library_tv_shows_shelf_holds_2_series() {
     assert!(series_of_shelf(&shows, 2).contains(&"Severance"));
 }
 
-#[test]
-fn demo_layout_is_one_series_shelf() {
+/// Generates the demo library, as `cargo xtask demo-library` lays it out, in a folder of its own
+/// and shelves what a scan of it finds.
+fn shelves_and_videos_of_the_demo_library() -> (Shows, Vec<Video>) {
     let parent = TempDir::new().unwrap();
-    let root = parent.path().join("Demo");
+    let root = parent.path().join("shuriken-demo");
     let listed: Vec<_> = xtask::library::entries()
         .unwrap()
         .into_iter()
@@ -551,6 +540,39 @@ fn demo_layout_is_one_series_shelf() {
         .collect();
     touch_files(&root, &listed);
     touch_files(&root, DEMO_SERIES.map(|episode| episode.path));
+    shelve_roots(&[root])
+}
 
-    assert_one_series_shelf(&root);
+#[test]
+fn demo_layout_is_the_shelves_anime_films_and_tv_shows() {
+    let (shows, _) = shelves_and_videos_of_the_demo_library();
+
+    assert_eq!(shelf_names(&shows), ["Anime", "Films", "TV Shows"]);
+    assert_eq!(shelf_kinds(&shows), ["series", "films", "series"]);
+}
+
+#[test]
+fn demo_series_is_gantz_of_the_anime_shelf_with_its_three_episodes() {
+    let (shows, videos) = shelves_and_videos_of_the_demo_library();
+
+    let anime = series_of_shelf(&shows, 0);
+    assert_eq!(anime.len(), 23, "{anime:?}");
+    assert!(anime.contains(&"Gantz"), "{anime:?}");
+    let gantz = shows.series[shows.shelves[0].items.clone()]
+        .iter()
+        .find(|series| series.name == "Gantz")
+        .unwrap();
+    assert!(!gantz.film);
+    assert_eq!(
+        episode_file_names(gantz, &videos),
+        [
+            "Gantz - S01E01.mkv",
+            "Gantz - S01E02.mkv",
+            "Gantz - S01E03.mkv"
+        ]
+    );
+    assert!(
+        !series_of_shelf(&shows, 2).contains(&"Gantz"),
+        "Gantz is no series of TV Shows"
+    );
 }
