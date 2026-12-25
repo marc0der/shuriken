@@ -1,7 +1,7 @@
 use std::fs;
 
-use shuriken::library;
-use shuriken::shows::{self, ShelfKind, Shows};
+use shuriken::library::{self, Video};
+use shuriken::shows::{self, Film, ShelfKind, Shows};
 use tempfile::TempDir;
 
 type RootLayout<'a> = (&'a str, &'a [&'a str]);
@@ -11,6 +11,11 @@ type RootLayout<'a> = (&'a str, &'a [&'a str]);
 /// Each layout is a folder name and the relative paths of the empty files below it. The folders
 /// lie in temporary folders of their own, so two roots may share a name.
 fn shelves_of(layouts: &[RootLayout]) -> Shows {
+    shelves_and_videos_of(layouts).0
+}
+
+/// Like `shelves_of`, with the scanned videos that `Film::video` and the episodes index.
+fn shelves_and_videos_of(layouts: &[RootLayout]) -> (Shows, Vec<Video>) {
     let parents: Vec<TempDir> = layouts.iter().map(|_| TempDir::new().unwrap()).collect();
     let roots: Vec<_> = layouts
         .iter()
@@ -28,7 +33,7 @@ fn shelves_of(layouts: &[RootLayout]) -> Shows {
         .collect();
     let scan = library::scan_roots(&roots);
     assert!(scan.errors.is_empty(), "scan errors: {:?}", scan.errors);
-    shows::shelve(&roots, &scan.videos)
+    (shows::shelve(&roots, &scan.videos), scan.videos)
 }
 
 fn shelf_names(shows: &Shows) -> Vec<&str> {
@@ -45,6 +50,29 @@ fn series_of_shelf(shows: &Shows, shelf: usize) -> Vec<&str> {
         .map(|series| series.name.as_str())
         .collect()
 }
+
+fn films_of_shelf(shows: &Shows, shelf: usize) -> &[Film] {
+    match &shows.shelves[shelf].kind {
+        ShelfKind::Films(films) => films,
+        ShelfKind::Series => panic!("shelf {shelf} is a series shelf"),
+    }
+}
+
+fn film_titles(shows: &Shows, shelf: usize) -> Vec<(&str, Option<u16>)> {
+    films_of_shelf(shows, shelf)
+        .iter()
+        .map(|film| (film.title.as_str(), film.year))
+        .collect()
+}
+
+fn film_file_names<'a>(shows: &Shows, videos: &'a [Video], shelf: usize) -> Vec<&'a str> {
+    films_of_shelf(shows, shelf)
+        .iter()
+        .map(|film| videos[film.video].name.as_str())
+        .collect()
+}
+
+const ANIME: RootLayout = ("Anime", &["Bleach/Season 1/Bleach - 01.mkv"]);
 
 #[test]
 fn roots_give_shelves_in_argument_order() {
@@ -84,4 +112,102 @@ fn roots_of_one_name_give_two_shelves_of_that_name() {
     assert_eq!(shelf_names(&shows), ["Anime", "Anime"]);
     assert_eq!(series_of_shelf(&shows, 0), ["Bleach"]);
     assert_eq!(series_of_shelf(&shows, 1), ["Gantz"]);
+}
+
+#[test]
+fn kind_loose_videos_make_a_films_shelf() {
+    let (shows, videos) =
+        shelves_and_videos_of(&[("Films", &["Akira (1988).mkv", "Totoro.mkv"]), ANIME]);
+
+    assert_eq!(
+        film_titles(&shows, 0),
+        [("Akira", Some(1988)), ("Totoro", None)]
+    );
+    assert_eq!(
+        film_file_names(&shows, &videos, 0),
+        ["Akira (1988).mkv", "Totoro.mkv"]
+    );
+    assert_eq!(shows.shelves[1].kind, ShelfKind::Series);
+}
+
+#[test]
+fn kind_folders_of_one_video_each_make_a_films_shelf() {
+    let (shows, videos) = shelves_and_videos_of(&[
+        (
+            "Films",
+            &[
+                "Akira.1988.1080p.BluRay/akira-movie.mkv",
+                "Totoro (1988)/Totoro.mkv",
+            ],
+        ),
+        ANIME,
+    ]);
+
+    assert_eq!(
+        film_titles(&shows, 0),
+        [("Akira", Some(1988)), ("Totoro", Some(1988))]
+    );
+    assert_eq!(
+        film_file_names(&shows, &videos, 0),
+        ["akira-movie.mkv", "Totoro.mkv"]
+    );
+    assert_eq!(shows.shelves[1].kind, ShelfKind::Series);
+}
+
+#[test]
+fn kind_a_film_folder_with_two_extras_is_one_film_without_them() {
+    let (shows, videos) = shelves_and_videos_of(&[
+        (
+            "Films",
+            &[
+                "Akira (1988)/Akira.mkv",
+                "Akira (1988)/Extras/Making of.mkv",
+                "Akira (1988)/Extras/Trailer.mkv",
+            ],
+        ),
+        ANIME,
+    ]);
+
+    assert_eq!(film_titles(&shows, 0), [("Akira", Some(1988))]);
+    assert_eq!(film_file_names(&shows, &videos, 0), ["Akira.mkv"]);
+}
+
+#[test]
+fn kind_a_shelf_of_one_folder_holding_one_video_is_a_films_shelf() {
+    let shows = shelves_of(&[("Films", &["Akira/Akira.mkv"]), ANIME]);
+
+    assert_eq!(film_titles(&shows, 0), [("Akira", None)]);
+}
+
+#[test]
+fn kind_a_series_folder_with_a_loose_video_beside_season_folders_is_a_series_shelf() {
+    let shows = shelves_of(&[
+        (
+            "TV Shows",
+            &["Show/Intro.mkv", "Show/Season 1/Show - 01.mkv"],
+        ),
+        ANIME,
+    ]);
+
+    assert_eq!(shows.shelves[0].kind, ShelfKind::Series);
+}
+
+#[test]
+fn kind_a_film_split_into_two_files_makes_a_series_shelf() {
+    let shows = shelves_of(&[("Films", &["Akira/CD1.mkv", "Akira/CD2.mkv"]), ANIME]);
+
+    assert_eq!(shows.shelves[0].kind, ShelfKind::Series);
+}
+
+#[test]
+fn kind_one_series_among_films_makes_a_series_shelf() {
+    let shows = shelves_of(&[
+        (
+            "Mixed",
+            &["Akira.mkv", "Bleach/Season 1/Bleach - 01.mkv", "Totoro.mkv"],
+        ),
+        ANIME,
+    ]);
+
+    assert_eq!(shows.shelves[0].kind, ShelfKind::Series);
 }
