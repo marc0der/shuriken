@@ -234,16 +234,23 @@ impl App {
     /// The tile one line above or below the current tile of the focused row, in its column, when
     /// the row wraps and has that line: the line's last tile when it is shorter.
     fn tile_a_line_away(&self, action: Action) -> Option<usize> {
+        self.tile_on_line(|line, last_line| match action {
+            Action::Up => line.checked_sub(1),
+            Action::Down => Some(line + 1).filter(|&below| below <= last_line),
+            _ => None,
+        })
+    }
+
+    /// The tile in the column of the current tile of the focused row, on the line that `target`
+    /// picks from the current line and the last line, when the row wraps: the line's last tile
+    /// when it is shorter.
+    fn tile_on_line(&self, target: impl FnOnce(usize, usize) -> Option<usize>) -> Option<usize> {
         let row = self.browse.home.focused_row().filter(|row| row.wraps)?;
         let last = row.items.len().checked_sub(1)?;
         let columns = self.layout.tiles;
         let (line, column) = (row.current / columns, row.current % columns);
-        let target = match action {
-            Action::Up => line.checked_sub(1)?,
-            Action::Down => Some(line + 1).filter(|&below| below <= last / columns)?,
-            _ => return None,
-        };
-        Some(card_in_row(target, column, columns, last))
+        let line = target(line, last / columns)?;
+        Some(card_in_row(line, column, columns, last))
     }
 
     /// Moves the current tile one tile or one page, stopping on the first and last tiles.
