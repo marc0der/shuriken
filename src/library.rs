@@ -74,6 +74,10 @@ pub enum FolderError {
     Missing,
     #[error("{}: {source}", path.display())]
     Unreadable { path: PathBuf, source: io::Error },
+    #[error("{}: given twice", path.display())]
+    GivenTwice { path: PathBuf },
+    #[error("{}: inside {}", path.display(), other.display())]
+    Inside { path: PathBuf, other: PathBuf },
 }
 
 /// The media folder: the first argument after the program name, else the Videos folder `videos`

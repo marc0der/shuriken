@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::{FolderError, videos_folder};
 
@@ -17,7 +17,9 @@ pub struct Roots {
 /// to, each checked with `read_dir`.
 ///
 /// `Roots::unreadable` holds the failures of the roots that cannot be read, in the order of
-/// `Roots::folders`. When none can be read, the first of them is the error.
+/// `Roots::folders`. When none can be read, the first of them is the error. Two readable roots
+/// that are one folder, or one inside the other, by their real paths, are an error too
+/// (`specs/025-library-shelves.md, FR-1`).
 pub fn roots(
     args: impl IntoIterator<Item = OsString>,
     lookup: impl Fn(&str) -> Option<OsString>,
@@ -27,12 +29,14 @@ pub fn roots(
         folders.push(videos_folder(lookup).ok_or(FolderError::Missing)?);
     }
     let mut unreadable = Vec::new();
+    let mut real_paths = Vec::new();
     for path in &folders {
-        if let Err(source) = fs::read_dir(path) {
-            unreadable.push(FolderError::Unreadable {
+        match fs::read_dir(path) {
+            Ok(_) => real_paths.extend(fs::canonicalize(path).map(|real| (path.as_path(), real))),
+            Err(source) => unreadable.push(FolderError::Unreadable {
                 path: path.clone(),
                 source,
-            });
+            }),
         }
     }
     if unreadable.len() == folders.len()
@@ -40,16 +44,44 @@ pub fn roots(
     {
         return Err(first);
     }
+    if let Some(overlap) = first_overlap(&real_paths) {
+        return Err(overlap);
+    }
     Ok(Roots {
         folders,
         unreadable,
     })
 }
 
+/// The first overlap in command-line order of the later root: one real folder given twice, or one
+/// real folder inside another.
+fn first_overlap(roots: &[(&Path, PathBuf)]) -> Option<FolderError> {
+    for (index, (later, later_real)) in roots.iter().enumerate() {
+        for (earlier, earlier_real) in &roots[..index] {
+            if later_real == earlier_real {
+                return Some(FolderError::GivenTwice {
+                    path: later.to_path_buf(),
+                });
+            }
+            let (inner, outer) = if later_real.starts_with(earlier_real) {
+                (later, earlier)
+            } else if earlier_real.starts_with(later_real) {
+                (earlier, later)
+            } else {
+                continue;
+            };
+            return Some(FolderError::Inside {
+                path: inner.to_path_buf(),
+                other: outer.to_path_buf(),
+            });
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use std::io;
-    use std::path::Path;
 
     use super::*;
 
@@ -218,5 +250,148 @@ mod tests {
         let error = roots(arguments(&[&missing]), no_environment).unwrap_err();
 
         assert_eq!(unreadable_path(&error), missing);
+    }
+
+    fn link(target: &Path, link: &Path) {
+        std::os::unix::fs::symlink(target, link).unwrap();
+    }
+
+    fn folder_in(base: &Path, name: &str) -> PathBuf {
+        let folder = base.join(name);
+        fs::create_dir(&folder).unwrap();
+        folder
+    }
+
+    #[test]
+    fn a_folder_given_twice_names_the_later_argument() {
+        let folder = tempfile::tempdir().unwrap();
+        let again = folder.path().join(".");
+
+        let error = roots(arguments(&[folder.path(), &again]), no_environment).unwrap_err();
+
+        assert!(matches!(&error, FolderError::GivenTwice { path } if path == &again));
+        assert_eq!(
+            error.to_string(),
+            format!("{}: given twice", again.display())
+        );
+    }
+
+    #[test]
+    fn a_link_given_after_its_folder_is_the_one_given_twice() {
+        let base = tempfile::tempdir().unwrap();
+        let folder = folder_in(base.path(), "Anime");
+        let alias = base.path().join("Alias");
+        link(&folder, &alias);
+
+        let error = roots(arguments(&[&folder, &alias]), no_environment).unwrap_err();
+
+        assert!(matches!(&error, FolderError::GivenTwice { path } if path == &alias));
+    }
+
+    #[test]
+    fn a_folder_given_after_its_link_is_the_one_given_twice() {
+        let base = tempfile::tempdir().unwrap();
+        let folder = folder_in(base.path(), "Anime");
+        let alias = base.path().join("Alias");
+        link(&folder, &alias);
+
+        let error = roots(arguments(&[&alias, &folder]), no_environment).unwrap_err();
+
+        assert!(matches!(&error, FolderError::GivenTwice { path } if path == &folder));
+    }
+
+    #[test]
+    fn a_link_into_another_root_is_inside_it() {
+        let base = tempfile::tempdir().unwrap();
+        let outer = folder_in(base.path(), "Videos");
+        let target = folder_in(&outer, "Anime");
+        let elsewhere = tempfile::tempdir().unwrap();
+        let alias = elsewhere.path().join("Alias");
+        link(&target, &alias);
+
+        let error = roots(arguments(&[&outer, &alias]), no_environment).unwrap_err();
+
+        let FolderError::Inside { path, other } = &error else {
+            panic!("expected Inside, got {error:?}");
+        };
+        assert_eq!((path, other), (&alias, &outer));
+        assert_eq!(
+            error.to_string(),
+            format!("{}: inside {}", alias.display(), outer.display())
+        );
+    }
+
+    #[test]
+    fn a_folder_below_an_earlier_root_is_inside_it() {
+        let outer = tempfile::tempdir().unwrap();
+        let inner = folder_in(outer.path(), "Anime");
+
+        let error = roots(arguments(&[outer.path(), &inner]), no_environment).unwrap_err();
+
+        let FolderError::Inside { path, other } = &error else {
+            panic!("expected Inside, got {error:?}");
+        };
+        assert_eq!(
+            (path.as_path(), other.as_path()),
+            (inner.as_path(), outer.path())
+        );
+    }
+
+    #[test]
+    fn an_outer_root_given_later_still_names_the_inner_one_as_inside() {
+        let outer = tempfile::tempdir().unwrap();
+        let inner = folder_in(outer.path(), "Anime");
+
+        let error = roots(arguments(&[&inner, outer.path()]), no_environment).unwrap_err();
+
+        let FolderError::Inside { path, other } = &error else {
+            panic!("expected Inside, got {error:?}");
+        };
+        assert_eq!(
+            (path.as_path(), other.as_path()),
+            (inner.as_path(), outer.path())
+        );
+    }
+
+    #[test]
+    fn a_root_whose_name_only_begins_like_another_is_not_inside_it() {
+        let base = tempfile::tempdir().unwrap();
+        let anime = folder_in(base.path(), "Anime");
+        let movies = folder_in(base.path(), "Anime Movies");
+
+        let roots = roots(arguments(&[&anime, &movies]), no_environment).unwrap();
+
+        assert_eq!(roots.folders, [anime, movies]);
+    }
+
+    #[test]
+    fn a_root_given_twice_is_an_error_beside_an_unreadable_root() {
+        let folder = tempfile::tempdir().unwrap();
+        let base = tempfile::tempdir().unwrap();
+        let missing = base.path().join("absent");
+
+        let error = roots(
+            arguments(&[folder.path(), &missing, folder.path()]),
+            no_environment,
+        )
+        .unwrap_err();
+
+        assert!(matches!(error, FolderError::GivenTwice { .. }));
+    }
+
+    #[test]
+    fn a_missing_root_given_twice_is_not_compared() {
+        let readable = tempfile::tempdir().unwrap();
+        let base = tempfile::tempdir().unwrap();
+        let missing = base.path().join("absent");
+
+        let roots = roots(
+            arguments(&[&missing, readable.path(), &missing]),
+            no_environment,
+        )
+        .unwrap();
+
+        let listed: Vec<&Path> = roots.unreadable.iter().map(unreadable_path).collect();
+        assert_eq!(listed, [missing.as_path(), missing.as_path()]);
     }
 }
