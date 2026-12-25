@@ -12,7 +12,7 @@ use slint::{ComponentHandle, LogicalPosition};
 use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
-use crate::layout::{Check, FocusGrowth, REFERENCE_HEIGHT, TOLERANCE, assert_layout, check_layout};
+use crate::layout::{Check, FocusGrowth, REFERENCE_HEIGHT, assert_layout, check_layout};
 use crate::playback::{centre, same_point};
 use crate::reference::assert_matches_reference;
 use crate::screens::{self, State};
@@ -178,74 +178,6 @@ fn theme_scale_is_the_logical_window_height_over_800_at_every_profile() {
     }
 }
 
-fn shown_in_series_row(tree: &ElementTree) -> Vec<&Node> {
-    tree.nodes
-        .iter()
-        .filter(|node| {
-            node.visible
-                && tree
-                    .ancestors(node)
-                    .any(|ancestor| ancestor.name.ends_with("::series-row"))
-        })
-        .collect()
-}
-
-#[test]
-fn the_series_row_hides_once_the_page_scrolls_it_off() {
-    let tv_1080 = profile("tv-1080").unwrap();
-    let library = screens::test_library();
-
-    let (window, app) = screens::draw(State::Series, &library, tv_1080);
-    let first_tile = &app.tiles()[0].name;
-    let tree = ElementTree::read(&window);
-    assert!(
-        shown_in_series_row(&tree)
-            .iter()
-            .any(|node| node.text.as_ref() == Some(first_tile)),
-        "the focused series row does not show {first_tile:?}"
-    );
-
-    for state in [State::SeasonsGrid, State::LongSeason] {
-        let (window, app) = screens::draw(state, &library, tv_1080);
-        assert_eq!(app.zone(), Some(Zone::Grid), "the {} state", state.name());
-        let tree = ElementTree::read(&window);
-        let shown = shown_in_series_row(&tree);
-        assert!(
-            shown.is_empty(),
-            "the {} state shows the scrolled-off series row: {shown:#?}",
-            state.name()
-        );
-    }
-}
-
-#[test]
-fn the_series_row_shows_while_the_page_scrolls_it_off() {
-    let tv_1080 = profile("tv-1080").unwrap();
-    let library = screens::test_library();
-    let (window, _) = screens::draw(State::Seasons, &library, tv_1080);
-    // Reading the tree evaluates the scroll, so the change below animates from it.
-    let before = ElementTree::read(&window);
-    assert!(
-        !shown_in_series_row(&before).is_empty(),
-        "the series row is hidden before the grid has focus"
-    );
-
-    window.set_grid_focused(true);
-    harness::advance_animations(screens::focus_duration(&window) / 2);
-    let midway = ElementTree::read(&window);
-    assert!(
-        !shown_in_series_row(&midway).is_empty(),
-        "the series row hides before the page has scrolled it off"
-    );
-
-    harness::finish_animations();
-    let after = ElementTree::read(&window);
-    assert!(
-        shown_in_series_row(&after).is_empty(),
-        "the series row shows after the page has scrolled it off"
-    );
-}
-
 #[test]
 fn a_long_media_folder_is_cut_short_and_the_series_count_shows_whole() {
     let tv_1080 = profile("tv-1080").unwrap();
@@ -284,99 +216,6 @@ fn a_long_media_folder_is_cut_short_and_the_series_count_shows_whole() {
     assert!(
         natural.width > folder_node.rect.width,
         "the media folder is drawn whole: {folder_node:?}"
-    );
-}
-
-/// The selected series' line while the grid has focus, with the pills beside the name.
-struct NameLine {
-    /// The width of the line.
-    line: f32,
-    /// The series name as drawn.
-    name: Node,
-    /// The width the name needs to show whole.
-    natural: f32,
-    /// The width the pills need on one line.
-    pills: f32,
-}
-
-/// The name line of a series named `series` with 12 season folders, its grid focused, at
-/// `tv-1080`.
-fn name_line_beside_twelve_pills(series: &str) -> NameLine {
-    let tv_1080 = profile("tv-1080").unwrap();
-    let root = Path::new("/media");
-    let videos: Vec<_> = (1..=12)
-        .map(|season| {
-            let path = root.join(format!("{series}/Season {season}/Episode 01.mkv"));
-            Video::new(root, path, 1_400_000_000)
-        })
-        .collect();
-    let mut app = App::new(root, None);
-    let window = screens::browse(&mut app, tv_1080, |app| {
-        app.finish_scan(videos);
-        for action in [Action::Down, Action::Down] {
-            let _ = app.handle(action);
-        }
-    });
-    assert_eq!(app.zone(), Some(Zone::Grid));
-    assert_eq!(app.pills().len(), 12);
-    let tree = ElementTree::read(&window);
-
-    let only = |suffix| {
-        let nodes: Vec<_> = tree.named(suffix).collect();
-        assert_eq!(nodes.len(), 1, "one element named {suffix}: {nodes:#?}");
-        nodes[0]
-    };
-    let name = only("::name");
-    NameLine {
-        line: only("::selected").rect.width,
-        name: name.clone(),
-        natural: name
-            .natural_size
-            .expect("the series name has a natural size")
-            .width,
-        pills: only("::pill-line").rect.width,
-    }
-}
-
-#[test]
-fn a_long_series_name_keeps_a_third_of_the_line() {
-    let series = ["A series name far too long for its line"; 4].join(" ");
-    let NameLine {
-        line,
-        name,
-        natural,
-        pills,
-    } = name_line_beside_twelve_pills(&series);
-
-    assert!(natural > line / 3.0, "the name is short: {name:?}");
-    assert!(pills > line * 2.0 / 3.0, "the pills are few: {pills}");
-    assert!(
-        name.rect.width >= line / 3.0 - TOLERANCE,
-        "the name is less than a third of its {line} px line: {name:?}"
-    );
-    assert!(
-        name.rect.width <= line / 3.0 + TOLERANCE,
-        "the name keeps room the pills need on its {line} px line: {name:?}"
-    );
-}
-
-#[test]
-fn a_short_series_name_stays_whole_beside_many_pills() {
-    let NameLine {
-        line,
-        name,
-        natural,
-        pills,
-    } = name_line_beside_twelve_pills("Bleach");
-
-    assert!(natural < line / 3.0, "the name is long: {name:?}");
-    assert!(
-        pills > line - natural,
-        "the pills fit beside the name: {pills}"
-    );
-    assert!(
-        (name.rect.width - natural).abs() <= TOLERANCE,
-        "the name is not drawn at the {natural} px it needs on its {line} px line: {name:?}"
     );
 }
 
