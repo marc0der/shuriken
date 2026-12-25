@@ -6,6 +6,12 @@ use super::{Action, App, Command, osd};
 use crate::progress::Entry;
 use crate::shows::{Episode, Season, Series, Shows};
 
+mod hints;
+
+pub use hints::Hint;
+#[cfg(test)]
+pub(super) use hints::assert_steady;
+
 /// A part of the browse screen that can hold the focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Zone {
@@ -38,71 +44,6 @@ impl Default for Layout {
         }
     }
 }
-
-/// A control in the hint bar: its controller glyph and what it does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Hint {
-    pub glyph: &'static str,
-    pub label: &'static str,
-    /// Every label of the hint's slot in its steady row, which the label keeps room for so the
-    /// row never moves when the label changes (`specs/018-steady-hints.md`, FR-1); empty for a
-    /// slot with one label.
-    pub rooms: &'static [&'static str],
-}
-
-const X_LABELS: &[&str] = &["Watched", "Unwatched"];
-
-const EPISODES: Hint = Hint {
-    glyph: "A",
-    label: "Episodes",
-    rooms: &[],
-};
-const PLAY: Hint = Hint {
-    glyph: "A",
-    label: "Play",
-    rooms: &[],
-};
-const PAGE: Hint = Hint {
-    glyph: "LB RB",
-    label: "Page",
-    rooms: &[],
-};
-const WATCHED: Hint = Hint {
-    glyph: "X",
-    label: "Watched",
-    rooms: X_LABELS,
-};
-const UNWATCHED: Hint = Hint {
-    glyph: "X",
-    label: "Unwatched",
-    rooms: X_LABELS,
-};
-const BACK: Hint = Hint {
-    glyph: "B",
-    label: "Back",
-    rooms: &[],
-};
-const QUIT: Hint = Hint {
-    glyph: "B",
-    label: "Quit",
-    rooms: &[],
-};
-const SELECT: Hint = Hint {
-    glyph: "A",
-    label: "Select",
-    rooms: &[],
-};
-const CANCEL: Hint = Hint {
-    glyph: "B",
-    label: "Cancel",
-    rooms: &[],
-};
-
-/// The grid's hints on an unwatched card (`specs/007-watch-progress.md`, FR-18).
-const GRID_HINTS: &[Hint] = &[PLAY, PAGE, WATCHED, BACK];
-/// The grid's hints on a watched card: with [`GRID_HINTS`], the grid's steady row
-/// (`specs/018-steady-hints.md`, FR-5).
-const GRID_HINTS_ON_WATCHED: &[Hint] = &[PLAY, PAGE, UNWATCHED, BACK];
 
 /// A series tile as the series row draws it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -269,22 +210,6 @@ impl App {
     #[must_use]
     pub fn first_row(&self) -> usize {
         self.browse.first_row
-    }
-
-    /// The hint bar's controls: the quit dialog's while it shows, else the focused zone's, and
-    /// B Quit alone without a zone.
-    #[must_use]
-    pub fn hints(&self) -> &'static [Hint] {
-        if self.quit_dialog.is_some() {
-            return &[SELECT, CANCEL];
-        }
-        match self.browse.zone {
-            None => &[QUIT],
-            Some(Zone::Series) => &[EPISODES, PAGE, QUIT],
-            Some(Zone::Seasons) => &[EPISODES, BACK],
-            Some(Zone::Grid) if self.focused_card_is_watched() => GRID_HINTS_ON_WATCHED,
-            Some(Zone::Grid) => GRID_HINTS,
-        }
     }
 
     /// The focused card's place in its season, as `5 of 28`, while the grid has focus.
@@ -802,12 +727,6 @@ impl App {
             .map(|episode| episode.video)
     }
 
-    fn focused_card_is_watched(&self) -> bool {
-        self.focused_video()
-            .and_then(|video| self.progress_of(video))
-            .is_some_and(|entry| entry.watched)
-    }
-
     fn series_count(&self) -> usize {
         self.shows.as_ref().map_or(0, |shows| shows.series.len())
     }
@@ -868,39 +787,15 @@ fn card_bar(entry: &Entry) -> Option<f32> {
     ))
 }
 
-/// Panics unless `rows` form a steady row (`specs/018-steady-hints.md`, Terms): each slot holds
-/// one glyph in every row, and each hint keeps room for every label its slot shows, and for no
-/// label it never shows.
-#[cfg(test)]
-pub(super) fn assert_steady(rows: &[&[Hint]]) {
-    let slots = rows.first().map_or(0, |row| row.len());
-    assert!(
-        rows.iter().all(|row| row.len() == slots),
-        "{rows:?} differ in length"
-    );
-    for slot in 0..slots {
-        let hints: Vec<Hint> = rows.iter().map(|row| row[slot]).collect();
-        let mut labels: Vec<&str> = hints.iter().map(|hint| hint.label).collect();
-        labels.sort_unstable();
-        labels.dedup();
-        let wanted_rooms: &[&str] = if labels.len() == 1 { &[] } else { &labels };
-        for hint in &hints {
-            assert_eq!(hint.glyph, hints[0].glyph, "slot {slot} of {rows:?}");
-            let mut rooms = hint.rooms.to_vec();
-            rooms.sort_unstable();
-            assert_eq!(
-                rooms, wanted_rooms,
-                "{hint:?} does not keep room for exactly the labels {labels:?} of its slot"
-            );
-        }
-    }
-}
-
 #[cfg(test)]
 pub(super) mod tests {
     use std::path::{Path, PathBuf};
     use std::time::Duration;
 
+    use super::hints::{
+        BACK, CANCEL, EPISODES, GRID_HINTS, GRID_HINTS_ON_WATCHED, PAGE, PLAY, QUIT, SELECT,
+        UNWATCHED, WATCHED,
+    };
     use super::*;
     use crate::app::Screen;
     use crate::library::Video;
