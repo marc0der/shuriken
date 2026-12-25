@@ -1,16 +1,17 @@
 //! Focus and selection on the browse screen: the series row, the season pills and the episode
 //! grid.
 
-use super::next_up::{NextUp, tile_label};
-use super::{Action, App, Command, osd};
-use crate::progress::Entry;
+use super::next_up::NextUp;
+use super::{Action, App, Command};
 use crate::shows::{Episode, Season, Series, Shows};
 
 mod hints;
+mod view;
 
 pub use hints::Hint;
 #[cfg(test)]
 pub(super) use hints::assert_steady;
+pub use view::{CardView, PillView, TileView};
 
 /// A part of the browse screen that can hold the focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,43 +44,6 @@ impl Default for Layout {
             rows: 1,
         }
     }
-}
-
-/// A series tile as the series row draws it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TileView {
-    pub name: String,
-    /// The tile's label: its short meta, or where its progress stands.
-    pub meta: String,
-    /// Whether a check icon goes before `meta`.
-    pub watched: bool,
-    /// An index into `Theme.series-tints`.
-    pub tint: usize,
-    pub focused: bool,
-}
-
-/// A season pill as the pill line draws it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PillView {
-    pub name: String,
-    pub selected: bool,
-    pub focused: bool,
-}
-
-/// An episode card as the grid draws it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CardView {
-    /// Empty for an episode without an overline.
-    pub overline: String,
-    pub title: String,
-    pub meta: String,
-    /// Whether a check icon goes before the overline.
-    pub watched: bool,
-    /// How far the bar in the card's bottom padding fills, as a share of its rail's width from
-    /// 0 to 1: the share of the duration watched at a saved position with a known duration,
-    /// and 1 for a watched episode with no position; `None` draws no bar.
-    pub progress: Option<f32>,
-    pub focused: bool,
 }
 
 /// Which zone has the focus, the series, season and card it selected, and how far each scrolled.
@@ -210,109 +174,6 @@ impl App {
     #[must_use]
     pub fn first_row(&self) -> usize {
         self.browse.first_row
-    }
-
-    /// The focused card's place in its season, as `5 of 28`, while the grid has focus.
-    #[must_use]
-    pub fn position(&self) -> Option<String> {
-        if self.browse.zone != Some(Zone::Grid) {
-            return None;
-        }
-        let card = self.browse.card?;
-        Some(format!(
-            "{} of {}",
-            card + 1,
-            self.selected_episodes().len()
-        ))
-    }
-
-    /// The series row's visible tiles, from `first_tile`; none without a zone, and none focused
-    /// while the quit dialog shows.
-    #[must_use]
-    pub fn tiles(&self) -> Vec<TileView> {
-        let (Some(zone), Some(shows)) = (self.browse.zone, &self.shows) else {
-            return Vec::new();
-        };
-        shows
-            .series
-            .iter()
-            .enumerate()
-            .skip(self.browse.first_tile)
-            .take(self.layout.tiles)
-            .map(|(index, series)| {
-                let label = tile_label(series, |video| self.progress_of(video));
-                TileView {
-                    name: series.name.clone(),
-                    meta: label.text,
-                    watched: label.check,
-                    tint: series.tint,
-                    focused: zone == Zone::Series
-                        && index == self.browse.series
-                        && self.quit_dialog.is_none(),
-                }
-            })
-            .collect()
-    }
-
-    /// The selected series' season pills, when it has several; none without a zone.
-    #[must_use]
-    pub fn pills(&self) -> Vec<PillView> {
-        let Some(zone) = self.browse.zone else {
-            return Vec::new();
-        };
-        if !self.has_pills() {
-            return Vec::new();
-        }
-        self.selected_seasons()
-            .iter()
-            .enumerate()
-            .map(|(index, season)| {
-                let selected = index == self.browse.season;
-                PillView {
-                    name: season.name.clone(),
-                    selected,
-                    focused: selected && zone == Zone::Seasons,
-                }
-            })
-            .collect()
-    }
-
-    /// The grid's visible cards, row by row from `first_row`; none without a zone.
-    #[must_use]
-    pub fn cards(&self) -> Vec<CardView> {
-        let Some(zone) = self.browse.zone else {
-            return Vec::new();
-        };
-        let Layout { columns, rows, .. } = self.layout;
-        self.selected_episodes()
-            .iter()
-            .enumerate()
-            .skip(self.browse.first_row.saturating_mul(columns))
-            .take(rows.saturating_mul(columns))
-            .map(|(index, episode)| {
-                let entry = self.progress_of(episode.video);
-                CardView {
-                    overline: episode.overline.clone().unwrap_or_default(),
-                    title: episode.title.clone(),
-                    meta: episode.meta.clone(),
-                    watched: entry.is_some_and(|entry| entry.watched),
-                    progress: entry.and_then(card_bar),
-                    focused: zone == Zone::Grid && self.browse.card == Some(index),
-                }
-            })
-            .collect()
-    }
-
-    /// The selected series' name; empty without a zone.
-    #[must_use]
-    pub fn selected_name(&self) -> &str {
-        self.shown_series().map_or("", |series| &series.name)
-    }
-
-    /// The selected series' meta line; empty without a zone.
-    #[must_use]
-    pub fn selected_meta(&self) -> &str {
-        self.shown_series().map_or("", |series| &series.meta)
     }
 
     /// Takes the counts the browse screen shows, each at least 1, and keeps the focus in view.
@@ -773,18 +634,6 @@ fn scrolled_to(first: usize, focus: usize, visible: usize, count: usize) -> usiz
     first
         .clamp((focus + 1).saturating_sub(visible), focus)
         .min(count.saturating_sub(visible))
-}
-
-/// How far the card's bar fills, from 0 to 1: full for a watched episode with no position, else
-/// the share its saved position has watched; `None` without a position or a duration above 0.
-fn card_bar(entry: &Entry) -> Option<f32> {
-    let Some(position) = entry.position else {
-        return entry.watched.then_some(1.0);
-    };
-    let duration = entry.duration.filter(|&seconds| seconds > 0)?;
-    Some(osd::narrowed_share(
-        (f64::from(position) / f64::from(duration)).clamp(0.0, 1.0),
-    ))
 }
 
 #[cfg(test)]
