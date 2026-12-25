@@ -128,7 +128,7 @@ impl Segment {
 pub struct File {
     /// Seconds; above 0.
     pub duration: f64,
-    /// Whether the file is in Movies, where a film has no next episode.
+    /// Whether the file is in a film series, where its film has no next episode.
     pub movies: bool,
     /// Whether the episode has a next episode in series order.
     pub has_next: bool,
