@@ -259,3 +259,165 @@ fn movies_root_of_loose_videos_is_a_films_shelf() {
     );
     assert_eq!(shows.shelves[1].kind, ShelfKind::Series);
 }
+
+fn series_names(shows: &Shows) -> Vec<&str> {
+    shows
+        .series
+        .iter()
+        .map(|series| series.name.as_str())
+        .collect()
+}
+
+#[test]
+fn one_root_of_shelf_folders_gives_a_shelf_for_each_in_natural_order() {
+    let shows = shelves_of(&[(
+        "Videos",
+        &[
+            "TV Shows/Gantz/Season 1/Gantz - 01.mkv",
+            "Anime Movies/Totoro.mkv",
+            "Anime Movies/Akira (1988).mkv",
+            "Anime/Bleach/Season 1/Bleach - 01.mkv",
+        ],
+    )]);
+
+    assert_eq!(shelf_names(&shows), ["Anime", "Anime Movies", "TV Shows"]);
+    assert_eq!(series_of_shelf(&shows, 0), ["Bleach"]);
+    assert_eq!(
+        film_titles(&shows, 1),
+        [("Akira", Some(1988)), ("Totoro", None)]
+    );
+    assert_eq!(series_of_shelf(&shows, 2), ["Gantz"]);
+    assert_eq!(series_names(&shows), ["Bleach", "Akira", "Totoro", "Gantz"]);
+}
+
+#[test]
+fn one_root_of_series_folders_is_one_shelf() {
+    let shows = shelves_of(&[(
+        "Anime",
+        &[
+            "Bleach/Season 1/Bleach - 01.mkv",
+            "Gantz/Season 1/Gantz - 01.mkv",
+        ],
+    )]);
+
+    assert_eq!(shelf_names(&shows), ["Anime"]);
+    assert_eq!(shows.shelves[0].kind, ShelfKind::Series);
+    assert_eq!(series_of_shelf(&shows, 0), ["Bleach", "Gantz"]);
+}
+
+#[test]
+fn one_root_of_shelf_folders_and_loose_videos_ends_with_a_shelf_of_the_loose_videos() {
+    let (shows, videos) = shelves_and_videos_of(&[(
+        "Videos",
+        &[
+            "Totoro.mkv",
+            "Anime/Bleach/Season 1/Bleach - 01.mkv",
+            "TV Shows/Gantz/Season 1/Gantz - 01.mkv",
+            "Akira (1988).mkv",
+        ],
+    )]);
+
+    assert_eq!(shelf_names(&shows), ["Anime", "TV Shows", "Videos"]);
+    assert_eq!(series_of_shelf(&shows, 0), ["Bleach"]);
+    assert_eq!(series_of_shelf(&shows, 1), ["Gantz"]);
+    assert_eq!(
+        film_file_names(&shows, &videos, 2),
+        ["Akira (1988).mkv", "Totoro.mkv"]
+    );
+}
+
+#[test]
+fn one_root_with_a_folder_of_numbered_loose_episodes_is_one_shelf() {
+    let shows = shelves_of(&[(
+        "Videos",
+        &[
+            "Anime/Bleach/Season 1/Bleach - 01.mkv",
+            "Anime Movies/Show - 01.mkv",
+            "Anime Movies/Show - 02.mkv",
+        ],
+    )]);
+
+    assert_eq!(shelf_names(&shows), ["Videos"]);
+    assert_eq!(shows.shelves[0].kind, ShelfKind::Series);
+    assert_eq!(series_of_shelf(&shows, 0), ["Anime", "Anime Movies"]);
+}
+
+#[test]
+fn one_root_with_a_season_folder_directly_inside_a_folder_is_one_shelf() {
+    let shows = shelves_of(&[(
+        "Videos",
+        &[
+            "Anime/Season 1/Bleach - 01.mkv",
+            "Anime/Season 1/Bleach - 02.mkv",
+            "TV Shows/Gantz/Season 1/Gantz - 01.mkv",
+        ],
+    )]);
+
+    assert_eq!(shelf_names(&shows), ["Videos"]);
+    assert_eq!(shows.shelves[0].kind, ShelfKind::Series);
+    assert_eq!(series_of_shelf(&shows, 0), ["Anime", "TV Shows"]);
+}
+
+#[test]
+fn one_root_of_part_folders_reads_each_series_as_a_shelf_of_its_seasons() {
+    let shows = shelves_of(&[(
+        "Anime",
+        &[
+            "Bleach/Part 1/Bleach - 01.mkv",
+            "Bleach/Part 1/Bleach - 02.mkv",
+            "Bleach/Part 2/Bleach - 03.mkv",
+            "Bleach/Part 2/Bleach - 04.mkv",
+            "Gantz/Part 1/Gantz - 01.mkv",
+            "Gantz/Part 1/Gantz - 02.mkv",
+        ],
+    )]);
+
+    assert_eq!(shelf_names(&shows), ["Bleach", "Gantz"]);
+    assert_eq!(series_of_shelf(&shows, 0), ["Part 1", "Part 2"]);
+    assert_eq!(series_of_shelf(&shows, 1), ["Part 1"]);
+}
+
+#[test]
+fn one_root_with_a_numbered_loose_film_in_a_folder_gives_a_films_shelf() {
+    let shows = shelves_of(&[(
+        "Videos",
+        &[
+            "Anime/Bleach/Season 1/Bleach - 01.mkv",
+            "Anime Movies/Evangelion - 3.33.mkv",
+        ],
+    )]);
+
+    assert_eq!(shelf_names(&shows), ["Anime", "Anime Movies"]);
+    assert_eq!(film_titles(&shows, 1), [("Evangelion - 3.33", None)]);
+}
+
+#[test]
+fn one_root_of_series_folders_with_unnumbered_loose_episodes_is_one_series_shelf() {
+    let shows = shelves_of(&[(
+        "Anime",
+        &[
+            "Show/Show 1x01.mkv",
+            "Show/Show 1x02.mkv",
+            "Other/Other 1x01.mkv",
+            "Other/Other 1x02.mkv",
+        ],
+    )]);
+
+    assert_eq!(shelf_names(&shows), ["Anime"]);
+    assert_eq!(shows.shelves[0].kind, ShelfKind::Series);
+    assert_eq!(series_of_shelf(&shows, 0), ["Other", "Show"]);
+}
+
+#[test]
+fn one_root_of_film_folders_is_one_films_shelf() {
+    let shows = shelves_of(&[(
+        "Films",
+        &["Akira (1988)/Akira.mkv", "Totoro (1988)/Totoro.mkv"],
+    )]);
+
+    assert_eq!(shelf_names(&shows), ["Films"]);
+    assert_eq!(
+        film_titles(&shows, 0),
+        [("Akira", Some(1988)), ("Totoro", Some(1988))]
+    );
+}
