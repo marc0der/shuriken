@@ -83,6 +83,7 @@ fn first_overlap(roots: &[(&Path, PathBuf)]) -> Option<FolderError> {
 mod tests {
     use std::io;
 
+    use super::super::{Scan, scan_roots};
     use super::*;
 
     fn arguments(folders: &[&Path]) -> Vec<OsString> {
@@ -393,5 +394,99 @@ mod tests {
 
         let listed: Vec<&Path> = roots.unreadable.iter().map(unreadable_path).collect();
         assert_eq!(listed, [missing.as_path(), missing.as_path()]);
+    }
+
+    fn empty_file(path: &Path) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, b"").unwrap();
+    }
+
+    fn video_paths(scan: &Scan) -> Vec<&Path> {
+        scan.videos
+            .iter()
+            .map(|video| video.path.as_path())
+            .collect()
+    }
+
+    #[test]
+    fn scan_roots_lists_each_root_in_turn_with_folders_relative_to_its_own_root() {
+        let base = tempfile::tempdir().unwrap();
+        let first = folder_in(base.path(), "Zeta");
+        let second = folder_in(base.path(), "Alpha");
+        empty_file(&first.join("Show/Show - 01.mkv"));
+        empty_file(&second.join("Film.mkv"));
+
+        let scan = scan_roots(&[first.clone(), second.clone()]);
+
+        assert_eq!(
+            video_paths(&scan),
+            [first.join("Show/Show - 01.mkv"), second.join("Film.mkv")],
+        );
+        let folders: Vec<&str> = scan
+            .videos
+            .iter()
+            .map(|video| video.folder.as_str())
+            .collect();
+        assert_eq!(folders, ["Show", ""]);
+    }
+
+    #[test]
+    fn scan_roots_leaves_a_folder_linked_from_another_root_to_the_root_it_lies_in() {
+        let base = tempfile::tempdir().unwrap();
+        let linking = folder_in(base.path(), "Linking");
+        let owning = folder_in(base.path(), "Owning");
+        empty_file(&owning.join("Anime/Bleach - 01.mkv"));
+        link(&owning.join("Anime"), &linking.join("Alias"));
+        link(&owning.join("Anime"), &linking.join("Anime"));
+
+        for roots in [[linking.clone(), owning.clone()], [owning.clone(), linking]] {
+            let scan = scan_roots(&roots);
+
+            assert_eq!(video_paths(&scan), [owning.join("Anime/Bleach - 01.mkv")]);
+            assert_eq!(scan.videos[0].folder, "Anime");
+        }
+    }
+
+    #[test]
+    fn scan_roots_gives_a_folder_linked_from_two_roots_to_the_first_root() {
+        let base = tempfile::tempdir().unwrap();
+        let first = folder_in(base.path(), "First");
+        let second = folder_in(base.path(), "Second");
+        let outside = folder_in(base.path(), "Outside");
+        empty_file(&outside.join("Film.mkv"));
+        link(&outside, &first.join("Shared"));
+        link(&outside, &second.join("Shared"));
+
+        let scan = scan_roots(&[first.clone(), second.clone()]);
+        assert_eq!(video_paths(&scan), [first.join("Shared/Film.mkv")]);
+        assert_eq!(scan.videos[0].folder, "Shared");
+
+        let scan = scan_roots(&[second.clone(), first]);
+        assert_eq!(video_paths(&scan), [second.join("Shared/Film.mkv")]);
+    }
+
+    #[test]
+    fn scan_roots_records_a_missing_root_and_scans_the_others() {
+        let base = tempfile::tempdir().unwrap();
+        let before = folder_in(base.path(), "Before");
+        let missing = base.path().join("Absent");
+        let after = folder_in(base.path(), "After");
+        empty_file(&before.join("A.mkv"));
+        empty_file(&after.join("B.mkv"));
+
+        let scan = scan_roots(&[before.clone(), missing.clone(), after.clone()]);
+
+        assert_eq!(
+            video_paths(&scan),
+            [before.join("A.mkv"), after.join("B.mkv")]
+        );
+        let [error] = scan.errors.as_slice() else {
+            panic!("expected one error, got {:?}", scan.errors);
+        };
+        assert_eq!(error.path, missing);
+        assert_eq!(
+            error.reason,
+            fs::read_dir(&missing).unwrap_err().to_string()
+        );
     }
 }
