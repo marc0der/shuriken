@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
+use std::iter;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
@@ -23,6 +24,24 @@ pub enum ShelfKind {
     Series,
     /// The shelf's films, in the order of its items.
     Films(Vec<Film>),
+}
+
+impl ShelfKind {
+    /// The kind as the session report writes it: `series` or `films`.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Series => "series",
+            Self::Films(_) => "films",
+        }
+    }
+}
+
+/// One line of the session report: its label and its fields, in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportLine {
+    pub label: &'static str,
+    pub fields: Vec<(&'static str, String)>,
 }
 
 /// Groups `videos` into shelves, and the shelves' items into the series row.
@@ -70,6 +89,31 @@ impl Shows {
             (0, _) => films_part,
             _ => series_part + &films_part,
         }
+    }
+
+    /// The `library` line, then one `shelf` line per shelf in shelf order, for a library read from
+    /// `roots` roots (`specs/025-library-shelves.md, FR-17`).
+    #[must_use]
+    pub fn report_lines(&self, roots: usize) -> Vec<ReportLine> {
+        let (series, films) = self.series_and_film_counts();
+        let library = ReportLine {
+            label: "library",
+            fields: vec![
+                ("roots", roots.to_string()),
+                ("shelves", self.shelves.len().to_string()),
+                ("series", series.to_string()),
+                ("films", films.to_string()),
+            ],
+        };
+        let shelves = self.shelves.iter().map(|shelf| ReportLine {
+            label: "shelf",
+            fields: vec![
+                ("name", shelf.name.clone()),
+                ("kind", shelf.kind.name().to_owned()),
+                ("items", shelf.items.len().to_string()),
+            ],
+        });
+        iter::once(library).chain(shelves).collect()
     }
 
     /// How many series are not film series, and how many are.
