@@ -68,7 +68,7 @@ pub struct ScanError {
 /// Why no media folder can be used.
 #[derive(Debug, thiserror::Error)]
 pub enum FolderError {
-    #[error("usage: shuriken <media-folder>")]
+    #[error("usage: shuriken <media-folder>...")]
     Missing,
     #[error("{}: {source}", path.display())]
     Unreadable { path: PathBuf, source: io::Error },
@@ -295,7 +295,7 @@ mod tests {
     fn missing_argument_without_a_videos_folder_gives_usage_error() {
         let error = media_folder(args(&["shuriken"]), no_videos_folder).unwrap_err();
         assert!(matches!(error, FolderError::Missing));
-        assert_eq!(error.to_string(), "usage: shuriken <media-folder>");
+        assert_eq!(error.to_string(), "usage: shuriken <media-folder>...");
     }
 
     #[test]
