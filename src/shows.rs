@@ -7,7 +7,10 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::library::{Video, compare_paths, format_size, natural_cmp_ignoring_case};
 
+mod film;
 mod number;
+
+pub use film::Film;
 
 /// The name of the season that holds a series' videos outside any season folder.
 pub const LOOSE_SEASON: &str = "Episodes";

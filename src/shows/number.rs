@@ -5,8 +5,8 @@ const JOINED_WORDS: [&str; 3] = ["episode", "ep", "e"];
 const SPACED_WORDS: [&str; 2] = ["episode", "ep"];
 const SPACES: [&str; 2] = [" ", ". "];
 const DASH: &str = " - ";
-const YEARS: std::ops::RangeInclusive<u32> = 1900..=2099;
-const YEAR_DIGITS: usize = 4;
+pub(super) const YEARS: std::ops::RangeInclusive<u32> = 1900..=2099;
+pub(super) const YEAR_DIGITS: usize = 4;
 
 /// Reads the episode number from a file name without its extension, by the first form that
 /// matches: `S<n>E<n>`, then `E`, `EP` or `Episode` before a number as a whole word, then
