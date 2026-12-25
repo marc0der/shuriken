@@ -55,6 +55,21 @@ pub(super) fn mark_moves_last_played<'a>(
         .is_some_and(|(marked, next_up)| marked >= next_up)
 }
 
+/// Whether the series' next up wrapped to its first episode after its last
+/// (`specs/007-watch-progress.md`, FR-9).
+///
+/// It did when the last played is the series' last episode, watched and not unfinished. A film
+/// series has no next up, so it never wraps.
+#[must_use]
+pub(super) fn wrapped<'a>(series: &Series, entry_of: impl Fn(usize) -> Option<&'a Entry>) -> bool {
+    if series.film {
+        return false;
+    }
+    let places = places(series);
+    last_played(&places, &entry_of)
+        .is_some_and(|(index, entry)| index + 1 == places.len() && next_up_follows(entry))
+}
+
 /// The episode after `after` in series order, across seasons, with its video. `None` for the
 /// series' last episode, for a place outside the series and in a film series, where its film has no next
 /// episode (`specs/019-skip-hints.md`, Terms, 'Next episode').
@@ -670,6 +685,68 @@ mod tests {
     #[test]
     fn a_mark_of_an_episode_outside_the_series_does_not_move_last_played() {
         assert!(!mark_moves(&two_seasons(), at(2, 0), &[(10, watched(1))]));
+    }
+
+    fn wrapped_of(series: &Series, entries: &[(usize, Entry)]) -> bool {
+        let entries: HashMap<usize, Entry> = entries.iter().cloned().collect();
+        wrapped(series, |video| entries.get(&video))
+    }
+
+    #[test]
+    fn a_watched_last_played_at_the_series_end_has_wrapped() {
+        let entries = [(10, watched(1)), (20, watched(2)), (21, watched(3))];
+
+        assert!(wrapped_of(&two_seasons(), &entries));
+    }
+
+    #[test]
+    fn a_watched_one_episode_series_has_wrapped_onto_itself() {
+        assert!(wrapped_of(&series(&[&[7]]), &[(7, watched(1))]));
+    }
+
+    #[test]
+    fn marks_without_a_time_that_end_at_the_last_episode_have_wrapped() {
+        assert!(wrapped_of(&two_seasons(), &[(21, marked())]));
+    }
+
+    #[test]
+    fn a_series_whose_last_episode_is_the_only_one_watched_has_wrapped() {
+        assert!(wrapped_of(&two_seasons(), &[(21, watched(1))]));
+    }
+
+    #[test]
+    fn a_last_played_that_is_unfinished_at_the_series_end_has_not_wrapped() {
+        let entries = [(21, unfinished(300, watched(3)))];
+
+        assert!(!wrapped_of(&two_seasons(), &entries));
+    }
+
+    #[test]
+    fn a_last_played_at_the_series_end_that_is_not_watched_has_not_wrapped() {
+        assert!(!wrapped_of(&two_seasons(), &[(21, played(3))]));
+    }
+
+    #[test]
+    fn a_watched_last_played_before_the_series_end_has_not_wrapped() {
+        let entries = [(21, watched(1)), (11, watched(2))];
+
+        assert!(!wrapped_of(&two_seasons(), &entries));
+    }
+
+    #[test]
+    fn a_series_with_no_progress_has_not_wrapped() {
+        assert!(!wrapped_of(&two_seasons(), &[]));
+        assert!(!wrapped_of(&two_seasons(), &[(99, watched(1))]));
+    }
+
+    #[test]
+    fn a_movies_series_has_not_wrapped() {
+        let movies = Series {
+            film: true,
+            ..two_seasons()
+        };
+
+        assert!(!wrapped_of(&movies, &[(21, watched(1))]));
     }
 
     #[test]

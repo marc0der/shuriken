@@ -8,6 +8,7 @@ use super::{Action, App, Command};
 use crate::shows::Shows;
 use home::Home;
 
+mod continue_watching;
 mod grid;
 mod hints;
 pub mod home;

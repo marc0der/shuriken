@@ -127,7 +127,7 @@ impl App {
     }
 
     /// What the store holds for the video of `series`, when it stands for a film.
-    fn film_entry(&self, series: &Series) -> Option<&Entry> {
+    pub(super) fn film_entry(&self, series: &Series) -> Option<&Entry> {
         if !series.film {
             return None;
         }
