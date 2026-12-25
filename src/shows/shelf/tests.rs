@@ -54,11 +54,13 @@ fn two_roots_give_two_series_shelves_in_argument_order() {
 #[test]
 fn each_roots_series_are_grouped_apart_from_the_others() {
     let videos = [
-        video("/a", "/a/Zeta/Zeta - 01.mkv"),
-        video("/b", "/b/Alpha/Alpha - 01.mkv"),
-        video("/a", "/a/Beta/Beta - 01.mkv"),
+        video("/a", "/a/Zeta/Season 1/Zeta - 01.mkv"),
+        video("/b", "/b/Alpha/Season 1/Alpha - 01.mkv"),
+        video("/a", "/a/Beta/Season 1/Beta - 01.mkv"),
     ];
     let shows = shelve(&roots(&["/a", "/b"]), &videos);
+    assert_eq!(shows.shelves[0].kind, ShelfKind::Series);
+    assert_eq!(shows.shelves[1].kind, ShelfKind::Series);
     assert_eq!(series_names(&shows), ["Beta", "Zeta", "Alpha"]);
     assert_eq!(shows.shelves[0].items, 0..2);
     assert_eq!(shows.shelves[1].items, 2..3);

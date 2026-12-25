@@ -276,7 +276,11 @@ fn a_long_media_folder_is_cut_short_and_the_series_count_shows_whole() {
     let tv_1080 = profile("tv-1080").unwrap();
     let folder =
         Path::new("/media").join(["A folder name far too long for the header"; 6].join(" "));
-    let video = Video::new(&folder, folder.join("Series/Episode 01.mkv"), 1_400_000_000);
+    let video = Video::new(
+        &folder,
+        folder.join("Series/Season 1/Episode 01.mkv"),
+        1_400_000_000,
+    );
     let mut app = App::new(&folder, None);
     let window = screens::browse(&mut app, tv_1080, |app| app.finish_scan(vec![video]));
     let tree = ElementTree::read(&window);
@@ -284,6 +288,7 @@ fn a_long_media_folder_is_cut_short_and_the_series_count_shows_whole() {
     let count = app
         .header_count()
         .expect("the header counts the series after a scan");
+    assert_eq!(count, " · 1 series");
     assert_layout(
         &tree,
         tv_1080,
