@@ -250,6 +250,9 @@ impl App {
             (Some(Zone::Series), Action::Confirm) if self.on_film_tile() => {
                 return self.play_focused();
             }
+            (Some(Zone::Series), Action::ToggleWatched) if self.on_film_tile() => {
+                return self.toggle_watched();
+            }
             (Some(Zone::Series), Action::Confirm) => self.open_page(),
             (Some(Zone::Seasons), Action::Confirm | Action::Down) => self.enter_grid(),
             (Some(Zone::Seasons | Zone::Grid), Action::Back | Action::TapSeriesName) => {
@@ -4274,6 +4277,44 @@ pub(super) mod tests {
             )]
         );
         assert_eq!((app.zone(), app.card()), (Some(Zone::Series), None));
+    }
+
+    #[test]
+    fn x_marks_a_film_tile_and_has_no_effect_on_a_series_tile() {
+        let mut app = a_series_then_a_film();
+        let before = focus(&app);
+
+        assert_eq!(app.handle(Action::ToggleWatched), Vec::new());
+
+        assert_eq!(focus(&app), before);
+        assert!(app.progress_snapshot().is_empty());
+
+        handle_all(&mut app, &[Action::Right]);
+        let on_the_film = focus(&app);
+
+        assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Watched));
+
+        assert_eq!(focus(&app), on_the_film);
+        assert_eq!(app.progress_snapshot().len(), 1);
+        assert!(app.progress_of(2).is_some_and(|entry| entry.watched));
+    }
+
+    #[test]
+    fn the_focused_film_tile_is_watched_once_it_is_marked_and_a_series_tile_never_is() {
+        let mut app = a_series_then_a_film();
+        assert!(!app.focused_is_watched(), "a series tile");
+
+        handle_all(&mut app, &[Action::Right]);
+        assert!(!app.focused_is_watched(), "a new film");
+
+        let _ = app.handle(Action::ToggleWatched);
+        assert!(app.focused_is_watched(), "a watched film");
+
+        let _ = app.handle(Action::ToggleWatched);
+        assert!(!app.focused_is_watched(), "a film new again");
+
+        handle_all(&mut app, &[Action::Left]);
+        assert!(!app.focused_is_watched(), "a series tile again");
     }
 
     #[test]

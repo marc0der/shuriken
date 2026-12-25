@@ -97,17 +97,18 @@ impl App {
         true
     }
 
-    /// Marks the focused card's episode by hand (FR-16). A watched episode becomes new again: a
-    /// played one keeps its last-played time, and one never played loses it, so nothing of the
-    /// mark is left. Any other becomes watched with no position, and the series' last played only
-    /// when the series has no next up, or when the episode is next up or comes after it in series
-    /// order. Asks for a save and the mark's `progress` line.
+    /// Marks the focused card's episode, or the focused film tile's film, by hand (FR-16). A
+    /// watched episode becomes new again: a played one keeps its last-played time, and one never
+    /// played loses it, so nothing of the mark is left. Any other becomes watched with no
+    /// position, and the series' last played only when the series has no next up, or when the
+    /// episode is next up or comes after it in series order. Asks for a save and the mark's
+    /// `progress` line.
     pub(super) fn toggle_watched(&mut self) -> Vec<Command> {
         let Some(key) = self.focused_video().and_then(|video| self.keys.get(video)) else {
             return Vec::new();
         };
         let was_watched = self.progress.get(key).is_some_and(|entry| entry.watched);
-        let stamps_last_played = !was_watched && self.marking_focused_card_moves_last_played();
+        let stamps_last_played = !was_watched && self.marking_focused_moves_last_played();
         let stamp = self.next_last_played();
         let entry = Arc::make_mut(&mut self.progress).entry_mut(key);
         entry.watched = !was_watched;
@@ -125,17 +126,22 @@ impl App {
         vec![Command::SaveProgress, Command::ProgressMarked(mark)]
     }
 
-    /// Whether marking the focused card watched makes it its series' last played (FR-16).
-    fn marking_focused_card_moves_last_played(&self) -> bool {
-        let series = self
-            .selected_series()
-            .and_then(|series| self.shows.as_ref()?.series.get(series));
-        let marked = self
-            .selected_season()
-            .zip(self.card())
-            .map(|(season, episode)| NextUp { season, episode });
-        let (Some(series), Some(marked)) = (series, marked) else {
+    /// Whether marking the focused card or film tile watched makes it its series' last played
+    /// (FR-16).
+    fn marking_focused_moves_last_played(&self) -> bool {
+        let Some(place) = self.focused_place() else {
             return false;
+        };
+        let Some(series) = self
+            .shows
+            .as_ref()
+            .and_then(|shows| shows.series.get(place.series))
+        else {
+            return false;
+        };
+        let marked = NextUp {
+            season: place.season,
+            episode: place.episode,
         };
         next_up::mark_moves_last_played(series, marked, |video| self.progress_of(video))
     }
@@ -2504,10 +2510,7 @@ mod tests {
         app.set_progress(store_with(AKIRA, unfinished_entry()));
         app.set_wall_clock(5_000);
 
-        assert_eq!(
-            app.handle(Action::LongPressCard(0, 0)),
-            marked(Mark::Watched)
-        );
+        assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Watched));
 
         let paprika = entry_of(&app, PAPRIKA);
         assert!(paprika.watched);
@@ -2519,14 +2522,60 @@ mod tests {
     }
 
     #[test]
+    fn x_on_a_film_tile_marks_its_film_watched_then_new_again_and_keeps_the_tile_focused() {
+        let mut app = films_on(1);
+
+        assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Watched));
+        assert!(entry_of(&app, PAPRIKA).watched);
+        assert_on_film_tile(&app, 1);
+
+        assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Unwatched));
+        assert!(!entry_of(&app, PAPRIKA).has_progress());
+        assert_eq!(app.most_recently_played_series(), None);
+        assert_on_film_tile(&app, 1);
+    }
+
+    #[test]
+    fn clearing_the_mark_of_a_film_that_was_played_keeps_its_last_played() {
+        let mut app = films_on(1);
+        app.set_progress(store_with(
+            PAPRIKA,
+            Entry {
+                watched: true,
+                played: true,
+                last_played: Some(7),
+                ..Entry::default()
+            },
+        ));
+
+        assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Unwatched));
+
+        assert!(!entry_of(&app, PAPRIKA).watched);
+        assert_eq!(last_played(&app, PAPRIKA), Some(7));
+        assert_on_film_tile(&app, 1);
+    }
+
+    #[test]
+    fn x_on_a_film_tile_clears_the_position_of_an_unfinished_film() {
+        let mut app = films_on(0);
+        app.set_progress(store_with(AKIRA, at_position(754)));
+
+        assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Watched));
+
+        let akira = entry_of(&app, AKIRA);
+        assert!(akira.watched);
+        assert_eq!(akira.position, None);
+    }
+
+    #[test]
     fn a_film_tile_keeps_its_year_after_a_mark() {
         let mut app = films_on(1);
 
-        let _ = app.handle(Action::LongPressCard(0, 0));
+        let _ = app.handle(Action::ToggleWatched);
         assert!(app.progress_of(1).unwrap().watched);
         assert_eq!(tile_of(&app, 1), ("2006".to_owned(), false), "watched");
 
-        let _ = app.handle(Action::LongPressCard(0, 0));
+        let _ = app.handle(Action::ToggleWatched);
         assert!(!app.progress_of(1).unwrap().watched);
         assert_eq!(tile_of(&app, 1), ("2006".to_owned(), false), "new again");
     }

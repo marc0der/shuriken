@@ -80,12 +80,13 @@ impl App {
             None => &[QUIT],
             Some(Zone::Series) => &[EPISODES, PAGE, QUIT],
             Some(Zone::Seasons) => &[EPISODES, BACK],
-            Some(Zone::Grid) if self.focused_card_is_watched() => GRID_HINTS_ON_WATCHED,
+            Some(Zone::Grid) if self.focused_is_watched() => GRID_HINTS_ON_WATCHED,
             Some(Zone::Grid) => GRID_HINTS,
         }
     }
 
-    fn focused_card_is_watched(&self) -> bool {
+    /// Whether the focused card, or the focused film tile's film, is marked watched.
+    pub(super) fn focused_is_watched(&self) -> bool {
         self.focused_video()
             .and_then(|video| self.progress_of(video))
             .is_some_and(|entry| entry.watched)
