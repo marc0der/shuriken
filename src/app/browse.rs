@@ -3941,6 +3941,123 @@ pub(super) mod tests {
         assert_eq!(tile(&app), ("1 episode".to_owned(), false));
     }
 
+    /// The series `Show` of the shelf `Anime`, then the films Akira (1988) and Perfect Blue
+    /// (1997) of the shelf `Films`, three tiles across, with `entries` in the store.
+    fn a_series_and_two_films(entries: &[(&str, Entry)]) -> App {
+        scanned_after_progress(
+            &[
+                "/media/Anime/Show/Show - 01.mkv",
+                "/media/Anime/Show/Show - 02.mkv",
+                "/media/Films/Akira (1988).mkv",
+                "/media/Films/Perfect Blue (1997).mkv",
+            ],
+            3,
+            entries,
+        )
+    }
+
+    const AKIRA: &str = "Films/Akira (1988).mkv";
+    const PERFECT_BLUE: &str = "Films/Perfect Blue (1997).mkv";
+
+    /// The `(meta, watched, progress)` of tile `index` of the row `app` shows.
+    fn tile_progress(app: &App, index: usize) -> (String, bool, Option<f32>) {
+        let tile = app.tiles().remove(index);
+        (tile.meta, tile.watched, tile.progress)
+    }
+
+    fn shown(meta: &str, watched: bool, progress: Option<f32>) -> (String, bool, Option<f32>) {
+        (meta.to_owned(), watched, progress)
+    }
+
+    #[test]
+    fn only_the_tiles_of_films_are_flagged_as_films() {
+        let app = a_series_and_two_films(&[]);
+
+        let flags: Vec<bool> = app.tiles().iter().map(|tile| tile.film).collect();
+
+        assert_eq!(flags, [false, true, true]);
+    }
+
+    #[test]
+    fn a_new_film_tile_shows_its_year_and_neither_check_nor_bar() {
+        let app = a_series_and_two_films(&[]);
+
+        assert_eq!(tile_progress(&app, 1), shown("1988", false, None));
+        assert_eq!(tile_progress(&app, 2), shown("1997", false, None));
+    }
+
+    #[test]
+    fn an_unfinished_film_tile_shows_the_share_watched_and_still_its_year() {
+        let app = a_series_and_two_films(&[(AKIRA, unfinished(300, 1200))]);
+
+        assert_eq!(tile_progress(&app, 1), shown("1988", false, Some(0.25)));
+    }
+
+    #[test]
+    fn a_watched_film_tile_shows_the_check_and_a_full_bar_and_still_its_year() {
+        let watched = Entry {
+            watched: true,
+            ..Entry::default()
+        };
+        let app = a_series_and_two_films(&[(AKIRA, watched)]);
+
+        assert_eq!(tile_progress(&app, 1), shown("1988", true, Some(1.0)));
+    }
+
+    #[test]
+    fn a_watched_and_unfinished_film_tile_shows_both() {
+        let rewatch = Entry {
+            watched: true,
+            ..unfinished(600, 1200)
+        };
+        let app = a_series_and_two_films(&[(AKIRA, rewatch)]);
+
+        assert_eq!(tile_progress(&app, 1), shown("1988", true, Some(0.5)));
+    }
+
+    #[test]
+    fn a_film_tile_reads_the_entry_of_its_own_film() {
+        let app = a_series_and_two_films(&[(PERFECT_BLUE, unfinished(900, 1200))]);
+
+        assert_eq!(tile_progress(&app, 1), shown("1988", false, None));
+        assert_eq!(tile_progress(&app, 2), shown("1997", false, Some(0.75)));
+    }
+
+    #[test]
+    fn a_series_tile_never_hands_a_bar() {
+        let watched = Entry {
+            watched: true,
+            ..Entry::default()
+        };
+        let unfinished_first = [("Anime/Show/Show - 01.mkv", unfinished(300, 1200))];
+        let all_watched = [
+            ("Anime/Show/Show - 01.mkv", watched.clone()),
+            ("Anime/Show/Show - 02.mkv", watched),
+        ];
+
+        assert_eq!(
+            tile_progress(&a_series_and_two_films(&unfinished_first), 0),
+            shown("S1, E1", false, None)
+        );
+        assert_eq!(
+            tile_progress(&a_series_and_two_films(&all_watched), 0),
+            shown("Watched", true, None)
+        );
+    }
+
+    #[test]
+    fn a_film_tile_follows_the_store_as_it_is_marked() {
+        let mut app = a_series_and_two_films(&[(AKIRA, unfinished(300, 1200))]);
+        handle_all(&mut app, &[Action::Right]);
+        assert_eq!(tile_progress(&app, 1), shown("1988", false, Some(0.25)));
+
+        assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Watched));
+        assert_eq!(tile_progress(&app, 1), shown("1988", true, Some(1.0)));
+
+        assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Unwatched));
+        assert_eq!(tile_progress(&app, 1), shown("1988", false, None));
+    }
+
     #[test]
     fn tiles_mark_the_selected_tile_only_while_the_series_row_has_focus() {
         let [series, seasons, grid] = each_zone_of_b();

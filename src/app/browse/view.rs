@@ -5,15 +5,22 @@ use super::{Layout, Zone};
 use crate::app::next_up::tile_label;
 use crate::app::{App, osd};
 use crate::progress::Entry;
+use crate::shows::Series;
 
-/// A series tile as the series row draws it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A series or film tile as the series row draws it.
+#[derive(Debug, Clone, PartialEq)]
 pub struct TileView {
     pub name: String,
-    /// The tile's label: its short meta, or where its progress stands.
+    /// The tile's label: a series' short meta or where its progress stands, and a film's year or
+    /// file size.
     pub meta: String,
-    /// Whether a check icon goes before `meta`.
+    /// Whether a check icon goes before `meta`: a series' `Watched` label, or a watched film.
     pub watched: bool,
+    /// Whether the tile stands for a film.
+    pub film: bool,
+    /// How far a film's bar fills, as `CardView::progress` says for a card; `None` for a series
+    /// and for a film that is new.
+    pub progress: Option<f32>,
     /// An index into `Theme.series-tints`.
     pub tint: usize,
     pub focused: bool,
@@ -73,10 +80,13 @@ impl App {
             .take(self.layout.tiles)
             .map(|(index, series)| {
                 let label = tile_label(series, |video| self.progress_of(video));
+                let film_entry = self.film_entry(series);
                 TileView {
                     name: series.name.clone(),
                     meta: label.text,
-                    watched: label.check,
+                    watched: label.check || film_entry.is_some_and(|entry| entry.watched),
+                    film: series.film,
+                    progress: film_entry.and_then(card_bar),
                     tint: series.tint,
                     focused: zone == Zone::Series
                         && index == self.browse.series
@@ -84,6 +94,15 @@ impl App {
                 }
             })
             .collect()
+    }
+
+    /// What the store holds for the video of `series`, when it stands for a film.
+    fn film_entry(&self, series: &Series) -> Option<&Entry> {
+        if !series.film {
+            return None;
+        }
+        let episode = series.seasons.first()?.episodes.first()?;
+        self.progress_of(episode.video)
     }
 
     /// The selected series' season pills, when it has several; none without a zone.

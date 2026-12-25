@@ -2106,7 +2106,7 @@ mod tests {
 
         let _ = app.playback_ended();
         assert!(app.progress_of(0).unwrap().watched);
-        assert_eq!(tile_of(&app, 0), ("1988".to_owned(), false), "watched");
+        assert_eq!(tile_of(&app, 0), ("1988".to_owned(), true), "watched");
 
         let mut app = playing_film(1);
         back_at(&mut app, 3_000.0, TWO_HOURS);
@@ -2573,7 +2573,7 @@ mod tests {
 
         let _ = app.handle(Action::ToggleWatched);
         assert!(app.progress_of(1).unwrap().watched);
-        assert_eq!(tile_of(&app, 1), ("2006".to_owned(), false), "watched");
+        assert_eq!(tile_of(&app, 1), ("2006".to_owned(), true), "watched");
 
         let _ = app.handle(Action::ToggleWatched);
         assert!(!app.progress_of(1).unwrap().watched);

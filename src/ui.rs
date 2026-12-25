@@ -464,6 +464,8 @@ mod tests {
             name: "Frieren".to_owned(),
             meta: "Watched".to_owned(),
             watched: true,
+            film: false,
+            progress: None,
             tint: 5,
             focused: true,
         });
@@ -481,6 +483,8 @@ mod tests {
             name: "Frieren".to_owned(),
             meta: "2 seasons".to_owned(),
             watched: false,
+            film: false,
+            progress: None,
             tint: 5,
             focused: false,
         });
