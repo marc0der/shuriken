@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::App;
 use crate::library::Roots;
-use crate::shows::Shows;
+use crate::shows::{ReportLine, Shows};
 
 impl App {
     /// An app over every root of `roots`, with its first unreadable root as the error the browse
@@ -39,6 +39,14 @@ impl App {
         self.shows.as_ref().map(Shows::count_label)
     }
 
+    /// The `library` and `shelf` lines of the session report, and none before a scan has finished.
+    #[must_use]
+    pub fn library_lines(&self) -> Vec<ReportLine> {
+        self.shows
+            .as_ref()
+            .map_or_else(Vec::new, |shows| shows.report_lines(self.roots.len()))
+    }
+
     /// The only root with a leading home folder written as `~`, or the count of roots when there
     /// are several, as the header and the messages show it.
     ///
@@ -70,7 +78,7 @@ mod tests {
     use super::*;
     use crate::app::Action;
     use crate::library::{FolderError, Video};
-    use crate::shows::{LOOSE_SEASON, Series, ShelfKind};
+    use crate::shows::{LOOSE_SEASON, ReportLine, Series, ShelfKind};
 
     fn roots_of(folders: &[&str]) -> Roots {
         Roots {
@@ -352,5 +360,127 @@ mod tests {
         app.finish_scan(Vec::new());
 
         assert_eq!(app.header_count().as_deref(), Some(" · 0 series"));
+    }
+
+    fn report_line(label: &'static str, fields: &[(&'static str, &str)]) -> ReportLine {
+        ReportLine {
+            label,
+            fields: fields
+                .iter()
+                .map(|&(key, value)| (key, value.to_owned()))
+                .collect(),
+        }
+    }
+
+    /// The report lines of an app over `roots`, scanned with a video at each of `files`, which
+    /// name a root and a path below it.
+    fn library_lines_after_scanning(roots: &[&str], files: &[(&str, &str)]) -> Vec<ReportLine> {
+        let mut app = App::with_roots(&roots_of(roots), None);
+        app.finish_scan(
+            files
+                .iter()
+                .map(|&(root, path)| Video::new(Path::new(root), Path::new(root).join(path), 0))
+                .collect(),
+        );
+        app.library_lines()
+    }
+
+    #[test]
+    fn library_lines_of_three_roots_name_a_films_shelf_and_an_empty_shelf() {
+        let lines = library_lines_after_scanning(
+            &["/sd/Anime", "/sd/Anime Films", "/sd/TV"],
+            &[
+                ("/sd/Anime", "Bleach/Season 1/Bleach - 01.mkv"),
+                ("/sd/Anime Films", "Akira (1988).mkv"),
+                ("/sd/Anime Films", "Totoro.mkv"),
+            ],
+        );
+
+        assert_eq!(
+            lines,
+            [
+                report_line(
+                    "library",
+                    &[
+                        ("roots", "3"),
+                        ("shelves", "3"),
+                        ("series", "1"),
+                        ("films", "2")
+                    ]
+                ),
+                report_line(
+                    "shelf",
+                    &[("name", "Anime"), ("kind", "series"), ("items", "1")]
+                ),
+                report_line(
+                    "shelf",
+                    &[("name", "Anime Films"), ("kind", "films"), ("items", "2")]
+                ),
+                report_line(
+                    "shelf",
+                    &[("name", "TV"), ("kind", "series"), ("items", "0")]
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn library_lines_of_one_root_of_shelves_count_the_root_once_and_each_shelf() {
+        let lines = library_lines_after_scanning(
+            &["/sd"],
+            &[
+                ("/sd", "Anime/Bleach/Season 1/Bleach - 01.mkv"),
+                ("/sd", "Films/Akira (1988).mkv"),
+            ],
+        );
+
+        assert_eq!(
+            lines[0],
+            report_line(
+                "library",
+                &[
+                    ("roots", "1"),
+                    ("shelves", "2"),
+                    ("series", "1"),
+                    ("films", "1")
+                ]
+            )
+        );
+        assert_eq!(lines.len(), 3);
+    }
+
+    #[test]
+    fn library_lines_are_none_before_a_scan_finishes() {
+        let app = App::with_roots(&three_roots(), None);
+
+        assert_eq!(app.library_lines(), []);
+    }
+
+    #[test]
+    fn library_lines_after_an_empty_scan_name_each_root_as_an_empty_series_shelf() {
+        let lines = library_lines_after_scanning(&["/sd/Anime", "/sd/Films"], &[]);
+
+        let empty_shelf = |name| {
+            report_line(
+                "shelf",
+                &[("name", name), ("kind", "series"), ("items", "0")],
+            )
+        };
+        assert_eq!(
+            lines,
+            [
+                report_line(
+                    "library",
+                    &[
+                        ("roots", "2"),
+                        ("shelves", "2"),
+                        ("series", "0"),
+                        ("films", "0")
+                    ]
+                ),
+                empty_shelf("Anime"),
+                empty_shelf("Films"),
+            ]
+        );
     }
 }
