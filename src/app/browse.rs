@@ -76,7 +76,7 @@ impl Browse {
     pub(super) fn after_scan(shows: &Shows) -> Self {
         Self {
             zone: (!shows.series.is_empty()).then_some(Zone::Series),
-            home: Home::of_series(shows.series.len()),
+            home: Home::of_shelves(&shows.shelves),
             ..Self::default()
         }
     }
@@ -215,7 +215,7 @@ impl App {
         self.browse.card.filter(|_| self.page_open())
     }
 
-    /// The series shown on the series row's first tile.
+    /// The position of the tile the focused row shows first.
     #[must_use]
     pub fn first_tile(&self) -> usize {
         self.browse.home.first_tile()
@@ -267,6 +267,7 @@ impl App {
             (Some(Zone::Series), Action::ToggleWatched) if self.on_film_tile() => {
                 return self.toggle_watched();
             }
+            (Some(Zone::Series), Action::Up | Action::Down) => self.move_between_rows(action),
             (Some(Zone::Series), Action::Confirm) => self.open_page(),
             (Some(Zone::Seasons), Action::Confirm | Action::Down) => self.enter_grid(),
             (Some(Zone::Seasons | Zone::Grid), Action::Back | Action::TapSeriesName) => {
@@ -326,7 +327,7 @@ impl App {
         }
     }
 
-    /// Scrolls the series row to the selected tile and the grid to the focused card.
+    /// Scrolls the focused row to the selected tile and the grid to the focused card.
     fn scroll_focus_into_view(&mut self) {
         if self.browse.zone.is_none() {
             return;
@@ -3973,6 +3974,13 @@ pub(super) mod tests {
     const AKIRA: &str = "Films/Akira (1988).mkv";
     const PERFECT_BLUE: &str = "Films/Perfect Blue (1997).mkv";
 
+    /// `a_series_and_two_films`, with the focus on the `Films` row.
+    fn the_films_row(entries: &[(&str, Entry)]) -> App {
+        let mut app = a_series_and_two_films(entries);
+        handle_all(&mut app, &[Action::Down]);
+        app
+    }
+
     /// The `(meta, watched, progress)` of tile `index` of the row `app` shows.
     fn tile_progress(app: &App, index: usize) -> (String, bool, Option<f32>) {
         let tile = app.tiles().remove(index);
@@ -3985,26 +3993,29 @@ pub(super) mod tests {
 
     #[test]
     fn only_the_tiles_of_films_are_flagged_as_films() {
-        let app = a_series_and_two_films(&[]);
+        let mut app = a_series_and_two_films(&[]);
+        let flags = |app: &App| -> Vec<bool> { app.tiles().iter().map(|tile| tile.film).collect() };
 
-        let flags: Vec<bool> = app.tiles().iter().map(|tile| tile.film).collect();
+        assert_eq!(flags(&app), [false], "the Anime row");
 
-        assert_eq!(flags, [false, true, true]);
+        handle_all(&mut app, &[Action::Down]);
+
+        assert_eq!(flags(&app), [true, true], "the Films row");
     }
 
     #[test]
     fn a_new_film_tile_shows_its_year_and_neither_check_nor_bar() {
-        let app = a_series_and_two_films(&[]);
+        let app = the_films_row(&[]);
 
-        assert_eq!(tile_progress(&app, 1), shown("1988", false, None));
-        assert_eq!(tile_progress(&app, 2), shown("1997", false, None));
+        assert_eq!(tile_progress(&app, 0), shown("1988", false, None));
+        assert_eq!(tile_progress(&app, 1), shown("1997", false, None));
     }
 
     #[test]
     fn an_unfinished_film_tile_shows_the_share_watched_and_still_its_year() {
-        let app = a_series_and_two_films(&[(AKIRA, unfinished(300, 1200))]);
+        let app = the_films_row(&[(AKIRA, unfinished(300, 1200))]);
 
-        assert_eq!(tile_progress(&app, 1), shown("1988", false, Some(0.25)));
+        assert_eq!(tile_progress(&app, 0), shown("1988", false, Some(0.25)));
     }
 
     #[test]
@@ -4013,9 +4024,9 @@ pub(super) mod tests {
             watched: true,
             ..Entry::default()
         };
-        let app = a_series_and_two_films(&[(AKIRA, watched)]);
+        let app = the_films_row(&[(AKIRA, watched)]);
 
-        assert_eq!(tile_progress(&app, 1), shown("1988", true, Some(1.0)));
+        assert_eq!(tile_progress(&app, 0), shown("1988", true, Some(1.0)));
     }
 
     #[test]
@@ -4024,17 +4035,17 @@ pub(super) mod tests {
             watched: true,
             ..unfinished(600, 1200)
         };
-        let app = a_series_and_two_films(&[(AKIRA, rewatch)]);
+        let app = the_films_row(&[(AKIRA, rewatch)]);
 
-        assert_eq!(tile_progress(&app, 1), shown("1988", true, Some(0.5)));
+        assert_eq!(tile_progress(&app, 0), shown("1988", true, Some(0.5)));
     }
 
     #[test]
     fn a_film_tile_reads_the_entry_of_its_own_film() {
-        let app = a_series_and_two_films(&[(PERFECT_BLUE, unfinished(900, 1200))]);
+        let app = the_films_row(&[(PERFECT_BLUE, unfinished(900, 1200))]);
 
-        assert_eq!(tile_progress(&app, 1), shown("1988", false, None));
-        assert_eq!(tile_progress(&app, 2), shown("1997", false, Some(0.75)));
+        assert_eq!(tile_progress(&app, 0), shown("1988", false, None));
+        assert_eq!(tile_progress(&app, 1), shown("1997", false, Some(0.75)));
     }
 
     #[test]
@@ -4061,15 +4072,14 @@ pub(super) mod tests {
 
     #[test]
     fn a_film_tile_follows_the_store_as_it_is_marked() {
-        let mut app = a_series_and_two_films(&[(AKIRA, unfinished(300, 1200))]);
-        handle_all(&mut app, &[Action::Right]);
-        assert_eq!(tile_progress(&app, 1), shown("1988", false, Some(0.25)));
+        let mut app = the_films_row(&[(AKIRA, unfinished(300, 1200))]);
+        assert_eq!(tile_progress(&app, 0), shown("1988", false, Some(0.25)));
 
         assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Watched));
-        assert_eq!(tile_progress(&app, 1), shown("1988", true, Some(1.0)));
+        assert_eq!(tile_progress(&app, 0), shown("1988", true, Some(1.0)));
 
         assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Unwatched));
-        assert_eq!(tile_progress(&app, 1), shown("1988", false, None));
+        assert_eq!(tile_progress(&app, 0), shown("1988", false, None));
     }
 
     #[test]
@@ -4358,7 +4368,7 @@ pub(super) mod tests {
         let mut app = a_series_then_a_film();
         assert_eq!(app.focused_place(), None, "a series tile");
 
-        handle_all(&mut app, &[Action::Right]);
+        handle_all(&mut app, &[Action::Down]);
 
         assert_eq!(
             app.focused_place(),
@@ -4397,7 +4407,7 @@ pub(super) mod tests {
         assert_eq!((app.zone(), app.card()), (Some(Zone::Grid), Some(0)));
         assert_eq!(app.screen(), Screen::Browse);
 
-        handle_all(&mut app, &[Action::Back, Action::Right]);
+        handle_all(&mut app, &[Action::Back, Action::Down]);
         let commands = app.handle(Action::Confirm);
 
         assert_eq!(
@@ -4420,7 +4430,7 @@ pub(super) mod tests {
         assert_eq!(focus(&app), before);
         assert!(app.progress_snapshot().is_empty());
 
-        handle_all(&mut app, &[Action::Right]);
+        handle_all(&mut app, &[Action::Down]);
         let on_the_film = focus(&app);
 
         assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Watched));
@@ -4435,7 +4445,7 @@ pub(super) mod tests {
         let mut app = a_series_then_a_film();
         assert!(!app.focused_is_watched(), "a series tile");
 
-        handle_all(&mut app, &[Action::Right]);
+        handle_all(&mut app, &[Action::Down]);
         assert!(!app.focused_is_watched(), "a new film");
 
         let _ = app.handle(Action::ToggleWatched);
@@ -4444,7 +4454,7 @@ pub(super) mod tests {
         let _ = app.handle(Action::ToggleWatched);
         assert!(!app.focused_is_watched(), "a film new again");
 
-        handle_all(&mut app, &[Action::Left]);
+        handle_all(&mut app, &[Action::Up]);
         assert!(!app.focused_is_watched(), "a series tile again");
     }
 

@@ -1,4 +1,5 @@
 use std::io;
+use std::iter;
 use std::path::PathBuf;
 
 use super::*;
@@ -311,7 +312,7 @@ fn anime_and_tv() -> App {
 /// `anime_and_tv` with Severance's series page open and its grid focused, then `actions` pressed.
 fn severance_page(actions: &[Action]) -> App {
     let mut app = anime_and_tv();
-    for action in [Action::Right, Action::Confirm].iter().chain(actions) {
+    for action in [Action::Down, Action::Confirm].iter().chain(actions) {
         let _ = app.handle(*action);
     }
     app
@@ -476,7 +477,7 @@ fn library_lines_after_an_empty_scan_name_each_root_as_an_empty_series_shelf() {
 }
 
 /// Three roots, the second without a video: two series of `/sd/Anime`, then two films of
-/// `/sd/Films`, which the series row holds in that order.
+/// `/sd/Films`, which `Shows::series` holds in that order.
 fn three_shelves() -> App {
     scanned_app(
         &["/sd/Anime", "/sd/Empty", "/sd/Films"],
@@ -489,12 +490,13 @@ fn three_shelves() -> App {
     )
 }
 
-/// `three_shelves`, playing the one video of tile `tile`: A on a series tile opens its page and a
-/// second A plays its card, and A on a film tile plays the film.
-fn playing_tile_of_three_shelves(tile: usize) -> App {
+/// `three_shelves`, playing the one video of the tile that `downs` presses of Down and then
+/// `rights` of Right reach: A on a series tile opens its page and a second A plays its card, and
+/// A on a film tile plays the film.
+fn playing_tile_of_three_shelves(downs: usize, rights: usize) -> App {
     let mut app = three_shelves();
-    for _ in 0..tile {
-        let _ = app.handle(Action::Right);
+    for action in iter::repeat_n(Action::Down, downs).chain(iter::repeat_n(Action::Right, rights)) {
+        let _ = app.handle(action);
     }
     let _ = app.handle(Action::Confirm);
     if app.playing().is_none() {
@@ -514,13 +516,18 @@ fn video_of_the_only_episode(shows: &Shows, series: usize) -> usize {
 }
 
 #[test]
-fn shelves_of_three_roots_fill_the_row_shelf_by_shelf_and_the_empty_one_adds_nothing() {
+fn shelves_of_three_roots_are_a_row_each_in_shelf_order_and_the_empty_one_is_passed_over() {
     let mut app = three_shelves();
     app.set_layout(Layout {
         tiles: 4,
         columns: 1,
         rows: 1,
     });
+    let names =
+        |app: &App| -> Vec<String> { app.tiles().into_iter().map(|tile| tile.name).collect() };
+    let first_row = names(&app);
+    let _ = app.handle(Action::Down);
+    let second_row = names(&app);
 
     let shows = app.shows().unwrap();
     let row: Vec<(&str, bool)> = shows
@@ -533,7 +540,6 @@ fn shelves_of_three_roots_fill_the_row_shelf_by_shelf_and_the_empty_one_adds_not
         .iter()
         .map(|shelf| shelf.items.clone())
         .collect();
-    let tiles: Vec<String> = app.tiles().into_iter().map(|tile| tile.name).collect();
 
     assert_eq!(
         row,
@@ -545,7 +551,8 @@ fn shelves_of_three_roots_fill_the_row_shelf_by_shelf_and_the_empty_one_adds_not
         ]
     );
     assert_eq!(ranges, [0..2, 2..2, 2..4]);
-    assert_eq!(tiles, ["Bleach", "Naruto", "Akira", "Totoro"]);
+    assert_eq!(first_row, ["Bleach", "Naruto"]);
+    assert_eq!(second_row, ["Akira", "Totoro"]);
 }
 
 #[test]
@@ -607,7 +614,7 @@ fn shelves_of_two_roots_share_one_entry_for_the_same_relative_path() {
 
 #[test]
 fn shelves_a_playing_film_is_its_film_series_and_its_video_is_in_its_films_shelf() {
-    let app = playing_tile_of_three_shelves(3);
+    let app = playing_tile_of_three_shelves(1, 1);
 
     let at = app.playing_episode().unwrap();
     let shows = app.shows().unwrap();
@@ -629,7 +636,7 @@ fn shelves_a_playing_film_is_its_film_series_and_its_video_is_in_its_films_shelf
 
 #[test]
 fn shelves_a_playing_episode_is_in_a_series_that_is_not_a_film_series() {
-    let app = playing_tile_of_three_shelves(0);
+    let app = playing_tile_of_three_shelves(0, 0);
 
     let at = app.playing_episode().unwrap();
     let shows = app.shows().unwrap();

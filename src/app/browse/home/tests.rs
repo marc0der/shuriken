@@ -1,28 +1,66 @@
+use std::ops::Range;
 use std::path::Path;
 
 use super::*;
 use crate::app::browse::Layout;
 use crate::app::tests::video;
+use crate::progress::{Entry, Store};
+use crate::shows::{Shelf, ShelfKind};
+
+/// The files below `/media`, scanned, with `tiles` tiles across.
+fn scanned(files: &[&str], tiles: usize) -> App {
+    let mut app = App::new(Path::new("/media"), None);
+    app.finish_scan(files.iter().copied().map(video).collect());
+    app.set_layout(Layout {
+        tiles,
+        columns: 1,
+        rows: 1,
+    });
+    app
+}
 
 /// Three series, `A`, `B` and `C`, of two episodes each, scanned, with `tiles` tiles across.
 fn three_series(tiles: usize) -> App {
-    let mut app = App::new(Path::new("/media"), None);
-    app.finish_scan(Vec::from(
-        [
+    scanned(
+        &[
             "A/A - 01.mkv",
             "A/A - 02.mkv",
             "B/B - 01.mkv",
             "B/B - 02.mkv",
             "C/C - 01.mkv",
             "C/C - 02.mkv",
-        ]
-        .map(video),
-    ));
-    app.set_layout(Layout {
+        ],
         tiles,
-        columns: 1,
-        rows: 1,
-    });
+    )
+}
+
+const THREE_SHELVES: [&str; 12] = [
+    "Anime/A/A - 01.mkv",
+    "Anime/A/A - 02.mkv",
+    "Anime/B/B - 01.mkv",
+    "Anime/B/B - 02.mkv",
+    "Anime/C/C - 01.mkv",
+    "Anime/C/C - 02.mkv",
+    "Films/Akira (1988).mkv",
+    "Films/Totoro (1988).mkv",
+    "TV Shows/D/D - 01.mkv",
+    "TV Shows/D/D - 02.mkv",
+    "TV Shows/E/E - 01.mkv",
+    "TV Shows/E/E - 02.mkv",
+];
+
+/// The shelves `Anime` with the series `A`, `B` and `C`, `Films` with the films Akira and Totoro,
+/// and `TV Shows` with the series `D` and `E`, scanned, with `tiles` tiles across.
+fn three_shelves(tiles: usize) -> App {
+    let app = scanned(&THREE_SHELVES, tiles);
+    let names: Vec<&str> = app
+        .shows()
+        .unwrap()
+        .shelves
+        .iter()
+        .map(|shelf| shelf.name.as_str())
+        .collect();
+    assert_eq!(names, ["Anime", "Films", "TV Shows"]);
     app
 }
 
@@ -49,7 +87,7 @@ fn current_and_first_of_each_row(app: &App) -> Vec<(usize, usize)> {
 }
 
 #[test]
-fn a_scan_gives_home_one_row_of_every_series_on_its_first_tile() {
+fn a_scan_of_one_shelf_gives_home_one_row_of_its_series_on_its_first_tile() {
     let app = three_series(2);
 
     let home = &app.browse.home;
@@ -59,6 +97,78 @@ fn a_scan_gives_home_one_row_of_every_series_on_its_first_tile() {
     assert_eq!(row.id, RowId::Shelf(0));
     assert_eq!(row.items, [0, 1, 2]);
     assert_eq!((row.current, row.first), (0, 0));
+}
+
+#[test]
+fn a_scan_gives_home_a_row_for_each_shelf_in_shelf_order_with_the_focus_on_the_first() {
+    let app = three_shelves(2);
+
+    let home = &app.browse.home;
+    let rows: Vec<_> = home
+        .rows
+        .iter()
+        .map(|row| (row.id, row.items.clone(), row.current, row.first))
+        .collect();
+    assert_eq!(home.focused, 0);
+    assert_eq!(
+        rows,
+        [
+            (RowId::Shelf(0), vec![0, 1, 2], 0, 0),
+            (RowId::Shelf(1), vec![3, 4], 0, 0),
+            (RowId::Shelf(2), vec![5, 6], 0, 0),
+        ]
+    );
+}
+
+fn shelf_of(items: Range<usize>) -> Shelf {
+    Shelf {
+        name: String::new(),
+        items,
+        kind: ShelfKind::Series,
+    }
+}
+
+#[test]
+fn home_focuses_the_first_tile_of_the_first_shelf_that_has_tiles() {
+    let home = Home::of_shelves(&[shelf_of(0..0), shelf_of(0..2), shelf_of(2..3)]);
+
+    assert_eq!(home.focused, 1);
+    assert_eq!(home.series(), Some(0));
+}
+
+#[test]
+fn home_of_shelves_without_tiles_focuses_the_first_row_and_no_series() {
+    let home = Home::of_shelves(&[shelf_of(0..0), shelf_of(0..0)]);
+
+    assert_eq!((home.rows.len(), home.focused), (2, 0));
+    assert_eq!(home.series(), None);
+}
+
+#[test]
+fn a_scan_focuses_the_row_and_tile_of_the_most_recently_played_series() {
+    let played_at = |stamp| Entry {
+        last_played: Some(stamp),
+        ..Entry::default()
+    };
+    let mut store = Store::default();
+    *store.entry_mut("TV Shows/E/E - 01.mkv") = played_at(5);
+    *store.entry_mut("Films/Totoro (1988).mkv") = played_at(9);
+    let mut app = App::new(Path::new("/media"), None);
+    app.set_layout(Layout {
+        tiles: 1,
+        columns: 1,
+        rows: 1,
+    });
+    app.set_progress(store);
+
+    app.finish_scan(THREE_SHELVES.map(video).to_vec());
+
+    assert_eq!(app.selected_name(), "Totoro");
+    assert_eq!(app.browse.home.focused, 1);
+    assert_eq!(
+        current_and_first_of_each_row(&app),
+        [(0, 0), (1, 1), (0, 0)]
+    );
 }
 
 #[test]
@@ -209,4 +319,161 @@ fn a_new_layout_scrolls_the_focused_row_alone_to_its_current_tile() {
     });
 
     assert_eq!(current_and_first_of_each_row(&app), [(0, 0), (2, 2)]);
+}
+
+#[test]
+fn down_and_up_move_between_rows_and_stop_on_the_first_and_last_row() {
+    for (up, down) in [
+        (Action::Up, Action::Down),
+        (Action::MoveUp, Action::MoveDown),
+    ] {
+        let mut app = three_shelves(2);
+
+        for (action, row, series) in [
+            (up, 0, 0),
+            (down, 1, 3),
+            (down, 2, 5),
+            (down, 2, 5),
+            (up, 1, 3),
+            (up, 0, 0),
+            (up, 0, 0),
+        ] {
+            assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+            assert_eq!(
+                (app.browse.home.focused, app.selected_series()),
+                (row, Some(series)),
+                "{action:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn up_and_down_pass_over_shelves_without_tiles_and_stop_on_the_outer_rows_with_tiles() {
+    let mut app = three_shelves(1);
+    app.browse.home = Home::of_shelves(&[
+        shelf_of(0..0),
+        shelf_of(0..3),
+        shelf_of(3..3),
+        shelf_of(3..5),
+        shelf_of(5..5),
+    ]);
+
+    for (action, row, name) in [
+        (Action::Up, 1, "A"),
+        (Action::Down, 3, "Akira"),
+        (Action::Down, 3, "Akira"),
+        (Action::Up, 1, "A"),
+    ] {
+        assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+        assert_eq!(
+            (app.browse.home.focused, app.selected_name()),
+            (row, name),
+            "{action:?}"
+        );
+    }
+}
+
+#[test]
+fn each_row_keeps_its_current_tile_and_first_tile_while_the_focus_moves_between_rows() {
+    let mut app = three_shelves(2);
+    for action in [
+        Action::Right,
+        Action::Right,
+        Action::Down,
+        Action::Right,
+        Action::Down,
+    ] {
+        assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+    }
+    assert_eq!(
+        current_and_first_of_each_row(&app),
+        [(2, 1), (1, 0), (0, 0)]
+    );
+    assert_eq!(app.selected_name(), "D");
+
+    for (action, name) in [
+        (Action::Up, "Totoro"),
+        (Action::Up, "C"),
+        (Action::Down, "Totoro"),
+        (Action::Down, "D"),
+    ] {
+        assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+        assert_eq!(app.selected_name(), name, "{action:?}");
+    }
+    assert_eq!(
+        current_and_first_of_each_row(&app),
+        [(2, 1), (1, 0), (0, 0)]
+    );
+}
+
+#[test]
+fn left_right_and_the_pages_stay_inside_the_focused_row() {
+    let mut app = three_shelves(2);
+    assert_eq!(app.handle(Action::Down), Vec::new());
+
+    for (action, series) in [
+        (Action::Right, 4),
+        (Action::Right, 4),
+        (Action::PageDown, 4),
+        (Action::Left, 3),
+        (Action::Left, 3),
+        (Action::PageUp, 3),
+    ] {
+        assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+        assert_eq!(
+            (app.browse.home.focused, app.selected_series()),
+            (1, Some(series)),
+            "{action:?}"
+        );
+    }
+}
+
+#[test]
+fn the_tiles_are_those_of_the_focused_row_from_its_first_tile() {
+    let mut app = three_shelves(2);
+    let names_and_focus = |app: &App| -> Vec<(String, bool)> {
+        app.tiles()
+            .into_iter()
+            .map(|tile| (tile.name, tile.focused))
+            .collect()
+    };
+    let tile = |name: &str, focused| (name.to_owned(), focused);
+    assert_eq!(names_and_focus(&app), [tile("A", true), tile("B", false)]);
+
+    for action in [Action::Right, Action::Right] {
+        let _ = app.handle(action);
+    }
+    assert_eq!(names_and_focus(&app), [tile("B", false), tile("C", true)]);
+
+    let _ = app.handle(Action::Down);
+    assert_eq!(
+        names_and_focus(&app),
+        [tile("Akira", true), tile("Totoro", false)]
+    );
+
+    let _ = app.handle(Action::Up);
+    assert_eq!(names_and_focus(&app), [tile("B", false), tile("C", true)]);
+}
+
+#[test]
+fn a_tap_and_a_drag_act_on_the_tiles_of_the_focused_row_alone() {
+    let mut app = three_shelves(1);
+    assert_eq!(app.handle(Action::Down), Vec::new());
+
+    assert_eq!(app.handle(Action::ScrollTiles(1)), Vec::new());
+    assert_eq!(app.handle(Action::TilesDragEnded), Vec::new());
+    assert_eq!(app.selected_name(), "Totoro");
+    assert_eq!(
+        current_and_first_of_each_row(&app),
+        [(0, 0), (1, 1), (0, 0)]
+    );
+
+    assert_eq!(app.handle(Action::ScrollTiles(-1)), Vec::new());
+    assert_eq!(app.handle(Action::TapTile(0)), Vec::new());
+    assert_eq!(app.selected_name(), "Akira");
+    assert_eq!(
+        current_and_first_of_each_row(&app),
+        [(0, 0), (0, 0), (0, 0)]
+    );
 }

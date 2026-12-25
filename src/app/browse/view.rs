@@ -65,19 +65,20 @@ impl App {
         ))
     }
 
-    /// The series row's visible tiles, from `first_tile`; none without a zone, and none focused
+    /// The focused row's visible tiles, from `first_tile`; none without a zone, and none focused
     /// while the quit dialog shows.
     #[must_use]
     pub fn tiles(&self) -> Vec<TileView> {
         let (Some(zone), Some(shows)) = (self.browse.zone, &self.shows) else {
             return Vec::new();
         };
-        shows
-            .series
+        self.browse
+            .home
+            .items()
             .iter()
-            .enumerate()
             .skip(self.browse.home.first_tile())
             .take(self.layout.tiles)
+            .filter_map(|&index| Some((index, shows.series.get(index)?)))
             .map(|(index, series)| {
                 let label = tile_label(series, |video| self.progress_of(video));
                 let film_entry = self.film_entry(series);

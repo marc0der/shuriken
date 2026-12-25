@@ -3,6 +3,7 @@
 
 use super::{Zone, scrolled_by, scrolled_to};
 use crate::app::{Action, App};
+use crate::shows::Shelf;
 
 #[cfg(test)]
 mod tests;
@@ -36,24 +37,32 @@ pub struct Home {
 }
 
 impl Home {
-    /// One row of the `count` series in order, with the focus on its first tile.
-    pub(super) fn of_series(count: usize) -> Self {
-        let row = Row {
-            id: RowId::Shelf(0),
-            items: (0..count).collect(),
-            current: 0,
-            first: 0,
-        };
-        Self {
-            rows: vec![row],
-            focused: 0,
-        }
+    /// One row for each of `shelves`, in order, with the focus on the first tile of the first row
+    /// that has tiles (`specs/026-home-screen.md, FR-6`).
+    pub(super) fn of_shelves(shelves: &[Shelf]) -> Self {
+        let rows: Vec<Row> = shelves
+            .iter()
+            .enumerate()
+            .map(|(index, shelf)| Row {
+                id: RowId::Shelf(index),
+                items: shelf.items.clone().collect(),
+                current: 0,
+                first: 0,
+            })
+            .collect();
+        let focused = first_with_tiles(rows.iter().enumerate()).unwrap_or(0);
+        Self { rows, focused }
     }
 
     /// The index into `Shows::series` of the focused row's current tile, if it has one.
     pub(super) fn series(&self) -> Option<usize> {
         let row = self.focused_row()?;
         row.items.get(row.current).copied()
+    }
+
+    /// The series of the focused row, in the order of its tiles.
+    pub(super) fn items(&self) -> &[usize] {
+        self.focused_row().map_or(&[], |row| row.items.as_slice())
     }
 
     /// The position of the tile that the focused row shows first.
@@ -68,6 +77,28 @@ impl Home {
         }
     }
 
+    /// Focuses the tile of `series` in the row that holds it, if a row does.
+    fn focus_series(&mut self, series: usize) {
+        let place = self.rows.iter().enumerate().find_map(|(index, row)| {
+            let tile = row.items.iter().position(|&item| item == series)?;
+            Some((index, tile))
+        });
+        if let Some((row, tile)) = place {
+            self.focused = row;
+            self.focus_tile(tile);
+        }
+    }
+
+    /// The nearest row above the focused row that has tiles.
+    fn row_above(&self) -> Option<usize> {
+        first_with_tiles(self.rows.iter().enumerate().take(self.focused).rev())
+    }
+
+    /// The nearest row below the focused row that has tiles.
+    fn row_below(&self) -> Option<usize> {
+        first_with_tiles(self.rows.iter().enumerate().skip(self.focused + 1))
+    }
+
     fn focused_row(&self) -> Option<&Row> {
         self.rows.get(self.focused)
     }
@@ -77,6 +108,12 @@ impl Home {
     }
 }
 
+/// The index of the first of `rows` that has tiles, each given with its index.
+fn first_with_tiles<'a>(mut rows: impl Iterator<Item = (usize, &'a Row)>) -> Option<usize> {
+    rows.find(|(_, row)| !row.items.is_empty())
+        .map(|(index, _)| index)
+}
+
 impl App {
     /// Selects the series on tile `tile` of the focused row, with no season selected
     /// (`specs/026-home-screen.md, FR-17`).
@@ -84,13 +121,26 @@ impl App {
         self.browse.select_series(tile);
     }
 
-    /// Selects the series with the most recently played episode and scrolls the series row to its
-    /// tile (`specs/007-watch-progress.md`, FR-11). The one row holds every series in order, so a
-    /// series' tile is its index.
+    /// Selects the series with the most recently played episode and scrolls its row to its tile
+    /// (`specs/007-watch-progress.md`, FR-11).
     pub(in crate::app) fn select_most_recently_played_series(&mut self) {
         if let Some(series) = self.most_recently_played_series() {
-            self.change_series(series);
+            self.browse.home.focus_series(series);
             self.scroll_series_row_to_selection();
+        }
+    }
+
+    /// Moves the focus to the current tile of the nearest row above or below that has tiles, and
+    /// keeps it where it is on the first or last such row (`specs/026-home-screen.md, FR-6`).
+    pub(super) fn move_between_rows(&mut self, action: Action) {
+        let home = &self.browse.home;
+        let row = match action {
+            Action::Up => home.row_above(),
+            Action::Down => home.row_below(),
+            _ => None,
+        };
+        if let Some(row) = row {
+            self.browse.home.focused = row;
         }
     }
 
