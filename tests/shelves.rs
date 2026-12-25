@@ -180,6 +180,22 @@ fn kind_a_film_folder_with_two_extras_is_one_film_without_them() {
 }
 
 #[test]
+fn kind_a_film_folder_whose_extras_sort_first_keeps_its_direct_video() {
+    let (shows, videos) = shelves_and_videos_of(&[
+        (
+            "Films",
+            &[
+                "Totoro (1988)/Extras/Trailer.mkv",
+                "Totoro (1988)/Totoro.mkv",
+            ],
+        ),
+        ANIME,
+    ]);
+
+    assert_eq!(film_file_names(&shows, &videos, 0), ["Totoro.mkv"]);
+}
+
+#[test]
 fn kind_a_shelf_of_one_folder_holding_one_video_is_a_films_shelf() {
     let shows = shelves_of(&[("Films", &["Akira/Akira.mkv"]), ANIME]);
 
