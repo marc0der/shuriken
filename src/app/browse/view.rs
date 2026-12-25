@@ -1,6 +1,7 @@
 //! What the browse screen draws: the series tiles, the season pills, the episode cards and the
 //! selected series' name and meta.
 
+use super::home::Row;
 use super::{Layout, Zone};
 use crate::app::next_up::tile_label;
 use crate::app::{App, osd};
@@ -69,17 +70,33 @@ impl App {
     /// while the quit dialog shows.
     #[must_use]
     pub fn tiles(&self) -> Vec<TileView> {
-        let (Some(zone), Some(shows)) = (self.browse.zone, &self.shows) else {
+        if self.browse.zone.is_none() {
             return Vec::new();
-        };
+        }
         self.browse
             .home
-            .items()
+            .focused_row()
+            .map_or_else(Vec::new, |row| self.row_tiles(row, self.tiles_hold_focus()))
+    }
+
+    /// Whether the focus is on the home screen's tiles, with no quit dialog over it.
+    pub(super) fn tiles_hold_focus(&self) -> bool {
+        self.browse.zone == Some(Zone::Series) && self.quit_dialog.is_none()
+    }
+
+    /// The tiles of `row` that show from its first tile, with its current tile focused when
+    /// `focused`.
+    pub(super) fn row_tiles(&self, row: &Row, focused: bool) -> Vec<TileView> {
+        let Some(shows) = &self.shows else {
+            return Vec::new();
+        };
+        row.items
             .iter()
-            .skip(self.browse.home.first_tile())
+            .enumerate()
+            .skip(row.first)
             .take(self.layout.tiles)
-            .filter_map(|&index| Some((index, shows.series.get(index)?)))
-            .map(|(index, series)| {
+            .filter_map(|(position, &index)| Some((position, shows.series.get(index)?)))
+            .map(|(position, series)| {
                 let label = tile_label(series, |video| self.progress_of(video));
                 let film_entry = self.film_entry(series);
                 TileView {
@@ -89,9 +106,7 @@ impl App {
                     film: series.film,
                     progress: film_entry.and_then(card_bar),
                     tint: series.tint,
-                    focused: zone == Zone::Series
-                        && Some(index) == self.browse.home.series()
-                        && self.quit_dialog.is_none(),
+                    focused: focused && position == row.current,
                 }
             })
             .collect()

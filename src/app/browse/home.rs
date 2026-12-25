@@ -60,11 +60,6 @@ impl Home {
         row.items.get(row.current).copied()
     }
 
-    /// The series of the focused row, in the order of its tiles.
-    pub(super) fn items(&self) -> &[usize] {
-        self.focused_row().map_or(&[], |row| row.items.as_slice())
-    }
-
     /// The position of the tile that the focused row shows first.
     pub(super) fn first_tile(&self) -> usize {
         self.focused_row().map_or(0, |row| row.first)
@@ -99,7 +94,7 @@ impl Home {
         first_with_tiles(self.rows.iter().enumerate().skip(self.focused + 1))
     }
 
-    fn focused_row(&self) -> Option<&Row> {
+    pub(super) fn focused_row(&self) -> Option<&Row> {
         self.rows.get(self.focused)
     }
 
