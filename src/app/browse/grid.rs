@@ -17,12 +17,27 @@ impl App {
             .is_some_and(|card| card < self.layout.columns)
     }
 
-    /// Moves the focus from the pills or the grid to the selected series tile. A series with a
-    /// next up, worked out now, is selected again as `select_series_for_next_up` selects it, so
-    /// A leads to next up again; a film series, which has none, and a series with no next up keep their
-    /// season and card (`specs/020-back-to-next-up.md`, FR-1, FR-2, FR-4).
+    /// Opens the selected series' page in the grid, with the selected series selected again as
+    /// `select_series_for_next_up` does: on next up's card with its row on top, or, in a series
+    /// without a next up, on the card last focused on its page, else on its first card
+    /// (`specs/026-home-screen.md, FR-17`).
+    pub(super) fn open_page(&mut self) {
+        self.select_series_for_next_up(self.browse.series);
+        if self.browse.pending_next_up.is_none() {
+            self.browse.select_last_place();
+        }
+        self.browse.enter_grid();
+        self.scroll_grid_to_focus();
+    }
+
+    /// Moves the focus from the pills or the grid to the selected series tile, keeping the card
+    /// last focused for the next `open_page`. A series with a next up, worked out now, is
+    /// selected again as `select_series_for_next_up` selects it; a film series, which has none,
+    /// and a series with no next up keep their season and card
+    /// (`specs/020-back-to-next-up.md`, FR-1, FR-2, FR-4).
     pub(super) fn back_to_the_tile(&mut self) {
         let series = self.browse.series;
+        self.browse.remember_place();
         if self.series_next_up(series).is_some() {
             self.select_series_for_next_up(series);
         }

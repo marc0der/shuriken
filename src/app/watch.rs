@@ -314,6 +314,14 @@ mod tests {
         app
     }
 
+    /// Opens the page of `Show`, which focuses its next up, goes Left to its first episode, which
+    /// stays put when next up is the first, and plays it.
+    fn play_first_episode(app: &mut App) -> Vec<Command> {
+        let _ = app.handle(Action::Confirm);
+        let _ = app.handle(Action::Left);
+        app.handle(Action::Confirm)
+    }
+
     fn last_played(app: &App, key: &str) -> Option<u64> {
         app.progress_snapshot().get(key)?.last_played
     }
@@ -477,8 +485,7 @@ mod tests {
     fn started_with(entry: Entry, position: Option<f64>, duration: Option<f64>) -> App {
         let mut app = show_of(2);
         app.set_progress(store_with(FIRST, entry));
-        let _ = app.handle(Action::Confirm);
-        let _ = app.handle(Action::Confirm);
+        let _ = play_first_episode(&mut app);
         let _ = app.playback_started();
         app.set_position(position);
         app.set_duration(duration);
@@ -971,8 +978,7 @@ mod tests {
         *store.entry_mut("Gone/Gone - 01.mkv") = gone.clone();
         let mut app = show_of(2);
         app.set_progress(store);
-        let _ = app.handle(Action::Confirm);
-        let _ = app.handle(Action::Confirm);
+        let _ = play_first_episode(&mut app);
         let _ = app.playback_started();
         app.set_position(Some(600.0));
         app.set_duration(Some(DURATION));
@@ -1355,8 +1361,7 @@ mod tests {
             },
         ));
         app.set_wall_clock(10);
-        let _ = app.handle(Action::Confirm);
-        let _ = app.handle(Action::Confirm);
+        let _ = play_first_episode(&mut app);
 
         let _ = app.playback_started();
 
@@ -1461,8 +1466,7 @@ mod tests {
     fn play_with(entry: Entry) -> Vec<Command> {
         let mut app = show_of(2);
         app.set_progress(store_with(FIRST, entry));
-        let _ = app.handle(Action::Confirm);
-        app.handle(Action::Confirm)
+        play_first_episode(&mut app)
     }
 
     fn at_position(position: u32) -> Entry {
@@ -1529,10 +1533,9 @@ mod tests {
     fn a_resume_starts_from_the_entry_of_the_played_episode_only() {
         let mut app = show_of(2);
         app.set_progress(store_with("Show/Show - 02.mkv", at_position(754)));
-        let _ = app.handle(Action::Confirm);
 
         assert_eq!(
-            app.handle(Action::Confirm),
+            play_first_episode(&mut app),
             vec![Command::Play(first_episode(), None)]
         );
     }
@@ -1540,8 +1543,7 @@ mod tests {
     fn resumed_from(entry: Entry) -> Option<u32> {
         let mut app = show_of(2);
         app.set_progress(store_with(FIRST, entry));
-        let _ = app.handle(Action::Confirm);
-        let _ = app.handle(Action::Confirm);
+        let _ = play_first_episode(&mut app);
         app.playback.as_ref().unwrap().resumed_from
     }
 
@@ -1834,6 +1836,8 @@ mod tests {
             },
         ));
         let _ = app.handle(Action::Confirm);
+        let _ = app.handle(Action::TapSeason(0));
+        let _ = app.handle(Action::Down);
         let _ = app.handle(Action::Confirm);
         assert_eq!(
             (app.screen(), app.selected_season()),
