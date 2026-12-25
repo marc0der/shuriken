@@ -153,7 +153,7 @@ pub(super) struct Browse {
     /// The selected series' next up, until a card gets focus.
     pending_next_up: Option<NextUp>,
     /// Whether the selected series is a film series and no card has had focus since it was selected,
-    /// so entering a grid focuses that season's last-played film (FR-14).
+    /// so entering a grid focuses that season's last-played film (`specs/025-library-shelves.md, FR-15`).
     film_pending: bool,
     /// The series shown on the series row's first tile.
     first_tile: usize,
@@ -769,7 +769,7 @@ impl App {
 
     /// Focuses the selected series' next up, in its season, after one of its episodes played to
     /// its end. Moves on to the next card of the season when the series has no next up, except
-    /// in a film series, where the focus stays on its film (FR-14).
+    /// in a film series, where the focus stays on its film (`specs/025-library-shelves.md, FR-15`).
     pub(super) fn focus_next_up_after_end(&mut self) {
         let in_movies = self
             .selected_series_entry()
