@@ -323,8 +323,7 @@ page.
 | Step | Keys | Shows |
 | --- | --- | --- |
 | `start` | none | The `home` state. |
-| `move-right` | Right | Attack on Titan focused. |
-| `open-series` | Return | Attack on Titan's series page, its grid focused on the first card. |
+| `open-series` | Right Return | Attack on Titan's series page, its grid focused on the first card. |
 | `to-seasons` | Up | Its pills focused. |
 | `back` | Escape | The home screen, Attack on Titan focused. |
 | `to-long-season` | Page_Down Page_Down Right Return | One Piece's series page, its grid focused. |
@@ -510,3 +509,14 @@ cargo test --workspace && cargo xtask ui-check && cargo xtask hygiene`)
   text, so the two never disagree. The film heading during playback needs nothing new: a film
   series' name equals its episode's title, so 006 FR-5 already leaves out the line above.
   Assumption: none of these matters enough to the owner to need a rule of its own.
+- **Small readings, made while planning.** The Layer B steps had a `move-right` step, Right,
+  before `open-series`. It showed the home screen with Attack on Titan focused, which `back`
+  shows again, and Layer B fails two steps that leave the same pixels (005 UT-5). So `move-right`
+  folds into `open-series`, and `back` is the one step that shows that screen. A vertical drag
+  moves the page from one line's place to the next, a whole line at a time, as 005's drags move
+  whole tiles and card rows. So a line sits at its place after every drag, and FR-11's line with
+  most of its height counts only where no line fits whole. A sideways drag on the shelf grid
+  scrolls nothing, as its lines already show every tile. A long press on a film tile focuses it
+  and scrolls neither the page nor its row, as the tile is under the finger; the next move by a
+  control scrolls as FR-5 says. Assumption: none of these matters enough to the owner to need a
+  rule of its own.
