@@ -17,8 +17,8 @@ pub struct Roots {
 /// to, each checked with `read_dir`.
 ///
 /// `Roots::unreadable` holds the failures of the roots that cannot be read, in the order of
-/// `Roots::folders`. When none can be read, the first of them is the error. Two readable roots
-/// that are one folder, or one inside the other, by their real paths, are an error too
+/// `Roots::folders`. When none can be read, the first of them is the error. Two roots with a real
+/// path that are one folder, or one inside the other, by their real paths, are an error too
 /// (`specs/025-library-shelves.md, FR-1`).
 pub fn roots(
     args: impl IntoIterator<Item = OsString>,
@@ -31,13 +31,13 @@ pub fn roots(
     let mut unreadable = Vec::new();
     let mut real_paths = Vec::new();
     for path in &folders {
-        match fs::read_dir(path) {
-            Ok(_) => real_paths.extend(fs::canonicalize(path).map(|real| (path.as_path(), real))),
-            Err(source) => unreadable.push(FolderError::Unreadable {
+        if let Err(source) = fs::read_dir(path) {
+            unreadable.push(FolderError::Unreadable {
                 path: path.clone(),
                 source,
-            }),
+            });
         }
+        real_paths.extend(fs::canonicalize(path).map(|real| (path.as_path(), real)));
     }
     if unreadable.len() == folders.len()
         && let Some(first) = unreadable.drain(..).next()
@@ -202,9 +202,10 @@ mod tests {
 
     #[test]
     fn a_file_given_as_a_root_is_unreadable_and_the_others_are_kept() {
-        let base = tempfile::tempdir().unwrap();
-        let file = base.path().join("Movie.mkv");
+        let file_folder = tempfile::tempdir().unwrap();
+        let file = file_folder.path().join("Movie.mkv");
         fs::write(&file, b"").unwrap();
+        let base = tempfile::tempdir().unwrap();
 
         let roots = roots(arguments(&[&file, base.path()]), no_environment).unwrap();
 
@@ -213,6 +214,35 @@ mod tests {
             panic!("expected one failure, got {:?}", roots.unreadable);
         };
         assert_eq!(unreadable_path(error), file);
+    }
+
+    #[test]
+    fn a_file_inside_another_root_is_inside_it() {
+        let base = tempfile::tempdir().unwrap();
+        let file = base.path().join("Movie.mkv");
+        fs::write(&file, b"").unwrap();
+
+        let error = roots(arguments(&[&file, base.path()]), no_environment).unwrap_err();
+
+        let FolderError::Inside { path, other } = &error else {
+            panic!("expected Inside, got {error:?}");
+        };
+        assert_eq!(
+            (path.as_path(), other.as_path()),
+            (file.as_path(), base.path())
+        );
+    }
+
+    #[test]
+    fn an_unreadable_root_given_twice_is_given_twice() {
+        let file_folder = tempfile::tempdir().unwrap();
+        let file = file_folder.path().join("Movie.mkv");
+        fs::write(&file, b"").unwrap();
+        let readable = tempfile::tempdir().unwrap();
+
+        let error = roots(arguments(&[&file, readable.path(), &file]), no_environment).unwrap_err();
+
+        assert!(matches!(&error, FolderError::GivenTwice { path } if path == &file));
     }
 
     #[test]
