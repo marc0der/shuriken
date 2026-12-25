@@ -34,7 +34,7 @@ pub(crate) fn test_library() -> TestLibrary {
     }
 }
 
-const ATTACK_ON_TITAN: &str = "Attack on Titan";
+pub(crate) const ATTACK_ON_TITAN: &str = "Attack on Titan";
 
 /// A state of the browse screen that Layer A draws from the test library
 /// (`specs/005-browse-screen.md`, "Steel-thread states and steps", and the quit states of

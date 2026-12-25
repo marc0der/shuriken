@@ -6,14 +6,17 @@ use std::path::Path;
 
 use shuriken::app::{Action, App};
 use shuriken::library::Video;
+use shuriken::progress::Store;
 use shuriken::ui::{self, AppWindow, BrowseModels, Theme};
 use slint::ComponentHandle;
-use xtask::profiles::{PROFILES, profile};
+use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
 use crate::layout::{intersect, near};
 use crate::progress::Seed;
-use crate::screens::{self, State, TestLibrary, focus_duration, press, select_series};
+use crate::screens::{
+    self, ATTACK_ON_TITAN, State, TestLibrary, focus_duration, press, select_series,
+};
 use crate::tree::{ElementTree, Node, Rect};
 
 const ONE_PIECE: &str = "One Piece";
@@ -239,18 +242,150 @@ fn ut20_a_scroll_within_a_season_slides_the_cards() {
     }
 }
 
+/// `videos` scanned at `profile` with `store` as the watch progress and the home screen on the
+/// series called `name`.
+fn browse_series(
+    library: &TestLibrary,
+    videos: &[Video],
+    store: &Store,
+    profile: &Profile,
+    name: &str,
+) -> (App, AppWindow, BrowseModels) {
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let (window, models) = screens::browse_with_models(&mut app, profile, |app| {
+        app.set_progress(store.clone());
+        app.finish_scan(videos.to_vec());
+        select_series(app, name);
+    });
+    (app, window, models)
+}
+
 #[test]
-fn ut19_a_pill_move_shows_the_grid_at_once() {
+fn ut40_a_on_a_series_shows_its_page_at_once() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (mut app, window, models) = browse_series(
+            &library,
+            &library.videos,
+            &Store::default(),
+            profile,
+            ATTACK_ON_TITAN,
+        );
+
+        let at = format!("A on {ATTACK_ON_TITAN} at {}", profile.name);
+        assert_shows_at_once(&window, &mut app, &models, &at, |app| {
+            press(app, &[Action::Confirm])
+        });
+        assert!(app.page_open(), "{at}");
+    }
+}
+
+#[test]
+fn ut40_a_on_a_series_after_leaving_a_page_a_page_down_shows_its_page_at_once() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (mut app, window, models) = browse_series(
+            &library,
+            &library.videos,
+            &Store::default(),
+            profile,
+            ONE_PIECE,
+        );
+        press(&mut app, &[Action::Confirm, Action::PageDown]);
+        assert_ne!(app.first_row(), 0, "at {}", profile.name);
+        settle(&window, &app, &models);
+        press(&mut app, &[Action::Back]);
+        select_series(&mut app, ATTACK_ON_TITAN);
+        settle(&window, &app, &models);
+
+        let at = format!(
+            "A on {ATTACK_ON_TITAN} after {ONE_PIECE}'s page a page down at {}",
+            profile.name
+        );
+        assert_shows_at_once(&window, &mut app, &models, &at, |app| {
+            press(app, &[Action::Confirm])
+        });
+        assert_eq!(app.first_row(), 0, "{at}");
+    }
+}
+
+#[test]
+fn ut40_a_on_a_series_with_next_up_in_a_late_season_shows_its_pill_line_at_once() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (mut app, window, models) = browse_pokemon_on_its_last_season(&library, profile);
+        assert_eq!(app.selected_name(), POKEMON, "at {}", profile.name);
+
+        let at = format!("A on {POKEMON} at {}", profile.name);
+        assert_shows_at_once(&window, &mut app, &models, &at, |app| {
+            press(app, &[Action::Confirm])
+        });
+        assert_eq!(app.selected_season(), Some(11), "{at}");
+        assert_pill_line_scrolled(&window, &at);
+    }
+}
+
+#[test]
+fn ut40_a_on_a_series_after_leaving_a_page_on_a_late_pill_shows_its_page_at_once() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (mut app, window, models) = browse_pokemon_on_its_last_season(&library, profile);
+        press(&mut app, &[Action::Confirm, Action::Up]);
+        assert_eq!(app.selected_season(), Some(11), "at {}", profile.name);
+        settle(&window, &app, &models);
+        press(&mut app, &[Action::Back]);
+        select_series(&mut app, ATTACK_ON_TITAN);
+        settle(&window, &app, &models);
+
+        let at = format!(
+            "A on {ATTACK_ON_TITAN} after {POKEMON}'s page on its last pill at {}",
+            profile.name
+        );
+        assert_shows_at_once(&window, &mut app, &models, &at, |app| {
+            press(app, &[Action::Confirm])
+        });
+        assert_eq!(app.selected_season(), Some(0), "{at}");
+        let page_x = window.global::<Theme>().get_page_x();
+        let line_x = pill_line_x(&ElementTree::read(&window));
+        assert!(
+            near(line_x, page_x),
+            "{at}: the pill line at {line_x} is not at the page margin at {page_x}"
+        );
+    }
+}
+
+#[test]
+fn ut40_a_pill_move_shows_the_grid_at_once() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (mut app, window, models) = browse_series(
+            &library,
+            &library.videos,
+            &Store::default(),
+            profile,
+            ATTACK_ON_TITAN,
+        );
+        press(&mut app, &[Action::Confirm, Action::Up]);
+        assert_eq!(app.selected_season(), Some(0), "at {}", profile.name);
+        settle(&window, &app, &models);
+
+        let at = format!("Right in {ATTACK_ON_TITAN}'s pills at {}", profile.name);
+        assert_shows_at_once(&window, &mut app, &models, &at, |app| {
+            press(app, &[Action::Right])
+        });
+        assert_eq!(app.selected_season(), Some(1), "{at}");
+    }
+}
+
+#[test]
+fn a_pill_move_off_next_up_s_row_shows_the_grid_at_once() {
     let library = screens::test_library();
     let mut videos = library.videos.clone();
     videos.extend(horizons(&library.folder));
+    let store = horizons_seed(&videos).store;
     for profile in PROFILES {
-        let mut app = App::new(&library.folder, Some(library.home.path()));
-        let (window, models) = screens::browse_with_models(&mut app, profile, |app| {
-            app.set_progress(horizons_seed(&videos).store);
-            app.finish_scan(videos.clone());
-        });
-        assert_eq!(app.selected_name(), POKEMON_HORIZONS, "at {}", profile.name);
+        let (mut app, window, models) =
+            browse_series(&library, &videos, &store, profile, POKEMON_HORIZONS);
         press(&mut app, &[Action::Confirm]);
         assert_ne!(app.first_row(), 0, "at {}", profile.name);
 
@@ -264,25 +399,85 @@ fn ut19_a_pill_move_shows_the_grid_at_once() {
     }
 }
 
-/// `library` and `POKEMON_HORIZONS` scanned at tv-1080, with `POKEMON` played last, so that it is
-/// selected on its last season and its pill line is scrolled.
-fn browse_pokemon_on_its_last_season(library: &TestLibrary) -> (App, AppWindow, BrowseModels) {
-    let tv_1080 = profile("tv-1080").unwrap();
+#[test]
+fn a_page_reopened_in_one_frame_shows_its_grid_at_once() {
+    let library = screens::test_library();
+    let mut videos = library.videos.clone();
+    videos.extend(horizons(&library.folder));
+    let store = horizons_seed(&videos).store;
+    for profile in PROFILES {
+        let (mut app, window, models) =
+            browse_series(&library, &videos, &store, profile, POKEMON_HORIZONS);
+        press(&mut app, &[Action::Confirm]);
+        let next_up_row = app.first_row();
+        assert_ne!(next_up_row, 0, "at {}", profile.name);
+        for _ in 0..next_up_row {
+            press(&mut app, &[Action::PageUp]);
+        }
+        assert_eq!(app.first_row(), 0, "at {}", profile.name);
+        settle(&window, &app, &models);
+
+        let at = format!("Back and A on {POKEMON_HORIZONS} at {}", profile.name);
+        assert_shows_at_once(&window, &mut app, &models, &at, |app| {
+            press(app, &[Action::Back, Action::Confirm])
+        });
+        assert_eq!(app.first_row(), next_up_row, "{at}");
+    }
+}
+
+#[test]
+fn a_page_reopened_in_one_frame_shows_its_pill_line_at_once() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (mut app, window, models) = browse_pokemon_on_its_last_season(&library, profile);
+        press(&mut app, &[Action::Confirm, Action::Up]);
+        press(&mut app, &[Action::Left; 11]);
+        assert_eq!(app.selected_season(), Some(0), "at {}", profile.name);
+        settle(&window, &app, &models);
+
+        let at = format!("Back and A on {POKEMON} at {}", profile.name);
+        assert_shows_at_once(&window, &mut app, &models, &at, |app| {
+            press(app, &[Action::Back, Action::Confirm])
+        });
+        assert_eq!(app.selected_season(), Some(11), "{at}");
+        assert_pill_line_scrolled(&window, &at);
+    }
+}
+
+/// `library` and `POKEMON_HORIZONS` scanned at `profile`, with `POKEMON` played last, so that it
+/// is selected with its next up in its last season, where its page opens with its pill line
+/// scrolled.
+fn browse_pokemon_on_its_last_season(
+    library: &TestLibrary,
+    profile: &Profile,
+) -> (App, AppWindow, BrowseModels) {
     let mut videos = library.videos.clone();
     videos.extend(horizons(&library.folder));
     let store = horizons_seed(&videos).watched("S11E01").store;
     let mut app = App::new(&library.folder, Some(library.home.path()));
-    let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
+    let (window, models) = screens::browse_with_models(&mut app, profile, |app| {
         app.set_progress(store);
         app.finish_scan(videos);
     });
     (app, window, models)
 }
 
+/// Asserts that the pill line of `window` is scrolled left to show its selected pill; `at` names
+/// the render.
+fn assert_pill_line_scrolled(window: &AppWindow, at: &str) {
+    let page_x = window.global::<Theme>().get_page_x();
+    let line_x = pill_line_x(&ElementTree::read(window));
+    assert!(
+        line_x < page_x && !near(line_x, page_x),
+        "{at}: the pill line at {line_x} is not scrolled left of the page margin at {page_x}"
+    );
+}
+
 #[test]
 fn a_pill_move_within_one_series_slides_the_pill_line() {
     let library = screens::test_library();
-    let (mut app, window, models) = browse_pokemon_on_its_last_season(&library);
+    let tv_1080 = profile("tv-1080").unwrap();
+    let (mut app, window, models) = browse_pokemon_on_its_last_season(&library, tv_1080);
     assert_eq!(app.selected_name(), POKEMON);
     press(&mut app, &[Action::Confirm, Action::Up]);
     settle(&window, &app, &models);

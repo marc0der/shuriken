@@ -21,6 +21,7 @@ impl App {
     /// a series without a next up, on the card last focused on its page, else on its first card
     /// (`specs/026-home-screen.md, FR-17`).
     pub(super) fn open_page(&mut self) {
+        self.browse.page_opens = self.browse.page_opens.wrapping_add(1);
         let series = self.browse.series;
         self.browse.select_series(series);
         if let Some(next_up) = self.series_next_up(series) {

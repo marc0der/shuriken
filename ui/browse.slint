@@ -121,7 +121,7 @@ export component BrowseScreen inherits Rectangle {
     in property <[PillData]> pills;
     // The index of the selected pill in pills, or -1 without pills.
     in property <int> selected-pill;
-    // A new value makes a new pill line, so a newly selected series' pills never slide (specs/015-steady-grid.md, FR-3).
+    // A new value makes a new pill line, so a newly opened page's pills never slide (specs/026-home-screen.md, FR-17).
     in property <int> pill-line-key;
     in property <[CardData]> cards;
     in property <[HintData]> hints;

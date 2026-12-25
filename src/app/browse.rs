@@ -67,6 +67,8 @@ pub(super) struct Browse {
     first_tile: usize,
     /// The card row shown at the grid's top.
     first_row: usize,
+    /// How many series pages opened since the scan, which tells one opening from the next.
+    page_opens: u32,
 }
 
 impl Browse {
@@ -147,6 +149,13 @@ impl App {
     #[must_use]
     pub fn page_open(&self) -> bool {
         matches!(self.browse.zone, Some(Zone::Seasons | Zone::Grid))
+    }
+
+    /// The key of the series page opened last, which changes each time a page opens and never
+    /// otherwise (`specs/026-home-screen.md, FR-17`).
+    #[must_use]
+    pub(crate) fn page_key(&self) -> u32 {
+        self.browse.page_opens
     }
 
     /// The quit dialog's focused button; `None` while the dialog is closed.
@@ -1544,6 +1553,49 @@ pub(super) mod tests {
             assert_eq!(app.card(), Some(0));
             assert_eq!(app.screen(), Screen::Browse);
         }
+    }
+
+    #[test]
+    fn each_opening_of_a_page_has_a_key_of_its_own() {
+        let mut app = library();
+        let mut keys = vec![app.page_key()];
+
+        for open in [
+            &[Action::Confirm][..],
+            &[Action::Back, Action::Confirm],
+            &[Action::Back, Action::Right, Action::Confirm],
+        ] {
+            handle_all(&mut app, open);
+            keys.push(app.page_key());
+        }
+
+        for (index, key) in keys.iter().enumerate() {
+            assert!(!keys[..index].contains(key), "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn the_page_key_stays_while_the_page_is_used_and_left() {
+        let mut app = library();
+        handle_all(&mut app, &[Action::Right, Action::Confirm]);
+        let key = app.page_key();
+
+        handle_all(
+            &mut app,
+            &[
+                Action::Up,
+                Action::Right,
+                Action::Left,
+                Action::Right,
+                Action::Down,
+                Action::Back,
+                Action::Left,
+                Action::Right,
+            ],
+        );
+
+        assert!(!app.page_open());
+        assert_eq!(app.page_key(), key);
     }
 
     #[test]

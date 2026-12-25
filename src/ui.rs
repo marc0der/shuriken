@@ -143,10 +143,9 @@ pub fn hint_drawn_width(window: &AppWindow) -> f32 {
     theme.get_skip_hint_width() * theme.get_focus_scale()
 }
 
-/// The key of the pill line for the selected series' index `series`: 0 without one, else the
-/// index plus 1.
-fn pill_line_key(series: Option<usize>) -> i32 {
-    series.map_or(0, |index| slint_index(index).saturating_add(1))
+/// A page key as a Slint `int`, saturating at `i32::MAX`.
+fn slint_key(key: u32) -> i32 {
+    i32::try_from(key).unwrap_or(i32::MAX)
 }
 
 /// `index` as a Slint `int`, saturating at `i32::MAX`.
@@ -237,20 +236,24 @@ impl BrowseModels {
     }
 }
 
-/// The season the grid shows, as series and season index, and its first card row.
+/// The season the grid shows, as series and season index, its first card row and the key of the
+/// page it belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct GridShown {
     season: Option<(usize, usize)>,
     first_row: usize,
+    page_key: u32,
 }
 
-/// Whether the grid's row scroll slides to `now`, a scroll within the season `last` showed; `None`
-/// when `now` is what `last` showed, so the scroll stays as it is.
+/// Whether the grid's row scroll slides to `now`, a scroll within the season and page `last`
+/// showed; `None` when `now` is what `last` showed, so the scroll stays as it is.
 #[must_use]
 fn grid_slides(last: Option<GridShown>, now: GridShown) -> Option<bool> {
     match last {
         Some(last) if last == now => None,
-        last => Some(last.is_some_and(|last| last.season == now.season)),
+        last => Some(
+            last.is_some_and(|last| last.season == now.season && last.page_key == now.page_key),
+        ),
     }
 }
 
@@ -295,7 +298,13 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     let pills: Vec<PillData> = app.pills().into_iter().map(PillData::from).collect();
     window.set_selected_pill(selected_pill(&pills));
     window.set_pills_focused(a_pill_has_focus(&pills));
-    window.set_pill_line_key(pill_line_key(app.selected_series()));
+    let first_row = app.first_row();
+    let grid = GridShown {
+        season: app.selected_series().zip(app.selected_season()),
+        first_row,
+        page_key: app.page_key(),
+    };
+    window.set_pill_line_key(slint_key(grid.page_key));
     update_rows(&models.pills, pills);
     update_rows(
         &models.cards,
@@ -306,12 +315,7 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_error_text(SharedString::from(app.error().unwrap_or_default()));
     window.set_page_open(app.page_open());
     window.set_first_tile(slint_index(app.first_tile()));
-    let first_row = app.first_row();
     window.set_first_row(slint_index(first_row));
-    let grid = GridShown {
-        season: app.selected_series().zip(app.selected_season()),
-        first_row,
-    };
     if let Some(slides) = grid_slides(models.grid.get(), grid) {
         window.set_grid_slides(slides);
         window.set_grid_scroll(scroll_rows(slint_index(first_row)));
@@ -737,16 +741,17 @@ mod tests {
     }
 
     #[test]
-    fn pill_line_key_is_zero_without_a_series_and_the_index_plus_one_with_one() {
-        assert_eq!(pill_line_key(None), 0);
-        assert_eq!(pill_line_key(Some(0)), 1);
-        assert_eq!(pill_line_key(Some(4)), 5);
+    fn slint_key_keeps_a_key_and_saturates_past_i32() {
+        assert_eq!(slint_key(0), 0);
+        assert_eq!(slint_key(7), 7);
+        assert_eq!(slint_key(u32::MAX), i32::MAX);
     }
 
     fn shown(series: usize, season: usize, first_row: usize) -> GridShown {
         GridShown {
             season: Some((series, season)),
             first_row,
+            page_key: 1,
         }
     }
 
@@ -773,6 +778,16 @@ mod tests {
             grid_slides(Some(shown(1, 0, 2)), shown(2, 0, 0)),
             Some(false)
         );
+    }
+
+    #[test]
+    fn grid_slides_not_to_a_newly_opened_page_of_the_same_season() {
+        let reopened = GridShown {
+            page_key: 2,
+            ..shown(1, 0, 3)
+        };
+
+        assert_eq!(grid_slides(Some(shown(1, 0, 2)), reopened), Some(false));
     }
 
     #[test]
