@@ -1981,66 +1981,72 @@ mod tests {
         assert_eq!(app.card(), Some(1));
     }
 
-    /// The series `Movies` of three films, playing film `card` after its first frame.
+    /// Three loose films, which a films shelf shows as the film series Akira, Paprika and Perfect
+    /// Blue, playing the film of tile `card` after its first frame.
     fn playing_film(card: usize) -> App {
         let mut app = scanned(&[
-            "Movies/Akira (1988).mkv",
-            "Movies/Paprika (2006).mkv",
-            "Movies/Perfect Blue (1997).mkv",
+            "Akira (1988).mkv",
+            "Paprika (2006).mkv",
+            "Perfect Blue (1997).mkv",
         ]);
-        let _ = app.handle(Action::Down);
+        app.set_layout(Layout {
+            tiles: 3,
+            columns: 1,
+            rows: 1,
+        });
         for _ in 0..card {
-            let _ = app.handle(Action::Down);
+            let _ = app.handle(Action::Right);
         }
-        assert_eq!(app.card(), Some(card));
+        assert_eq!(app.selected_series(), Some(card));
+        let _ = app.handle(Action::Down);
+        assert_eq!(app.card(), Some(0));
         let _ = app.handle(Action::Confirm);
         let _ = app.playback_started();
         app
     }
 
     #[test]
-    fn the_end_of_a_film_in_movies_keeps_its_card_focused() {
+    fn the_end_of_a_film_keeps_its_card_focused() {
         let mut app = playing_film(0);
 
         let _ = app.playback_ended();
 
         assert!(app.progress_of(0).unwrap().watched);
+        assert_eq!(app.selected_series(), Some(0));
         assert_eq!(app.zone(), Some(Zone::Grid));
         assert_eq!(app.card(), Some(0));
     }
 
     #[test]
-    fn a_movies_tile_keeps_its_short_meta_as_films_play() {
-        let tile = |app: &App| {
-            let tile = app.tiles().remove(0);
+    fn a_film_tile_keeps_its_year_as_films_play() {
+        let tile = |app: &App, index: usize| {
+            let tile = app.tiles().remove(index);
             (tile.meta, tile.watched)
         };
-        let short_meta = ("3 episodes".to_owned(), false);
         let mut app = playing_film(0);
         assert!(app.progress_of(0).unwrap().played);
-        assert_eq!(tile(&app), short_meta, "played");
+        assert_eq!(tile(&app, 0), ("1988".to_owned(), false), "played");
 
         let _ = app.playback_ended();
         assert!(app.progress_of(0).unwrap().watched);
-        assert_eq!(tile(&app), short_meta, "watched");
+        assert_eq!(tile(&app, 0), ("1988".to_owned(), false), "watched");
 
-        let _ = app.handle(Action::Down);
-        let _ = app.handle(Action::Confirm);
-        let _ = app.playback_started();
+        let mut app = playing_film(1);
         back_at(&mut app, 3_000.0, TWO_HOURS);
         assert_eq!(app.progress_of(1).unwrap().position, Some(3_000));
-        assert_eq!(tile(&app), short_meta, "unfinished");
+        assert_eq!(tile(&app, 1), ("2006".to_owned(), false), "unfinished");
     }
 
     #[test]
-    fn back_past_the_watched_point_of_a_film_in_movies_keeps_its_card_focused() {
+    fn back_past_the_watched_point_of_a_film_keeps_its_card_focused() {
         let mut app = playing_film(1);
 
         back_at(&mut app, 7_000.0, TWO_HOURS);
 
         assert!(app.progress_of(1).unwrap().watched);
+        assert_eq!(app.selected_series(), Some(1));
         assert_eq!(app.zone(), Some(Zone::Grid));
-        assert_eq!(app.card(), Some(1));
+        assert_eq!(app.card(), Some(0));
     }
 
     const SECOND: &str = "Show/Show - 02.mkv";

@@ -407,10 +407,10 @@ mod tests {
         app
     }
 
-    /// The only film of the series `Movies`, playing.
+    /// The loose film of a films shelf, playing.
     fn playing_film() -> App {
         let mut app = App::new(Path::new("/media"), None);
-        app.finish_scan(vec![video("Movies/Akira (1988).mkv")]);
+        app.finish_scan(vec![video("Akira (1988).mkv")]);
         let _ = app.handle(Action::Down);
         let _ = app.handle(Action::Confirm);
         app
@@ -1868,7 +1868,7 @@ mod tests {
     }
 
     #[test]
-    fn leave_keeps_the_film_card_focused_in_movies() {
+    fn leave_keeps_the_film_card_focused() {
         let mut app = playing_film();
         app.set_chapters(vec![chapter("Film", 0.0), chapter("End Credits", 6_600.0)]);
         app.set_duration(Some(7_200.0));
@@ -1899,7 +1899,7 @@ mod tests {
         );
         assert_eq!(app.screen(), Screen::Browse);
         assert_eq!((app.zone(), app.card()), (Some(Zone::Grid), Some(0)));
-        assert!(entry_of(&app, "Movies/Akira (1988).mkv").watched);
+        assert!(entry_of(&app, "Akira (1988).mkv").watched);
     }
 
     #[test]
