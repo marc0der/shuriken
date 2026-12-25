@@ -489,4 +489,51 @@ mod tests {
             fs::read_dir(&missing).unwrap_err().to_string()
         );
     }
+
+    fn error_paths(scan: &Scan) -> Vec<&Path> {
+        scan.errors
+            .iter()
+            .map(|error| error.path.as_path())
+            .collect()
+    }
+
+    #[test]
+    fn scan_roots_records_a_missing_root_below_another_root() {
+        let base = tempfile::tempdir().unwrap();
+        let outer = fs::canonicalize(base.path()).unwrap();
+        let missing = outer.join("Absent");
+        empty_file(&outer.join("Film.mkv"));
+
+        let scan = scan_roots(&[outer.clone(), missing.clone()]);
+
+        assert_eq!(video_paths(&scan), [outer.join("Film.mkv")]);
+        assert_eq!(error_paths(&scan), [missing.as_path()]);
+    }
+
+    #[test]
+    fn scan_roots_records_a_missing_root_given_twice_each_time() {
+        let readable = tempfile::tempdir().unwrap();
+        let base = tempfile::tempdir().unwrap();
+        let missing = base.path().join("Absent");
+
+        let scan = scan_roots(&[
+            missing.clone(),
+            readable.path().to_path_buf(),
+            missing.clone(),
+        ]);
+
+        assert_eq!(error_paths(&scan), [missing.as_path(), missing.as_path()]);
+    }
+
+    #[test]
+    fn scan_roots_scans_the_roots_after_an_empty_path() {
+        let base = tempfile::tempdir().unwrap();
+        let second = folder_in(base.path(), "Films");
+        empty_file(&second.join("Film.mkv"));
+
+        let scan = scan_roots(&[PathBuf::new(), second.clone()]);
+
+        assert_eq!(video_paths(&scan), [second.join("Film.mkv")]);
+        assert_eq!(error_paths(&scan), [Path::new("")]);
+    }
 }

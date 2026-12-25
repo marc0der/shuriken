@@ -108,41 +108,26 @@ where
 /// Scans every root, in command-line order, as `scan_with` scans its root, into one list: each
 /// root's videos in natural path order, one root after the other. A real folder that lies in a
 /// root is scanned only by that root's walk, at its real location. A folder that lies in none is
-/// scanned once, by the first root to reach it (`specs/025-library-shelves.md`, FR-2).
+/// scanned once, by the first root to reach it (`specs/025-library-shelves.md`, FR-2). Each walk
+/// reads its own root, so a root that cannot be read is recorded each time it is given
+/// (`specs/025-library-shelves.md, FR-1`).
 #[must_use]
 fn scan_roots_with<F>(roots: &[PathBuf], mut read_dir: F) -> Scan
 where
     F: FnMut(&Path) -> io::Result<Vec<PathBuf>>,
 {
     let mut scan = Scan::default();
-    let real_roots: Vec<PathBuf> = roots
+    let real_roots: Vec<Option<PathBuf>> = roots
         .iter()
-        .map(|root| fs::canonicalize(root).unwrap_or_else(|_| root.clone()))
+        .map(|root| fs::canonicalize(root).ok())
         .collect();
     let mut visited = HashSet::new();
     for (index, root) in roots.iter().enumerate() {
         let first_video = scan.videos.len();
         let mut folders = vec![root.clone()];
         while let Some(folder) = folders.pop() {
-            let real_folder = fs::canonicalize(&folder).unwrap_or_else(|_| folder.clone());
-            let owner = real_roots
-                .iter()
-                .enumerate()
-                .find_map(|(owner, real_root)| {
-                    let below_root = real_folder.strip_prefix(real_root).ok()?;
-                    Some((owner, below_root))
-                });
-            match owner {
-                Some((owner, below_root)) => {
-                    if owner != index || folder != root.join(below_root) {
-                        continue;
-                    }
-                }
-                None => {
-                    if !visited.insert(real_folder) {
-                        continue;
-                    }
-                }
+            if folder != *root && !walk_scans(&folder, root, index, &real_roots, &mut visited) {
+                continue;
             }
             match read_dir(&folder) {
                 Ok(children) => folders.extend(take_children(root, children, &mut scan)),
@@ -155,6 +140,31 @@ where
         scan.videos[first_video..].sort_by(|a, b| compare_paths(&a.path, &b.path));
     }
     scan
+}
+
+/// Whether the walk of `root`, the root at `index`, scans `folder` below it.
+///
+/// A real folder inside a root with a real path is scanned by that root's walk alone, at its real
+/// location. Any other real folder is scanned by the first walk to reach it, recorded in `visited`.
+fn walk_scans(
+    folder: &Path,
+    root: &Path,
+    index: usize,
+    real_roots: &[Option<PathBuf>],
+    visited: &mut HashSet<PathBuf>,
+) -> bool {
+    let real_folder = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    let owner = real_roots
+        .iter()
+        .enumerate()
+        .find_map(|(owner, real_root)| {
+            let below_root = real_folder.strip_prefix(real_root.as_ref()?).ok()?;
+            Some((owner, below_root))
+        });
+    match owner {
+        Some((owner, below_root)) => owner == index && folder == root.join(below_root),
+        None => visited.insert(real_folder),
+    }
 }
 
 /// Adds the videos among `children` to `scan`, built with `root`, and records the children whose
