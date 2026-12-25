@@ -69,16 +69,28 @@ pub(super) struct Browse {
     first_row: usize,
     /// How many series pages opened since the scan, which tells one opening from the next.
     page_opens: u32,
+    /// Why each root cannot be read, if it cannot, in the order of the roots.
+    root_errors: Vec<Option<String>>,
 }
 
 impl Browse {
-    /// The focus on the first series tile, or on nothing when `shows` has no series.
-    pub(super) fn after_scan(shows: &Shows) -> Self {
+    /// A browse screen that knows why each root cannot be read, if it cannot.
+    pub(super) fn with_root_errors(root_errors: Vec<Option<String>>) -> Self {
         Self {
-            zone: (!shows.series.is_empty()).then_some(Zone::Series),
-            home: Home::of_shelves(&shows.shelves),
+            root_errors,
             ..Self::default()
         }
+    }
+
+    /// The focus on the first series tile, or on nothing when `shows` has no series, and the
+    /// roots' errors kept.
+    pub(super) fn after_scan(&mut self, shows: &Shows) {
+        *self = Self {
+            zone: (!shows.series.is_empty()).then_some(Zone::Series),
+            home: Home::of_shelves(&shows.shelves),
+            root_errors: std::mem::take(&mut self.root_errors),
+            ..Self::default()
+        };
     }
 
     /// Selects the series on tile `tile` of the focused row, with no season selected

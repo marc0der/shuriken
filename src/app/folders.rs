@@ -4,7 +4,8 @@
 use std::path::Path;
 
 use super::App;
-use crate::library::Roots;
+use super::browse::Browse;
+use crate::library::{FolderError, Roots};
 use crate::shows::{ReportLine, Shelf, Shows};
 
 impl App {
@@ -15,6 +16,7 @@ impl App {
         Self {
             roots: roots.folders.clone(),
             error: roots.unreadable.first().map(ToString::to_string),
+            browse: Browse::with_root_errors(root_errors(roots)),
             // `new` fills `roots` with its one folder, which `roots` above replaces.
             ..Self::new(Path::new(""), home)
         }
@@ -84,7 +86,7 @@ impl App {
 
     /// `folder` with a leading home folder written as `~`, as the header and the messages show it.
     #[must_use]
-    fn shown_folder(&self, folder: &Path) -> String {
+    pub(in crate::app) fn shown_folder(&self, folder: &Path) -> String {
         let below_home = self
             .home
             .as_deref()
@@ -96,6 +98,24 @@ impl App {
             None => folder.display().to_string(),
         }
     }
+}
+
+/// Why each root of `roots` cannot be read, as the error banner shows it, in the order of the
+/// roots.
+fn root_errors(roots: &Roots) -> Vec<Option<String>> {
+    roots
+        .folders
+        .iter()
+        .map(|folder| {
+            roots
+                .unreadable
+                .iter()
+                .find(
+                    |error| matches!(error, FolderError::Unreadable { path, .. } if path == folder),
+                )
+                .map(ToString::to_string)
+        })
+        .collect()
 }
 
 #[cfg(test)]

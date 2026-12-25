@@ -229,10 +229,10 @@ fn film_series_of_one_title_put_the_film_without_a_year_first_then_the_earlier_y
     assert_eq!(metas, ["1.5 MB", "1984", "2021"]);
 }
 
-/// An app over `roots`, scanned with a video at each of `files`, which name a root and a path
-/// below it.
-fn scanned_app(roots: &[&str], files: &[(&str, &str)]) -> App {
-    let mut app = App::with_roots(&roots_of(roots), None);
+/// An app over `roots` and the home folder `home`, scanned with a video at each of `files`,
+/// which name a root and a path below it.
+fn scanned_with(roots: &Roots, home: Option<&Path>, files: &[(&str, &str)]) -> App {
+    let mut app = App::with_roots(roots, home);
     app.finish_scan(
         files
             .iter()
@@ -240,6 +240,12 @@ fn scanned_app(roots: &[&str], files: &[(&str, &str)]) -> App {
             .collect(),
     );
     app
+}
+
+/// An app over `roots`, scanned with a video at each of `files`, which name a root and a path
+/// below it.
+fn scanned_app(roots: &[&str], files: &[(&str, &str)]) -> App {
+    scanned_with(&roots_of(roots), None, files)
 }
 
 /// The header's count after a scan of `/sd/Anime` and `/sd/Films`, with a video at each of
@@ -649,4 +655,88 @@ fn shelves_a_playing_episode_is_in_a_series_that_is_not_a_film_series() {
     );
     assert_eq!((series.name.as_str(), series.film), ("Bleach", false));
     assert_eq!(shelf_of_series(shows, at.series).kind, ShelfKind::Series);
+}
+
+const BLEACH: (&str, &str) = ("/sd/Anime", "Bleach/Season 1/Bleach - 01.mkv");
+
+fn row_messages(app: &App) -> Vec<String> {
+    app.home().rows.into_iter().map(|row| row.message).collect()
+}
+
+#[test]
+fn the_row_of_a_readable_root_without_video_says_so_with_its_folder_as_the_header_writes_it() {
+    let roots = roots_of(&[
+        "/home/me/Videos/Anime",
+        "/home/me/Videos/Cartoons",
+        "/mnt/Films",
+    ]);
+    let app = scanned_with(
+        &roots,
+        Some(Path::new("/home/me")),
+        &[("/home/me/Videos/Anime", "Bleach/Season 1/Bleach - 01.mkv")],
+    );
+
+    assert_eq!(
+        row_messages(&app),
+        [
+            "",
+            "No videos were found in ~/Videos/Cartoons",
+            "No videos were found in /mnt/Films"
+        ]
+    );
+}
+
+#[test]
+fn the_row_of_an_unreadable_root_shows_the_error_of_that_root_and_a_readable_one_does_not() {
+    let roots = Roots {
+        unreadable: vec![missing("/sd/TV")],
+        ..three_roots()
+    };
+    let app = scanned_with(&roots, None, &[BLEACH]);
+    let reason = io::Error::from(io::ErrorKind::NotFound);
+
+    assert_eq!(
+        row_messages(&app),
+        [
+            String::new(),
+            "No videos were found in /sd/Films".to_owned(),
+            format!("/sd/TV: {reason}"),
+        ]
+    );
+}
+
+#[test]
+fn each_unreadable_root_shows_its_own_error_after_the_banner_has_cleared() {
+    let roots = Roots {
+        unreadable: vec![missing("/sd/Films"), missing("/sd/TV")],
+        ..three_roots()
+    };
+    let mut app = scanned_with(&roots, None, &[BLEACH]);
+    let _ = app.handle(Action::Confirm);
+    let _ = app.handle(Action::Confirm);
+    assert!(app.playing().is_some());
+    assert_eq!(app.error(), None);
+    let reason = io::Error::from(io::ErrorKind::NotFound);
+
+    assert_eq!(
+        row_messages(&app),
+        [
+            String::new(),
+            format!("/sd/Films: {reason}"),
+            format!("/sd/TV: {reason}"),
+        ]
+    );
+}
+
+#[test]
+fn several_roots_of_which_one_has_items_are_a_row_each_with_tiles_in_the_first_alone() {
+    let app = scanned_with(&three_roots(), None, &[BLEACH]);
+
+    let rows = app.home().rows;
+
+    let headings: Vec<&str> = rows.iter().map(|row| row.heading.as_str()).collect();
+    assert_eq!(headings, ["Anime", "Films", "TV"]);
+    let tiles: Vec<usize> = rows.iter().map(|row| row.tiles.len()).collect();
+    assert_eq!(tiles, [1, 0, 0]);
+    assert!(rows[0].tiles[0].focused);
 }

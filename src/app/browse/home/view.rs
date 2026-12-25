@@ -1,6 +1,6 @@
 //! What the home screen draws: its rows, each under its heading, with the tiles that show.
 
-use super::RowId;
+use super::{Row, RowId};
 use crate::app::App;
 use crate::app::browse::TileView;
 
@@ -35,8 +35,8 @@ pub struct HomeView {
 impl App {
     /// Every row of the home screen in order, none without a zone.
     ///
-    /// Only the focused row's current tile is focused. A row's `message`, `top` and `wraps`, and
-    /// the `scroll`, hold their empty values: this lays out no row yet.
+    /// Only the focused row's current tile is focused. A row's `top` and `wraps`, and the
+    /// `scroll`, hold their empty values: this lays out no row yet.
     #[must_use]
     pub fn home(&self) -> HomeView {
         let home = &self.browse.home;
@@ -50,7 +50,7 @@ impl App {
                 .map(|(index, row)| RowView {
                     id: row.id,
                     heading: self.row_heading(row.id),
-                    message: String::new(),
+                    message: self.row_message(row),
                     tiles: self.row_tiles(row, tiles_hold_focus && index == home.focused),
                     first: row.first,
                     top: 0.0,
@@ -59,6 +59,26 @@ impl App {
                 .collect()
         };
         HomeView { rows, scroll: 0.0 }
+    }
+
+    /// What stands in place of the tiles of an empty shelf's row, and nothing for any other row:
+    /// the error of the shelf's root, else that the root holds no video
+    /// (`specs/026-home-screen.md`, FR-3).
+    fn row_message(&self, row: &Row) -> String {
+        let RowId::Shelf(shelf) = row.id else {
+            return String::new();
+        };
+        if !row.items.is_empty() {
+            return String::new();
+        }
+        // Only a root's own shelf is ever empty, and each of several roots is one shelf, in order
+        // (`specs/025-library-shelves.md`, FR-3), so the shelf's index is its root's.
+        if let Some(Some(error)) = self.browse.root_errors.get(shelf) {
+            return error.clone();
+        }
+        self.roots.get(shelf).map_or_else(String::new, |root| {
+            format!("No videos were found in {}", self.shown_folder(root))
+        })
     }
 
     fn row_heading(&self, id: RowId) -> String {
