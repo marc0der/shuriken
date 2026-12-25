@@ -10,7 +10,7 @@ mod geometry;
 mod view;
 
 pub use geometry::Metrics;
-use geometry::page_scroll;
+use geometry::{lines_per_page, page_scroll};
 pub use view::{HomeView, RowView};
 
 #[cfg(test)]
@@ -241,9 +241,21 @@ impl App {
         })
     }
 
+    /// The tile a page above or below the current tile of the focused row, when the row wraps: as
+    /// many lines away as `lines_per_page` says, in the same column, stopping on the first or last
+    /// line, and on its last tile when it is shorter (`specs/026-home-screen.md, FR-7`).
+    fn tile_a_page_away(&self, action: Action) -> Option<usize> {
+        let page = lines_per_page(self.browse.home.metrics);
+        self.tile_on_line(|line, _| match action {
+            Action::PageUp => Some(line.saturating_sub(page)),
+            Action::PageDown => Some(line.saturating_add(page)),
+            _ => None,
+        })
+    }
+
     /// The tile in the column of the current tile of the focused row, on the line that `target`
     /// picks from the current line and the last line, when the row wraps: the line's last tile
-    /// when it is shorter.
+    /// when it is shorter, or when the line is past the last.
     fn tile_on_line(&self, target: impl FnOnce(usize, usize) -> Option<usize>) -> Option<usize> {
         let row = self.browse.home.focused_row().filter(|row| row.wraps)?;
         let last = row.items.len().checked_sub(1)?;
@@ -253,8 +265,13 @@ impl App {
         Some(card_in_row(line, column, columns, last))
     }
 
-    /// Moves the current tile one tile or one page, stopping on the first and last tiles.
+    /// Moves the current tile one tile or one page, stopping on the first and last tiles. A page
+    /// is `layout.tiles` tiles, or in a row that wraps the lines that `tile_a_page_away` moves.
     pub(super) fn move_in_series_row(&mut self, action: Action) {
+        if let Some(tile) = self.tile_a_page_away(action) {
+            self.change_series(tile);
+            return;
+        }
         let Some(row) = self.browse.home.focused_row() else {
             return;
         };

@@ -1016,6 +1016,99 @@ fn left_and_right_flow_across_the_lines_of_the_only_shelf_and_stop_at_its_ends()
     );
 }
 
+/// The only shelf of 20 series, `S00` to `S19`, three across: seven lines, the last of `S18` and
+/// `S19`, placed by `METRICS` with a rows area of `area`.
+fn seven_lines_in_an_area_of(area: f32) -> App {
+    let mut app = one_shelf(20, 3);
+    app.set_home_metrics(Metrics { area, ..METRICS });
+    app
+}
+
+/// A rows area that holds two whole lines of `METRICS` and the gap between them.
+const TWO_LINES: f32 = 207.0;
+
+#[test]
+fn a_page_of_the_only_shelf_moves_as_many_lines_as_fit_the_rows_area_in_the_column() {
+    let mut app = seven_lines_in_an_area_of(TWO_LINES);
+    let (down, up) = (Action::PageDown, Action::PageUp);
+
+    let after_each = series_after_each(&mut app, &[Action::Right, down, down, down, down]);
+    assert_eq!(after_each, [1, 7, 13, 19, 19].map(Some));
+
+    let after_each = series_after_each(&mut app, &[up, up, up, up]);
+    assert_eq!(after_each, [13, 7, 1, 1].map(Some));
+}
+
+#[test]
+fn a_page_down_to_a_last_line_that_lacks_the_column_lands_on_its_last_tile() {
+    let mut app = seven_lines_in_an_area_of(TWO_LINES);
+    let (right, down) = (Action::Right, Action::PageDown);
+
+    let after_each = series_after_each(&mut app, &[right, right, down, down, down, down]);
+
+    assert_eq!(after_each, [1, 2, 8, 14, 19, 19].map(Some));
+    assert_eq!(series_after_each(&mut app, &[Action::PageUp]), [Some(13)]);
+}
+
+#[test]
+fn a_page_that_would_pass_the_first_or_last_line_stops_on_it_in_the_same_column() {
+    let mut app = seven_lines_in_an_area_of(TWO_LINES);
+    let (line_down, page_down) = (Action::Down, Action::PageDown);
+
+    let after_each = series_after_each(&mut app, &[line_down, Action::PageUp]);
+    assert_eq!(after_each, [3, 0].map(Some));
+
+    let actions = [line_down; 5].into_iter().chain([page_down, page_down]);
+    let after_each = series_after_each(&mut app, &actions.collect::<Vec<_>>());
+    assert_eq!(after_each, [3, 6, 9, 12, 15, 18, 18].map(Some));
+}
+
+#[test]
+fn a_page_of_the_only_shelf_holds_at_least_one_line_and_at_most_every_line_of_the_rows_area() {
+    let cases = [
+        ("unmeasured", one_shelf(20, 3), [4, 7]),
+        ("a line cut", seven_lines_in_an_area_of(50.0), [4, 7]),
+        ("every line", seven_lines_in_an_area_of(900.0), [19, 19]),
+    ];
+
+    for (label, mut app, [first, second]) in cases {
+        let actions = [Action::Right, Action::PageDown, Action::PageDown];
+
+        let after_each = series_after_each(&mut app, &actions);
+
+        assert_eq!(after_each, [1, first, second].map(Some), "{label}");
+    }
+}
+
+#[test]
+fn a_page_of_the_only_shelf_scrolls_the_page_to_the_line_that_it_lands_on() {
+    let mut app = seven_lines_in_an_area_of(TWO_LINES);
+    let mut scrolls = Vec::new();
+
+    for action in [
+        Action::PageDown,
+        Action::PageDown,
+        Action::PageUp,
+        Action::PageUp,
+    ] {
+        assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+        scrolls.push(scroll(&app));
+    }
+
+    assert_eq!(scrolls, [10.0 + 214.0, 10.0 + 428.0, 10.0 + 214.0, 0.0]);
+}
+
+#[test]
+fn a_page_of_a_row_that_does_not_wrap_is_a_line_of_tiles_whatever_the_area_holds() {
+    let mut app = two_roots(8, 1);
+    app.set_home_metrics(METRICS);
+    let (down, up) = (Action::PageDown, Action::PageUp);
+
+    let after_each = series_after_each(&mut app, &[down, down, down, down, down, up]);
+
+    assert_eq!(after_each, [2, 4, 6, 7, 7, 5].map(Some));
+}
+
 #[test]
 fn the_only_shelf_hands_its_focused_line_as_its_tiles_and_its_first_tile() {
     let mut app = one_shelf(8, 3);
@@ -1221,7 +1314,7 @@ fn the_page_follows_each_move_that_crosses_a_line_of_the_shelf_grid_and_no_other
         (Action::Right, 113.0),
         (Action::Right, 230.0),
         (Action::PageDown, 337.0),
-        (Action::PageUp, 230.0),
+        (Action::PageUp, 113.0),
         (Action::Left, 113.0),
         (Action::Down, 230.0),
         (Action::TapTile(2), 230.0),

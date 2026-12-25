@@ -50,6 +50,19 @@ fn count_as_length(count: usize) -> f32 {
     count as f32
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "checked finite and not negative; rounds down, saturates at usize::MAX"
+)]
+fn whole_count(quotient: f32) -> usize {
+    if quotient.is_finite() && quotient >= 0.0 {
+        quotient as usize
+    } else {
+        0
+    }
+}
+
 /// How far below the top of the page each of `rows` starts, the first at 0 and each next one
 /// `row_gap` below the row above, with `columns` tiles across a wrapping row
 /// (`specs/026-home-screen.md, FR-2`, `FR-4`).
@@ -67,6 +80,13 @@ pub(super) fn row_tops(rows: &[Row], metrics: Metrics, columns: usize) -> Vec<f3
 /// the row's heading, and `tile` plus `line_gap` for each line above it.
 fn line_top(row_top: f32, line: usize, metrics: Metrics) -> f32 {
     row_top + metrics.heading + count_as_length(line) * (metrics.tile + metrics.line_gap)
+}
+
+/// How many lines a page moves in a wrapping row: the whole lines that fit in the rows area,
+/// `line_gap` apart, and at least one (`specs/026-home-screen.md, FR-7`).
+pub(super) fn lines_per_page(metrics: Metrics) -> usize {
+    let fitting = (metrics.area + metrics.line_gap) / (metrics.tile + metrics.line_gap);
+    whole_count(fitting).max(1)
 }
 
 /// How far the page scrolls so that the focused line of row `focused` stands at the top of the
@@ -187,6 +207,50 @@ mod tests {
             row_tops(&rows, Metrics::default(), COLUMNS),
             [0.0, 0.0, 0.0]
         );
+    }
+
+    #[test]
+    fn a_page_is_the_whole_lines_that_fit_the_area_with_the_gaps_between_them() {
+        let area_of = |lines: f32| lines * 100.0 + (lines - 1.0) * 7.0;
+        let pages: Vec<usize> = [1.0, 2.0, 3.0, 9.0]
+            .iter()
+            .map(|&lines| {
+                lines_per_page(Metrics {
+                    area: area_of(lines),
+                    ..METRICS
+                })
+            })
+            .collect();
+        let just_short: Vec<usize> = [2.0, 3.0]
+            .iter()
+            .map(|&lines| {
+                lines_per_page(Metrics {
+                    area: area_of(lines) - 0.5,
+                    ..METRICS
+                })
+            })
+            .collect();
+
+        assert_eq!(pages, [1, 2, 3, 9]);
+        assert_eq!(just_short, [1, 2]);
+    }
+
+    #[test]
+    fn a_page_is_at_least_one_line_whatever_the_lengths() {
+        let page_with = |area, tile, line_gap| {
+            lines_per_page(Metrics {
+                area,
+                tile,
+                line_gap,
+                ..METRICS
+            })
+        };
+
+        assert_eq!(lines_per_page(Metrics::default()), 1);
+        assert_eq!(page_with(50.0, 100.0, 7.0), 1);
+        assert_eq!(page_with(-300.0, 100.0, 7.0), 1);
+        assert_eq!(page_with(300.0, 0.0, 0.0), 1);
+        assert_eq!(page_with(f32::NAN, 100.0, 7.0), 1);
     }
 
     #[test]
