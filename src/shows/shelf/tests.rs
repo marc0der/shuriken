@@ -52,6 +52,23 @@ fn two_roots_give_two_series_shelves_in_argument_order() {
 }
 
 #[test]
+fn the_shelf_of_a_series_is_the_one_whose_items_hold_its_index() {
+    let videos = [
+        video("/a", "/a/Zeta/Season 1/Zeta - 01.mkv"),
+        video("/b", "/b/Alpha/Season 1/Alpha - 01.mkv"),
+        video("/a", "/a/Beta/Season 1/Beta - 01.mkv"),
+    ];
+    let shows = shelve(&roots(&["/a", "/b"]), &videos);
+
+    let shelf_name = |series| shows.shelf_of(series).map(|shelf| shelf.name.as_str());
+
+    assert_eq!(shelf_name(0), Some("a"));
+    assert_eq!(shelf_name(1), Some("a"));
+    assert_eq!(shelf_name(2), Some("b"));
+    assert_eq!(shelf_name(3), None);
+}
+
+#[test]
 fn each_roots_series_are_grouped_apart_from_the_others() {
     let videos = [
         video("/a", "/a/Zeta/Season 1/Zeta - 01.mkv"),

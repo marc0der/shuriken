@@ -74,6 +74,14 @@ pub fn shelve(roots: &[PathBuf], videos: &[Video]) -> Shows {
 }
 
 impl Shows {
+    /// The shelf that holds the series at index `series`, if any.
+    #[must_use]
+    pub fn shelf_of(&self, series: usize) -> Option<&Shelf> {
+        self.shelves
+            .iter()
+            .find(|shelf| shelf.items.contains(&series))
+    }
+
     /// The counts the header shows after the media folder, such as ` · 30 series · 1 film`.
     ///
     /// A film series counts as a film, and any other series as a series. The films part is left out
