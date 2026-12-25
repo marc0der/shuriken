@@ -133,53 +133,57 @@ where
         } else if !visited.insert(real_folder) {
             continue;
         }
-        let children = match read_dir(&folder) {
-            Ok(children) => children,
+        match read_dir(&folder) {
+            Ok(children) => folders.extend(take_children(root, children, &mut scan)),
+            Err(error) => scan.errors.push(ScanError {
+                path: folder,
+                reason: error.to_string(),
+            }),
+        }
+    }
+    scan.videos.sort_by(|a, b| compare_paths(&a.path, &b.path));
+    scan
+}
+
+/// Adds the videos among `children` to `scan`, built with `root`, and records the children whose
+/// metadata cannot be read. Returns the child folders, last in natural order first, so that
+/// popping them walks the first one next.
+fn take_children(root: &Path, children: Vec<PathBuf>, scan: &mut Scan) -> Vec<PathBuf> {
+    let mut children: Vec<PathBuf> = children
+        .into_iter()
+        .filter(|child| !is_hidden(child))
+        .collect();
+    children.sort_by(|a, b| compare_paths(a, b));
+    let mut child_folders = Vec::new();
+    for child in children {
+        let metadata = match fs::metadata(&child) {
+            Ok(metadata) => metadata,
             Err(error) => {
+                if let Ok(target) = fs::read_link(&child) {
+                    scan.errors.push(ScanError {
+                        path: child,
+                        reason: format!("link to {}: {error}", target.display()),
+                    });
+                    continue;
+                }
+                if error.kind() == io::ErrorKind::NotFound {
+                    continue;
+                }
                 scan.errors.push(ScanError {
-                    path: folder,
+                    path: child,
                     reason: error.to_string(),
                 });
                 continue;
             }
         };
-        let mut children: Vec<PathBuf> = children
-            .into_iter()
-            .filter(|child| !is_hidden(child))
-            .collect();
-        children.sort_by(|a, b| compare_paths(a, b));
-        let mut child_folders = Vec::new();
-        for child in children {
-            let metadata = match fs::metadata(&child) {
-                Ok(metadata) => metadata,
-                Err(error) => {
-                    if let Ok(target) = fs::read_link(&child) {
-                        scan.errors.push(ScanError {
-                            path: child,
-                            reason: format!("link to {}: {error}", target.display()),
-                        });
-                        continue;
-                    }
-                    if error.kind() == io::ErrorKind::NotFound {
-                        continue;
-                    }
-                    scan.errors.push(ScanError {
-                        path: child,
-                        reason: error.to_string(),
-                    });
-                    continue;
-                }
-            };
-            if metadata.is_dir() {
-                child_folders.push(child);
-            } else if metadata.is_file() && is_video(&child) {
-                scan.videos.push(Video::new(root, child, metadata.len()));
-            }
+        if metadata.is_dir() {
+            child_folders.push(child);
+        } else if metadata.is_file() && is_video(&child) {
+            scan.videos.push(Video::new(root, child, metadata.len()));
         }
-        folders.extend(child_folders.into_iter().rev());
     }
-    scan.videos.sort_by(|a, b| compare_paths(&a.path, &b.path));
-    scan
+    child_folders.reverse();
+    child_folders
 }
 
 fn is_hidden(path: &Path) -> bool {
