@@ -69,7 +69,7 @@ mod tests {
     use super::*;
     use crate::app::Action;
     use crate::library::{FolderError, Video};
-    use crate::shows::ShelfKind;
+    use crate::shows::{LOOSE_SEASON, Series, ShelfKind};
 
     fn roots_of(folders: &[&str]) -> Roots {
         Roots {
@@ -95,6 +95,26 @@ mod tests {
             PathBuf::from("/sd/Anime/Show/Season 1/Show - 01.mkv"),
             0,
         )
+    }
+
+    const MEGABYTES_AND_A_HALF: u64 = 1_572_864;
+
+    /// An app over one root, `/sd/Films`, scanned with a video of each of `files`, which name a
+    /// path below the root.
+    fn films_app(files: &[(&str, u64)]) -> App {
+        let root = Path::new("/sd/Films");
+        let mut app = App::with_roots(&roots_of(&["/sd/Films"]), None);
+        app.finish_scan(
+            files
+                .iter()
+                .map(|&(path, size)| Video::new(root, root.join(path), size))
+                .collect(),
+        );
+        app
+    }
+
+    fn row(app: &App) -> &[Series] {
+        &app.shows().unwrap().series
     }
 
     #[test]
@@ -168,5 +188,106 @@ mod tests {
         let app = App::with_roots(&three_roots(), None);
 
         assert_eq!(app.error(), None);
+    }
+
+    #[test]
+    fn film_series_with_a_year_is_named_after_the_title_and_shows_the_year_as_its_meta() {
+        let app = films_app(&[(
+            "Castle in the Sky (1986) RM (1080p BluRay x265 Garshasp).mkv",
+            MEGABYTES_AND_A_HALF,
+        )]);
+
+        let [series] = row(&app) else {
+            panic!("one film gives one series");
+        };
+
+        assert_eq!(series.name, "Castle in the Sky");
+        // The hash of the title; the source name hashes to 1.
+        assert_eq!(series.tint, 2);
+        assert_eq!(
+            (series.meta.as_str(), series.short_meta.as_str()),
+            ("1986", "1986")
+        );
+    }
+
+    #[test]
+    fn film_series_hold_one_episode_of_the_films_title_in_the_episodes_season() {
+        let app = films_app(&[("Akira (1988).mkv", MEGABYTES_AND_A_HALF)]);
+
+        let [series] = row(&app) else {
+            panic!("one film gives one series");
+        };
+        let [season] = series.seasons.as_slice() else {
+            panic!("a film series has one season");
+        };
+        let [episode] = season.episodes.as_slice() else {
+            panic!("a film series has one episode");
+        };
+
+        assert_eq!(season.name, LOOSE_SEASON);
+        assert_eq!(episode.title, "Akira");
+        assert_eq!((episode.overline.as_deref(), episode.number), (None, None));
+        assert_eq!(episode.meta, "1.5 MB");
+        assert_eq!(episode.video, 0);
+    }
+
+    #[test]
+    fn film_series_without_a_year_show_the_file_size_as_both_metas() {
+        let app = films_app(&[("Koe no Katachi - A Silent Voice.mkv", MEGABYTES_AND_A_HALF)]);
+
+        let [series] = row(&app) else {
+            panic!("one film gives one series");
+        };
+
+        assert_eq!(series.name, "Koe no Katachi - A Silent Voice");
+        assert_eq!(
+            (series.meta.as_str(), series.short_meta.as_str()),
+            ("1.5 MB", "1.5 MB")
+        );
+    }
+
+    #[test]
+    fn film_series_of_a_numbered_name_give_an_episode_with_no_overline_or_number() {
+        let app = films_app(&[("Rambo - 2.mkv", MEGABYTES_AND_A_HALF)]);
+
+        let episode = &row(&app)[0].seasons[0].episodes[0];
+
+        assert_eq!(episode.title, "Rambo - 2");
+        assert_eq!((episode.overline.as_deref(), episode.number), (None, None));
+    }
+
+    #[test]
+    fn film_series_leave_out_the_extras_of_a_film_folder() {
+        let app = films_app(&[
+            ("Akira (1988)/Akira (1988).mkv", MEGABYTES_AND_A_HALF),
+            ("Akira (1988)/Extras/Trailer.mkv", MEGABYTES_AND_A_HALF),
+        ]);
+
+        let shows = app.shows().unwrap();
+
+        assert_eq!(shows.series.len(), 1);
+        assert!(shows.locate(0).is_some(), "the film itself");
+        assert_eq!(shows.locate(1), None, "its extra");
+    }
+
+    #[test]
+    fn film_series_of_one_title_put_the_film_without_a_year_first_then_the_earlier_year() {
+        let app = films_app(&[
+            ("Dune (2021).mkv", MEGABYTES_AND_A_HALF),
+            ("Dune.mkv", MEGABYTES_AND_A_HALF),
+            ("Dune (1984).mkv", MEGABYTES_AND_A_HALF),
+        ]);
+
+        let names: Vec<&str> = row(&app)
+            .iter()
+            .map(|series| series.name.as_str())
+            .collect();
+        let metas: Vec<&str> = row(&app)
+            .iter()
+            .map(|series| series.meta.as_str())
+            .collect();
+
+        assert_eq!(names, ["Dune", "Dune", "Dune"]);
+        assert_eq!(metas, ["1.5 MB", "1984", "2021"]);
     }
 }
