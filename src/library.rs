@@ -12,7 +12,7 @@ mod roots;
 mod user_dirs;
 
 pub use roots::{Roots, roots};
-pub use user_dirs::videos_folder;
+use user_dirs::videos_folder;
 
 const VIDEO_EXTENSIONS: [&str; 9] = [
     "mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "wmv",
