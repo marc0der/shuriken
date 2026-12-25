@@ -105,12 +105,13 @@ where
     scan_roots_with(&[root.to_path_buf()], read_dir)
 }
 
-/// Scans every root, in command-line order, as `scan_with` scans its root, into one list: each
-/// root's videos in natural path order, one root after the other. A real folder that lies in a
-/// root is scanned only by that root's walk, at its real location. A folder that lies in none is
-/// scanned once, by the first root to reach it (`specs/025-library-shelves.md`, FR-2). Each walk
-/// reads its own root, so a root that cannot be read is recorded each time it is given
-/// (`specs/025-library-shelves.md, FR-1`).
+/// Scans every root, in command-line order, as `scan_with` scans its root, into one list.
+///
+/// The list holds each root's videos in natural path order, one root after the other. A real
+/// folder that lies in a root is scanned only by that root's walk, at its real location. A folder
+/// that lies in none is scanned once, by the first root to reach it
+/// (`specs/025-library-shelves.md`, FR-2). Each walk reads its own root, so a root that cannot be
+/// read is recorded each time it is given (`specs/025-library-shelves.md, FR-1`).
 #[must_use]
 fn scan_roots_with<F>(roots: &[PathBuf], mut read_dir: F) -> Scan
 where
@@ -168,8 +169,10 @@ fn walk_scans(
 }
 
 /// Adds the videos among `children` to `scan`, built with `root`, and records the children whose
-/// metadata cannot be read. Returns the child folders, last in natural order first, so that
-/// popping them walks the first one next.
+/// metadata cannot be read.
+///
+/// Returns the child folders, last in natural order first, so that popping them walks the first
+/// one next.
 fn take_children(root: &Path, children: Vec<PathBuf>, scan: &mut Scan) -> Vec<PathBuf> {
     let mut children: Vec<PathBuf> = children
         .into_iter()
