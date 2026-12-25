@@ -270,7 +270,7 @@ pub struct App {
     quit_dialog: Option<QuitChoice>,
     /// `None` in `Screen::Browse`.
     playback: Option<Playback>,
-    /// Why the last playback failed, shown on the browse screen until the next playback starts.
+    /// Why the last playback failed, or the first unreadable root, shown until a playback starts.
     error: Option<String>,
     /// The time since the process started, as of the last `App::tick`.
     now: Duration,

@@ -66,9 +66,11 @@ impl Shows {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Series {
     pub name: String,
-    /// `<s> seasons · <e> episodes`, or only the episode count with a single season.
+    /// `<s> seasons · <e> episodes`, or only the episode count with a single season. A film
+    /// series gives its year, or the file size without one.
     pub meta: String,
-    /// `<s> seasons`, or only the episode count with a single season.
+    /// `<s> seasons`, or only the episode count with a single season. A film series gives its
+    /// year, or the file size without one.
     pub short_meta: String,
     /// Below `TINT_COUNT`, and fixed by the name alone.
     pub tint: usize,
@@ -90,7 +92,7 @@ pub struct Episode {
     /// The episode number the file name gives, which `title` and `overline` show.
     pub number: Option<u32>,
     pub meta: String,
-    /// The index of the episode's video in the list `group` was given.
+    /// The index of the episode's video in the list `group` or `shelve` was given.
     pub video: usize,
 }
 
