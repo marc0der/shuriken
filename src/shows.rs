@@ -75,7 +75,8 @@ pub struct Series {
     pub short_meta: String,
     /// Below `TINT_COUNT`, and fixed by the name alone.
     pub tint: usize,
-    /// The series' folder is named `MOVIES_FOLDER`, ignoring case.
+    /// The series stands for one film of a films shelf, or its folder is named `MOVIES_FOLDER`,
+    /// ignoring case.
     pub film: bool,
     pub seasons: Vec<Season>,
 }
