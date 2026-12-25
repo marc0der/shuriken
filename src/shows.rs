@@ -9,8 +9,10 @@ use crate::library::{Video, compare_paths, format_size, natural_cmp_ignoring_cas
 
 mod film;
 mod number;
+mod shelf;
 
 pub use film::Film;
+pub use shelf::{Shelf, ShelfKind};
 
 /// The name of the season that holds a series' videos outside any season folder.
 pub const LOOSE_SEASON: &str = "Episodes";
@@ -25,6 +27,8 @@ pub const TINT_COUNT: usize = 8;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Shows {
     pub series: Vec<Series>,
+    /// In shelf order, and left empty by `group`.
+    pub shelves: Vec<Shelf>,
 }
 
 /// Where an episode sits: indexes into `Shows::series`, `Series::seasons` and `Season::episodes`.
