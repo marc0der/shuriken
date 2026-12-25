@@ -1,5 +1,5 @@
-//! The home screen's focus: its rows of tiles, the tile each row returns to, and how each row
-//! scrolled.
+//! The home screen's focus: its rows of tiles, the tile each row returns to, how each row
+//! scrolled and how far the page scrolls.
 
 use super::{Zone, scrolled_by, scrolled_to};
 use crate::app::{Action, App};
@@ -9,6 +9,7 @@ mod geometry;
 mod view;
 
 pub use geometry::Metrics;
+use geometry::page_scroll;
 pub use view::{HomeView, RowView};
 
 #[cfg(test)]
@@ -35,12 +36,15 @@ pub struct Row {
     pub first: usize,
 }
 
-/// The rows of the home screen, the one that has the focus, and the lengths that place them.
+/// The rows of the home screen, the one that has the focus, the lengths that place them and how
+/// far the page scrolls.
 #[derive(Debug, Default)]
 pub struct Home {
     rows: Vec<Row>,
     focused: usize,
     metrics: Metrics,
+    /// How far the page scrolls up, to put the focused row at the top of the rows area.
+    scroll: f32,
 }
 
 impl Home {
@@ -62,16 +66,19 @@ impl Home {
             rows,
             focused,
             metrics: Metrics::default(),
+            scroll: 0.0,
         }
     }
 
     /// The rows of a new scan's `shelves`, placed by the lengths already taken, which a scan does
     /// not measure again.
     pub(super) fn rebuilt(&self, shelves: &[Shelf]) -> Self {
-        Self {
+        let mut home = Self {
             metrics: self.metrics,
             ..Self::of_shelves(shelves)
-        }
+        };
+        home.scroll_to_focus();
+        home
     }
 
     /// The index into `Shows::series` of the focused row's current tile, if it has one.
@@ -99,9 +106,20 @@ impl Home {
             Some((index, tile))
         });
         if let Some((row, tile)) = place {
-            self.focused = row;
+            self.focus_row(row);
             self.focus_tile(tile);
         }
+    }
+
+    /// Focuses row `row` and scrolls the page to it.
+    fn focus_row(&mut self, row: usize) {
+        self.focused = row;
+        self.scroll_to_focus();
+    }
+
+    /// Scrolls the page to the focused row.
+    fn scroll_to_focus(&mut self) {
+        self.scroll = page_scroll(&self.rows, self.focused, self.metrics);
     }
 
     /// The nearest row above the focused row that has tiles.
@@ -130,10 +148,11 @@ fn first_with_tiles<'a>(mut rows: impl Iterator<Item = (usize, &'a Row)>) -> Opt
 }
 
 impl App {
-    /// Takes the lengths of the home screen that the window measured, and places the rows by them
-    /// (`specs/026-home-screen.md, FR-2`).
+    /// Takes the lengths of the home screen that the window measured, places the rows by them and
+    /// scrolls the page to the focused row (`specs/026-home-screen.md, FR-2`, `FR-5`).
     pub fn set_home_metrics(&mut self, metrics: Metrics) {
         self.browse.home.metrics = metrics;
+        self.browse.home.scroll_to_focus();
     }
 
     /// Selects the series on tile `tile` of the focused row, with no season selected
@@ -161,7 +180,7 @@ impl App {
             _ => None,
         };
         if let Some(row) = row {
-            self.browse.home.focused = row;
+            self.browse.home.focus_row(row);
         }
     }
 

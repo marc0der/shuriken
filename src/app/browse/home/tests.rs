@@ -660,7 +660,7 @@ fn home_has_no_rows_before_a_scan_and_for_a_library_without_videos() {
 }
 
 #[test]
-fn a_row_of_home_has_no_message_no_lines_and_the_page_no_scroll_yet() {
+fn a_row_of_home_has_no_message_no_lines_and_the_page_no_scroll_before_the_window_measures() {
     let app = three_shelves(2);
 
     let home = app.home();
@@ -744,4 +744,135 @@ fn the_tops_of_rows_do_not_move_with_the_focus() {
         let _ = app.handle(action);
         assert_eq!(row_tops(&app), [0.0, 113.0, 226.0], "{action:?}");
     }
+}
+
+fn scroll(app: &App) -> f32 {
+    app.home().scroll
+}
+
+#[test]
+fn home_scrolls_the_page_to_the_top_of_each_row_that_the_focus_reaches_the_last_row_too() {
+    let mut app = three_shelves(2);
+    app.set_home_metrics(METRICS);
+    assert_eq!(scroll(&app), 0.0);
+
+    for (action, scroll_to) in [
+        (Action::Down, 113.0),
+        (Action::Down, 226.0),
+        (Action::Down, 226.0),
+        (Action::Up, 113.0),
+        (Action::Up, 0.0),
+        (Action::Up, 0.0),
+    ] {
+        assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+        assert_eq!(scroll(&app), scroll_to, "{action:?}");
+    }
+}
+
+#[test]
+fn the_page_keeps_its_scroll_while_the_focus_moves_along_its_row() {
+    let mut app = three_shelves(1);
+    app.set_home_metrics(METRICS);
+    let _ = app.handle(Action::Down);
+
+    for action in [
+        Action::Right,
+        Action::PageDown,
+        Action::Left,
+        Action::PageUp,
+    ] {
+        assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+        assert_eq!(scroll(&app), 113.0, "{action:?}");
+    }
+}
+
+#[test]
+fn taking_lengths_scrolls_the_page_to_the_focused_row_again() {
+    let mut app = three_shelves(2);
+    let _ = app.handle(Action::Down);
+    let _ = app.handle(Action::Down);
+    assert_eq!(scroll(&app), 0.0);
+
+    app.set_home_metrics(METRICS);
+    assert_eq!(scroll(&app), 226.0);
+
+    app.set_home_metrics(Metrics {
+        tile: 50.0,
+        row_gap: 8.0,
+        ..METRICS
+    });
+    assert_eq!(scroll(&app), 136.0);
+}
+
+#[test]
+fn a_scan_scrolls_the_page_to_the_row_that_it_focuses() {
+    let mut store = Store::default();
+    store.entry_mut("Films/Totoro (1988).mkv").last_played = Some(9);
+    let mut app = App::new(Path::new("/media"), None);
+    app.set_home_metrics(METRICS);
+    app.set_progress(store);
+
+    app.finish_scan(THREE_SHELVES.map(video).to_vec());
+
+    assert_eq!(app.browse.home.focused, 1);
+    assert_eq!(scroll(&app), 113.0);
+}
+
+#[test]
+fn a_scan_keeps_the_page_at_the_top_when_it_focuses_the_first_row() {
+    let mut app = App::new(Path::new("/media"), None);
+    app.set_home_metrics(METRICS);
+
+    app.finish_scan(THREE_SHELVES.map(video).to_vec());
+
+    assert_eq!(scroll(&app), 0.0);
+}
+
+/// Two empty shelves, then a shelf of the series `A` and `B`, then one of `C`, in an app with
+/// `METRICS` but for its `area`.
+fn tiles_below_two_empty_shelves(area: f32) -> App {
+    let mut app = three_series(2);
+    app.browse.home = Home::of_shelves(&[
+        shelf_of(0..0),
+        shelf_of(0..0),
+        shelf_of(0..2),
+        shelf_of(2..3),
+    ]);
+    app.set_home_metrics(Metrics { area, ..METRICS });
+    app
+}
+
+#[test]
+fn the_page_shows_the_empty_rows_above_the_first_row_with_tiles_while_that_row_fits_the_area() {
+    let mut app = tiles_below_two_empty_shelves(176.0);
+    assert_eq!(app.browse.home.focused, 2);
+    assert_eq!(scroll(&app), 0.0);
+
+    app.set_home_metrics(Metrics {
+        area: 175.0,
+        ..METRICS
+    });
+    assert_eq!(scroll(&app), 66.0);
+}
+
+#[test]
+fn the_page_leaves_the_empty_rows_above_once_the_focus_moves_below_the_first_row_with_tiles() {
+    let mut app = tiles_below_two_empty_shelves(900.0);
+
+    for (action, scroll_to) in [(Action::Down, 179.0), (Action::Up, 0.0)] {
+        assert_eq!(app.handle(action), Vec::new(), "{action:?}");
+        assert_eq!(scroll(&app), scroll_to, "{action:?}");
+    }
+}
+
+#[test]
+fn a_rebuilt_home_scrolls_to_its_focused_row_by_the_lengths_it_kept() {
+    let shelves = [shelf_of(0..0), shelf_of(0..3)];
+    let home = |area| Home {
+        metrics: Metrics { area, ..METRICS },
+        ..Home::default()
+    };
+
+    assert_eq!(home(900.0).rebuilt(&shelves).scroll, 0.0);
+    assert_eq!(home(100.0).rebuilt(&shelves).scroll, 33.0);
 }

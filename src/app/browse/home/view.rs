@@ -37,8 +37,8 @@ impl App {
     /// Every row of the home screen in order, none without a zone.
     ///
     /// Only the focused row's current tile is focused. A row's `top` is where the lengths of
-    /// `set_home_metrics` place it. `wraps` and the `scroll` hold their empty values: this wraps
-    /// no row and scrolls no page yet.
+    /// `set_home_metrics` place it, and `scroll` is how far the page scrolls to the focused row.
+    /// `wraps` holds its empty value: this wraps no row yet.
     #[must_use]
     pub fn home(&self) -> HomeView {
         let home = &self.browse.home;
@@ -61,7 +61,10 @@ impl App {
                 })
                 .collect()
         };
-        HomeView { rows, scroll: 0.0 }
+        HomeView {
+            rows,
+            scroll: home.scroll,
+        }
     }
 
     /// What stands in place of the tiles of an empty shelf's row, and nothing for any other row:
