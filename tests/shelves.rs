@@ -1,7 +1,7 @@
 use std::fs;
 
 use shuriken::library::{self, Video};
-use shuriken::shows::{self, Film, ShelfKind, Shows};
+use shuriken::shows::{self, Film, Series, ShelfKind, Shows};
 use tempfile::TempDir;
 
 type RootLayout<'a> = (&'a str, &'a [&'a str]);
@@ -210,4 +210,52 @@ fn kind_one_series_among_films_makes_a_series_shelf() {
     ]);
 
     assert_eq!(shows.shelves[0].kind, ShelfKind::Series);
+}
+
+fn episode_file_names<'a>(series: &Series, videos: &'a [Video]) -> Vec<&'a str> {
+    series
+        .seasons
+        .iter()
+        .flat_map(|season| &season.episodes)
+        .map(|episode| videos[episode.video].name.as_str())
+        .collect()
+}
+
+#[test]
+fn movies_folder_among_series_is_a_series() {
+    let (shows, videos) = shelves_and_videos_of(&[(
+        "Anime",
+        &[
+            "Bleach/Season 1/Bleach - 01.mkv",
+            "Movies/Akira (1988).mkv",
+            "Movies/Totoro.mkv",
+        ],
+    )]);
+
+    assert_eq!(shelf_names(&shows), ["Anime"]);
+    assert_eq!(shows.shelves[0].kind, ShelfKind::Series);
+    assert_eq!(series_of_shelf(&shows, 0), ["Bleach", "Movies"]);
+    let movies = &shows.series[1];
+    assert!(!movies.film);
+    assert_eq!(
+        episode_file_names(movies, &videos),
+        ["Akira (1988).mkv", "Totoro.mkv"]
+    );
+}
+
+#[test]
+fn movies_root_of_loose_videos_is_a_films_shelf() {
+    let shows = shelves_of(&[("Movies", &["Akira (1988).mkv", "Totoro.mkv"]), ANIME]);
+
+    assert_eq!(shelf_names(&shows), ["Movies", "Anime"]);
+    assert_eq!(
+        film_titles(&shows, 0),
+        [("Akira", Some(1988)), ("Totoro", None)]
+    );
+    assert!(
+        shows.series[shows.shelves[0].items.clone()]
+            .iter()
+            .all(|series| series.film)
+    );
+    assert_eq!(shows.shelves[1].kind, ShelfKind::Series);
 }
