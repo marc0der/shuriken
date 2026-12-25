@@ -445,6 +445,19 @@ fn one_root_of_film_folders_is_one_films_shelf() {
     );
 }
 
+#[test]
+fn one_root_of_loose_videos_is_one_films_shelf_named_after_the_root() {
+    let shows = shelves_of(&[("Films", &["Akira (1988).mkv", "Totoro.mkv"])]);
+
+    assert_eq!(shelf_names(&shows), ["Films"]);
+    assert_eq!(
+        film_titles(&shows, 0),
+        [("Akira", Some(1988)), ("Totoro", None)]
+    );
+    let film_flags: Vec<bool> = shows.series.iter().map(|series| series.film).collect();
+    assert_eq!(film_flags, [true, true]);
+}
+
 /// Asserts that `root` reads as one series shelf, named after the folder, that holds the series
 /// `shows::group` makes of the same videos.
 fn assert_one_series_shelf(root: &Path) {
