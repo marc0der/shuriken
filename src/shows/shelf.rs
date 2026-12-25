@@ -62,8 +62,7 @@ impl Shows {
     /// (`specs/025-library-shelves.md, FR-16`).
     #[must_use]
     pub fn count_label(&self) -> String {
-        let films = self.series.iter().filter(|series| series.film).count();
-        let series = self.series.len() - films;
+        let (series, films) = self.series_and_film_counts();
         let series_part = format!(" · {series} series");
         let films_part = format!(" · {films} {}", if films == 1 { "film" } else { "films" });
         match (series, films) {
@@ -71,6 +70,12 @@ impl Shows {
             (0, _) => films_part,
             _ => series_part + &films_part,
         }
+    }
+
+    /// How many series are not film series, and how many are.
+    fn series_and_film_counts(&self) -> (usize, usize) {
+        let films = self.series.iter().filter(|series| series.film).count();
+        (self.series.len() - films, films)
     }
 }
 
