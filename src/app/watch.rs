@@ -2056,6 +2056,43 @@ mod tests {
         assert_eq!(app.card(), Some(0));
     }
 
+    #[test]
+    fn a_film_series_has_no_next_up() {
+        let mut app = playing_film(1);
+
+        let _ = app.playback_ended();
+
+        assert!(app.progress_of(1).unwrap().watched);
+        assert_eq!(app.series_next_up(1), None);
+    }
+
+    #[test]
+    fn a_lone_video_series_of_a_series_shelf_has_a_next_up() {
+        let mut app = scanned(&[
+            "Lone/Lone - 01.mkv",
+            "Show/Season 1/Show - 01.mkv",
+            "Show/Season 1/Show - 02.mkv",
+        ]);
+        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        let _ = app.playback_started();
+        assert_eq!(
+            app.playing().map(|video| video.name.as_str()),
+            Some("Lone - 01.mkv")
+        );
+
+        let _ = app.playback_ended();
+
+        assert!(app.progress_of(0).unwrap().watched);
+        assert_eq!(
+            app.series_next_up(0),
+            Some(NextUp {
+                season: 0,
+                episode: 0
+            })
+        );
+    }
+
     const SECOND: &str = "Show/Show - 02.mkv";
 
     /// `show_of(episodes)` with its grid focused on card `card`.
@@ -2397,6 +2434,36 @@ mod tests {
 
         assert_eq!((app.zone(), app.card()), (Some(Zone::Grid), Some(1)));
         assert_eq!(app.screen(), Screen::Browse);
+    }
+
+    #[test]
+    fn a_film_mark_changes_only_its_film() {
+        let mut app = films_on(1);
+        app.set_progress(store_with(AKIRA, unfinished_entry()));
+        app.set_wall_clock(5_000);
+
+        assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Watched));
+
+        let paprika = entry_of(&app, PAPRIKA);
+        assert!(paprika.watched);
+        assert_eq!(paprika.position, None);
+        assert_eq!(paprika.last_played, Some(5_000));
+        assert_eq!(app.most_recently_played_series(), Some(1));
+        assert_eq!(app.progress_snapshot().len(), 2);
+        assert_eq!(entry_of(&app, AKIRA), unfinished_entry());
+    }
+
+    #[test]
+    fn a_film_tile_keeps_its_year_after_a_mark() {
+        let mut app = films_on(1);
+
+        let _ = app.handle(Action::ToggleWatched);
+        assert!(app.progress_of(1).unwrap().watched);
+        assert_eq!(tile_of(&app, 1), ("2006".to_owned(), false), "watched");
+
+        let _ = app.handle(Action::ToggleWatched);
+        assert!(!app.progress_of(1).unwrap().watched);
+        assert_eq!(tile_of(&app, 1), ("2006".to_owned(), false), "new again");
     }
 
     #[test]
