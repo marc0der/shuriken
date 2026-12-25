@@ -4,30 +4,17 @@ use super::{Zone, scrolled_by, scrolled_to};
 use crate::app::{Action, App};
 
 impl App {
-    /// Selects `series` unless it is already selected, which keeps its season and card.
+    /// Selects `series`, with no season selected (`specs/026-home-screen.md, FR-17`).
     fn change_series(&mut self, series: usize) {
-        if series != self.browse.series {
-            self.select_series_for_next_up(series);
-        }
+        self.browse.select_series(series);
     }
 
-    /// Selects `series` on the season of its next up, which the grid focuses until a card has
-    /// focus, or on its first season when it has none.
-    pub(super) fn select_series_for_next_up(&mut self, series: usize) {
-        let next_up = self.series_next_up(series);
-        self.browse.select_series(series, next_up);
-        self.scroll_grid_to_focus();
-    }
-
-    /// Selects the series with the most recently played episode, as `select_series_for_next_up`
-    /// does, and scrolls the series row to its tile. Selects the first series the same way when
-    /// no series has a last-played time, so its next up still applies (FR-10).
+    /// Selects the series with the most recently played episode and scrolls the series row to its
+    /// tile (`specs/007-watch-progress.md`, FR-11).
     pub(in crate::app) fn select_most_recently_played_series(&mut self) {
         if let Some(series) = self.most_recently_played_series() {
-            self.select_series_for_next_up(series);
+            self.change_series(series);
             self.scroll_series_row_to_selection();
-        } else if self.series_count() > 0 {
-            self.select_series_for_next_up(0);
         }
     }
 

@@ -324,7 +324,7 @@ fn progress_states_match_the_spec_table() {
             Shown {
                 zone: Some(Zone::Series),
                 series: FRIEREN,
-                season: Some("Episodes"),
+                season: None,
                 first_row: 0,
                 tiles: None,
                 cards: vec![card(false, None, false), card(false, None, false)],
@@ -392,7 +392,7 @@ fn progress_states_match_the_spec_table() {
             Shown {
                 zone: Some(Zone::Series),
                 series: POKEMON,
-                season: Some("Season 12"),
+                season: None,
                 first_row: 0,
                 tiles: None,
                 cards: vec![card(false, None, false)],

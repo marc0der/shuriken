@@ -467,7 +467,7 @@ fn states_match_the_spec_table() {
             Shown {
                 zone: Some(Zone::Series),
                 series: "86 Eighty-Six",
-                season: Some("Episodes"),
+                season: None,
                 position: None,
                 message: None,
                 error: None,
@@ -527,7 +527,7 @@ fn states_match_the_spec_table() {
             Shown {
                 zone: Some(Zone::Series),
                 series: "葬送のフリーレン",
-                season: Some("Episodes"),
+                season: None,
                 position: None,
                 message: None,
                 error: None,
@@ -578,7 +578,7 @@ fn states_match_the_spec_table() {
             Shown {
                 zone: Some(Zone::Series),
                 series: "86 Eighty-Six",
-                season: Some("Episodes"),
+                season: None,
                 position: None,
                 message: None,
                 error: None,

@@ -22,7 +22,7 @@ const POKEMON: &str = "Pokémon";
 /// (`specs/015-steady-grid.md`, UI tests).
 const POKEMON_HORIZONS: &str = "Pokémon Horizons";
 /// The number of episodes of each of `POKEMON_HORIZONS`' seasons, the first season first.
-const HORIZONS_SEASONS: [u32; 3] = [9, 2, 2];
+const HORIZONS_SEASONS: [u32; 3] = [40, 2, 2];
 
 /// The parts of the browse screen that a season change shows in their places at once
 /// (`specs/015-steady-grid.md`, UT-19).
@@ -150,10 +150,10 @@ fn horizons(root: &Path) -> Vec<Video> {
     series_videos(root, POKEMON_HORIZONS, &HORIZONS_SEASONS)
 }
 
-/// A seed with `POKEMON_HORIZONS`' first eight episodes watched, so that its grid opens on next
-/// up's row, the third.
+/// A seed with `POKEMON_HORIZONS`' first thirty episodes watched, so that its page opens on next
+/// up's row, below the first and above the last page.
 fn horizons_seed(videos: &[Video]) -> Seed<'_> {
-    (1..=8).fold(Seed::new(videos), |seed, episode| {
+    (1..=30).fold(Seed::new(videos), |seed, episode| {
         seed.watched(&format!("Horizons - S01E{episode:02}"))
     })
 }
@@ -245,7 +245,8 @@ fn ut19_a_pill_move_shows_the_grid_at_once() {
             app.finish_scan(videos.clone());
         });
         assert_eq!(app.selected_name(), POKEMON_HORIZONS, "at {}", profile.name);
-        assert_eq!(app.first_row(), 2, "at {}", profile.name);
+        press(&mut app, &[Action::Confirm]);
+        assert_ne!(app.first_row(), 0, "at {}", profile.name);
 
         tap_the_selected_pill(&mut app);
         ui::sync(&window, &app, &models);
@@ -311,6 +312,7 @@ fn each_pill_cause_shows_the_new_season_at_once() {
         app.finish_scan(videos.clone());
     });
     assert_eq!(app.selected_name(), POKEMON_HORIZONS);
+    press(&mut app, &[Action::Confirm]);
     tap_the_selected_pill(&mut app);
     ui::sync(&window, &app, &models);
     harness::finish_animations();
