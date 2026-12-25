@@ -164,6 +164,9 @@ folder inside it, append its path to the shortcut's **Launch Options**, after th
 run --branch=stable --arch=x86_64 --command=shuriken io.github.marc0der.Shuriken /home/<user>/Videos/Anime
 ```
 
+Several folders can follow the app ID, each one a shelf. Each folder outside the Videos folder
+needs its own `flatpak override`, as below.
+
 For a folder outside the Videos folder, such as on an SD card, or for a link in the Videos folder
 that points there, grant it once:
 
