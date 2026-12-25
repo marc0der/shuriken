@@ -318,6 +318,9 @@ impl Shell {
         );
         self.list_ready_pending = Some(scan.videos.len());
         hand_over_scan(&mut self.app, progress, scan.videos);
+        for line in self.app.library_lines() {
+            self.report.line(line.label, &line.fields);
+        }
         self.sync();
     }
 
@@ -593,10 +596,10 @@ fn report_progress_load(loaded: Loaded, report: &Report) -> Store {
     loaded.store
 }
 
-/// Reads and reports the progress store, then scans `media_folder`, on the `scan` thread. The
-/// load is reported before the scan starts, so a session that ends during the scan records it.
+/// Reads and reports the progress store, then scans `roots`, on the `scan` thread. The load is
+/// reported before the scan starts, so a session that ends during the scan records it.
 fn spawn_scan(
-    media_folder: PathBuf,
+    roots: Vec<PathBuf>,
     data_dir: Option<PathBuf>,
     report: Report,
 ) -> io::Result<Receiver<Scanned>> {
@@ -605,7 +608,7 @@ fn spawn_scan(
         .name("scan".to_owned())
         .spawn(move || {
             let progress = report_progress_load(load_progress(data_dir.as_deref()), &report);
-            let scan = library::scan(&media_folder);
+            let scan = library::scan_roots(&roots);
             // The receiver is gone only when the UI has already exited.
             let _ = sender.send(Scanned { progress, scan });
         })?;
@@ -679,10 +682,8 @@ fn main() -> ExitCode {
     );
     report.line("env", &diag::env_fields(|name| env::var_os(name)));
     report.line("platform", &wayland_switch.report_fields());
-    let media_folder = match library::media_folder(env::args_os(), || {
-        library::videos_folder(|name| env::var_os(name))
-    }) {
-        Ok(folder) => folder,
+    let roots = match library::roots(env::args_os(), |name| env::var_os(name)) {
+        Ok(roots) => roots,
         Err(error) => {
             report.error(&error.to_string());
             report.flush();
@@ -742,7 +743,7 @@ fn main() -> ExitCode {
     ) {
         return exit_before_render(&report, player, &format!("video: {error}"));
     }
-    let scan_result = match spawn_scan(media_folder.clone(), data_dir.clone(), report.clone()) {
+    let scan_result = match spawn_scan(roots.folders.clone(), data_dir.clone(), report.clone()) {
         Ok(receiver) => receiver,
         Err(error) => {
             return exit_before_render(&report, player, &format!("scan thread: {error}"));
@@ -754,10 +755,7 @@ fn main() -> ExitCode {
     let pads = Pads::new(report.clone());
     let browse_models = ui::BrowseModels::default();
     browse_models.show_in(&window);
-    let mut app = App::new(
-        &media_folder,
-        env::var_os("HOME").map(PathBuf::from).as_deref(),
-    );
+    let mut app = App::with_roots(&roots, env::var_os("HOME").map(PathBuf::from).as_deref());
     app.set_wall_clock(unix_millis_at_start(
         SystemTime::now(),
         process_start.elapsed(),
@@ -1142,18 +1140,19 @@ mod tests {
             .collect()
     }
 
+    /// Runs `spawn_scan` over one root until it hands over, as `run_scan_of` does.
+    fn run_scan(media: &Path, data_dir: Option<&Path>) -> (Scanned, Vec<String>) {
+        run_scan_of(vec![media.to_path_buf()], data_dir)
+    }
+
     /// Runs `spawn_scan` until it hands over, without `Shell::finish_scan`, and gives what it
     /// handed over and the lines of its report.
-    fn run_scan(media: &Path, data_dir: Option<&Path>) -> (Scanned, Vec<String>) {
+    fn run_scan_of(roots: Vec<PathBuf>, data_dir: Option<&Path>) -> (Scanned, Vec<String>) {
         let report_folder = tempfile::tempdir().expect("a temp folder");
         let report = Report::create(Some(report_folder.path()));
 
-        let receiver = spawn_scan(
-            media.to_path_buf(),
-            data_dir.map(Path::to_path_buf),
-            report.clone(),
-        )
-        .expect("the scan thread starts");
+        let receiver = spawn_scan(roots, data_dir.map(Path::to_path_buf), report.clone())
+            .expect("the scan thread starts");
         let scanned = receiver.recv().expect("the scan thread sends its result");
 
         let lines = report_lines(&report, report_folder.path());
@@ -1172,6 +1171,27 @@ mod tests {
 
         assert_eq!(scanned.progress, store_of_one_watched_episode());
         assert_eq!(scanned.scan.videos.len(), 1);
+    }
+
+    #[test]
+    fn the_scan_thread_scans_every_root_in_order() {
+        let first = tempfile::tempdir().expect("a temp folder");
+        let second = tempfile::tempdir().expect("a temp folder");
+        fs::write(first.path().join("A.mkv"), b"").expect("a fixture file");
+        fs::write(second.path().join("B.mkv"), b"").expect("a fixture file");
+
+        let (scanned, _) = run_scan_of(
+            vec![first.path().to_path_buf(), second.path().to_path_buf()],
+            None,
+        );
+
+        let names: Vec<&str> = scanned
+            .scan
+            .videos
+            .iter()
+            .map(|video| video.name.as_str())
+            .collect();
+        assert_eq!(names, ["A.mkv", "B.mkv"]);
     }
 
     #[test]
@@ -1422,6 +1442,55 @@ mod tests {
             lines.iter().any(|line| line.ends_with(
                 "  hint: kind=next action=pressed start=1200.00 end=1440.00 position=1234.56"
             )),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn finish_scan_writes_the_library_lines_before_startup() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        let anime = Path::new("/sd/Anime");
+        let roots = library::Roots {
+            folders: vec![anime.to_path_buf(), PathBuf::from("/sd/Old Shows")],
+            unreadable: Vec::new(),
+        };
+        shell.app = App::with_roots(&roots, None);
+        let scan = Scan {
+            videos: vec![Video::new(
+                anime,
+                anime.join("Bleach/Season 1/Bleach - 01.mkv"),
+                0,
+            )],
+            errors: Vec::new(),
+        };
+
+        shell.finish_scan(Scanned {
+            progress: Store::default(),
+            scan,
+        });
+        shell.after_frame();
+
+        let lines = report_lines(&shell.report, data.path());
+        let bodies: Vec<&str> = lines
+            .iter()
+            .filter_map(|line| line.split_once("  ").map(|(_, body)| body))
+            .collect();
+        let scan_line = bodies
+            .iter()
+            .position(|body| body.starts_with("scan: "))
+            .expect("the scan line");
+        assert_eq!(
+            bodies[scan_line + 1..scan_line + 4],
+            [
+                "library: roots=2 shelves=2 series=1 films=0",
+                "shelf: name=Anime kind=series items=1",
+                "shelf: name=\"Old Shows\" kind=series items=0",
+            ],
+            "{lines:?}"
+        );
+        assert!(
+            bodies[scan_line + 4].starts_with("startup: list_ready_ms="),
             "{lines:?}"
         );
     }
