@@ -12,7 +12,7 @@ mod number;
 mod shelf;
 
 pub use film::Film;
-pub use shelf::{Shelf, ShelfKind};
+pub use shelf::{Shelf, ShelfKind, shelve};
 
 /// The name of the season that holds a series' videos outside any season folder.
 pub const LOOSE_SEASON: &str = "Episodes";
@@ -23,7 +23,7 @@ const MOVIES_FOLDER: &str = "Movies";
 /// The number of colours in `Theme.series-tints`, which a series' `tint` indexes.
 pub const TINT_COUNT: usize = 8;
 
-/// The media folder's videos grouped into series.
+/// The library's videos grouped into series, and into the shelves that hold them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Shows {
     pub series: Vec<Series>,
