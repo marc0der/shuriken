@@ -137,7 +137,9 @@ impl OsdState {
     /// Brings `app`, made for `library` and not yet scanned, into this state at `profile`.
     fn drive(self, app: &mut App, library: &TestLibrary, profile: &Profile) {
         if self == Self::PausedLong {
-            app.finish_scan(vec![long_titled_video(&library.folder)]);
+            let long_titled = long_titled_video(&library.folder);
+            app.finish_scan([library.videos.clone(), vec![long_titled]].concat());
+            select_series(app, LONG_SERIES);
         } else {
             app.finish_scan(library.videos.clone());
             select_series(app, FRIEREN);
