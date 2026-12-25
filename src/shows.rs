@@ -69,7 +69,7 @@ pub struct Series {
     /// Below `TINT_COUNT`, and fixed by the name alone.
     pub tint: usize,
     /// The series' folder is named `MOVIES_FOLDER`, ignoring case.
-    pub movies: bool,
+    pub film: bool,
     pub seasons: Vec<Season>,
 }
 
@@ -113,7 +113,7 @@ pub fn group(root: &Path, videos: &[Video]) -> Shows {
                 name: place.series_name,
                 meta: String::new(),
                 short_meta: String::new(),
-                movies: place.movies,
+                film: place.movies,
                 seasons: Vec::new(),
             });
             shows.series.len() - 1
@@ -681,7 +681,7 @@ mod tests {
         shows
             .series
             .iter()
-            .map(|series| (series.name.as_str(), series.movies))
+            .map(|series| (series.name.as_str(), series.film))
             .collect()
     }
 

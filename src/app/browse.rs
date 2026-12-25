@@ -522,7 +522,7 @@ impl App {
             .shows
             .as_ref()
             .and_then(|shows| shows.series.get(series))
-            .is_some_and(|series| series.movies);
+            .is_some_and(|series| series.film);
         self.browse.select_series(series, next_up, movies);
         self.scroll_grid_to_focus();
     }
@@ -773,7 +773,7 @@ impl App {
     pub(super) fn focus_next_up_after_end(&mut self) {
         let in_movies = self
             .selected_series_entry()
-            .is_some_and(|series| series.movies);
+            .is_some_and(|series| series.film);
         if !self.focus_next_up() && !in_movies {
             self.focus_next_card();
         }

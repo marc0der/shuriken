@@ -23,7 +23,7 @@ pub(super) fn next_up<'a>(
     series: &Series,
     entry_of: impl Fn(usize) -> Option<&'a Entry>,
 ) -> Option<NextUp> {
-    if series.movies {
+    if series.film {
         return None;
     }
     let places = places(series);
@@ -63,7 +63,7 @@ pub(super) fn mark_moves_last_played<'a>(
 /// episode (`specs/019-skip-hints.md`, Terms, 'Next episode').
 #[must_use]
 pub(super) fn episode_after(series: &Series, after: NextUp) -> Option<(NextUp, usize)> {
-    if series.movies {
+    if series.film {
         return None;
     }
     let places = places(series);
@@ -148,7 +148,7 @@ pub(super) fn tile_label<'a>(
     series: &Series,
     entry_of: impl Fn(usize) -> Option<&'a Entry>,
 ) -> TileLabel {
-    if series.movies {
+    if series.film {
         return TileLabel::text(&series.short_meta);
     }
     let places = places(series);
@@ -283,7 +283,7 @@ mod tests {
             meta: String::new(),
             short_meta: String::new(),
             tint: 0,
-            movies: false,
+            film: false,
             seasons,
         }
     }
@@ -438,7 +438,7 @@ mod tests {
     #[test]
     fn no_film_in_movies_has_an_episode_after_it() {
         let films = Series {
-            movies: true,
+            film: true,
             ..series(&[&[10, 11]])
         };
 
@@ -457,7 +457,7 @@ mod tests {
     #[test]
     fn a_movies_series_has_no_next_up() {
         let movies = Series {
-            movies: true,
+            film: true,
             ..two_seasons()
         };
         let entries = [(10, watched(1)), (11, unfinished(300, played(2)))];
@@ -604,7 +604,7 @@ mod tests {
             ..Entry::default()
         };
         let movies = Series {
-            movies: true,
+            film: true,
             ..two_seasons()
         };
 
@@ -965,7 +965,7 @@ mod tests {
     #[test]
     fn a_movies_tile_keeps_its_short_meta() {
         let movies = |series: Series, short_meta| Series {
-            movies: true,
+            film: true,
             ..with_short_meta(series, short_meta)
         };
         let three_films = movies(
