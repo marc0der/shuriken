@@ -69,16 +69,22 @@ impl App {
         self.shows.as_ref()?.shelf_of(self.selected_series()?)
     }
 
-    /// The only root with a leading home folder written as `~`, or the count of roots when there
-    /// are several, as the header and the messages show it.
+    /// The only root as `shown_folder` writes it, or the count of roots when there are several,
+    /// as the header and the messages show it.
     ///
     /// With several roots, `<n> folders` stands in for the media folder
     /// (`specs/025-library-shelves.md`, FR-16).
     #[must_use]
     fn roots_label(&self) -> String {
-        let [folder] = self.roots.as_slice() else {
-            return format!("{} folders", self.roots.len());
-        };
+        match self.roots.as_slice() {
+            [folder] => self.shown_folder(folder),
+            roots => format!("{} folders", roots.len()),
+        }
+    }
+
+    /// `folder` with a leading home folder written as `~`, as the header and the messages show it.
+    #[must_use]
+    fn shown_folder(&self, folder: &Path) -> String {
         let below_home = self
             .home
             .as_deref()
