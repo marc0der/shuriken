@@ -172,7 +172,7 @@ Film titles from the owner's library and the test library:
 | The test library, and the demo library with its `Gantz/` folder | `Attack on Titan/Season 1/` looks like a series, so each is one series shelf. Its loose films are series of one, as before, and the browse screen shows exactly what it showed before this spec. |
 | One root holding only loose videos | One films shelf named after the root: each video is a film series (FR-6, FR-14). Amends 004's row 'Only loose videos in the media folder'. |
 | One root holding shelf folders and a few loose videos | The loose videos form a last shelf named after the root (FR-4). |
-| A shelf folder holding a loose video with an episode number (`Anime Movies/Show - 01.mkv`) | `Anime Movies` looks like a series, so the root is one shelf, as before this spec (FR-4). |
+| A shelf folder holding two loose videos with episode numbers (`Anime Movies/Show - 01.mkv` and `Show - 02.mkv`) | `Anime Movies` looks like a series, so the root is one shelf, as before this spec (FR-4). |
 | A shelf folder with a season-named folder directly inside it (`Anime/Season 1/`) | The same: the root is one shelf. |
 | A root of series folders whose seasons are not season-named (`Bleach/Part 1/`) and which hold no numbered loose video | No folder looks like a series, so each series is read as a shelf of its seasons, and each season shows as a series. Passing the root's parent, or several roots, or naming the seasons `Season <n>` reads it as meant. |
 | A films folder holding one loose film whose name gives a number (`Anime Movies/Evangelion - 3.33.mkv`) | It does not look like a series and is a films shelf (FR-4, FR-6). |
@@ -329,3 +329,16 @@ cargo test --workspace && cargo xtask ui-check && cargo xtask hygiene`)
   of credits (007 FR-14, 019). A film series takes all of it, so films behave as films from this
   spec on, and a later screen changes only how they look. The `Movies` name loses its meaning in
   the same change, since a films shelf replaces it (FR-10).
+- **Small readings, made while planning.** A root with no real path, such as a missing one, is
+  not compared with the other roots (FR-1): a missing folder named twice gives two empty shelves
+  and their errors, never `given twice`. A missing root among several is reported with the scan's
+  other errors, when the scan finishes, and the banner shows it as `<path>: <reason>`, the
+  reported line without `Error:`. Among films of one title, a film with no year sorts before the
+  films with one (FR-9). One loose video with an episode number does not make its folder look
+  like a series, as Terms asks for two, so the row on `Anime Movies/Show - 01.mkv` names two.
+  A root whose path ends in no name, such as `/` or `.`, gives a shelf named after the path as
+  it was given (FR-3, FR-4). The row on a film folder with `Extras/` holds inside a shelf. A film
+  folder directly inside a single root, whose `Extras/` holds two or more videos, would itself be
+  a series shelf (FR-5, FR-6), so FR-4 reads that root's folders as shelves; more than one root
+  reads it as meant, as each root is then one shelf (FR-3).
+  Assumption: none of these matters enough to the owner to need a rule of its own.
