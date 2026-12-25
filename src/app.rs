@@ -255,8 +255,8 @@ struct Playback {
 /// The single owner of application state.
 #[derive(Debug)]
 pub struct App {
-    folder: PathBuf,
-    /// The user's home folder, shown as `~` at the start of `folder`.
+    roots: Vec<PathBuf>,
+    /// The user's home folder, shown as `~` at the start of the only root.
     home: Option<PathBuf>,
     /// `None` until the background scan hands over its result.
     videos: Option<Vec<Video>>,
@@ -308,7 +308,7 @@ impl App {
     #[must_use]
     pub fn new(folder: &Path, home: Option<&Path>) -> Self {
         Self {
-            folder: folder.to_path_buf(),
+            roots: vec![folder.to_path_buf()],
             home: home.map(Path::to_path_buf),
             videos: None,
             shows: None,
@@ -444,7 +444,7 @@ impl App {
     }
 
     pub fn finish_scan(&mut self, videos: Vec<Video>) {
-        let shows = shows::group(&self.folder, &videos);
+        let shows = shows::shelve(&self.roots, &videos);
         self.keys = videos.iter().map(progress::key).collect();
         self.browse = Browse::after_scan(&shows);
         self.shows = Some(shows);
@@ -2724,7 +2724,7 @@ mod tests {
 
         app.finish_scan(Vec::new());
 
-        assert_eq!(app.shows(), Some(&Shows::default()));
+        assert_eq!(app.shows().map(|shows| shows.series.len()), Some(0));
     }
 
     fn sized_video(path: &str, size: u64) -> Video {
