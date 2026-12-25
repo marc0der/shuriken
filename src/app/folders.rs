@@ -92,7 +92,7 @@ mod tests {
     fn episode_of_the_first_root() -> Video {
         Video::new(
             Path::new("/sd/Anime"),
-            PathBuf::from("/sd/Anime/Show/Show - 01.mkv"),
+            PathBuf::from("/sd/Anime/Show/Season 1/Show - 01.mkv"),
             0,
         )
     }
