@@ -11,7 +11,7 @@ const HOME_PREFIX: &[u8] = b"$HOME/";
 /// The Videos folder `user-dirs.dirs` names, or `None` when none is configured. The file is read
 /// under `XDG_CONFIG_HOME`, or under `.config` in `HOME` when that is unset or empty.
 #[must_use]
-pub fn videos_folder(lookup: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+pub(super) fn videos_folder(lookup: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let non_empty = |name: &str| {
         lookup(name)
             .filter(|value| !value.is_empty())

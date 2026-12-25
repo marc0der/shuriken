@@ -29,7 +29,7 @@ pub enum ShelfKind {
 impl ShelfKind {
     /// The kind as the session report writes it: `series` or `films`.
     #[must_use]
-    pub fn name(&self) -> &'static str {
+    fn name(&self) -> &'static str {
         match self {
             Self::Series => "series",
             Self::Films(_) => "films",
@@ -80,7 +80,7 @@ impl Shows {
     /// without films, and the series part with films and no series
     /// (`specs/025-library-shelves.md, FR-16`).
     #[must_use]
-    pub fn count_label(&self) -> String {
+    pub(crate) fn count_label(&self) -> String {
         let (series, films) = self.series_and_film_counts();
         let series_part = format!(" · {series} series");
         let films_part = format!(" · {films} {}", if films == 1 { "film" } else { "films" });
@@ -94,7 +94,7 @@ impl Shows {
     /// The `library` line, then one `shelf` line per shelf in shelf order, for a library read from
     /// `roots` roots (`specs/025-library-shelves.md, FR-17`).
     #[must_use]
-    pub fn report_lines(&self, roots: usize) -> Vec<ReportLine> {
+    pub(crate) fn report_lines(&self, roots: usize) -> Vec<ReportLine> {
         let (series, films) = self.series_and_film_counts();
         let library = ReportLine {
             label: "library",
