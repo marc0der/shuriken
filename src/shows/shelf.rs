@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
-use super::{Film, Shows, group};
+use super::{Film, Series, Shows, group};
 use crate::library::Video;
 
 /// A named group of items, read from one folder of the library.
@@ -41,20 +41,10 @@ pub fn shelve(roots: &[PathBuf], videos: &[Video]) -> Shows {
     }
     let mut shows = Shows::default();
     for (root, members) in roots.iter().zip(members) {
-        let own_videos: Vec<Video> = members.iter().map(|&index| videos[index].clone()).collect();
-        let mut grouped = group(root, &own_videos);
-        for episode in grouped
-            .series
-            .iter_mut()
-            .flat_map(|series| &mut series.seasons)
-            .flat_map(|season| &mut season.episodes)
-        {
-            episode.video = members[episode.video];
-        }
         let kind =
             films_of(&items_of(videos, &members, root)).map_or(ShelfKind::Series, ShelfKind::Films);
         let first_series = shows.series.len();
-        shows.series.append(&mut grouped.series);
+        shows.series.append(&mut series_of(root, videos, &members));
         shows.shelves.push(Shelf {
             name: root_name(root),
             items: first_series..shows.series.len(),
@@ -62,6 +52,21 @@ pub fn shelve(roots: &[PathBuf], videos: &[Video]) -> Shows {
         });
     }
     shows
+}
+
+/// The series `group` makes of the `members` of `videos` below `root`, each episode's `video`
+/// indexing `videos`.
+fn series_of(root: &Path, videos: &[Video], members: &[usize]) -> Vec<Series> {
+    let own_videos: Vec<Video> = members.iter().map(|&index| videos[index].clone()).collect();
+    let mut series = group(root, &own_videos).series;
+    for episode in series
+        .iter_mut()
+        .flat_map(|series| &mut series.seasons)
+        .flat_map(|season| &mut season.episodes)
+    {
+        episode.video = members[episode.video];
+    }
+    series
 }
 
 fn root_of(roots: &[PathBuf], path: &Path) -> Option<usize> {
