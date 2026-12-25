@@ -1,0 +1,131 @@
+//! The actions that input becomes and the commands that handling them returns.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use super::HintLine;
+use crate::progress::{Mark, Stopped};
+use crate::segments::Summary;
+
+/// What the user asked for, independent of the gamepad, keyboard or touch that asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Up,
+    Down,
+    Left,
+    Right,
+    MoveUp,
+    MoveDown,
+    MoveLeft,
+    MoveRight,
+    PageUp,
+    PageDown,
+    Confirm,
+    ToggleInfo,
+    Snapshot,
+    /// Marks the focused card's episode watched, or new again when it is watched.
+    ToggleWatched,
+    Back,
+    Quit,
+    /// A tap on a series tile, counted from the first visible tile.
+    TapTile(usize),
+    /// A tap on a season pill, by its index into `Series::seasons`.
+    TapSeason(usize),
+    /// A tap on a card, by its row from the first visible row and its column.
+    TapCard(usize, usize),
+    /// A touch held on a card, by its row from the first visible row and its column.
+    LongPressCard(usize, usize),
+    TapSeriesName,
+    /// A drag of the series row by whole tiles, positive towards later series.
+    ScrollTiles(i32),
+    /// A drag of the grid by whole card rows, positive towards later rows.
+    ScrollGrid(i32),
+    TilesDragEnded,
+    GridDragEnded,
+    /// A tap on the video, at its time since the process started.
+    TapVideo(Duration),
+    /// A tap on the paused glyph, at its time since the process started.
+    TapPausedGlyph(Duration),
+    /// A tap on the skip hint, at its time since the process started.
+    TapSkipHint(Duration),
+    TapBottomPanel,
+    /// A tap on the quit dialog's Cancel button, or beside its panel.
+    TapCancelQuit,
+    /// A tap on the quit dialog's Quit button.
+    TapQuit,
+    VolumeDown,
+    VolumeUp,
+}
+
+impl Action {
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Up => "Up",
+            Self::Down => "Down",
+            Self::Left => "Left",
+            Self::Right => "Right",
+            Self::MoveUp => "MoveUp",
+            Self::MoveDown => "MoveDown",
+            Self::MoveLeft => "MoveLeft",
+            Self::MoveRight => "MoveRight",
+            Self::PageUp => "PageUp",
+            Self::PageDown => "PageDown",
+            Self::Confirm => "Confirm",
+            Self::ToggleInfo => "ToggleInfo",
+            Self::Snapshot => "Snapshot",
+            Self::ToggleWatched => "ToggleWatched",
+            Self::Back => "Back",
+            Self::Quit => "Quit",
+            Self::TapTile(_) => "TapTile",
+            Self::TapSeason(_) => "TapSeason",
+            Self::TapCard(..) => "TapCard",
+            Self::LongPressCard(..) => "LongPressCard",
+            Self::TapSeriesName => "TapSeriesName",
+            Self::ScrollTiles(_) => "ScrollTiles",
+            Self::ScrollGrid(_) => "ScrollGrid",
+            Self::TilesDragEnded => "TilesDragEnded",
+            Self::GridDragEnded => "GridDragEnded",
+            Self::TapVideo(_) => "TapVideo",
+            Self::TapPausedGlyph(_) => "TapPausedGlyph",
+            Self::TapSkipHint(_) => "TapSkipHint",
+            Self::TapBottomPanel => "TapBottomPanel",
+            Self::TapCancelQuit => "TapCancelQuit",
+            Self::TapQuit => "TapQuit",
+            Self::VolumeDown => "VolumeDown",
+            Self::VolumeUp => "VolumeUp",
+        }
+    }
+}
+
+/// A side effect for the shell to carry out after `App::handle`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// Plays the file from the given second, or from its start when `None`.
+    Play(PathBuf, Option<u32>),
+    Pause(bool),
+    /// A relative seek in seconds, negative to go back.
+    Seek(i32),
+    /// An absolute seek to this time from the start of the file.
+    SeekTo(Duration),
+    Stop,
+    /// Places the subtitles mpv draws at the bottom of the picture at this `sub-pos`.
+    SubtitlePosition(u32),
+    /// Sets the player's volume to this level, in percent.
+    Volume(u32),
+    Snapshot,
+    /// The progress store changed: write `App::progress_snapshot` to disk.
+    SaveProgress,
+    /// An episode stopped and its stop was recorded: the shell writes its `progress` line.
+    ProgressStopped(Stopped),
+    /// An episode was marked by hand and saved: the shell writes its `progress` line.
+    ProgressMarked(Mark),
+    /// The played file's segments were worked out: the shell writes its `segments` line.
+    SegmentsFound(Summary),
+    /// A moment of a skip hint for the report: the shell writes its `hint` line.
+    Hint(HintLine),
+    /// The edge of the skip hint moved a physical pixel or more: the shell syncs the UI
+    /// (`specs/022-skip-countdown.md`, FR-6).
+    HintEdge,
+    Quit,
+}
