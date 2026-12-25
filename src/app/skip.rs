@@ -411,7 +411,7 @@ mod tests {
     fn playing_film() -> App {
         let mut app = App::new(Path::new("/media"), None);
         app.finish_scan(vec![video("Akira (1988).mkv")]);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         app
     }
@@ -563,7 +563,7 @@ mod tests {
     fn segments_ignore_chapters_taken_outside_playback() {
         let mut app = browsing(3);
         app.set_chapters(opening_chapters());
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         app.set_duration(Some(EPISODE_SECONDS));
 
@@ -749,8 +749,7 @@ mod tests {
             video("Show/Season 1/Show - 01.mkv"),
             video("Show/Season 2/Show - 01.mkv"),
         ]);
-        let _ = app.handle(Action::Down);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         assert_eq!(app.playing_episode().map(|at| at.season), Some(0));
         app.set_chapters(ending_chapters());

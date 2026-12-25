@@ -133,7 +133,7 @@ impl HintState {
 fn play_at(app: &mut App, library: &TestLibrary, position: f64) {
     app.finish_scan(library.videos.clone());
     select_series(app, FRIEREN);
-    press(app, &[Action::Down, Action::Confirm]);
+    press(app, &[Action::Confirm, Action::Confirm]);
     app.set_duration(Some(EPISODE_SECONDS));
     app.set_position(Some(POSITION_SECONDS));
     app.set_tracks(japanese_tracks());

@@ -167,6 +167,13 @@ fn pill_line_x(tree: &ElementTree) -> f32 {
         .x
 }
 
+/// Focuses the pill of the selected season by a tap, which leaves the grid scrolled to next up's
+/// row where A and Up would move the focus into the grid first.
+fn tap_the_selected_pill(app: &mut App) {
+    let season = app.selected_season().expect("a season is selected");
+    press(app, &[Action::TapSeason(season)]);
+}
+
 /// A change to `App`, and what the failure messages call it.
 type NamedChange = (&'static str, fn(&mut App));
 
@@ -240,7 +247,7 @@ fn ut19_a_pill_move_shows_the_grid_at_once() {
         assert_eq!(app.selected_name(), POKEMON_HORIZONS, "at {}", profile.name);
         assert_eq!(app.first_row(), 2, "at {}", profile.name);
 
-        press(&mut app, &[Action::Down]);
+        tap_the_selected_pill(&mut app);
         ui::sync(&window, &app, &models);
         harness::finish_animations();
         let at = format!("Right in {POKEMON_HORIZONS}' pills at {}", profile.name);
@@ -271,7 +278,7 @@ fn a_pill_move_within_one_series_slides_the_pill_line() {
     let library = screens::test_library();
     let (mut app, window, models) = browse_pokemon_on_its_last_season(&library);
     assert_eq!(app.selected_name(), POKEMON);
-    press(&mut app, &[Action::Down]);
+    press(&mut app, &[Action::Confirm, Action::Up]);
     ui::sync(&window, &app, &models);
     harness::finish_animations();
     let start_x = pill_line_x(&ElementTree::read(&window));
@@ -304,7 +311,7 @@ fn each_pill_cause_shows_the_new_season_at_once() {
         app.finish_scan(videos.clone());
     });
     assert_eq!(app.selected_name(), POKEMON_HORIZONS);
-    press(&mut app, &[Action::Down]);
+    tap_the_selected_pill(&mut app);
     ui::sync(&window, &app, &models);
     harness::finish_animations();
 
@@ -385,7 +392,7 @@ fn a_return_from_playback_shows_the_next_season_at_once() {
     let mut app = App::new(root, None);
     let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
         app.finish_scan(series_videos(root, "Series", &[16, 2]));
-        press(app, &[Action::Down, Action::Down]);
+        press(app, &[Action::Confirm]);
         press(app, &[Action::Right; 15]);
     });
     assert_eq!(app.selected_season(), Some(0));

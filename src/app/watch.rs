@@ -305,7 +305,7 @@ mod tests {
     /// Plays the first episode of `show_of`, reached from its tile.
     fn playing_first(episodes: usize) -> App {
         let mut app = show_of(episodes);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         assert_eq!(
             app.playing().map(|video| video.name.as_str()),
@@ -329,7 +329,7 @@ mod tests {
         let mut app = show_of(2);
         app.set_wall_clock(1_000_000);
         let _ = app.tick(Duration::from_millis(2_500));
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
 
         assert_eq!(app.playback_started(), vec![Command::SaveProgress]);
@@ -388,7 +388,7 @@ mod tests {
                 last_played: Some(7),
             },
         ));
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
 
         let _ = app.playback_started();
@@ -477,7 +477,7 @@ mod tests {
     fn started_with(entry: Entry, position: Option<f64>, duration: Option<f64>) -> App {
         let mut app = show_of(2);
         app.set_progress(store_with(FIRST, entry));
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         let _ = app.playback_started();
         app.set_position(position);
@@ -514,7 +514,7 @@ mod tests {
         let mut app = show_of(2);
         app.set_progress(store_with(FIRST, entry));
         app.set_wall_clock(1_000_000);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         app.set_position(position);
         app.set_duration(duration);
@@ -613,7 +613,7 @@ mod tests {
     #[test]
     fn a_play_that_never_counts_as_played_keeps_last_played_and_next_up() {
         let mut app = show_of(3);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let second = Entry {
             last_played: Some(7),
             ..unfinished_entry()
@@ -634,7 +634,7 @@ mod tests {
     #[test]
     fn a_play_that_never_counts_as_played_keeps_the_startup_series() {
         let mut app = scanned(&["Another/Another - 01.mkv", FIRST]);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         app.set_progress(store_with(
             FIRST,
             Entry {
@@ -865,7 +865,7 @@ mod tests {
     fn the_end_of_the_session_before_the_first_frame_records_nothing() {
         let mut app = show_of(2);
         app.set_progress(store_with(FIRST, unfinished_entry()));
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         app.set_position(Some(40.0));
         app.set_duration(Some(DURATION));
@@ -910,7 +910,7 @@ mod tests {
     fn back_before_the_first_frame_records_nothing() {
         let mut app = show_of(2);
         app.set_progress(store_with(FIRST, unfinished_entry()));
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         app.set_position(Some(40.0));
         app.set_duration(Some(DURATION));
@@ -944,7 +944,7 @@ mod tests {
     fn a_failure_before_the_first_frame_records_nothing() {
         let mut app = show_of(2);
         app.set_progress(store_with(FIRST, unfinished_entry()));
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         app.set_position(Some(40.0));
 
@@ -971,7 +971,7 @@ mod tests {
         *store.entry_mut("Gone/Gone - 01.mkv") = gone.clone();
         let mut app = show_of(2);
         app.set_progress(store);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         let _ = app.playback_started();
         app.set_position(Some(600.0));
@@ -1355,7 +1355,7 @@ mod tests {
             },
         ));
         app.set_wall_clock(10);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
 
         let _ = app.playback_started();
@@ -1389,7 +1389,7 @@ mod tests {
             ..Entry::default()
         };
         app.set_progress(store_with("Gone/Gone - 01.mkv", gone.clone()));
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
 
         let _ = app.playback_started();
@@ -1461,7 +1461,7 @@ mod tests {
     fn play_with(entry: Entry) -> Vec<Command> {
         let mut app = show_of(2);
         app.set_progress(store_with(FIRST, entry));
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         app.handle(Action::Confirm)
     }
 
@@ -1518,7 +1518,7 @@ mod tests {
     #[test]
     fn an_episode_with_no_entry_plays_from_the_start() {
         let mut app = show_of(2);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         assert_eq!(
             app.handle(Action::Confirm),
             vec![Command::Play(first_episode(), None)]
@@ -1529,7 +1529,7 @@ mod tests {
     fn a_resume_starts_from_the_entry_of_the_played_episode_only() {
         let mut app = show_of(2);
         app.set_progress(store_with("Show/Show - 02.mkv", at_position(754)));
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
 
         assert_eq!(
             app.handle(Action::Confirm),
@@ -1540,7 +1540,7 @@ mod tests {
     fn resumed_from(entry: Entry) -> Option<u32> {
         let mut app = show_of(2);
         app.set_progress(store_with(FIRST, entry));
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         app.playback.as_ref().unwrap().resumed_from
     }
@@ -1570,7 +1570,7 @@ mod tests {
         };
         let mut app = show_of(2);
         app.set_progress(store_with(FIRST, entry));
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         let _ = app.playback_started();
         app.set_duration(Some(duration));
@@ -1641,7 +1641,7 @@ mod tests {
     fn a_restart_before_the_first_frame_still_drops_the_position() {
         let mut app = show_of(2);
         app.set_progress(store_with(FIRST, at_position(1_000)));
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         app.set_duration(Some(600.0));
 
@@ -1747,7 +1747,8 @@ mod tests {
     /// Plays card `card` of season `season` of `app`, reached through the pills, and shows its
     /// first frame.
     fn playing_in_season(mut app: App, season: usize, card: usize) -> App {
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
+        let _ = app.handle(Action::Up);
         for _ in 0..season {
             let _ = app.handle(Action::Right);
         }
@@ -1809,7 +1810,7 @@ mod tests {
             columns: 2,
             rows: 1,
         });
-        for action in [Action::Down, Action::Down, Action::Down, Action::Right] {
+        for action in [Action::Confirm, Action::Down, Action::Down, Action::Right] {
             let _ = app.handle(action);
         }
         assert_eq!((app.card(), app.first_row()), (Some(5), 2));
@@ -1832,8 +1833,7 @@ mod tests {
                 ..Entry::default()
             },
         ));
-        let _ = app.handle(Action::Down);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         assert_eq!(
             (app.screen(), app.selected_season()),
@@ -1878,7 +1878,7 @@ mod tests {
             columns: 1,
             rows: 1,
         });
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         let _ = app.playback_started();
 
@@ -1916,7 +1916,7 @@ mod tests {
     #[test]
     fn back_under_five_percent_keeps_the_played_card_focused() {
         let mut app = show_of(3);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         app.set_progress(store_with(
             SECOND,
             Entry {
@@ -1997,7 +1997,7 @@ mod tests {
             let _ = app.handle(Action::Right);
         }
         assert_eq!(app.selected_series(), Some(card));
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         assert_eq!(app.card(), Some(0));
         app
     }
@@ -2073,7 +2073,7 @@ mod tests {
             "Show/Season 1/Show - 01.mkv",
             "Show/Season 1/Show - 02.mkv",
         ]);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         let _ = app.playback_started();
         assert_eq!(
@@ -2098,7 +2098,7 @@ mod tests {
     /// `show_of(episodes)` with its grid focused on card `card`.
     fn grid_on(episodes: usize, card: usize) -> App {
         let mut app = show_of(episodes);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         for _ in 0..card {
             let _ = app.handle(Action::Down);
         }

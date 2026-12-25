@@ -1564,7 +1564,7 @@ mod tests {
                 .map(|name| Video::new(media, media.join(name), 0))
                 .to_vec(),
         );
-        shell.dispatch(Action::Down, Source::Gamepad);
+        shell.dispatch(Action::Confirm, Source::Gamepad);
         shell.dispatch(Action::Confirm, Source::Gamepad);
     }
 

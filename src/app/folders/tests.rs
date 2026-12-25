@@ -113,7 +113,7 @@ fn several_roots_show_the_first_unreadable_one_as_the_banner_until_a_playback_st
     app.finish_scan(vec![episode_of_the_first_root()]);
     assert_eq!(app.error(), Some(banner.as_str()));
 
-    let _ = app.handle(Action::Down);
+    let _ = app.handle(Action::Confirm);
     let _ = app.handle(Action::Confirm);
 
     assert!(app.playing().is_some());
@@ -429,7 +429,7 @@ fn playing_tile_of_three_shelves(tile: usize) -> App {
     for _ in 0..tile {
         let _ = app.handle(Action::Right);
     }
-    let _ = app.handle(Action::Down);
+    let _ = app.handle(Action::Confirm);
     let _ = app.handle(Action::Confirm);
     app
 }
@@ -524,7 +524,7 @@ fn shelves_of_two_roots_share_one_entry_for_the_same_relative_path() {
             ("/sd/B", "Show/Season 1/Show - 01.mkv"),
         ],
     );
-    let _ = app.handle(Action::Down);
+    let _ = app.handle(Action::Confirm);
     let _ = app.handle(Action::Confirm);
     assert_eq!(
         app.playing().map(|video| video.path.as_path()),

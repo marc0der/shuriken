@@ -144,7 +144,7 @@ impl OsdState {
             app.finish_scan(library.videos.clone());
             select_series(app, FRIEREN);
         }
-        press(app, &[Action::Down, Action::Confirm]);
+        press(app, &[Action::Confirm, Action::Confirm]);
         match self {
             Self::PausedNoDuration => app.set_position(Some(POSITION_SECONDS)),
             Self::PausedLong => {
@@ -1574,7 +1574,7 @@ fn the_bottom_panel_leaves_out_an_empty_series_line() {
         press(
             app,
             &[
-                Action::Down,
+                Action::Confirm,
                 Action::Confirm,
                 Action::Confirm,
                 Action::Confirm,

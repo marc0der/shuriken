@@ -794,7 +794,7 @@ mod tests {
     /// Plays card `card` of `browsing(episodes)`, reached by ending each card before it.
     pub(super) fn playing_card(episodes: usize, card: usize) -> App {
         let mut app = browsing(episodes);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         for _ in 0..card {
             let _ = app.playback_ended();
@@ -894,7 +894,7 @@ mod tests {
     #[test]
     fn toggle_info_on_the_browse_screen_has_no_effect() {
         let mut app = browsing(3);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
 
         assert_eq!(app.handle(Action::ToggleInfo), Vec::new());
         assert!(!app.info_visible());
@@ -944,7 +944,7 @@ mod tests {
         let mut app = App::new(Path::new("/media"), None);
         app.finish_scan(vec![video("A.mkv"), video("B/B - 01.mkv")]);
         let _ = app.handle(Action::Right);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         assert_eq!(playing_name(&app), Some("B - 01.mkv"));
 
@@ -1036,8 +1036,6 @@ mod tests {
     #[test]
     fn quit_dialog_ignores_every_other_browse_action() {
         for action in [
-            Action::Down,
-            Action::MoveDown,
             Action::PageUp,
             Action::PageDown,
             Action::TapTile(0),
@@ -1192,7 +1190,7 @@ mod tests {
     #[test]
     fn osd_visibility_follows_pause_and_resume() {
         let mut app = browsing(3);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         assert!(!app.osd_visible());
 
         let _ = app.handle(Action::Confirm);
@@ -1262,7 +1260,7 @@ mod tests {
     #[test]
     fn no_osd_hints_show_while_browsing_or_playing_without_an_osd() {
         let mut app = browsing(3);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         assert_eq!(app.osd_hints(), &[]);
 
         let _ = app.handle(Action::Confirm);
@@ -1347,7 +1345,7 @@ mod tests {
     #[test]
     fn snapshot_returns_snapshot_command_on_both_screens() {
         let mut app = browsing(3);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         assert_eq!(app.handle(Action::Snapshot), vec![Command::Snapshot]);
         assert_eq!(app.screen(), Screen::Browse);
         assert_eq!(app.card(), Some(0));
@@ -1360,7 +1358,7 @@ mod tests {
     #[test]
     fn quit_returns_quit_command_on_both_screens() {
         let mut app = browsing(3);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         assert_eq!(app.handle(Action::Quit), vec![Command::Quit]);
         assert_eq!(app.screen(), Screen::Browse);
         assert_eq!(app.zone(), Some(Zone::Grid));
@@ -1490,7 +1488,7 @@ mod tests {
     #[test]
     fn tap_video_on_the_browse_screen_has_no_effect() {
         let mut app = browsing(3);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
 
         assert_eq!(tap_video_at(&mut app, 1_000), Vec::new());
         assert_eq!(tap_video_at(&mut app, 1_100), Vec::new());
@@ -1624,7 +1622,7 @@ mod tests {
     #[test]
     fn paused_glyph_and_bottom_panel_taps_on_the_browse_screen_have_no_effect() {
         let mut app = browsing(3);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
 
         assert_eq!(tap_paused_glyph_at(&mut app, 1_000), Vec::new());
         assert_eq!(app.handle(Action::TapBottomPanel), Vec::new());
@@ -1650,7 +1648,7 @@ mod tests {
     #[test]
     fn the_paused_osd_shows_while_paused_until_the_idle_hide() {
         let mut app = browsing(3);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         assert!(!app.paused_osd_visible());
 
@@ -2115,7 +2113,7 @@ mod tests {
     fn pausing_lifts_the_subtitles_to_the_reported_position() {
         let mut app = browsing(3);
         let _ = app.set_subtitle_lift(83);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         assert_eq!(
             app.handle(Action::Confirm),
             vec![Command::Play(
@@ -2460,7 +2458,7 @@ mod tests {
     #[test]
     fn playback_ended_on_the_browse_screen_has_no_effect() {
         let mut app = browsing(5);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
 
         assert_eq!(app.playback_ended(), Vec::new());
         assert_eq!(app.screen(), Screen::Browse);
@@ -2470,7 +2468,7 @@ mod tests {
     #[test]
     fn playback_failed_on_the_browse_screen_has_no_effect() {
         let mut app = browsing(5);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
 
         assert_eq!(app.playback_failed("unsupported codec"), Vec::new());
         assert_eq!(app.screen(), Screen::Browse);
@@ -2680,7 +2678,7 @@ mod tests {
         let mut app = App::new(Path::new("/media"), None);
         app.finish_scan(paths.iter().map(|path| sized_video(path, 0)).collect());
         let _ = app.handle(Action::Right);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         assert_eq!(app.playing_episode(), None);
 
         assert_eq!(
@@ -2716,10 +2714,7 @@ mod tests {
     fn playing_first_episode(paths: &[&str]) -> App {
         let mut app = App::new(Path::new("/media"), None);
         app.finish_scan(paths.iter().map(|path| sized_video(path, 0)).collect());
-        let _ = app.handle(Action::Down);
-        if app.zone() == Some(Zone::Seasons) {
-            let _ = app.handle(Action::Down);
-        }
+        let _ = app.handle(Action::Confirm);
         let _ = app.handle(Action::Confirm);
         assert_eq!(app.screen(), Screen::Playing);
         app
@@ -2854,7 +2849,7 @@ mod tests {
     #[test]
     fn times_and_tracks_observed_outside_playback_are_dropped() {
         let mut app = browsing(3);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         app.set_position(Some(30.0));
         app.set_duration(Some(1440.0));
         app.set_tracks(osd::tests::japanese_tracks());
@@ -2935,7 +2930,7 @@ mod tests {
     #[test]
     fn volume_has_no_effect_while_browsing() {
         let mut app = browsing(3);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         app.set_volume(70);
 
         for action in [Action::VolumeDown, Action::VolumeUp] {
@@ -3021,7 +3016,7 @@ mod tests {
     #[test]
     fn volume_pill_never_shows_on_the_browse_screen() {
         let mut app = browsing(3);
-        let _ = app.handle(Action::Down);
+        let _ = app.handle(Action::Confirm);
         for action in [Action::VolumeDown, Action::VolumeUp] {
             let _ = app.handle(action);
             assert_eq!(app.volume_pill(), None, "{action:?}");

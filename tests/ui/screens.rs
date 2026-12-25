@@ -98,15 +98,15 @@ impl State {
         match self {
             Self::Seasons => {
                 select_series(app, ATTACK_ON_TITAN);
-                press(app, &[Action::Down]);
+                press(app, &[Action::Confirm, Action::Up]);
             }
             Self::SeasonsGrid => {
                 select_series(app, ATTACK_ON_TITAN);
-                press(app, &[Action::Down, Action::Down]);
+                press(app, &[Action::Confirm]);
             }
             Self::ManySeasons => {
                 select_series(app, "Pokémon");
-                press(app, &[Action::Down]);
+                press(app, &[Action::Confirm, Action::Up]);
                 for _ in 1..app.pills().len() {
                     press(app, &[Action::Right]);
                 }

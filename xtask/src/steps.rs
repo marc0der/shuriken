@@ -120,7 +120,7 @@ mod tests {
             [
                 step("start", &[]),
                 step("move-right", &["Right"]),
-                step("to-seasons", &["Right", "Right", "Down"]),
+                step("to-seasons", &["Right", "Right", "Return", "Up"]),
                 step("into-grid", &["Down"]),
                 step("back", &["Escape"]),
                 step(
@@ -129,7 +129,7 @@ mod tests {
                 ),
                 step("page-down", &["Page_Down"]),
                 step("to-last-page", &["Escape", "Page_Down", "Page_Down"]),
-                step("play", &["Down", "Return"]),
+                step("play", &["Return", "Return"]),
                 step("pause", &["space", "space"]),
                 step("pause-info", &["y", "Down"]),
                 step("seek", &["Right"]),
