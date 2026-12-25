@@ -40,26 +40,29 @@ It needs `specs/020-back-to-next-up.md`, `specs/022-skip-countdown.md` and
 This spec overrides:
 
 - `specs/001-steel-thread.md`: it amends FR-1 (several media folders, FR-1), FR-3 (the scanning
-  message with several folders, FR-16), the Errors and edge cases rows 'No folder argument',
-  'Folder does not exist or cannot be read' and 'Folder holds no video files' (FR-1, FR-16), and
-  the decision 'Error lines' (the usage text, FR-1).
-- `specs/004-library-grouping.md`: it amends FR-1 and FR-3 (series inside a shelf, and the
-  series row's order, FR-5, FR-13), FR-5 and FR-6 (a film's labels, FR-14), FR-8 (shelves,
+  message with several folders, FR-16), the Errors and edge cases row 'Folder does not exist or
+  cannot be read' (FR-1) and the decision 'List messages' (FR-16), and the decision 'Error lines'
+  (the usage text, FR-1).
+- `specs/004-library-grouping.md`: it amends FR-1 to FR-3 (series inside a shelf, and the
+  series row's order, FR-5, FR-13), FR-4, FR-5 and FR-6 (a film's labels, FR-14), FR-8 (shelves,
   FR-12), the out-of-scope item 'Parsing series or season names out of file names' (film titles,
   FR-7), and the Errors and edge cases rows 'Only loose videos in the media folder' (FR-6) and 'A
   real folder reachable by more than one path (links)' (FR-2). It amends the decision 'Folders,
   not names, make series' (FR-4).
-- `specs/005-browse-screen.md`: it amends item 1 of Layout, the header (FR-16).
+- `specs/005-browse-screen.md`: it amends item 1 of Layout, the header (FR-16), and FR-13, the
+  error banner, which also shows a missing root (FR-1).
 - `specs/007-watch-progress.md`: it replaces the term 'Movies' and the first sentence of FR-14
   (FR-10, FR-15), and amends the rest of FR-14 and FR-9 (films, FR-15), FR-1 (keys under several
   roots, FR-11), its Errors and edge cases rows 'A film in Movies ends, or is marked watched'
   (FR-15) and 'The same relative path in two media folders' (FR-11), and its decisions 'Films
-  wait for their own spec' and 'A mark in Movies makes its film last played' (FR-15).
+  wait for their own spec' and 'A mark in Movies makes its film last played' (FR-15). It amends
+  its out-of-scope item 'Films beyond the `Movies` folder of FR-14' (FR-6, FR-13).
 - `specs/009-flatpak-package.md`: it amends FR-6 (several folders, FR-1) and the Errors and edge
   cases row 'No folder argument, and no Videos folder is configured or it does not exist' (the
   usage text, FR-1).
 - `specs/016-demo-library.md`: it amends the term 'Film': its last sentence no longer holds, as
-  Shuriken treats every film of a films shelf as a film (FR-6, FR-15).
+  Shuriken treats every film of a films shelf as a film (FR-6, FR-15), and its row
+  '`~/Videos/Demo` is inside the owner's Videos folder' (FR-4).
 - `specs/019-skip-hints.md`: it amends the term 'Next episode' and FR-4, FR-5, FR-6 and FR-16:
   what they say of a film in Movies holds for every film (FR-15).
 - `specs/020-back-to-next-up.md`: it amends FR-1 and FR-4: what they say of Movies holds for
@@ -103,9 +106,11 @@ This spec overrides:
   `Series` or `S` followed by one to four digits, with or without one space between: `Season 1`,
   `Season 01`, `S1`, `Series 2`.
 - **Looks like a series:** a folder that has a season-named folder directly inside it that holds
-  a video, or that directly holds a video whose file name gives an episode number (004 FR-4).
+  a video, or that directly holds two or more videos whose file names give an episode number
+  (004 FR-4).
 - **Film-shaped:** a video directly inside a shelf's folder, or a folder directly inside it that
-  directly holds exactly one video, whatever its subfolders hold.
+  directly holds exactly one video and has no season-named folder directly inside it that holds a
+  video, whatever its other subfolders hold.
 - **Film series:** the series of one episode that stands for a film in the series row (FR-14).
 
 ## Functional requirements
@@ -117,10 +122,10 @@ RULE-004), and are tested from fixture folders (`rules/testing.md`, RULE-003).
 
 | ID | Area | Requirement |
 | --- | --- | --- |
-| FR-1 | Roots | Amends 001 FR-1 and 009 FR-6: every command-line argument is a root, so Shuriken takes one media folder or more. With none, the Videos folder is the only root, as before. Every root must exist and be readable. If one is not, Shuriken reports the first that fails, in command-line order, as 001 does for an unreadable folder (`Error: <path>: <reason>`), and exits with status 1 before any window. Two roots that are the same folder, or one inside the other, are compared by their real paths after following links. The later argument gives `Error: <path>: given twice`, and a root inside another gives `Error: <path>: inside <other>`, with the same exit. Without an argument and without a Videos folder, the usage text is `usage: shuriken <media-folder>...`. |
+| FR-1 | Roots | Amends 001 FR-1 and 009 FR-6: every command-line argument is a root, so Shuriken takes one media folder or more. With none, the Videos folder is the only root, as before. With one root, it must exist and be readable, as 001 says. With several, each root that is missing or unreadable is reported as `Error: <path>: <reason>` and gives a series shelf with no items. Amending 005 FR-13, the error of the first of them, in command-line order, shows in the browse screen's error banner until the next playback starts. Only when no root is readable does Shuriken exit with status 1 before any window, reporting the first that fails. Two roots that are the same folder, or one inside the other, are compared by their real paths after following links. The later argument gives `Error: <path>: given twice`, and a root inside another gives `Error: <path>: inside <other>`, with the same exit. Without an argument and without a Videos folder, the usage text is `usage: shuriken <media-folder>...`. |
 | FR-2 | Scan | Each root is scanned as 001 FR-2 says, and the scan hands over one complete list for all of them (001 FR-3). Amends 004's row 'A real folder reachable by more than one path (links)': a real folder that links make reachable from several roots is scanned once. It belongs to the root it lies in, when it lies in one. Otherwise it belongs to the first root, in command-line order, that links to it, and within that root to the link that comes first in natural order. |
 | FR-3 | Several roots | With more than one root, each root is one shelf, named after the root folder's own name, in command-line order. A root in which the scan finds no video is a series shelf with no items. |
-| FR-4 | One root | With one root, the folders directly inside it are shelves when at least one of them holds a video and none of those that hold a video looks like a series (Terms). Each folder directly inside the root that holds a video is then a shelf named after it, in natural order (004 FR-3). The videos directly inside the root, if any, form one more shelf, named after the root folder, after the others. Otherwise the root is the only shelf, named after the root folder. Amends 004's decision 'Folders, not names, make series': a folder above the series, such as `~/Videos` above `~/Videos/Anime`, is read as shelves, not as one series. |
+| FR-4 | One root | With one root, the folders directly inside it are shelves when at least one of them holds a video, none of those that hold a video looks like a series (Terms), and at least one of them would be a series shelf (FR-6). Each folder directly inside the root that holds a video is then a shelf named after it, in natural order (004 FR-3). The videos directly inside the root, if any, form one more shelf, named after the root folder, after the others. Otherwise the root is the only shelf, named after the root folder. Amends 004's decision 'Folders, not names, make series': a folder above the series, such as `~/Videos` above `~/Videos/Anime`, is read as shelves, not as one series. |
 | FR-5 | Inside a shelf | Amends 004 FR-1 to FR-3: inside a shelf, the shelf's folder takes the place of 004's media folder. Each folder directly inside it that holds a video is an item, and each video directly inside it is an item of its own. In a series shelf, 004 FR-1 to FR-7 group, order and label the series as before. The shelf of a root's loose videos (FR-4) holds only those videos. |
 | FR-6 | Kind | A shelf that has at least one item, and whose every item is film-shaped (Terms), is a films shelf. Every other shelf is a series shelf. In a films shelf, each item is a film: the loose video, or the one video directly inside the folder. Videos inside a film folder's subfolders are its extras and are left out of the library. In a series shelf, every item is a series as 004 says, also one that holds a single video. Amends 004's row 'Only loose videos in the media folder': a root that holds only loose videos is one films shelf. |
 | FR-7 | Film title | A film's title comes from its source name: the loose video's file name without its extension, or the film folder's name. When the name holds no space, every `.` and `_` becomes a space; otherwise only `_` does. With a year (FR-8), the title is the text before the year; without one, it is the whole name. Every bracketed group is then removed from the title, as 004 FR-4 removes them. Runs of spaces become one space. Leading spaces are removed, and trailing spaces, `-`, `.`, `,`, `(` and `[` are removed until none is left. An empty title is the source name unchanged. Amends 004's out-of-scope item 'Parsing series or season names out of file names' for films only. |
@@ -147,7 +152,7 @@ Film titles from the owner's library and the test library:
 
 | ID | Area | Requirement |
 | --- | --- | --- |
-| FR-13 | Row | Amends 004 FR-3: the series row, and every list the browse screen draws from it, holds every shelf's items one after another, shelf by shelf in shelf order, each shelf's items in their own order (004 FR-3, FR-9). A series shelf gives its series, and a films shelf one film series per film (FR-14). A shelf with no items gives nothing. |
+| FR-13 | Row | Amends 004 FR-3: the series row, and every list the browse screen draws from it, holds every shelf's items one after another, shelf by shelf in shelf order, each shelf's items in their own order (004 FR-3, and FR-9 here). A series shelf gives its series, and a films shelf one film series per film (FR-14). A shelf with no items gives nothing. |
 | FR-14 | Film series | Amends 004 FR-5 and FR-6: a film series is named after its film's title, and its tint is the film's (FR-9). It has one season, `Episodes`, holding one episode: the film, titled with the film's title and with no overline or episode number, whatever numbers its name holds. The film series' meta line and short meta are the film's year, or the film's file size in 004 FR-6's format when it has no year. The episode's meta line is the file size, as for any episode. |
 | FR-15 | Films | Replaces 007's term 'Movies', and amends 007 FR-9, FR-14, its row 'A film in Movies ends, or is marked watched' and its decisions 'Films wait for their own spec' and 'A mark in Movies makes its film last played', 019's term 'Next episode', FR-4, FR-5, FR-6 and FR-16, and 020 FR-1 and FR-4: everything they say of Movies, or of a film in Movies, holds for every film series. A film series has no next up. Its tile always shows its short meta, never a next-up label or `Watched`. When its film ends, the focus stays on its card. A mark changes only its film, and a film marked watched takes a last-played time. The film has no next episode, its credits may last up to 900 s, and without an end from its chapters it has no end. A series of a series shelf is never a film series, also when it holds a single video. |
 | FR-16 | Header and messages | Amends item 1 of 005's Layout and 001 FR-3: with several roots, `<n> folders` stands in for the media folder in the header and in 001's messages (`Scanning 3 folders…`, `No videos were found in 3 folders`). Once a scan has finished, the header's count reads ` · <s> series · <f> films`, where films counts the film series. The films part is left out when there are no films, and the series part when there are films but no series. `1 series` and `1 film` are singular. A library with no films reads ` · <s> series`, as before. |
@@ -170,7 +175,11 @@ Film titles from the owner's library and the test library:
 | A shelf folder holding a loose video with an episode number (`Anime Movies/Show - 01.mkv`) | `Anime Movies` looks like a series, so the root is one shelf, as before this spec (FR-4). |
 | A shelf folder with a season-named folder directly inside it (`Anime/Season 1/`) | The same: the root is one shelf. |
 | A root of series folders whose seasons are not season-named (`Bleach/Part 1/`) and which hold no numbered loose video | No folder looks like a series, so each series is read as a shelf of its seasons, and each season shows as a series. Passing the root's parent, or several roots, or naming the seasons `Season <n>` reads it as meant. |
+| A films folder holding one loose film whose name gives a number (`Anime Movies/Evangelion - 3.33.mkv`) | It does not look like a series and is a films shelf (FR-4, FR-6). |
+| A root of series folders whose loose episodes give no number (`Show/Show 1x01.mkv`) | Each folder would hold films, so the root is one series shelf, as before (FR-4). |
+| A root holding only folders of films | One shelf, as before; give the films folder itself as the root (FR-4). |
 | A film folder with an `Extras/` folder of videos | The film is film-shaped; its extras do not show (FR-6). |
+| A series folder with one loose video beside season folders, alone in its shelf | Not film-shaped: a series shelf, and the folder a series as before (FR-6). |
 | A film split into two files in one folder (`CD1`, `CD2`), or a franchise folder of several films | The folder is not film-shaped, so the shelf is a series shelf and the folder a series with a next up. |
 | A shelf of series and one loose film | A series shelf; the film is an ordinary series of one episode, as before (FR-15). |
 | A shelf folder whose only item is a folder holding one video | A films shelf of one film, as its one item is film-shaped (FR-6). |
@@ -182,7 +191,7 @@ Film titles from the owner's library and the test library:
 | Two roots with the same folder name | Two shelves with the same name, in command-line order (FR-3). |
 | The same relative path under two roots | The two share progress (FR-11). |
 | A root given twice, or inside another root | `Error: <path>: given twice` or `Error: <path>: inside <other>`, exit 1, no window (FR-1). |
-| One of several roots missing or unreadable, such as an unmounted SD card | `Error: <path>: <reason>` for the first in command-line order, exit 1, no window (FR-1). |
+| One of several roots missing or unreadable, such as an unmounted SD card | `Error: <path>: <reason>` to stderr and the report; an empty shelf, and the error in the banner; the other roots show as usual (FR-1). |
 | One of several roots readable but with no video, such as a folder of links the sandbox cannot follow | A series shelf with no items: it adds nothing to the row, and its `shelf` line reads `kind=series items=0` (FR-3, FR-13, FR-17). |
 | Every root readable but with no video | 001's message for an empty scan, with `<n> folders` (FR-16). |
 | Inside the Flatpak, a root outside the Videos folder | Unreadable unless granted, as 009 says for one folder (FR-1). |
@@ -197,7 +206,10 @@ Film titles from the owner's library and the test library:
 
 ## UI tests
 
-The browse screen looks as before for the test library, which this spec leaves unchanged.
+The browse screen looks as before for the test library, which this spec leaves unchanged. Layer A
+fixtures that are not the test library, 006's `paused-long` and 005's tile-wrap check, scan their
+videos together with the test library's videos. FR-4 then reads each as one series shelf, and
+their renders stay as they are.
 
 | ID | Layer | Test |
 | --- | --- | --- |
@@ -234,7 +246,9 @@ cargo test --workspace && cargo xtask ui-check && cargo xtask hygiene`)
   with a folder named `Movies` in a series shelf and as a films shelf.
 - FR-7 and FR-8 read every row of the film title table back, and every edge case row on film
   names. FR-9's order and tint have tests.
-- FR-11: a library of shelves keeps the keys its root gave before this spec.
+- FR-11: a library of shelves keeps the keys its root gave before this spec; with two roots, each
+  video's key is its path relative to its own root, and the same relative path under both roots
+  shares one entry.
 - Through `App`: FR-13's row order across three shelves, with an empty one; FR-14's name, tint,
   season, episode and meta lines of a film series, with and without a year and with a numbered
   name; with three roots, the header reads `3 folders` and FR-16's counts, and the messages read
@@ -298,10 +312,11 @@ cargo test --workspace && cargo xtask ui-check && cargo xtask hygiene`)
   point (007, Decisions, 'Relative paths as keys'). A library of shelves read from one root keeps
   the keys that root gave before, so the owner's `~/Videos` loses nothing. A change of root
   starts the history again, which the owner accepts for its simplicity (owner, 24 Dec 2026).
-- **All roots or none.** A missing root stops the start, as one missing folder does today, so a
-  shelf never vanishes silently and its progress never looks lost. Assumption: an unmounted card
-  is better reported than half a library. A root that is readable but empty is not missing, and
-  gives an empty shelf that the report names.
+- **Some roots or none.** A missing root among several gives an empty shelf and the error banner,
+  so the rest of the library still plays and the missing card shows on screen. In Gaming Mode an
+  exit before any window shows nothing, so stopping the start would hide the error it reports.
+  Its progress is kept, as for any missing file (007 FR-6). A root that is readable but empty is
+  not missing, and gives an empty shelf that the report names.
 - **Shelves before their screen.** The core and the screen are separate changes, as 004 and 005
   were. The core is tested from fixture folders alone, and its shelves can be checked on the
   device from the report before any screen depends on them (owner, 24 Dec 2026).
