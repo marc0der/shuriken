@@ -152,7 +152,7 @@ pub(super) struct Browse {
     card: Option<usize>,
     /// The selected series' next up, until a card gets focus.
     pending_next_up: Option<NextUp>,
-    /// Whether the selected series is Movies and no card has had focus since it was selected,
+    /// Whether the selected series is a film series and no card has had focus since it was selected,
     /// so entering a grid focuses that season's last-played film (FR-14).
     film_pending: bool,
     /// The series shown on the series row's first tile.
@@ -171,7 +171,7 @@ impl Browse {
     }
 
     /// Selects `series` with the season of its `next_up`, or its first season without one, no
-    /// card focused yet and its grid at the top. `movies` marks the series as Movies.
+    /// card focused yet and its grid at the top. `movies` marks the series as a film series.
     fn select_series(&mut self, series: usize, next_up: Option<NextUp>, movies: bool) {
         self.series = series;
         self.select_season(next_up.map_or(0, |next_up| next_up.season));
@@ -514,7 +514,7 @@ impl App {
     }
 
     /// Selects `series` on the season of its next up, which the grid focuses until a card has
-    /// focus, or on its first season when it has none. In Movies, the grid focuses each season's
+    /// focus, or on its first season when it has none. In a film series, the grid focuses each season's
     /// last-played film until a card has focus.
     pub(super) fn select_series_for_next_up(&mut self, series: usize) {
         let next_up = self.series_next_up(series);
@@ -529,7 +529,7 @@ impl App {
 
     /// Moves the focus from the pills or the grid to the selected series tile. A series with a
     /// next up, worked out now, is selected again as `select_series_for_next_up` selects it, so
-    /// A leads to next up again; Movies, which has none, and a series with no next up keep their
+    /// A leads to next up again; a film series, which has none, and a series with no next up keep their
     /// season and card (`specs/020-back-to-next-up.md`, FR-1, FR-2, FR-4).
     fn back_to_the_tile(&mut self) {
         let series = self.browse.series;
@@ -539,7 +539,7 @@ impl App {
         self.browse.zone = Some(Zone::Series);
     }
 
-    /// The selected season's last-played film, while Movies waits for its first card focus.
+    /// The selected season's last-played film, while a film series waits for its first card focus.
     fn pending_film_card(&self) -> Option<usize> {
         if !self.browse.film_pending {
             return None;
@@ -769,7 +769,7 @@ impl App {
 
     /// Focuses the selected series' next up, in its season, after one of its episodes played to
     /// its end. Moves on to the next card of the season when the series has no next up, except
-    /// in Movies, where the focus stays on the played film (FR-14).
+    /// in a film series, where the focus stays on its film (FR-14).
     pub(super) fn focus_next_up_after_end(&mut self) {
         let in_movies = self
             .selected_series_entry()

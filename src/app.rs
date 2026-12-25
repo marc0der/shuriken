@@ -616,7 +616,7 @@ impl App {
     }
 
     /// The played file reached its end: focus the series' next up, or the next card in its
-    /// season when it has none, or keep the played film's card in Movies. A file that a playback resumed at or past its end plays again
+    /// season when it has none, or keep the played film's card in a film series. A file that a playback resumed at or past its end plays again
     /// from 0:00 instead.
     #[must_use]
     pub fn playback_ended(&mut self) -> Vec<Command> {
