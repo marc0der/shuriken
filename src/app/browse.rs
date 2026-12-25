@@ -376,12 +376,23 @@ pub(super) mod tests {
     };
     use super::*;
     use crate::app::Screen;
-    use crate::library::Video;
+    use crate::library::{Roots, Video};
     use crate::progress::{Entry, Mark, Store};
     use crate::shows::EpisodeAt;
 
-    fn scanned(paths: &[&str]) -> App {
-        let mut app = App::new(Path::new("/media"), None);
+    /// An app over `/media` and a second root that holds no video, so that the one shelf which
+    /// holds every video shows as a row of tiles, not as the shelf grid
+    /// (`specs/026-home-screen.md, FR-4`).
+    pub(in crate::app) fn app_over_a_row() -> App {
+        let roots = Roots {
+            folders: vec![PathBuf::from("/media"), PathBuf::from("/empty")],
+            unreadable: Vec::new(),
+        };
+        App::with_roots(&roots, None)
+    }
+
+    /// `app` scanned with a video at each of `paths`.
+    fn scan(mut app: App, paths: &[&str]) -> App {
         app.finish_scan(
             paths
                 .iter()
@@ -392,8 +403,17 @@ pub(super) mod tests {
     }
 
     /// Series `A` with one season of two episodes, `B` with two seasons, and `C` with one.
+    fn scanned(paths: &[&str]) -> App {
+        scan(App::new(Path::new("/media"), None), paths)
+    }
+
+    /// `paths` scanned over `app_over_a_row`.
+    fn scanned_in_a_row(paths: &[&str]) -> App {
+        scan(app_over_a_row(), paths)
+    }
+
     fn library() -> App {
-        scanned(&[
+        scanned_in_a_row(&[
             "/media/A/A - 01.mkv",
             "/media/A/A - 02.mkv",
             "/media/B/Season 1/B - 01.mkv",
@@ -422,7 +442,7 @@ pub(super) mod tests {
         let paths: Vec<String> = (0..count)
             .map(|series| format!("/media/S{series:02}.mkv"))
             .collect();
-        let mut app = scanned(&paths.iter().map(String::as_str).collect::<Vec<_>>());
+        let mut app = scanned_in_a_row(&paths.iter().map(String::as_str).collect::<Vec<_>>());
         app.set_layout(Layout {
             tiles,
             columns: 1,
@@ -457,23 +477,34 @@ pub(super) mod tests {
         store
     }
 
-    /// `paths` scanned with `tiles` tiles across and two cards across, with the progress store
-    /// `entries`, by key, read before the scan finishes as at startup.
-    fn scanned_after_progress(paths: &[&str], tiles: usize, entries: &[(&str, Entry)]) -> App {
-        let mut app = App::new(Path::new("/media"), None);
+    /// `paths` scanned over `app` with `tiles` tiles across and two cards across, with the progress
+    /// store `entries`, by key, read before the scan finishes as at startup.
+    fn scan_after_progress(
+        mut app: App,
+        paths: &[&str],
+        tiles: usize,
+        entries: &[(&str, Entry)],
+    ) -> App {
         app.set_layout(Layout {
             tiles,
             columns: 2,
             rows: 2,
         });
         app.set_progress(store_of(entries));
-        app.finish_scan(
-            paths
-                .iter()
-                .map(|path| Video::new(Path::new("/media"), PathBuf::from(path), 0))
-                .collect(),
-        );
-        app
+        scan(app, paths)
+    }
+
+    fn scanned_after_progress(paths: &[&str], tiles: usize, entries: &[(&str, Entry)]) -> App {
+        scan_after_progress(App::new(Path::new("/media"), None), paths, tiles, entries)
+    }
+
+    /// `scanned_after_progress` over `app_over_a_row`.
+    fn scanned_in_a_row_after_progress(
+        paths: &[&str],
+        tiles: usize,
+        entries: &[(&str, Entry)],
+    ) -> App {
+        scan_after_progress(app_over_a_row(), paths, tiles, entries)
     }
 
     fn played_at(stamp: u64) -> Entry {
@@ -545,7 +576,7 @@ pub(super) mod tests {
                 paths.push(format!("/media/S/Season {season}/S - {episode:02}.mkv"));
             }
         }
-        let mut app = scanned(&paths.iter().map(String::as_str).collect::<Vec<_>>());
+        let mut app = scanned_in_a_row(&paths.iter().map(String::as_str).collect::<Vec<_>>());
         app.set_layout(Layout {
             tiles: 1,
             columns: 2,
@@ -672,7 +703,7 @@ pub(super) mod tests {
         let paths: Vec<String> = (0..10).map(|n| format!("/media/S{n:02}.mkv")).collect();
         let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
 
-        let app = scanned_after_progress(&paths, 3, &[("S07.mkv", played_at(5))]);
+        let app = scanned_in_a_row_after_progress(&paths, 3, &[("S07.mkv", played_at(5))]);
 
         assert_eq!(app.selected_series(), Some(7));
         assert_eq!(app.first_tile(), 5);

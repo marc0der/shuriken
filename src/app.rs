@@ -774,7 +774,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::browse::Zone;
-    use crate::app::browse::tests::focus;
+    use crate::app::browse::tests::{app_over_a_row, focus};
 
     pub(super) fn video(name: &str) -> Video {
         Video::new(Path::new("/media"), Path::new("/media").join(name), 0)
@@ -1007,7 +1007,7 @@ mod tests {
     /// Five series, `A` to `E`, on three tiles across, focused on the tile of `C`, which has two
     /// seasons of six episodes on two cards across and one row.
     fn in_the_middle() -> App {
-        let mut app = App::new(Path::new("/media"), None);
+        let mut app = app_over_a_row();
         app.set_layout(Layout {
             tiles: 3,
             columns: 2,
