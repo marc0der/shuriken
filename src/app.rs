@@ -2645,7 +2645,7 @@ mod tests {
             ),
             Video::new(
                 Path::new("/home/me/Videos"),
-                PathBuf::from("/home/me/Videos/B/B - 01.mkv"),
+                PathBuf::from("/home/me/Videos/B/Season 1/B - 01.mkv"),
                 0,
             ),
         ]);

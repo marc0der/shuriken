@@ -5,6 +5,7 @@ use std::path::Path;
 
 use super::App;
 use crate::library::Roots;
+use crate::shows::Shows;
 
 impl App {
     /// An app over every root of `roots`, with its first unreadable root as the error the browse
@@ -31,11 +32,11 @@ impl App {
         }
     }
 
-    /// The series count the header shows after the media folder, once a scan has finished.
+    /// The counts of series and films the header shows after the media folder, once a scan has
+    /// finished.
     #[must_use]
     pub fn header_count(&self) -> Option<String> {
-        let shows = self.shows.as_ref()?;
-        Some(format!(" · {} series", shows.series.len()))
+        self.shows.as_ref().map(Shows::count_label)
     }
 
     /// The only root with a leading home folder written as `~`, or the count of roots when there
