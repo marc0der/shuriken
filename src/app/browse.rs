@@ -159,6 +159,12 @@ impl App {
         self.browse.zone
     }
 
+    /// Whether a series page shows: the pills or the grid have the focus.
+    #[must_use]
+    pub fn page_open(&self) -> bool {
+        matches!(self.browse.zone, Some(Zone::Seasons | Zone::Grid))
+    }
+
     /// The quit dialog's focused button; `None` while the dialog is closed.
     #[must_use]
     pub fn quit_dialog(&self) -> Option<QuitChoice> {
@@ -2477,6 +2483,19 @@ pub(super) mod tests {
             zones,
             [Some(Zone::Series), Some(Zone::Seasons), Some(Zone::Grid)]
         );
+    }
+
+    #[test]
+    fn the_page_is_open_in_the_pills_and_the_grid_and_not_on_the_series_row() {
+        let open = each_zone().map(|app| app.page_open());
+
+        assert_eq!(open, [false, true, true]);
+    }
+
+    #[test]
+    fn no_page_is_open_without_a_zone() {
+        assert!(!App::new(Path::new("/media"), None).page_open());
+        assert!(!scanned(&[]).page_open());
     }
 
     #[test]

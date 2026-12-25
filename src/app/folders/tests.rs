@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::app::Action;
-use crate::app::browse::Layout;
+use crate::app::browse::{Layout, Zone};
 use crate::library::{FolderError, Video};
 use crate::progress::{Entry, Store};
 use crate::shows::{LOOSE_SEASON, ReportLine, Series, Shelf, ShelfKind};
@@ -295,6 +295,72 @@ fn header_count_of_an_empty_scan_names_no_series() {
     assert_eq!(app.header_count().as_deref(), Some(" · 0 series"));
 }
 
+/// Two roots, `/sd/Anime` with the series Bleach and `/sd/TV` with the series Severance of two
+/// seasons, scanned, with the focus on Bleach's tile.
+fn anime_and_tv() -> App {
+    scanned_app(
+        &["/sd/Anime", "/sd/TV"],
+        &[
+            ("/sd/Anime", "Bleach/Season 1/Bleach - 01.mkv"),
+            ("/sd/TV", "Severance/Season 1/Severance - S01E01.mkv"),
+            ("/sd/TV", "Severance/Season 2/Severance - S02E01.mkv"),
+        ],
+    )
+}
+
+/// `anime_and_tv` with Severance's series page open and its grid focused, then `actions` pressed.
+fn severance_page(actions: &[Action]) -> App {
+    let mut app = anime_and_tv();
+    for action in [Action::Right, Action::Confirm].iter().chain(actions) {
+        let _ = app.handle(*action);
+    }
+    app
+}
+
+#[test]
+fn an_open_series_page_names_its_shelf_in_the_header_and_leaves_out_the_counts() {
+    for (actions, zone) in [(&[][..], Zone::Grid), (&[Action::Up][..], Zone::Seasons)] {
+        let app = severance_page(actions);
+
+        assert_eq!(app.zone(), Some(zone));
+        assert_eq!(app.header_folder(), "TV", "{zone:?}");
+        assert_eq!(app.header_count(), None, "{zone:?}");
+    }
+}
+
+#[test]
+fn the_header_names_the_roots_and_their_counts_on_the_series_row() {
+    let app = anime_and_tv();
+
+    assert_eq!(app.zone(), Some(Zone::Series));
+    assert_eq!(app.header_folder(), "2 folders");
+    assert_eq!(app.header_count().as_deref(), Some(" · 2 series"));
+}
+
+#[test]
+fn leaving_a_series_page_brings_back_the_roots_and_their_counts_in_the_header() {
+    let mut app = severance_page(&[]);
+
+    let _ = app.handle(Action::Back);
+
+    assert_eq!(app.zone(), Some(Zone::Series));
+    assert_eq!(app.header_folder(), "2 folders");
+    assert_eq!(app.header_count().as_deref(), Some(" · 2 series"));
+}
+
+#[test]
+fn a_series_page_of_a_lone_root_names_its_shelf_not_the_folder_path() {
+    let mut app = scanned_app(
+        &["/sd/Anime"],
+        &[("/sd/Anime", "Bleach/Season 1/Bleach - 01.mkv")],
+    );
+    assert_eq!(app.header_folder(), "/sd/Anime");
+
+    let _ = app.handle(Action::Confirm);
+
+    assert_eq!(app.header_folder(), "Anime");
+}
+
 fn report_line(label: &'static str, fields: &[(&'static str, &str)]) -> ReportLine {
     ReportLine {
         label,
@@ -436,9 +502,7 @@ fn playing_tile_of_three_shelves(tile: usize) -> App {
 
 fn shelf_of_series(shows: &Shows, series: usize) -> &Shelf {
     shows
-        .shelves
-        .iter()
-        .find(|shelf| shelf.items.contains(&series))
+        .shelf_of(series)
         .expect("every series of the row belongs to a shelf")
 }
 

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::App;
 use crate::library::Roots;
-use crate::shows::{ReportLine, Shows};
+use crate::shows::{ReportLine, Shelf, Shows};
 
 impl App {
     /// An app over every root of `roots`, with its first unreadable root as the error the browse
@@ -24,18 +24,21 @@ impl App {
     #[must_use]
     pub fn message(&self) -> Option<String> {
         match &self.videos {
-            None => Some(format!("Scanning {}…", self.header_folder())),
+            None => Some(format!("Scanning {}…", self.roots_label())),
             Some(videos) if videos.is_empty() => {
-                Some(format!("No videos were found in {}", self.header_folder()))
+                Some(format!("No videos were found in {}", self.roots_label()))
             }
             Some(_) => None,
         }
     }
 
     /// The counts of series and films the header shows after the media folder, once a scan has
-    /// finished.
+    /// finished, and none while a series page shows.
     #[must_use]
     pub fn header_count(&self) -> Option<String> {
+        if self.page_open() {
+            return None;
+        }
         self.shows.as_ref().map(Shows::count_label)
     }
 
@@ -47,13 +50,32 @@ impl App {
             .map_or_else(Vec::new, |shows| shows.report_lines(self.roots.len()))
     }
 
+    /// What the header shows in place of the media folder: the name of the open series page's
+    /// shelf, else the roots' label.
+    ///
+    /// The shelf's name stands in for the folder and its counts on a series page
+    /// (`specs/026-home-screen.md`, FR-16).
+    #[must_use]
+    pub fn header_folder(&self) -> String {
+        self.open_page_shelf()
+            .map_or_else(|| self.roots_label(), |shelf| shelf.name.clone())
+    }
+
+    /// The shelf of the series whose page shows, if one does.
+    fn open_page_shelf(&self) -> Option<&Shelf> {
+        if !self.page_open() {
+            return None;
+        }
+        self.shows.as_ref()?.shelf_of(self.selected_series()?)
+    }
+
     /// The only root with a leading home folder written as `~`, or the count of roots when there
     /// are several, as the header and the messages show it.
     ///
     /// With several roots, `<n> folders` stands in for the media folder
     /// (`specs/025-library-shelves.md`, FR-16).
     #[must_use]
-    pub fn header_folder(&self) -> String {
+    fn roots_label(&self) -> String {
         let [folder] = self.roots.as_slice() else {
             return format!("{} folders", self.roots.len());
         };
