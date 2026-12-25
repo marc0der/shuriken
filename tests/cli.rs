@@ -79,7 +79,7 @@ fn missing_argument_without_a_videos_folder_exits_with_usage_error() {
     assert!(
         stderr
             .lines()
-            .any(|line| line == "Error: usage: shuriken <media-folder>"),
+            .any(|line| line == "Error: usage: shuriken <media-folder>..."),
         "unexpected stderr: {stderr}"
     );
     assert_error_logged_with_empty_mpv_log(data_home.path());
