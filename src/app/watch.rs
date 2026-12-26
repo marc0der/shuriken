@@ -274,14 +274,9 @@ mod tests {
     use crate::app::browse::{Layout, Zone};
     use crate::app::tests::press_pause;
     use crate::app::{Action, Screen};
-    use crate::library::Video;
-    use crate::test_support::app_over_a_row;
+    use crate::test_support::{app_over_a_row, video};
 
     const FIRST: &str = "Show/Show - 01.mkv";
-
-    fn video(name: &str) -> Video {
-        Video::new(Path::new("/media"), Path::new("/media").join(name), 0)
-    }
 
     fn scanned(names: &[&str]) -> App {
         let mut app = app_over_a_row();
