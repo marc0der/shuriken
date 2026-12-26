@@ -11,6 +11,7 @@ use crate::shows::{Shelf, ShelfKind};
 mod hints;
 mod playback;
 mod rebuild;
+mod row_drag;
 mod row_scroll;
 mod startup;
 mod support;

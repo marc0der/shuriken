@@ -1047,6 +1047,7 @@ mod tests {
             Action::TapSeason(0),
             Action::TapCard(0, 0),
             Action::LongPressCard(0, 0),
+            Action::ScrollRow(0, 1),
             Action::ScrollTiles(1),
             Action::ScrollGrid(1),
         ] {
@@ -3118,6 +3119,8 @@ mod tests {
             Action::TapCard(3, 4),
             Action::LongPressCard(5, 6),
             Action::TapSeriesName,
+            Action::ScrollRow(11, -12),
+            Action::RowDragEnded(13),
             Action::ScrollTiles(-1),
             Action::ScrollGrid(2),
             Action::TilesDragEnded,

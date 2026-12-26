@@ -1,7 +1,8 @@
-//! Touch on the home screen: a tap or a long press on a tile, and the taps that a double tap's
-//! second tap must not repeat (`specs/026-home-screen.md, FR-11`, `FR-15`).
+//! Touch on the home screen: a tap or a long press on a tile, a sideways drag of a row, and the
+//! taps that a double tap's second tap must not repeat (`specs/026-home-screen.md, FR-11`,
+//! `FR-15`).
 
-use crate::app::browse::Zone;
+use crate::app::browse::{Zone, scrolled_by};
 use crate::app::{Action, App, Command, within_double_tap};
 
 /// A tile of the home screen that a touch reached.
@@ -14,8 +15,8 @@ struct Touched {
 }
 
 impl App {
-    /// Acts on a tap or a long press on a home tile, and on the taps that a tap that opened or left
-    /// a series page makes void. `None` for any other action.
+    /// Acts on a tap or a long press on a home tile, on a sideways drag of a row, and on the taps
+    /// that a tap that opened or left a series page makes void. `None` for any other action.
     pub(in crate::app::browse) fn handle_home_touch(
         &mut self,
         action: Action,
@@ -33,6 +34,14 @@ impl App {
         match action {
             Action::TapHomeTile(row, tile) => Some(self.tap_home_tile(row, tile)),
             Action::LongPressTile(row, tile) => Some(self.long_press_home_tile(row, tile)),
+            Action::ScrollRow(row, by) => {
+                self.scroll_row(row, by);
+                Some(Vec::new())
+            }
+            Action::RowDragEnded(row) => {
+                self.end_row_drag(row);
+                Some(Vec::new())
+            }
             Action::TapSeriesName if self.page_open() => {
                 self.back_to_the_tile();
                 self.browse.page_tap = Some(self.now);
@@ -76,10 +85,49 @@ impl App {
         self.toggle_watched()
     }
 
+    /// Scrolls row `row` by `by` whole tiles, stopping on its first tile and on a full last page,
+    /// and moves neither the focus nor the page. A row that wraps does not scroll sideways.
+    fn scroll_row(&mut self, row: usize, by: i32) {
+        if !self.home_shows_tiles() {
+            return;
+        }
+        let visible = self.layout.tiles;
+        if let Some(row) = self.browse.home.rows.get_mut(row).filter(|row| !row.wraps) {
+            row.first = scrolled_by(row.first, by, visible, row.items.len());
+        }
+    }
+
+    /// Focuses the left one of the middle tiles that row `row` shows when a drag of it scrolled the
+    /// focused tile out of them, and leaves the page where it is.
+    fn end_row_drag(&mut self, row: usize) {
+        let home = &self.browse.home;
+        if !self.home_shows_tiles() || row != home.focused {
+            return;
+        }
+        let Some(focused) = home.focused_row() else {
+            return;
+        };
+        let tiles = self.layout.tiles;
+        let first = focused.first_shown(tiles);
+        if (first..first.saturating_add(tiles)).contains(&focused.current) {
+            return;
+        }
+        let Some(last) = focused.items.len().checked_sub(1) else {
+            return;
+        };
+        self.browse
+            .select_series((first + (tiles - 1) / 2).min(last));
+    }
+
+    /// Whether the home screen shows its tiles: neither a series page nor an empty library does.
+    fn home_shows_tiles(&self) -> bool {
+        self.browse.zone == Some(Zone::Series)
+    }
+
     /// The tile at place `tile` among the `tiles` of row `row` of `home()`, while the home screen
     /// shows its tiles.
     fn touched_tile(&self, row: usize, tile: usize) -> Option<Touched> {
-        if self.browse.zone != Some(Zone::Series) {
+        if !self.home_shows_tiles() {
             return None;
         }
         let view = self.home();

@@ -42,6 +42,11 @@ pub enum Action {
     /// A touch held on a card, by its row from the first visible row and its column.
     LongPressCard(usize, usize),
     TapSeriesName,
+    /// A drag of a row of the home screen by whole tiles, positive towards later tiles, by its row
+    /// of `HomeView::rows`.
+    ScrollRow(usize, i32),
+    /// The end of a drag of a row of the home screen, by its row of `HomeView::rows`.
+    RowDragEnded(usize),
     /// A drag of the series row by whole tiles, positive towards later series.
     ScrollTiles(i32),
     /// A drag of the grid by whole card rows, positive towards later rows.
@@ -90,6 +95,8 @@ impl Action {
             Self::TapCard(..) => "TapCard",
             Self::LongPressCard(..) => "LongPressCard",
             Self::TapSeriesName => "TapSeriesName",
+            Self::ScrollRow(..) => "ScrollRow",
+            Self::RowDragEnded(_) => "RowDragEnded",
             Self::ScrollTiles(_) => "ScrollTiles",
             Self::ScrollGrid(_) => "ScrollGrid",
             Self::TilesDragEnded => "TilesDragEnded",
