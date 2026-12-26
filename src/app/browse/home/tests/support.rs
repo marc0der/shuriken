@@ -30,6 +30,15 @@ pub(super) const TWO_HOURS: f64 = 7_200.0;
 
 pub(super) const THREE_SHELF_IDS: [RowId; 3] = [RowId::Shelf(0), RowId::Shelf(1), RowId::Shelf(2)];
 
+pub(super) fn watched_at(stamp: u64) -> Entry {
+    Entry {
+        watched: true,
+        played: true,
+        last_played: Some(stamp),
+        ..Entry::default()
+    }
+}
+
 pub(super) fn unfinished_at(stamp: u64) -> Entry {
     Entry {
         position: Some(300),

@@ -74,15 +74,6 @@ fn focused_meta(app: &App) -> String {
     focused.remove(0).meta
 }
 
-fn watched_at(stamp: u64) -> Entry {
-    Entry {
-        watched: true,
-        played: true,
-        last_played: Some(stamp),
-        ..Entry::default()
-    }
-}
-
 fn current_tiles(app: &App) -> Vec<usize> {
     let rows = current_and_first_of_each_row(app);
     rows.into_iter().map(|(current, _)| current).collect()
