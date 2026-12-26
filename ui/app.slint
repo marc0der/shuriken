@@ -1,11 +1,11 @@
 import { Theme } from "theme.slint";
 import { BrowseScreen, CardData, HomeMetrics, PillData } from "browse.slint";
-import { TileData } from "home.slint";
+import { RowData, TileData } from "home.slint";
 import { HintBar, HintData } from "hints.slint";
 import { BackButton, BottomPanel, Heading, InfoPanel, InfoRow, InfoRowLine, PausedGlyph, SkipHint, VolumePill } from "playback.slint";
 import { QuitDialog } from "quit.slint";
 
-export { Theme, TileData, PillData, CardData, HintData, HomeMetrics, InfoRow }
+export { Theme, RowData, TileData, PillData, CardData, HintData, HomeMetrics, InfoRow }
 
 // The window and the overlays, in the window's lengths, from which the core places the overlays
 // (specs/006-playback-overlays.md, FR-17 to FR-22).
@@ -40,6 +40,9 @@ export component AppWindow inherits Window {
     in property <string> header-count;
     in property <string> message;
     in property <[TileData]> tiles;
+    in property <[RowData]> rows;
+    // How far the home screen's page scrolls up.
+    in property <length> home-scroll;
     in property <string> selected-name;
     in property <string> selected-meta;
     in property <[PillData]> pills;

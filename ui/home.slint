@@ -16,6 +16,20 @@ export struct TileData {
     focused: bool,
 }
 
+// One row of the home screen (specs/026-home-screen.md, FR-2): its heading, or the message of an empty shelf in place of
+// tiles, and the tiles that show.
+export struct RowData {
+    heading: string,
+    message: string,
+    tiles: [TileData],
+    // The position among the row's tiles of the first tile that shows.
+    first: int,
+    // How far below the top of the page the row's heading starts.
+    top: length,
+    // Whether the tiles fill lines of the screen's width, as the shelf grid does.
+    wraps: bool,
+}
+
 // A series or film tile of the home screen (specs/026-home-screen.md, FR-14); its caller gives it a place and a size.
 export component HomeTile inherits Rectangle {
     in property <TileData> tile;

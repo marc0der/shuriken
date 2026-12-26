@@ -8,7 +8,7 @@ use shuriken::app::browse::{QuitChoice, Zone};
 use shuriken::app::{Action, App};
 use shuriken::library::Video;
 use shuriken::ui::{AppWindow, Theme};
-use slint::{ComponentHandle, LogicalPosition};
+use slint::{ComponentHandle, LogicalPosition, Model};
 use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
@@ -345,6 +345,49 @@ fn home_places_its_second_row_below_the_first_by_the_measured_lengths_at_every_p
             "{}: the second row lies at {top}, not {expected}",
             profile.name
         );
+    }
+}
+
+#[test]
+fn the_window_holds_the_rows_and_the_scroll_of_the_home_screen_at_every_profile() {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let mut app = App::new(&library.folder, Some(library.home.path()));
+        let window = screens::browse(&mut app, profile, |app| {
+            app.finish_scan(library.videos.clone());
+            screens::press(app, &[Action::Down]);
+        });
+
+        let home = app.home();
+
+        let shown = window.get_rows();
+        assert_eq!(shown.row_count(), home.rows.len(), "{}", profile.name);
+        assert!(home.rows.len() > 1, "{}", profile.name);
+        assert!(home.scroll > 0.0, "{}: the page scrolls", profile.name);
+        assert!(
+            near(window.get_home_scroll(), home.scroll),
+            "{}: the window scrolls {}, the core {}",
+            profile.name,
+            window.get_home_scroll(),
+            home.scroll
+        );
+        for (index, row) in home.rows.iter().enumerate() {
+            let data = shown.row_data(index).expect("the window holds the row");
+            let names: Vec<String> = data
+                .tiles
+                .iter()
+                .map(|tile| tile.name.to_string())
+                .collect();
+            let expected: Vec<String> = row.tiles.iter().map(|tile| tile.name.clone()).collect();
+            let at = format!("{}: row {index}", profile.name);
+            assert_eq!(data.heading, row.heading.as_str(), "{at}");
+            assert_eq!(names, expected, "{at}");
+            assert!(!names.is_empty(), "{at}");
+            assert_eq!(usize::try_from(data.first).ok(), Some(row.first), "{at}");
+            assert!(near(data.top, row.top), "{at}");
+            assert_eq!(data.wraps, row.wraps, "{at}");
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 //! Slint bindings: the generated `AppWindow`, the code that writes `App` state into it, and the
 //! bundled fonts it draws with.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -9,7 +9,7 @@ use std::sync::Arc;
 use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, GenericFamily};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::app::browse::home::Metrics;
+use crate::app::browse::home::{Metrics, RowView};
 use crate::app::browse::{CardView, Hint, Layout, PillView, QuitChoice, TileView};
 use crate::app::{App, Screen, frame, osd};
 
@@ -222,10 +222,10 @@ impl From<OverlaySizes> for frame::Sizes {
     }
 }
 
-/// The tile, pill and card models the browse screen shows for its whole life, and the grid `sync`
-/// showed last. `sync` changes their rows in place, so Slint keeps each tile and card and animates
-/// its focus instead of re-creating it. A new `pill-line-key` makes Slint create the pill line and
-/// its pills again.
+/// The tile, pill, card and home row models the browse screen shows for its whole life, and the
+/// grid `sync` showed last. `sync` changes their rows in place, so Slint keeps each tile and card
+/// and animates its focus instead of re-creating it. A new `pill-line-key` makes Slint create the
+/// pill line and its pills again.
 #[expect(
     clippy::too_long_first_doc_paragraph,
     reason = "debt: cut the first paragraph to one sentence under 200 characters"
@@ -235,6 +235,9 @@ pub struct BrowseModels {
     tiles: Rc<VecModel<TileData>>,
     pills: Rc<VecModel<PillData>>,
     cards: Rc<VecModel<CardData>>,
+    rows: Rc<VecModel<RowData>>,
+    /// The model of each row's tiles, kept at the row's position among the rows.
+    row_tiles: RefCell<Vec<Rc<VecModel<TileData>>>>,
     /// The grid last written to the window's `grid-scroll`, `None` before the first `sync`.
     grid: Cell<Option<GridShown>>,
 }
@@ -246,17 +249,42 @@ impl fmt::Debug for BrowseModels {
             .field("tiles", &self.tiles.row_count())
             .field("pills", &self.pills.row_count())
             .field("cards", &self.cards.row_count())
+            .field("rows", &self.rows.row_count())
             .field("grid", &self.grid.get())
             .finish()
     }
 }
 
 impl BrowseModels {
-    /// Gives `window` these models as its `tiles`, `pills` and `cards`.
+    /// Gives `window` these models as its `tiles`, `pills`, `cards` and `rows`.
     pub fn show_in(&self, window: &AppWindow) {
         window.set_tiles(ModelRc::from(Rc::clone(&self.tiles)));
         window.set_pills(ModelRc::from(Rc::clone(&self.pills)));
         window.set_cards(ModelRc::from(Rc::clone(&self.cards)));
+        window.set_rows(ModelRc::from(Rc::clone(&self.rows)));
+    }
+
+    /// Makes the rows model hold `rows`, each row's tiles written into the model kept at its
+    /// position, so a row at the same position keeps its tile model.
+    fn write_rows(&self, rows: Vec<RowView>) {
+        let mut row_tiles = self.row_tiles.borrow_mut();
+        row_tiles.resize_with(rows.len(), Rc::default);
+        let rows = rows
+            .into_iter()
+            .zip(row_tiles.iter())
+            .map(|(row, tiles)| {
+                update_rows(tiles, row.tiles.into_iter().map(TileData::from).collect());
+                RowData {
+                    heading: SharedString::from(row.heading),
+                    message: SharedString::from(row.message),
+                    tiles: ModelRc::from(Rc::clone(tiles)),
+                    first: slint_index(row.first),
+                    top: row.top,
+                    wraps: row.wraps,
+                }
+            })
+            .collect();
+        update_rows(&self.rows, rows);
     }
 }
 
@@ -299,12 +327,20 @@ fn update_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>
     }
 }
 
-/// Writes the browse screen's header, message, tiles, selected series, pills, cards, scroll positions,
-/// hints, position, error banner text and layout, the quit dialog and its focus, and the playback
-/// layer's visibility, the heading, track chips, scrubber and hints, the volume pill's level, the
-/// skip hint's label and time left, what `AppWindow` measures the overlays with, and where the
-/// overlays, the skip hint and the picture lie, from `app` into `window`, with the tiles, pills and
-/// cards going into `models`.
+/// Writes the home screen's rows and how far its page scrolls from `app` into `window`, the rows
+/// going into `models`.
+fn sync_home(window: &AppWindow, app: &App, models: &BrowseModels) {
+    let home = app.home();
+    models.write_rows(home.rows);
+    window.set_home_scroll(home.scroll);
+}
+
+/// Writes the browse screen's header, message, tiles, home rows and scroll, selected series, pills,
+/// cards, scroll positions, hints, position, error banner text and layout, the quit dialog and its
+/// focus, and the playback layer's visibility, the heading, track chips, scrubber and hints, the
+/// volume pill's level, the skip hint's label and time left, what `AppWindow` measures the
+/// overlays with, and where the overlays, the skip hint and the picture lie, from `app` into
+/// `window`, with the tiles, pills, cards and rows going into `models`.
 #[expect(
     clippy::too_long_first_doc_paragraph,
     reason = "debt: cut the first paragraph to one sentence under 200 characters"
@@ -317,6 +353,7 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
         &models.tiles,
         app.tiles().into_iter().map(TileData::from).collect(),
     );
+    sync_home(window, app, models);
     window.set_selected_name(SharedString::from(app.selected_name()));
     window.set_selected_meta(SharedString::from(app.selected_meta()));
     let pills: Vec<PillData> = app.pills().into_iter().map(PillData::from).collect();
@@ -398,6 +435,7 @@ mod tests {
 
     use super::*;
     use crate::app::Action;
+    use crate::app::browse::home::RowId;
     use crate::app::browse::{CardView, Hint, Layout, PillView, TileView};
     use crate::input::map_key;
     use crate::library::Video;
@@ -852,6 +890,109 @@ mod tests {
             rows_laid_out_by(HomeMetrics { tile: 50.0, ..home }),
         );
         assert_eq!(row_tops(&app), [0.0, 63.0]);
+    }
+
+    fn tile_names(tiles: &ModelRc<TileData>) -> Vec<String> {
+        tiles.iter().map(|tile| tile.name.to_string()).collect()
+    }
+
+    fn row_view(id: RowId, heading: &str, tiles: Vec<TileView>) -> RowView {
+        RowView {
+            id,
+            heading: heading.to_owned(),
+            message: String::new(),
+            tiles,
+            first: 0,
+            top: 0.0,
+            wraps: false,
+        }
+    }
+
+    #[test]
+    fn row_data_keeps_every_row_field() {
+        let models = BrowseModels::default();
+        let paprika = TileView {
+            name: "Paprika".to_owned(),
+            meta: "2006".to_owned(),
+            watched: true,
+            film: true,
+            progress: Some(0.5),
+            tint: 5,
+            focused: true,
+        };
+        let mut sd_card = row_view(RowId::Shelf(2), "SD Card", Vec::new());
+        sd_card.message = "/sd: No such file".to_owned();
+        sd_card.first = 3;
+        sd_card.top = 41.5;
+        sd_card.wraps = true;
+
+        models.write_rows(vec![
+            row_view(RowId::Continue, "Continue watching", vec![paprika.clone()]),
+            sd_card,
+        ]);
+
+        assert_eq!(models.rows.row_count(), 2);
+        let first = models.rows.row_data(0).unwrap();
+        assert_eq!(first.heading, "Continue watching");
+        assert_eq!(first.message, "");
+        assert_eq!(first.first, 0);
+        assert!(first.top.abs() < f32::EPSILON);
+        assert!(!first.wraps);
+        assert_eq!(first.tiles.row_count(), 1);
+        assert_eq!(first.tiles.row_data(0), Some(TileData::from(paprika)));
+        let second = models.rows.row_data(1).unwrap();
+        assert_eq!(second.heading, "SD Card");
+        assert_eq!(second.message, "/sd: No such file");
+        assert_eq!(second.first, 3);
+        assert!((second.top - 41.5).abs() < f32::EPSILON);
+        assert!(second.wraps);
+        assert_eq!(second.tiles.row_count(), 0);
+    }
+
+    #[test]
+    fn a_second_write_of_the_same_rows_keeps_each_row_s_tile_model() {
+        let mut app = app_of_two_shelves();
+        take_layout(&mut app, rows_laid_out_by(HomeMetrics::default()));
+        let models = BrowseModels::default();
+        models.write_rows(app.home().rows);
+        let kept: Vec<_> = models.rows.iter().map(|row| row.tiles).collect();
+        assert_eq!(kept.len(), 2);
+
+        let _ = app.handle(Action::Right);
+        models.write_rows(app.home().rows);
+
+        let rows: Vec<_> = models.rows.iter().collect();
+        assert_eq!(rows.len(), 2);
+        for (row, kept) in rows.iter().zip(&kept) {
+            assert_eq!(
+                &row.tiles, kept,
+                "the row {} has a new tile model",
+                row.heading
+            );
+        }
+        assert_eq!(tile_names(&rows[0].tiles), ["A", "B"]);
+        let focused: Vec<bool> = rows[0].tiles.iter().map(|tile| tile.focused).collect();
+        assert_eq!(focused, [false, true]);
+    }
+
+    #[test]
+    fn a_row_that_goes_takes_its_tile_model_with_it() {
+        let mut app = app_of_two_shelves();
+        take_layout(&mut app, rows_laid_out_by(HomeMetrics::default()));
+        let models = BrowseModels::default();
+        models.write_rows(app.home().rows);
+        let first = models.rows.row_data(0).unwrap().tiles;
+
+        models.write_rows(app.home().rows.into_iter().take(1).collect());
+
+        assert_eq!(models.rows.row_count(), 1);
+        assert_eq!(models.row_tiles.borrow().len(), 1);
+        assert_eq!(models.rows.row_data(0).unwrap().tiles, first);
+
+        models.write_rows(Vec::new());
+
+        assert_eq!(models.rows.row_count(), 0);
+        assert!(models.row_tiles.borrow().is_empty());
     }
 
     #[test]
