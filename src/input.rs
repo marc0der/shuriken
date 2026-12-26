@@ -272,12 +272,7 @@ impl DragGesture {
             }
             return None;
         }
-        let items = (press.scrolled_from - along).trunc();
-        if items == 0.0 {
-            return None;
-        }
-        press.scrolled_from -= items;
-        let items = whole_items(items);
+        let items = scrolled_items(&mut press.scrolled_from, along)?;
         Some(match self.strip {
             TouchStrip::Tiles => Action::ScrollTiles(items),
             TouchStrip::Grid => Action::ScrollGrid(items),
@@ -365,6 +360,17 @@ fn item_at(position: f32) -> usize {
 )]
 fn whole_items(items: f32) -> i32 {
     items as i32
+}
+
+/// Returns the whole items the pointer moved back from `scrolled_from` to `position`, positive
+/// towards later items, and moves `scrolled_from` on by them.
+fn scrolled_items(scrolled_from: &mut f32, position: f32) -> Option<i32> {
+    let items = (*scrolled_from - position).trunc();
+    if items == 0.0 {
+        return None;
+    }
+    *scrolled_from -= items;
+    Some(whole_items(items))
 }
 
 #[cfg(test)]
