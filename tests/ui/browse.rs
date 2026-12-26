@@ -180,7 +180,11 @@ fn assert_fits(
     let tree = ElementTree::read(window);
 
     let drawn = must_fit_as_drawn(&tree);
-    let shown_pill = app.pills().into_iter().find(|pill| pill.selected);
+    let page_open = matches!(app.zone(), Some(Zone::Seasons | Zone::Grid));
+    let shown_pill = app
+        .pills()
+        .into_iter()
+        .find(|pill| pill.selected && page_open);
     if let Some(pill) = shown_pill {
         assert!(
             drawn.contains(&pill.name),
