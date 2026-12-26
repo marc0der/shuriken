@@ -256,42 +256,6 @@ fn working_the_row_out_again_replaces_it_and_never_holds_two() {
     assert_eq!(row_ids(&app), THREE_SHELF_IDS);
 }
 
-#[test]
-fn working_the_row_out_again_focuses_the_first_tile_of_continue_watching_and_scrolls_it_back() {
-    let mut app = three_shelves_after(&[
-        (B_1, played_at(5)),
-        (TOTORO, unfinished_at(7)),
-        (E_1, played_at(9)),
-    ]);
-    press(&mut app, &[Action::Right, Action::Right]);
-    assert_eq!(current_and_first_of_each_row(&app)[0], (2, 1));
-
-    app.show_home();
-
-    assert_eq!(current_and_first_of_each_row(&app), [(0, 0); 4]);
-    assert_eq!(
-        focused_tiles_by_id(&app),
-        [(RowId::Continue, "E".to_owned())]
-    );
-}
-
-#[test]
-fn working_the_row_out_again_without_items_focuses_the_first_shelf_again() {
-    let mut app = three_shelves_after(&[]);
-    press(&mut app, &[Action::Down, Action::Right]);
-    assert_eq!(
-        focused_tiles_by_id(&app),
-        [(RowId::Shelf(1), "Totoro".to_owned())]
-    );
-
-    app.show_home();
-
-    assert_eq!(
-        focused_tiles_by_id(&app),
-        [(RowId::Shelf(0), "A".to_owned())]
-    );
-}
-
 /// The `(row, watched, bar)` of every tile named `name` that `app.home()` hands.
 fn tiles_named(app: &App, name: &str) -> Vec<(RowId, bool, Option<f32>)> {
     let rows = app.home().rows;

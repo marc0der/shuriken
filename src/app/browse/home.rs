@@ -41,6 +41,11 @@ pub struct Row {
 }
 
 impl Row {
+    /// The index into `Shows::series` of the current tile's series, if the row has that tile.
+    fn current_item(&self) -> Option<usize> {
+        self.items.get(self.current).copied()
+    }
+
     /// The position in `items` of the first tile that shows, with `line` tiles across: `first`,
     /// or the first tile of the focused line in a row that wraps.
     pub(super) fn first_shown(&self, line: usize) -> usize {
@@ -81,6 +86,9 @@ pub struct Home {
     metrics: Metrics,
     /// How far the page scrolls up, to put the focused line at the top of the rows area.
     scroll: f32,
+    /// Whether the rows were shown since the scan that built them: the first showing focuses the
+    /// first tile, a later one keeps the focus.
+    started: bool,
 }
 
 impl Home {
@@ -105,6 +113,7 @@ impl Home {
             focused,
             metrics: Metrics::default(),
             scroll: 0.0,
+            started: false,
         }
     }
 
@@ -120,28 +129,48 @@ impl Home {
     }
 
     /// Puts the Continue watching row of `items` before the shelf rows, or no such row without
-    /// `items`, and focuses the first row that has tiles, which a scan leaves on its first tile,
-    /// with `columns` tiles across.
-    fn start_with_continue(&mut self, items: Vec<usize>, columns: usize) {
+    /// `items`, and scrolls the page to the focused line, with `columns` tiles across.
+    ///
+    /// The first showing after a scan focuses the first row that has tiles, on its first tile. A
+    /// later one keeps the focused tile and every shelf row as it was, and the Continue watching
+    /// row's current tile on the same item, or on its first tile once that item left the row
+    /// (`specs/026-home-screen.md, FR-23`). A focused row that left focuses the first row that
+    /// has tiles.
+    fn show_continue(&mut self, items: Vec<usize>, columns: usize) {
+        let focused = self
+            .focused_row()
+            .filter(|_| self.started)
+            .map(|row| row.id);
+        let continue_item = self
+            .rows
+            .iter()
+            .find(|row| row.id == RowId::Continue)
+            .and_then(Row::current_item);
         self.rows.retain(|row| row.id != RowId::Continue);
         if !items.is_empty() {
+            let current = continue_item
+                .and_then(|item| items.iter().position(|&candidate| candidate == item))
+                .unwrap_or(0);
             let row = Row {
                 id: RowId::Continue,
                 items,
-                current: 0,
+                current,
                 first: 0,
                 wraps: false,
             };
             self.rows.insert(0, row);
         }
-        self.focused = first_with_tiles(self.rows.iter().enumerate()).unwrap_or(0);
+        self.focused = focused
+            .and_then(|id| self.rows.iter().position(|row| row.id == id))
+            .or_else(|| first_with_tiles(self.rows.iter().enumerate()))
+            .unwrap_or(0);
+        self.started = true;
         self.scroll_to_focus(columns);
     }
 
     /// The index into `Shows::series` of the focused row's current tile, if it has one.
     pub(super) fn series(&self) -> Option<usize> {
-        let row = self.focused_row()?;
-        row.items.get(row.current).copied()
+        self.focused_row()?.current_item()
     }
 
     /// The position of the tile that the focused row shows first, with `line` tiles across.
@@ -207,14 +236,14 @@ impl App {
         self.browse.home.scroll_to_focus(self.layout.tiles);
     }
 
-    /// Works the Continue watching row out from the progress as it is now, and focuses its first
-    /// tile, or the first tile of the first shelf that has items, with the page scrolled to it
-    /// (`specs/026-home-screen.md, FR-8`, `FR-23`).
+    /// Works the Continue watching row out from the progress as it is now and scrolls the page to
+    /// the focused line.
+    ///
+    /// After a scan it focuses the first tile of the row, or of the first shelf that has items;
+    /// later it keeps the focused tile (`specs/026-home-screen.md, FR-8`, `FR-23`).
     pub(in crate::app) fn show_home(&mut self) {
         let items = self.continue_watching();
-        self.browse
-            .home
-            .start_with_continue(items, self.layout.tiles);
+        self.browse.home.show_continue(items, self.layout.tiles);
     }
 
     /// Moves the focus one line up or down in a row that wraps, and from its first or last line, or

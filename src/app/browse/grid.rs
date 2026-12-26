@@ -45,12 +45,13 @@ impl App {
     }
 
     /// Moves the focus from the pills or the grid to the selected series tile, keeping the card
-    /// last focused for the next `open_page` and selecting no season
-    /// (`specs/026-home-screen.md, FR-19`).
+    /// last focused for the next `open_page`, selecting no season and working Continue watching
+    /// out again (`specs/026-home-screen.md, FR-19`, `FR-23`).
     pub(super) fn back_to_the_tile(&mut self) {
         self.browse.remember_place();
         self.browse.reset_page();
         self.browse.zone = Some(Zone::Series);
+        self.show_home();
     }
 
     /// Selects `season` unless it is already selected, which keeps its card and scroll, and

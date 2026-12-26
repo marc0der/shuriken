@@ -8,6 +8,7 @@ use crate::library::{Roots, Video};
 use crate::progress::{Entry, Store};
 use crate::shows::{Shelf, ShelfKind};
 
+mod rebuild;
 mod startup;
 mod support;
 
