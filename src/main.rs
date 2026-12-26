@@ -876,11 +876,9 @@ fn main() -> ExitCode {
     });
 
     let layout_shell = Rc::clone(&shell);
-    window.on_layout_changed(move |tiles, columns, rows| {
+    window.on_layout_changed(move |layout| {
         let mut shell = layout_shell.borrow_mut();
-        shell
-            .app
-            .set_layout(ui::browse_layout(tiles, columns, rows));
+        ui::take_layout(&mut shell.app, layout);
         shell.sync();
     });
     let sized_shell = Rc::clone(&shell);
@@ -898,11 +896,7 @@ fn main() -> ExitCode {
 
     {
         let mut shell = shell.borrow_mut();
-        shell.app.set_layout(ui::browse_layout(
-            window.get_tiles_visible(),
-            window.get_grid_columns(),
-            window.get_grid_rows(),
-        ));
+        ui::take_layout(&mut shell.app, window.get_browse_layout());
         shell
             .app
             .set_overlay_sizes(window.get_overlay_sizes().into());

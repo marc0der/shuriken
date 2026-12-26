@@ -256,11 +256,7 @@ pub(crate) fn browse(app: &mut App, profile: &Profile, drive: impl FnOnce(&mut A
 
 /// Gives `app` the browse layout that `window` measures now.
 fn take_layout(app: &mut App, window: &AppWindow) {
-    app.set_layout(ui::browse_layout(
-        window.get_tiles_visible(),
-        window.get_grid_columns(),
-        window.get_grid_rows(),
-    ));
+    ui::take_layout(app, window.get_browse_layout());
 }
 
 /// The window of `app` at `profile`, after `drive` has acted on `app` with the browse layout the

@@ -161,15 +161,21 @@ fn scroll_rows(rows: i32) -> f32 {
     rows as f32
 }
 
-/// The browse layout from the counts `AppWindow` measures, a negative count read as 0.
-#[must_use]
-pub fn browse_layout(tiles: i32, columns: i32, rows: i32) -> Layout {
-    let count = |value: i32| usize::try_from(value).unwrap_or_default();
-    Layout {
-        tiles: count(tiles),
-        columns: count(columns),
-        rows: count(rows),
+impl From<BrowseLayout> for Layout {
+    /// Reads a negative count as 0.
+    fn from(layout: BrowseLayout) -> Self {
+        let count = |value: i32| usize::try_from(value).unwrap_or_default();
+        Self {
+            tiles: count(layout.tiles),
+            columns: count(layout.columns),
+            rows: count(layout.rows),
+        }
     }
+}
+
+/// Gives `app` the browse layout that `AppWindow` measures.
+pub fn take_layout(app: &mut App, layout: BrowseLayout) {
+    app.set_layout(layout.into());
 }
 
 /// The subtitle lift from the `subtitle-position` that `AppWindow` measures, a negative one read
@@ -367,6 +373,8 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
 
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
+
     use slint::platform::Key;
     use slint::{Model, VecModel};
 
@@ -374,6 +382,7 @@ mod tests {
     use crate::app::Action;
     use crate::app::browse::{CardView, Hint, Layout, PillView, TileView};
     use crate::input::map_key;
+    use crate::library::Video;
     use crate::shows;
 
     fn mapped(key: Key) -> Option<Action> {
@@ -663,9 +672,13 @@ mod tests {
     }
 
     #[test]
-    fn browse_layout_keeps_each_count_in_its_field() {
+    fn layout_keeps_each_measured_count_in_its_field() {
         assert_eq!(
-            browse_layout(6, 4, 3),
+            Layout::from(BrowseLayout {
+                tiles: 6,
+                columns: 4,
+                rows: 3,
+            }),
             Layout {
                 tiles: 6,
                 columns: 4,
@@ -675,15 +688,49 @@ mod tests {
     }
 
     #[test]
-    fn browse_layout_reads_a_negative_count_as_zero() {
+    fn layout_reads_a_negative_count_as_zero() {
         assert_eq!(
-            browse_layout(-1, 4, -2),
+            Layout::from(BrowseLayout {
+                tiles: -1,
+                columns: 4,
+                rows: -2,
+            }),
             Layout {
                 tiles: 0,
                 columns: 4,
                 rows: 0,
             }
         );
+    }
+
+    #[test]
+    fn take_layout_gives_the_app_the_tiles_that_show() {
+        let mut app = App::new(Path::new("/media"), None);
+        app.finish_scan(
+            ["/media/A.mkv", "/media/B.mkv", "/media/C.mkv"]
+                .map(|path| Video::new(Path::new("/media"), PathBuf::from(path), 0))
+                .to_vec(),
+        );
+
+        take_layout(
+            &mut app,
+            BrowseLayout {
+                tiles: 2,
+                columns: 1,
+                rows: 1,
+            },
+        );
+        assert_eq!(app.tiles().len(), 2);
+
+        take_layout(
+            &mut app,
+            BrowseLayout {
+                tiles: 3,
+                columns: 1,
+                rows: 1,
+            },
+        );
+        assert_eq!(app.tiles().len(), 3);
     }
 
     #[test]
