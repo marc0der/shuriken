@@ -1,7 +1,7 @@
 ---
 id: "026"
 title: "Home Screen"
-status: draft
+status: implemented
 created: 2026-12-25
 amends: ["003", "005", "006", "007", "012", "015", "016", "019", "020", "022", "025"]
 ---
