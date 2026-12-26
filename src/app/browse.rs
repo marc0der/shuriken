@@ -3819,7 +3819,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn tiles_show_each_series_progress_label_and_check() {
+    fn shelf_tiles_show_watched_with_its_check_or_the_short_meta() {
         let entries = [
             (
                 "A/A - 01.mkv",
