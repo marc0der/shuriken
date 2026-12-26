@@ -394,26 +394,28 @@ impl App {
     /// Moves the current tile one tile or one page, stopping on the first and last tiles. A page
     /// is `layout.tiles` tiles, or in a row that wraps the lines that `tile_a_page_away` moves.
     pub(super) fn move_in_series_row(&mut self, action: Action) {
-        if let Some(tile) = self.tile_a_page_away(action) {
-            self.change_series(tile);
-            return;
+        let target = self
+            .tile_a_page_away(action)
+            .or_else(|| self.tile_along_the_row(action));
+        if let Some(target) = target {
+            self.change_series(target);
         }
-        let Some(row) = self.browse.home.focused_row() else {
-            return;
-        };
-        let Some(last) = row.items.len().checked_sub(1) else {
-            return;
-        };
+    }
+
+    /// The tile one tile or `layout.tiles` tiles before or after the current tile of the focused
+    /// row, stopping on its first and last tiles; `None` when the row has no tiles.
+    fn tile_along_the_row(&self, action: Action) -> Option<usize> {
+        let row = self.browse.home.focused_row()?;
+        let last = row.items.len().checked_sub(1)?;
         let current = row.current;
         let page = self.layout.tiles;
-        let target = match action {
+        Some(match action {
             Action::Left => current.saturating_sub(1),
             Action::Right => (current + 1).min(last),
             Action::PageUp => current.saturating_sub(page),
             Action::PageDown => (current + page).min(last),
             _ => current,
-        };
-        self.change_series(target);
+        })
     }
 
     pub(super) fn scroll_series_row_to_selection(&mut self) {
