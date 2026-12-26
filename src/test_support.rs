@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use crate::app::App;
 use crate::library::Roots;
+use crate::progress::{Entry, Store};
 
 /// An app over `/media` and a second root that holds no video, so that the one shelf which holds
 /// every video shows as a row of tiles, not as the shelf grid
@@ -14,4 +15,21 @@ pub(crate) fn app_over_a_row() -> App {
         unreadable: Vec::new(),
     };
     App::with_roots(&roots, None)
+}
+
+/// A progress store that holds each of `entries` under its key.
+pub(crate) fn store_of(entries: &[(&str, Entry)]) -> Store {
+    let mut store = Store::default();
+    for (key, entry) in entries {
+        *store.entry_mut(key) = entry.clone();
+    }
+    store
+}
+
+/// An entry whose only progress is the last-played time `stamp`.
+pub(crate) fn played_at(stamp: u64) -> Entry {
+    Entry {
+        last_played: Some(stamp),
+        ..Entry::default()
+    }
 }

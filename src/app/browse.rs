@@ -397,7 +397,7 @@ pub(super) mod tests {
     use crate::library::Video;
     use crate::progress::{Entry, Mark, Store};
     use crate::shows::EpisodeAt;
-    use crate::test_support::app_over_a_row;
+    use crate::test_support::{app_over_a_row, played_at, store_of};
 
     mod controls;
 
@@ -479,14 +479,6 @@ pub(super) mod tests {
         app
     }
 
-    fn store_of(entries: &[(&str, Entry)]) -> Store {
-        let mut store = Store::default();
-        for (key, entry) in entries {
-            *store.entry_mut(key) = entry.clone();
-        }
-        store
-    }
-
     /// `paths` scanned over `app` with `tiles` tiles across and two cards across, with the progress
     /// store `entries`, by key, read before the scan finishes as at startup.
     fn scan_after_progress(
@@ -506,13 +498,6 @@ pub(super) mod tests {
 
     fn scanned_after_progress(paths: &[&str], tiles: usize, entries: &[(&str, Entry)]) -> App {
         scan_after_progress(App::new(Path::new("/media"), None), paths, tiles, entries)
-    }
-
-    fn played_at(stamp: u64) -> Entry {
-        Entry {
-            last_played: Some(stamp),
-            ..Entry::default()
-        }
     }
 
     /// The key of the second episode of `S`'s second season in `a_then_two_seasons`.

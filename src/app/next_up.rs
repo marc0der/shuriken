@@ -258,6 +258,7 @@ mod tests {
 
     use super::*;
     use crate::shows::{Episode, Season};
+    use crate::test_support::played_at;
 
     /// A series whose seasons hold the given videos. The video numbers are not the episodes'
     /// places, so a lookup by place instead of by video finds nothing.
@@ -316,17 +317,10 @@ mod tests {
         series(&[&[10, 11, 12], &[20, 21]])
     }
 
-    fn played(stamp: u64) -> Entry {
-        Entry {
-            last_played: Some(stamp),
-            ..Entry::default()
-        }
-    }
-
     fn watched(stamp: u64) -> Entry {
         Entry {
             watched: true,
-            ..played(stamp)
+            ..played_at(stamp)
         }
     }
 
@@ -474,7 +468,7 @@ mod tests {
             film: true,
             ..two_seasons()
         };
-        let entries = [(10, watched(1)), (11, unfinished(300, played(2)))];
+        let entries = [(10, watched(1)), (11, unfinished(300, played_at(2)))];
 
         assert_eq!(next_of(&movies, &entries), None);
     }
@@ -540,14 +534,14 @@ mod tests {
 
     #[test]
     fn an_unfinished_last_played_is_next_up() {
-        let entries = [(10, watched(1)), (11, unfinished(300, played(2)))];
+        let entries = [(10, watched(1)), (11, unfinished(300, played_at(2)))];
 
         assert_eq!(next_of(&two_seasons(), &entries), at(0, 1));
     }
 
     #[test]
     fn a_last_played_that_is_not_watched_is_next_up_without_a_position() {
-        let entries = [(10, watched(1)), (11, played(2))];
+        let entries = [(10, watched(1)), (11, played_at(2))];
 
         assert_eq!(next_of(&two_seasons(), &entries), at(0, 1));
     }
@@ -601,7 +595,7 @@ mod tests {
 
     #[test]
     fn progress_only_for_missing_episodes_leaves_the_series_with_no_next_up() {
-        let entries = [(98, watched(4)), (99, unfinished(300, played(5)))];
+        let entries = [(98, watched(4)), (99, unfinished(300, played_at(5)))];
 
         assert_eq!(next_of(&two_seasons(), &entries), None);
     }
@@ -629,7 +623,7 @@ mod tests {
 
     #[test]
     fn a_mark_before_next_up_does_not_move_last_played() {
-        let entries = [(10, watched(1)), (20, unfinished(300, played(2)))];
+        let entries = [(10, watched(1)), (20, unfinished(300, played_at(2)))];
 
         assert!(!mark_moves(&two_seasons(), at(0, 0), &entries));
         assert!(!mark_moves(&two_seasons(), at(0, 2), &entries));
@@ -637,21 +631,21 @@ mod tests {
 
     #[test]
     fn a_mark_on_the_watched_last_played_before_next_up_does_not_move_it() {
-        let entries = [(10, watched(3)), (20, unfinished(300, played(2)))];
+        let entries = [(10, watched(3)), (20, unfinished(300, played_at(2)))];
 
         assert!(!mark_moves(&two_seasons(), at(0, 0), &entries));
     }
 
     #[test]
     fn a_mark_on_next_up_moves_last_played() {
-        let entries = [(10, watched(3)), (20, unfinished(300, played(2)))];
+        let entries = [(10, watched(3)), (20, unfinished(300, played_at(2)))];
 
         assert!(mark_moves(&two_seasons(), at(0, 1), &entries));
     }
 
     #[test]
     fn a_mark_after_next_up_moves_last_played() {
-        let entries = [(11, unfinished(300, played(2))), (21, watched(1))];
+        let entries = [(11, unfinished(300, played_at(2))), (21, watched(1))];
 
         assert!(mark_moves(&two_seasons(), at(0, 2), &entries));
         assert!(mark_moves(&two_seasons(), at(1, 1), &entries));
@@ -723,7 +717,7 @@ mod tests {
 
     #[test]
     fn a_last_played_at_the_series_end_that_is_not_watched_has_not_wrapped() {
-        assert!(!wrapped_of(&two_seasons(), &[(21, played(3))]));
+        assert!(!wrapped_of(&two_seasons(), &[(21, played_at(3))]));
     }
 
     #[test]
@@ -761,14 +755,14 @@ mod tests {
 
     #[test]
     fn the_newest_stamp_is_the_largest_among_the_series_episodes() {
-        let entries = [(21, played(7)), (10, watched(9)), (12, played(3))];
+        let entries = [(21, played_at(7)), (10, watched(9)), (12, played_at(3))];
 
         assert_eq!(newest_of(&two_seasons(), &entries), Some(9));
     }
 
     #[test]
     fn the_newest_stamp_ignores_episodes_the_scan_did_not_find() {
-        let entries = [(10, played(2)), (99, played(50))];
+        let entries = [(10, played_at(2)), (99, played_at(50))];
 
         assert_eq!(newest_of(&two_seasons(), &entries), Some(2));
     }
@@ -932,7 +926,7 @@ mod tests {
     #[test]
     fn an_unfinished_last_played_shows_its_own_label() {
         let series = named_series(&[("Season 1", &[Some(1), Some(2)])]);
-        let entries = [(0, watched(1)), (1, unfinished(300, played(2)))];
+        let entries = [(0, watched(1)), (1, unfinished(300, played_at(2)))];
 
         assert_eq!(tile_of(&series, &entries), label("S1, E2"));
     }
@@ -1016,9 +1010,9 @@ mod tests {
         let one_film = movies(series(&[&[7]]), "1 film");
         let progress_cases = [
             vec![],
-            vec![(1, timed(None, Some(5400), played(1)))],
+            vec![(1, timed(None, Some(5400), played_at(1)))],
             vec![(0, timed(None, Some(5400), watched(1)))],
-            vec![(2, timed(Some(1200), Some(5400), played(1)))],
+            vec![(2, timed(Some(1200), Some(5400), played_at(1)))],
             vec![
                 (0, watched(1)),
                 (1, watched(2)),
@@ -1046,7 +1040,7 @@ mod tests {
     #[test]
     fn a_series_with_an_unwatched_episode_does_not_show_watched() {
         let series = named_series(&[("Season 1", &[Some(1), Some(2)])]);
-        let entries = [(0, watched(1)), (1, played(2))];
+        let entries = [(0, watched(1)), (1, played_at(2))];
 
         assert_eq!(tile_of(&series, &entries), label("S1, E2"));
     }
@@ -1062,7 +1056,7 @@ mod tests {
     fn a_one_video_series_shows_the_next_up_rules_and_never_a_runtime() {
         let numbered = with_short_meta(named_series(&[("Season 1", &[Some(1)])]), "1 episode");
         let unnumbered = with_short_meta(named_series(&[("Episodes", &[None])]), "1 episode");
-        let unfinished_played = unfinished(4200, timed(None, Some(5540), played(1)));
+        let unfinished_played = unfinished(4200, timed(None, Some(5540), played_at(1)));
 
         assert_eq!(tile_of(&numbered, &[]), label("1 episode"));
         assert_eq!(

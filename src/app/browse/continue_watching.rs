@@ -67,7 +67,8 @@ mod tests {
 
     use super::*;
     use crate::app::tests::video;
-    use crate::progress::{Entry, Store};
+    use crate::progress::Entry;
+    use crate::test_support::{played_at, store_of};
 
     const A_1: &str = "Anime/A/A - 01.mkv";
     const A_2: &str = "Anime/A/A - 02.mkv";
@@ -80,12 +81,8 @@ mod tests {
     /// The series `A` (index 0, three episodes), `B` (1), the films Akira (2) and Totoro (3), and
     /// the series `D` (4), each in a shelf of its own, scanned over the progress `entries`.
     fn library(entries: &[(&str, Entry)]) -> App {
-        let mut store = Store::default();
-        for (key, entry) in entries {
-            *store.entry_mut(key) = entry.clone();
-        }
         let mut app = App::new(Path::new("/media"), None);
-        app.set_progress(store);
+        app.set_progress(store_of(entries));
         app.finish_scan(
             [
                 A_1,
@@ -112,17 +109,10 @@ mod tests {
         app
     }
 
-    fn played(stamp: u64) -> Entry {
-        Entry {
-            last_played: Some(stamp),
-            ..Entry::default()
-        }
-    }
-
     fn watched(stamp: u64) -> Entry {
         Entry {
             watched: true,
-            ..played(stamp)
+            ..played_at(stamp)
         }
     }
 
@@ -130,7 +120,7 @@ mod tests {
         Entry {
             position: Some(300),
             duration: Some(1200),
-            ..played(stamp)
+            ..played_at(stamp)
         }
     }
 
@@ -148,14 +138,22 @@ mod tests {
 
     #[test]
     fn the_series_under_way_come_newest_played_first() {
-        let app = library(&[(A_1, played(5)), (B_1, played(9)), (D_1, played(7))]);
+        let app = library(&[
+            (A_1, played_at(5)),
+            (B_1, played_at(9)),
+            (D_1, played_at(7)),
+        ]);
 
         assert_eq!(app.continue_watching(), [1, 4, 0]);
     }
 
     #[test]
     fn a_series_is_as_new_as_its_newest_played_episode() {
-        let app = library(&[(A_1, played(3)), (A_3, played(10)), (B_1, played(8))]);
+        let app = library(&[
+            (A_1, played_at(3)),
+            (A_3, played_at(10)),
+            (B_1, played_at(8)),
+        ]);
 
         assert_eq!(app.continue_watching(), [0, 1]);
     }
@@ -176,7 +174,7 @@ mod tests {
 
     #[test]
     fn a_series_whose_last_episode_is_watched_leaves_the_row_with_an_episode_unwatched() {
-        let app = library(&[(A_1, played(1)), (A_3, watched(3))]);
+        let app = library(&[(A_1, played_at(1)), (A_3, watched(3))]);
 
         assert_eq!(app.continue_watching(), Vec::<usize>::new());
     }
@@ -208,7 +206,7 @@ mod tests {
 
     #[test]
     fn progress_for_episodes_the_scan_did_not_find_gives_no_item() {
-        let app = library(&[("Anime/A/A - 99.mkv", played(9))]);
+        let app = library(&[("Anime/A/A - 99.mkv", played_at(9))]);
 
         assert_eq!(app.continue_watching(), Vec::<usize>::new());
     }
@@ -216,7 +214,7 @@ mod tests {
     #[test]
     fn an_unfinished_film_belongs_and_a_watched_or_merely_played_one_does_not() {
         let app = library(&[(AKIRA, unfinished(4)), (TOTORO, watched(6))]);
-        let merely_played = library(&[(AKIRA, played(4))]);
+        let merely_played = library(&[(AKIRA, played_at(4))]);
 
         assert_eq!(app.continue_watching(), [2]);
         assert_eq!(merely_played.continue_watching(), Vec::<usize>::new());
@@ -235,10 +233,10 @@ mod tests {
     #[test]
     fn a_film_takes_its_own_time_among_the_series() {
         let app = library(&[
-            (A_1, played(5)),
+            (A_1, played_at(5)),
             (AKIRA, unfinished(8)),
             (TOTORO, unfinished(2)),
-            (B_1, played(6)),
+            (B_1, played_at(6)),
         ]);
 
         assert_eq!(app.continue_watching(), [2, 1, 0, 3]);
@@ -255,10 +253,10 @@ mod tests {
             ..Entry::default()
         };
         let app = library(&[
-            (D_1, played(2)),
+            (D_1, played_at(2)),
             (TOTORO, no_time),
             (A_1, marked),
-            (B_1, played(4)),
+            (B_1, played_at(4)),
         ]);
 
         assert_eq!(app.continue_watching(), [1, 4, 0, 3]);

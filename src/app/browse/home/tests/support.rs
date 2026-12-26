@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::app::{Command, Screen};
+pub(super) use crate::test_support::{played_at, store_of};
 
 pub(super) const AKIRA: &str = "Films/Akira (1988).mkv";
 pub(super) const TOTORO: &str = "Films/Totoro (1988).mkv";
@@ -19,13 +20,6 @@ pub(super) const TWO_HOURS: f64 = 7_200.0;
 
 pub(super) const THREE_SHELF_IDS: [RowId; 3] = [RowId::Shelf(0), RowId::Shelf(1), RowId::Shelf(2)];
 
-pub(super) fn played_at(stamp: u64) -> Entry {
-    Entry {
-        last_played: Some(stamp),
-        ..Entry::default()
-    }
-}
-
 pub(super) fn unfinished_at(stamp: u64) -> Entry {
     Entry {
         position: Some(300),
@@ -33,14 +27,6 @@ pub(super) fn unfinished_at(stamp: u64) -> Entry {
         last_played: Some(stamp),
         ..Entry::default()
     }
-}
-
-pub(super) fn store_of(entries: &[(&str, Entry)]) -> Store {
-    let mut store = Store::default();
-    for (key, entry) in entries {
-        *store.entry_mut(key) = entry.clone();
-    }
-    store
 }
 
 /// `files` below `/media`, scanned over `app` with `tiles` tiles across and the progress `entries`.
