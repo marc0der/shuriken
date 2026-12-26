@@ -29,6 +29,12 @@ pub enum Action {
     Quit,
     /// A tap on a series tile, counted from the first visible tile.
     TapTile(usize),
+    /// A tap on a tile of the home screen, by its row of `HomeView::rows` and its place among that
+    /// row's `tiles`.
+    TapHomeTile(usize, usize),
+    /// A touch held on a tile of the home screen, by its row of `HomeView::rows` and its place
+    /// among that row's `tiles`.
+    LongPressTile(usize, usize),
     /// A tap on a season pill, by its index into `Series::seasons`.
     TapSeason(usize),
     /// A tap on a card, by its row from the first visible row and its column.
@@ -78,6 +84,8 @@ impl Action {
             Self::Back => "Back",
             Self::Quit => "Quit",
             Self::TapTile(_) => "TapTile",
+            Self::TapHomeTile(..) => "TapHomeTile",
+            Self::LongPressTile(..) => "LongPressTile",
             Self::TapSeason(_) => "TapSeason",
             Self::TapCard(..) => "TapCard",
             Self::LongPressCard(..) => "LongPressCard",

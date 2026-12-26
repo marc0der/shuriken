@@ -14,6 +14,7 @@ mod rebuild;
 mod row_scroll;
 mod startup;
 mod support;
+mod touch;
 
 /// The files below `/media`, scanned, with `tiles` tiles across.
 fn scanned(files: &[&str], tiles: usize) -> App {

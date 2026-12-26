@@ -2,6 +2,7 @@
 //! grid.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use super::next_up::NextUp;
 use super::{Action, App, Command};
@@ -72,6 +73,8 @@ pub(super) struct Browse {
     page_opens: u32,
     /// Why each root cannot be read, if it cannot, in the order of the roots.
     root_errors: Vec<Option<String>>,
+    /// When a tap last opened or left a series page, as `App::tick` told the time.
+    page_tap: Option<Duration>,
 }
 
 impl Browse {
@@ -254,6 +257,9 @@ impl App {
     }
 
     pub(super) fn handle_browse(&mut self, action: Action) -> Vec<Command> {
+        if let Some(commands) = self.handle_home_touch(action) {
+            return commands;
+        }
         let action = match action {
             Action::MoveUp => Action::Up,
             Action::MoveDown => Action::Down,
@@ -289,9 +295,7 @@ impl App {
             }
             (Some(Zone::Series), Action::Confirm) => self.open_page(),
             (Some(Zone::Seasons), Action::Confirm | Action::Down) => self.enter_grid(),
-            (Some(Zone::Seasons | Zone::Grid), Action::Back | Action::TapSeriesName) => {
-                self.back_to_the_tile();
-            }
+            (Some(Zone::Seasons | Zone::Grid), Action::Back) => self.back_to_the_tile(),
             (Some(Zone::Series) | None, Action::Back) => {
                 self.quit_dialog = Some(QuitChoice::Cancel);
             }

@@ -7,6 +7,7 @@ use crate::app::{Action, App, Command};
 use crate::shows::{EpisodeAt, Shelf};
 
 mod geometry;
+mod touch;
 mod view;
 
 pub use geometry::Metrics;

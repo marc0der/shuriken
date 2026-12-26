@@ -26,8 +26,8 @@ pub use skip::{HintAction, HintKind, HintLine};
 use browse::{Browse, Hint, Layout, QuitChoice};
 use osd::{Chips, Heading, Scrubber};
 
-/// A second tap on the video within this time of the first is a double tap, and a tap on the
-/// video within this time of a tap on the paused glyph or on the skip hint is ignored.
+/// A second tap on the video within this time of the first is a double tap. A tap within it of one
+/// on the paused glyph, on the skip hint, or that opened or left a series page is ignored.
 const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(300);
 
 /// How long the paused OSD shows without input before it hides, so that it cannot burn into an
@@ -1043,6 +1043,7 @@ mod tests {
             Action::PageUp,
             Action::PageDown,
             Action::TapTile(0),
+            Action::TapHomeTile(0, 0),
             Action::TapSeason(0),
             Action::TapCard(0, 0),
             Action::LongPressCard(0, 0),
@@ -3111,6 +3112,8 @@ mod tests {
             Action::Back,
             Action::Quit,
             Action::TapTile(1),
+            Action::TapHomeTile(7, 8),
+            Action::LongPressTile(9, 10),
             Action::TapSeason(2),
             Action::TapCard(3, 4),
             Action::LongPressCard(5, 6),
