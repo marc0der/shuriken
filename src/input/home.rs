@@ -34,7 +34,7 @@ impl Touched {
 ///
 /// The window works out which tile is under the press.
 #[derive(Debug, Default)]
-pub struct HomeGesture {
+pub(crate) struct HomeGesture {
     press: Option<Press>,
 }
 
@@ -115,7 +115,7 @@ impl Drag {
 impl HomeGesture {
     /// Starts a press at `at`, a time since a fixed start, on `target`, or on no tile. `x` and `y`
     /// are the pointer's position in tile pitches from the window's top left corner.
-    pub fn press(&mut self, target: Option<Touched>, x: f32, y: f32, at: Duration) {
+    pub(super) fn press(&mut self, target: Option<Touched>, x: f32, y: f32, at: Duration) {
         self.press = Some(Press {
             target,
             start: (x, y),
@@ -130,7 +130,7 @@ impl HomeGesture {
     /// It gives nothing after that, and nothing for a press on a series tile or on no tile, or for
     /// one that started a drag.
     #[must_use]
-    pub fn long_press(&mut self, now: Duration) -> Option<Action> {
+    pub(super) fn long_press(&mut self, now: Duration) -> Option<Action> {
         let press = self.press.as_mut()?;
         let target = press.target.filter(|target| target.film)?;
         if !matches!(press.phase, Phase::Held) || now.saturating_sub(press.at) < LONG_PRESS {
@@ -147,7 +147,7 @@ impl HomeGesture {
     /// lines. A press that long pressed, and a sideways drag that started on no row, scroll
     /// nothing.
     #[must_use]
-    pub fn moved(&mut self, x: f32, y: f32) -> Option<Action> {
+    pub(super) fn moved(&mut self, x: f32, y: f32) -> Option<Action> {
         let press = self.press.as_mut()?;
         if matches!(press.phase, Phase::Held) {
             press.phase = Phase::Dragging(press.drag_started_by(x, y)?);
@@ -162,7 +162,7 @@ impl HomeGesture {
     ///
     /// A press that long pressed, and a press on no tile, tap nothing.
     #[must_use]
-    pub fn release(&mut self) -> Option<Action> {
+    pub(super) fn release(&mut self) -> Option<Action> {
         let press = self.press.take()?;
         match press.phase {
             Phase::LongPressed => None,
