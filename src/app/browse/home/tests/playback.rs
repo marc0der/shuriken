@@ -82,6 +82,32 @@ fn focused_tile(app: &App) -> (RowId, String) {
     tiles.remove(0)
 }
 
+/// The meta line of the one tile that `app.home()` hands focused.
+fn focused_meta(app: &App) -> String {
+    let rows = app.home().rows;
+    let mut focused: Vec<_> = rows
+        .into_iter()
+        .flat_map(|row| row.tiles)
+        .filter(|tile| tile.focused)
+        .collect();
+    assert_eq!(focused.len(), 1, "{focused:?}");
+    focused.remove(0).meta
+}
+
+fn watched_at(stamp: u64) -> Entry {
+    Entry {
+        watched: true,
+        played: true,
+        last_played: Some(stamp),
+        ..Entry::default()
+    }
+}
+
+fn current_tiles(app: &App) -> Vec<usize> {
+    let rows = current_and_first_of_each_row(app);
+    rows.into_iter().map(|(current, _)| current).collect()
+}
+
 #[test]
 fn back_from_a_film_of_a_shelf_row_works_continue_watching_out_again_and_keeps_its_tile_focused() {
     let mut app = on_film_tile(&[], "Akira", &[Action::Down]);
@@ -227,4 +253,189 @@ fn next_episode_of_an_episode_played_from_a_series_tile_leaves_the_focus_on_the_
         (app.zone(), app.card(), app.page_open()),
         (Some(Zone::Series), None, false)
     );
+}
+
+/// `THREE_SHELVES` with the series `A` and `B` under way, `B` more recently: Continue watching
+/// holds `B` then `A`, and `B` has the focus.
+fn a_and_b_under_way() -> App {
+    three_shelves_after(&[(A_1, unfinished_at(5)), (B_1, unfinished_at(9))])
+}
+
+/// `a_and_b_under_way` with `A`, the second tile of Continue watching, focused.
+fn a_of_continue_watching() -> App {
+    let mut app = a_and_b_under_way();
+    press(&mut app, &[Action::Right]);
+    assert_eq!(focused_tile(&app), (RowId::Continue, "A".to_owned()));
+    assert_eq!(focused_meta(&app), "S1, E1");
+    app
+}
+
+#[test]
+fn a_on_a_series_tile_of_continue_watching_plays_its_next_up_from_its_saved_position() {
+    let mut app = three_shelves_after(&[(E_2, unfinished_at(5))]);
+    assert_eq!(focused_tile(&app), (RowId::Continue, "E".to_owned()));
+
+    let commands = app.handle(Action::Confirm);
+
+    let [Command::Play(path, start)] = commands.as_slice() else {
+        panic!("{commands:?}");
+    };
+    assert!(path.ends_with("E - 02.mkv"), "{path:?}");
+    assert_eq!(*start, Some(295));
+    assert_eq!(app.screen(), Screen::Playing);
+}
+
+#[test]
+fn a_on_a_series_tile_of_continue_watching_plays_the_episode_after_a_watched_one_from_its_start() {
+    let mut app = three_shelves_after(&[(B_1, watched_at(5))]);
+    assert_eq!(focused_tile(&app), (RowId::Continue, "B".to_owned()));
+
+    let commands = app.handle(Action::Confirm);
+
+    let [Command::Play(path, start)] = commands.as_slice() else {
+        panic!("{commands:?}");
+    };
+    assert!(path.ends_with("B - 02.mkv"), "{path:?}");
+    assert_eq!(*start, None);
+}
+
+#[test]
+fn a_on_a_series_tile_of_continue_watching_opens_no_page() {
+    let mut app = a_and_b_under_way();
+    let page = app.page_key();
+
+    let _ = app.handle(Action::Confirm);
+
+    assert_eq!(app.screen(), Screen::Playing);
+    assert_eq!(app.page_key(), page);
+    assert_eq!(
+        (app.zone(), app.card(), app.page_open()),
+        (Some(Zone::Series), None, false)
+    );
+}
+
+#[test]
+fn a_on_the_same_series_in_its_shelf_row_still_opens_its_page_and_plays_nothing() {
+    let mut app = a_and_b_under_way();
+    press(&mut app, &[Action::Down]);
+    assert_eq!(focused_tile(&app), (RowId::Shelf(0), "A".to_owned()));
+
+    press(&mut app, &[Action::Confirm]);
+
+    assert_eq!(app.screen(), Screen::Browse);
+    assert_eq!((app.zone(), app.card()), (Some(Zone::Grid), Some(0)));
+}
+
+#[test]
+fn back_from_a_series_played_from_continue_watching_focuses_its_tile_with_its_new_label() {
+    let mut app = a_of_continue_watching();
+    play_the_focused_tile(&mut app);
+
+    back_at(&mut app, 7_000.0);
+
+    assert_eq!(items_of_each_row(&app)[0], [0, 1]);
+    assert_eq!(focused_tile(&app), (RowId::Continue, "A".to_owned()));
+    assert_eq!(focused_meta(&app), "S1, E2");
+    assert_eq!(current_tiles(&app)[0], 0);
+    assert!(!app.page_open());
+}
+
+#[test]
+fn the_end_of_a_series_played_from_continue_watching_focuses_its_tile_with_its_new_label() {
+    let mut app = a_of_continue_watching();
+    play_the_focused_tile(&mut app);
+
+    let _ = app.playback_ended();
+
+    assert_eq!(app.screen(), Screen::Browse);
+    assert_eq!(items_of_each_row(&app)[0], [0, 1]);
+    assert_eq!(focused_tile(&app), (RowId::Continue, "A".to_owned()));
+    assert_eq!(focused_meta(&app), "S1, E2");
+    assert_eq!(current_tiles(&app)[0], 0);
+    assert!(!app.page_open());
+}
+
+#[test]
+fn next_episode_of_a_series_played_from_continue_watching_returns_to_its_tile_with_its_new_label() {
+    let mut app = a_of_continue_watching();
+    play_the_focused_tile(&mut app);
+
+    let commands = press_next_episode(&mut app);
+    assert!(plays_the_episode(&commands, "A - 02.mkv"), "{commands:?}");
+    let _ = app.playback_started();
+    back_at(&mut app, 3_000.0);
+
+    assert_eq!(items_of_each_row(&app)[0], [0, 1]);
+    assert_eq!(focused_tile(&app), (RowId::Continue, "A".to_owned()));
+    assert_eq!(focused_meta(&app), "S1, E2");
+    assert_eq!(current_tiles(&app)[0], 0);
+    assert!(!app.page_open());
+}
+
+#[test]
+fn the_end_of_the_last_episode_of_a_series_in_continue_watching_leaves_it_for_its_shelf_tile() {
+    let mut app = three_shelves_after(&[(E_1, watched_at(4)), (E_2, unfinished_at(5))]);
+    assert_eq!(row_ids(&app), with_continue_watching());
+    assert_eq!(focused_tile(&app), (RowId::Continue, "E".to_owned()));
+    play_the_focused_tile(&mut app);
+
+    let _ = app.playback_ended();
+
+    assert_eq!(row_ids(&app), THREE_SHELF_IDS);
+    assert_eq!(focused_tile(&app), (RowId::Shelf(2), "E".to_owned()));
+    assert_eq!(current_tiles(&app)[2], 1);
+    assert_eq!(
+        (app.zone(), app.card(), app.page_open()),
+        (Some(Zone::Series), None, false)
+    );
+}
+
+/// `a_and_b_under_way` with each row's current tile moved off its first, and the focus back on
+/// Continue watching's `A`: the `Anime` row's `C`, Totoro of `Films` and `E` of `TV Shows`.
+fn with_a_current_tile_in_each_row() -> App {
+    let mut app = a_and_b_under_way();
+    press(
+        &mut app,
+        &[
+            Action::Right,
+            Action::Down,
+            Action::Right,
+            Action::Right,
+            Action::Down,
+            Action::Right,
+            Action::Down,
+            Action::Right,
+            Action::Up,
+            Action::Up,
+            Action::Up,
+        ],
+    );
+    assert_eq!(current_tiles(&app), [1, 2, 1, 1]);
+    assert_eq!(focused_tile(&app), (RowId::Continue, "A".to_owned()));
+    app
+}
+
+#[test]
+fn each_row_keeps_its_current_tile_across_a_series_page() {
+    let mut app = with_a_current_tile_in_each_row();
+
+    press(&mut app, &[Action::Down, Action::Confirm]);
+    assert!(app.page_open());
+    press(&mut app, &[Action::Back]);
+
+    assert_eq!(focused_tile(&app), (RowId::Shelf(0), "C".to_owned()));
+    assert_eq!(current_tiles(&app), [1, 2, 1, 1]);
+}
+
+#[test]
+fn each_row_keeps_its_current_tile_across_playback_from_continue_watching() {
+    let mut app = with_a_current_tile_in_each_row();
+    play_the_focused_tile(&mut app);
+
+    back_at(&mut app, 7_000.0);
+
+    assert_eq!(focused_tile(&app), (RowId::Continue, "A".to_owned()));
+    assert_eq!(current_tiles(&app), [0, 2, 1, 1]);
+    press(&mut app, &[Action::Down]);
+    assert_eq!(focused_tile(&app), (RowId::Shelf(0), "C".to_owned()));
 }

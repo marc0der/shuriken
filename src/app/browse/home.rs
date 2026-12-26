@@ -3,8 +3,8 @@
 
 use super::grid::card_in_row;
 use super::{Zone, scrolled_by, scrolled_to};
-use crate::app::{Action, App};
-use crate::shows::Shelf;
+use crate::app::{Action, App, Command};
+use crate::shows::{EpisodeAt, Shelf};
 
 mod geometry;
 mod view;
@@ -291,6 +291,36 @@ impl App {
         } else if watched_by_stop {
             self.focus_next_up();
         }
+    }
+
+    /// Whether the focus is on a tile of the Continue watching row.
+    pub(super) fn on_continue_row(&self) -> bool {
+        self.browse.zone == Some(Zone::Series)
+            && self
+                .browse
+                .home
+                .focused_row()
+                .is_some_and(|row| row.id == RowId::Continue)
+    }
+
+    /// Plays the focused series' next up from its saved position, as its grid would, and opens no
+    /// page (`specs/026-home-screen.md, FR-9`).
+    pub(super) fn play_next_up(&mut self) -> Vec<Command> {
+        let Some(video) = self.next_up_video() else {
+            return Vec::new();
+        };
+        self.start_playback(video)
+    }
+
+    /// The video of the focused series' next up, an index into the scanned videos.
+    fn next_up_video(&self) -> Option<usize> {
+        let series = self.browse.home.series()?;
+        let next_up = self.series_next_up(series)?;
+        self.video_at(EpisodeAt {
+            series,
+            season: next_up.season,
+            episode: next_up.episode,
+        })
     }
 
     /// Moves the focus one line up or down in a row that wraps, and from its first or last line, or

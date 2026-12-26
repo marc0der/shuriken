@@ -283,6 +283,9 @@ impl App {
                 return self.toggle_watched();
             }
             (Some(Zone::Series), Action::Up | Action::Down) => self.move_up_or_down(action),
+            (Some(Zone::Series), Action::Confirm) if self.on_continue_row() => {
+                return self.play_next_up();
+            }
             (Some(Zone::Series), Action::Confirm) => self.open_page(),
             (Some(Zone::Seasons), Action::Confirm | Action::Down) => self.enter_grid(),
             (Some(Zone::Seasons | Zone::Grid), Action::Back | Action::TapSeriesName) => {
@@ -646,7 +649,7 @@ pub(super) mod tests {
 
         assert_eq!(app.selected_series(), Some(0));
         assert_eq!(app.selected_season(), None);
-        handle_all(&mut app, &[Action::Confirm]);
+        handle_all(&mut app, &[Action::Down, Action::Confirm]);
         assert_eq!(app.selected_season(), Some(1));
     }
 
@@ -674,7 +677,7 @@ pub(super) mod tests {
         assert_eq!(app.selected_series(), Some(1));
         assert_eq!(app.selected_season(), None);
         assert_eq!(app.card(), None);
-        handle_all(&mut app, &[Action::Confirm]);
+        handle_all(&mut app, &[Action::Down, Action::Right, Action::Confirm]);
         assert_eq!(app.selected_season(), Some(1));
         assert_eq!(app.card(), Some(1));
     }
@@ -728,7 +731,7 @@ pub(super) mod tests {
         assert_eq!(app.selected_series(), Some(0));
         assert_eq!(app.first_tile(), 0);
         assert_eq!(app.selected_season(), None);
-        handle_all(&mut app, &[Action::Confirm]);
+        handle_all(&mut app, &[Action::Down, Action::Confirm]);
         assert_eq!(app.zone(), Some(Zone::Grid));
         assert_eq!(app.selected_season(), Some(next_up.season));
         assert_eq!(app.card(), Some(next_up.episode));
@@ -2310,7 +2313,7 @@ pub(super) mod tests {
             2,
             &[("B/B - 01.mkv", watched)],
         );
-        handle_all(&mut app, &[Action::Confirm]);
+        handle_all(&mut app, &[Action::Down, Action::Right, Action::Confirm]);
         assert_eq!((app.selected_series(), app.card()), (Some(1), Some(1)));
         handle_all(&mut app, &[Action::Left]);
         let before = focus(&app);

@@ -449,9 +449,9 @@ fn a_page_reopened_in_one_frame_shows_its_pill_line_at_once() {
     }
 }
 
-/// `library` and `POKEMON_HORIZONS` scanned at `profile`, with `POKEMON` played last, so that it
-/// is selected with its next up in its last season, where its page opens with its pill line
-/// scrolled.
+/// `library` and `POKEMON_HORIZONS` scanned at `profile`, with `POKEMON` played last and focused
+/// on its shelf row, so that its next up lies in its last season, where its page opens with its
+/// pill line scrolled.
 fn browse_pokemon_on_its_last_season(
     library: &TestLibrary,
     profile: &Profile,
@@ -463,6 +463,7 @@ fn browse_pokemon_on_its_last_season(
     let (window, models) = screens::browse_with_models(&mut app, profile, |app| {
         app.set_progress(store);
         app.finish_scan(videos);
+        select_series(app, POKEMON);
     });
     (app, window, models)
 }
@@ -514,6 +515,7 @@ fn each_pill_cause_shows_the_new_season_at_once() {
     let (window, models) = screens::browse_with_models(&mut app, tv_1080, |app| {
         app.set_progress(horizons_seed(&videos).store);
         app.finish_scan(videos.clone());
+        select_series(app, POKEMON_HORIZONS);
     });
     assert_eq!(app.selected_name(), POKEMON_HORIZONS);
     press(&mut app, &[Action::Confirm]);

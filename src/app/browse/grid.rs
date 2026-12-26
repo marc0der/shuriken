@@ -239,7 +239,7 @@ impl App {
     }
 
     /// The video of the episode at `place`, an index into the scanned videos.
-    fn video_at(&self, place: EpisodeAt) -> Option<usize> {
+    pub(super) fn video_at(&self, place: EpisodeAt) -> Option<usize> {
         let episode = self
             .shows
             .as_ref()?
