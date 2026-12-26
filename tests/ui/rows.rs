@@ -17,7 +17,7 @@ use crate::tree::{ElementTree, Node, Rect};
 
 /// The home tiles of `tree`, each once, in drawing order. Slint names both the item that scales a
 /// tile and the tile's own rectangle `home-tile`.
-fn home_tiles(tree: &ElementTree) -> Vec<&Node> {
+pub(crate) fn home_tiles(tree: &ElementTree) -> Vec<&Node> {
     tree.named("::home-tile")
         .filter(|node| {
             node.parent

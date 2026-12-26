@@ -8,36 +8,53 @@ use shuriken::app::browse::{QuitChoice, Zone};
 use shuriken::app::{Action, App};
 use shuriken::library::Video;
 use shuriken::ui::{AppWindow, Theme};
-use slint::{ComponentHandle, LogicalPosition, Model};
+use slint::{ComponentHandle, LogicalPosition, Model, PhysicalSize};
 use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
 use crate::layout::{
-    Check, FocusGrowth, REFERENCE_HEIGHT, TOLERANCE, assert_layout, check_layout, near,
+    Check, FocusGrowth, REFERENCE_HEIGHT, TOLERANCE, assert_layout, check_layout, contains, near,
+    scaled_about_centre,
 };
 use crate::playback::{centre, same_point};
+use crate::progress::Seed;
 use crate::reference::assert_matches_reference;
+use crate::rows::{home_tiles, rows_area};
 use crate::screens::{self, State};
 use crate::tree::{ElementTree, Node};
 
-/// How far the focused item's shadow reaches on `window`, from its `Theme`, and the grid area
-/// that may cut it (`specs/015-steady-grid.md`, UI tests).
-fn focus_growth(window: &AppWindow) -> FocusGrowth {
+/// How far the focused item's shadow reaches on `window`, from its `Theme`, and the area that may
+/// cut it: the rows area while the focus is on the home screen, the grid area on the series page
+/// (`specs/026-home-screen.md`, Fit rules, and `specs/015-steady-grid.md`, UI tests).
+fn focus_growth(window: &AppWindow, app: &App) -> FocusGrowth {
     let theme = window.global::<Theme>();
+    let shadow_cut_by = match app.zone() {
+        Some(Zone::Series) => "::rows-area",
+        _ => "::grid-area",
+    };
     FocusGrowth {
         blur: theme.get_focus_shadow_blur(),
         y: theme.get_focus_shadow_y(),
-        shadow_cut_by: Some("::grid-area"),
+        shadow_cut_by: Some(shadow_cut_by),
     }
 }
 
-/// Elements that scrolling may cut: tiles at the ends of a home row and pills at the ends of
-/// the pill line (`specs/005-browse-screen.md`, Fit rules).
-const CUT_BY_SCROLLING: [&str; 2] = ["::home-tile", "::season-pill"];
+/// Elements that scrolling may cut: a home row at the bottom edge of the rows area, with its
+/// heading, message and tiles, and pills at the ends of the pill line
+/// (`specs/026-home-screen.md`, Fit rules, and `specs/005-browse-screen.md`, Fit rules).
+const CUT_BY_SCROLLING: [&str; 5] = [
+    "::home-row",
+    "::home-tile",
+    "::row-heading",
+    "::row-message",
+    "::season-pill",
+];
 
-/// The texts `app` hands the browse screen that must fit whole (`specs/005-browse-screen.md`, Fit
-/// rules): the hint glyphs and labels, the grid position, ` · <n> series` and the wordmark.
-fn must_fit_of(app: &App) -> Vec<String> {
+/// The texts that `app`, drawn as `tree`, hands the browse screen that must fit whole
+/// (`specs/005-browse-screen.md`, Fit rules): the hint glyphs and labels, the grid position,
+/// ` · <n> series` and the wordmark; and the `meta` of every tile that lies whole inside the rows
+/// area (`specs/026-home-screen.md`, Fit rules, and `specs/007-watch-progress.md`, Fit rules).
+fn must_fit_of(app: &App, tree: &ElementTree) -> Vec<String> {
     app.hints()
         .iter()
         .flat_map(|hint| [hint.glyph, hint.label])
@@ -45,7 +62,82 @@ fn must_fit_of(app: &App) -> Vec<String> {
         .chain(app.position())
         .chain(app.header_count())
         .chain(["Shuriken".into()])
+        .chain(tile_metas_in_the_rows_area(app, tree))
         .collect()
+}
+
+/// The `meta` of each tile of the home rows that lies whole inside the rows area. The area may
+/// cut a tile at its bottom edge, and draws none of a row wholly below it, or of any row while a
+/// series page shows, so those tiles' metas may be missing.
+fn tile_metas_in_the_rows_area(app: &App, tree: &ElementTree) -> Vec<String> {
+    let drawn = home_tiles(tree);
+    let tiles: Vec<_> = app
+        .home()
+        .rows
+        .into_iter()
+        .flat_map(|row| row.tiles)
+        .collect();
+    assert_eq!(
+        drawn.len(),
+        tiles.len(),
+        "the window draws one home tile for each tile of the core"
+    );
+    if tiles.is_empty() {
+        return Vec::new();
+    }
+    let area = rows_area(tree).rect;
+    drawn
+        .into_iter()
+        .zip(tiles)
+        .filter(|(drawn, _)| drawn.visible && contains(area, drawn.rect))
+        .map(|(_, tile)| tile.meta)
+        .filter(|meta| !meta.is_empty())
+        .collect()
+}
+
+/// What the fit rules of the home screen find wrong in `tree`, where the core focuses
+/// `focused_tiles` tiles (`specs/026-home-screen.md`, Fit rules): a focused tile that, grown by
+/// `focus_scale` alone, does not lie whole inside the rows area, and a check or a bar that does
+/// not lie whole inside its tile.
+fn home_tile_failures(tree: &ElementTree, focus_scale: f32, focused_tiles: usize) -> Vec<String> {
+    let mut failures = Vec::new();
+    let grown: Vec<_> = tree
+        .named("::home-tile")
+        .filter(|tile| tile.visible && tile.scale > 1.0)
+        .collect();
+    if grown.len() != focused_tiles {
+        failures.push(format!(
+            "the window grows {} home tiles, the core focuses {focused_tiles}",
+            grown.len()
+        ));
+    }
+    if !grown.is_empty() {
+        let area = rows_area(tree).rect;
+        for tile in grown {
+            let focused = scaled_about_centre(tile.rect, focus_scale);
+            if !contains(area, focused) {
+                failures.push(format!(
+                    "the focused tile, grown to {focused:?}, leaves the rows area at {area:?}"
+                ));
+            }
+        }
+    }
+    for part in ["::tile-check", "::tile-bar"] {
+        for node in tree.named(part).filter(|node| node.visible) {
+            let tile = tree
+                .ancestors(node)
+                .find(|ancestor| ancestor.name.ends_with("::home-tile"));
+            match tile {
+                Some(tile) if contains(tile.rect, node.rect) => {}
+                Some(tile) => failures.push(format!(
+                    "the {part} at {:?} leaves its tile at {:?}",
+                    node.rect, tile.rect
+                )),
+                None => failures.push(format!("the {part} at {:?} lies in no tile", node.rect)),
+            }
+        }
+    }
+    failures
 }
 
 /// The drawn texts of `tree` that must fit whole: the names of the pills shown, as a pill cut by
@@ -61,8 +153,8 @@ fn must_fit_as_drawn(tree: &ElementTree) -> Vec<String> {
 }
 
 /// Runs every layout check on `window`, which `app` drew at `profile`, with the fit rules of
-/// `specs/005-browse-screen.md` and `also_must_fit`, and compares the render with the recorded
-/// pixel hash of `name`.
+/// `specs/005-browse-screen.md`, `specs/026-home-screen.md` and `also_must_fit`, and compares the
+/// render with the recorded pixel hash of `name`.
 pub(crate) fn check_drawn(
     name: &str,
     window: &AppWindow,
@@ -75,8 +167,8 @@ pub(crate) fn check_drawn(
     assert_matches_reference(&image, profile, name);
 }
 
-/// Runs the layout checks of `check_drawn` on `window`, which `app` drew at `profile` as the
-/// screen `name`.
+/// Runs the layout checks and the fit rules of `check_drawn` on `window`, which `app` drew at
+/// `profile` as the screen `name`.
 fn assert_fits(
     name: &str,
     window: &AppWindow,
@@ -97,7 +189,22 @@ fn assert_fits(
             pill.name
         );
     }
-    let texts: Vec<_> = must_fit_of(app)
+    let focused_tiles = app
+        .home()
+        .rows
+        .iter()
+        .flat_map(|row| &row.tiles)
+        .filter(|tile| tile.focused)
+        .count();
+    let focus_scale = window.global::<Theme>().get_focus_scale();
+    let failures = home_tile_failures(&tree, focus_scale, focused_tiles);
+    assert!(
+        failures.is_empty(),
+        "the {name} screen at {} breaks the fit rules of the home screen:\n  {}",
+        profile.name,
+        failures.join("\n  ")
+    );
+    let texts: Vec<_> = must_fit_of(app, &tree)
         .into_iter()
         .chain(drawn)
         .chain(also_must_fit.iter().cloned())
@@ -109,7 +216,7 @@ fn assert_fits(
         name,
         &must_fit,
         &CUT_BY_SCROLLING,
-        focus_growth(window),
+        focus_growth(window, app),
     );
 }
 
@@ -208,6 +315,220 @@ fn check_quit_state(state: State) {
 #[test]
 fn ut15_quit_empty() {
     check_quit_state(State::QuitEmpty);
+}
+
+#[test]
+fn the_home_screen_passes_the_fit_rules_of_the_rows_area_at_every_profile() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        for state in [State::Series, State::LastPage, State::Quit] {
+            let (window, app) = screens::draw(state, &library, profile);
+            let dialog = if state == State::Quit {
+                quit_dialog_texts()
+            } else {
+                Vec::new()
+            };
+            assert_fits(state.name(), &window, &app, profile, &dialog);
+        }
+    }
+}
+
+#[test]
+fn the_rows_area_may_cut_the_shadow_of_the_focused_home_tile_but_the_grid_area_may_not() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let library = screens::test_library();
+    let (window, home) = screens::draw(State::Series, &library, tv_1080);
+    let (_, page) = screens::draw(State::SeriesPage, &library, tv_1080);
+    let mut tree = ElementTree::read(&window);
+    let focused = tree
+        .named("::home-tile")
+        .find(|tile| tile.visible && tile.scale > 1.0)
+        .expect("the home screen draws its focused tile");
+    let focused_name = focused.name.clone();
+    let scaled = scaled_about_centre(focused.rect, focused.scale);
+    let area = tree
+        .nodes
+        .iter_mut()
+        .find(|node| node.name.ends_with("::rows-area") && node.clips)
+        .expect("the window holds the rows area");
+    area.rect.y = scaled.y;
+    let cut_tiles = |app: &App| -> Vec<_> {
+        check_layout(&tree, &[], &CUT_BY_SCROLLING, focus_growth(&window, app))
+            .into_iter()
+            .filter(|violation| violation.check == Check::Clipped)
+            .filter(|violation| violation.elements.first() == Some(&focused_name))
+            .collect()
+    };
+
+    assert_eq!(cut_tiles(&home), []);
+    assert_eq!(cut_tiles(&page).len(), 1);
+}
+
+#[test]
+fn a_focused_home_tile_must_lie_whole_inside_the_rows_area_grown_by_the_focus_scale_alone() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let library = screens::test_library();
+    let (window, _) = screens::draw(State::Series, &library, tv_1080);
+    let focus_scale = window.global::<Theme>().get_focus_scale();
+    let tree = ElementTree::read(&window);
+    let tile = tree
+        .named("::home-tile")
+        .find(|tile| tile.visible && tile.scale > 1.0)
+        .expect("the home screen draws its focused tile")
+        .rect;
+    let mut cramped = tree.clone();
+    let area = cramped
+        .nodes
+        .iter_mut()
+        .find(|node| node.name.ends_with("::rows-area") && node.clips)
+        .expect("the window holds the rows area");
+    area.rect = tile;
+
+    let whole = home_tile_failures(&tree, focus_scale, 1);
+    assert!(whole.is_empty(), "{whole:?}");
+    let failures = home_tile_failures(&cramped, focus_scale, 1);
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(failures[0].contains("leaves the rows area"), "{failures:?}");
+}
+
+#[test]
+#[should_panic(expected = "breaks the fit rules of the home screen")]
+fn a_window_too_short_for_the_focused_tile_fails_the_fit_rules_of_the_home_screen() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let library = screens::test_library();
+    let (window, app) = screens::draw(State::Series, &library, tv_1080);
+    window
+        .window()
+        .set_size(PhysicalSize::new(tv_1080.width, tv_1080.height / 4));
+    harness::finish_animations();
+
+    assert_fits("short window", &window, &app, tv_1080, &[]);
+}
+
+#[test]
+fn the_window_must_grow_as_many_home_tiles_as_the_core_focuses() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let library = screens::test_library();
+    let (window, app) = screens::draw(State::Series, &library, tv_1080);
+    let focus_scale = window.global::<Theme>().get_focus_scale();
+    let tree = ElementTree::read(&window);
+
+    let failures = home_tile_failures(&tree, focus_scale, 0);
+
+    assert_eq!(app.zone(), Some(Zone::Series));
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(
+        failures[0].contains("grows 1 home tiles, the core focuses 0"),
+        "{failures:?}"
+    );
+}
+
+/// The home screen at `profile` with the `Films` row focused, at the top of the rows area, and
+/// Perfect Blue watched, so that its film tile draws a check and a full bar.
+fn films_with_a_watched_film(
+    library: &screens::TestLibrary,
+    profile: &Profile,
+) -> (AppWindow, App) {
+    let store = Seed::new(&library.videos).watched("Perfect Blue").store;
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let window = screens::browse(&mut app, profile, |app| {
+        app.set_progress(store);
+        app.finish_scan(library.videos.clone());
+        screens::press(app, &[Action::Down]);
+    });
+    (window, app)
+}
+
+#[test]
+fn a_watched_film_tile_draws_its_check_and_bar_whole_inside_its_tile_at_every_profile() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, app) = films_with_a_watched_film(&library, profile);
+        let tree = ElementTree::read(&window);
+        let at = profile.name;
+
+        assert_eq!(visible_count(&tree, "::tile-check"), 1, "{at}: the checks");
+        assert_eq!(visible_count(&tree, "::tile-bar"), 1, "{at}: the bars");
+        assert_fits("home-watched-film", &window, &app, profile, &[]);
+    }
+}
+
+#[test]
+fn a_check_or_a_bar_that_leaves_its_tile_breaks_the_fit_rules_of_the_home_screen() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let library = screens::test_library();
+    let (window, _) = films_with_a_watched_film(&library, tv_1080);
+    let focus_scale = window.global::<Theme>().get_focus_scale();
+    let tree = ElementTree::read(&window);
+    let window_width = tree.nodes[0].rect.width;
+
+    for part in ["::tile-check", "::tile-bar"] {
+        let mut broken = tree.clone();
+        let node = broken
+            .nodes
+            .iter_mut()
+            .find(|node| node.visible && node.name.ends_with(part))
+            .unwrap_or_else(|| panic!("the home screen draws a {part}"));
+        node.rect.x += window_width;
+
+        let failures = home_tile_failures(&broken, focus_scale, 1);
+
+        assert_eq!(failures.len(), 1, "{part}: {failures:?}");
+        assert!(failures[0].contains(part), "{part}: {failures:?}");
+    }
+}
+
+#[test]
+fn the_metas_of_the_tiles_that_lie_whole_inside_the_rows_area_must_fit_whole() {
+    let library = screens::test_library();
+    for (profile_name, films_fit) in [("deck-lcd", true), ("tv-1080", false)] {
+        let profile = profile(profile_name).unwrap();
+        let (window, app) = screens::draw(State::Series, &library, profile);
+        let tree = ElementTree::read(&window);
+        let rows = app.home().rows;
+        let metas_of = |row: usize| rows[row].tiles.iter().map(|tile| tile.meta.as_str());
+        let above: Vec<_> = metas_of(0).chain(metas_of(1)).collect();
+        let below: Vec<_> = metas_of(2).filter(|meta| !above.contains(meta)).collect();
+
+        let must_fit = must_fit_of(&app, &tree);
+
+        let holds = |meta: &str| must_fit.iter().any(|text| text == meta);
+        assert_eq!(rows.len(), 3);
+        assert!(rows[1].tiles.iter().all(|tile| tile.film));
+        assert!(!below.is_empty(), "the last row tells its tiles apart");
+        for meta in metas_of(0) {
+            assert!(holds(meta), "{profile_name}: the focused row's {meta:?}");
+        }
+        for meta in metas_of(1) {
+            assert_eq!(
+                holds(meta),
+                films_fit,
+                "{profile_name}: the film year {meta:?}"
+            );
+        }
+        for meta in below {
+            assert!(!holds(meta), "{profile_name}: {meta:?} below the rows area");
+        }
+    }
+}
+
+#[test]
+fn no_tile_meta_must_fit_while_a_series_page_covers_the_rows() {
+    let tv_1080 = profile("tv-1080").unwrap();
+    let library = screens::test_library();
+    let (window, app) = screens::draw(State::SeriesPage, &library, tv_1080);
+    let tree = ElementTree::read(&window);
+    let rows = app.home().rows;
+
+    let must_fit = must_fit_of(&app, &tree);
+
+    for tile in rows.iter().flat_map(|row| &row.tiles) {
+        assert!(
+            !must_fit.contains(&tile.meta),
+            "the meta {:?} of a tile that no row draws",
+            tile.meta
+        );
+    }
 }
 
 #[test]
@@ -427,7 +748,7 @@ fn a_long_media_folder_is_cut_short_and_the_series_count_shows_whole() {
         "long folder",
         &["Shuriken", &count],
         &[],
-        focus_growth(&window),
+        focus_growth(&window, &app),
     );
     let folder_text = app.header_folder();
     let folder_node = tree
@@ -450,10 +771,10 @@ fn ut2_no_browse_text_splits_a_word() {
     for profile_name in ["deck-lcd", "tv-1080"] {
         let profile = profile(profile_name).unwrap();
         for state in [State::Series, State::LastPage] {
-            let (window, _) = screens::draw(state, &library, profile);
+            let (window, app) = screens::draw(state, &library, profile);
             let tree = ElementTree::read(&window);
 
-            let split: Vec<_> = check_layout(&tree, &[], &[], focus_growth(&window))
+            let split: Vec<_> = check_layout(&tree, &[], &[], focus_growth(&window, &app))
                 .into_iter()
                 .filter(|violation| violation.check == Check::SplitWord)
                 .collect();
@@ -881,7 +1202,7 @@ fn tap_area_of<'a>(tree: &'a ElementTree, button: &str, at: &str) -> &'a Node {
 fn ut17_the_quit_buttons_are_touch_targets() {
     let library = screens::test_library();
     for profile in PROFILES {
-        let (window, _) = screens::draw(State::Quit, &library, profile);
+        let (window, app) = screens::draw(State::Quit, &library, profile);
         let tree = ElementTree::read(&window);
         let at = format!("the quit state at {}", profile.name);
 
@@ -894,7 +1215,7 @@ fn ut17_the_quit_buttons_are_touch_targets() {
                  {touch:?}"
             );
         }
-        let small: Vec<_> = check_layout(&tree, &[], &[], focus_growth(&window))
+        let small: Vec<_> = check_layout(&tree, &[], &[], focus_growth(&window, &app))
             .into_iter()
             .filter(|violation| violation.check == Check::TouchTarget)
             .collect();

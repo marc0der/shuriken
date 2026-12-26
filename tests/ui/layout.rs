@@ -244,7 +244,7 @@ fn drawn_with_focus(rect: Rect, scale: f32, focus_growth: FocusGrowth) -> Rect {
 }
 
 /// `rect` scaled about its centre, Slint's default `transform-origin`.
-fn scaled_about_centre(rect: Rect, scale: f32) -> Rect {
+pub(crate) fn scaled_about_centre(rect: Rect, scale: f32) -> Rect {
     Rect {
         x: rect.x - rect.width * (scale - 1.0) / 2.0,
         y: rect.y - rect.height * (scale - 1.0) / 2.0,
