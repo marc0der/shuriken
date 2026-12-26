@@ -60,7 +60,9 @@ This spec overrides:
   watching" row, or any sorting by recent play' (FR-22), and its Controls by screen table
   (Controls by screen). It amends FR-10 (opening a series page, FR-17, FR-18), FR-12 (the bar and
   check on a film tile, FR-14), FR-13 (tiles in Continue watching, FR-24, and series tiles on
-  the shelves, FR-25), FR-15 (the return from
+  the shelves, FR-25), its Errors and edge cases rows 'A series whose last episode is watched,
+  with earlier ones not watched' and 'Every episode is watched, next up has wrapped to S1, E1, and
+  X is pressed on S1, E1' (the shelf tile shows its short meta, FR-25), FR-15 (the return from
   playback, FR-21), FR-16 (X and a long press on a film tile, FR-15), FR-18 (the home screen's
   hints, FR-12), its out-of-scope item 'Films beyond the `Movies` folder of FR-14' (a tile for
   each film, FR-14), and its UI tests' states (UI tests).
@@ -540,28 +542,31 @@ With the Continue watching row in place, a series tile on a shelf row still show
 label (`S1, E5`, `Up next`), as FR-24 says ("as on its shelf row"). So the home screen shows each
 series under way twice, with the same progress. A series tile on a shelf now shows what the series
 holds, as an unplayed series does, and only Continue watching shows where the user is. A fully
-watched series is never in Continue watching (FR-22), so its shelf tile keeps its check and
-`Watched`.
+watched series is in Continue watching only during a rewatch (FR-22); its shelf tile keeps its
+check and `Watched` while next up is not unfinished.
 
 This addendum replaces FR-24's first sentence and the `home-labels` row of States. It amends 007
-FR-13 (FR-25), as the Summary lists.
+FR-13 (FR-25), and 007's Errors and edge cases rows 'A series whose last episode is watched, with
+earlier ones not watched' and 'Every episode is watched, next up has wrapped to S1, E1, and X is
+pressed on S1, E1' (the shelf tile shows its short meta, FR-25), as the Summary lists.
 
 ### Functional requirements
 
 | ID | Area | Requirement |
 | --- | --- | --- |
-| FR-25 | Shelf labels | Amends 007 FR-13: a series tile on a shelf row, or in the shelf grid, shows its short meta (004 FR-6: `<s> seasons` or `<e> episodes`), never a next-up label. When every episode of the series is watched and next up is not unfinished, it shows the check and `Watched` in place of the short meta, as 007 FR-13 says. A rewatch stopped partway shows the short meta. Film tiles are unchanged (FR-14). |
-| FR-26 | Continue watching labels | Replaces FR-24's first sentence: a series tile in Continue watching shows its tint, its name and the next-up label of 007 FR-13. FR-24's other sentences hold. For a film, both tiles show the same bar and check. For a series, the two tiles show different labels, and each follows the same progress. |
+| FR-25 | Shelf labels | Amends 007 FR-13: a series tile on a shelf row, or in the shelf grid, shows its short meta (004 FR-6: `<s> seasons` or `<e> episodes`), never a next-up label. When every episode of the series is watched and next up is not unfinished, it shows the check and `Watched` in place of the short meta, as 007 FR-13 says. When every episode is watched and next up is unfinished (a rewatch stopped partway at next up), it shows the short meta; a saved position on any other episode does not change the label. Film tiles are unchanged (FR-14). |
+| FR-26 | Continue watching labels | Replaces FR-24's first sentence: a series tile in Continue watching shows its tint, its name and its next-up label (007 FR-13: `S<n>, E<e>`, `E<e>` or `Up next`), never `Watched`, also when every episode is watched. FR-24's other sentences hold. For a film, both tiles show the same bar and check. For a series, the two tiles show different labels, and each follows the same progress. |
 
 ### Errors and edge cases
 
 | Case | Behaviour |
 | --- | --- |
 | A series under way | Its Continue watching tile shows `S<n>, E<e>`. Its shelf tile shows `<s> seasons` or `<e> episodes` (FR-25, FR-26). |
-| A series with every episode watched | It is not in Continue watching. Its shelf tile shows the check and `Watched` (FR-22, FR-25). |
-| A finished series rewatched and stopped partway | Its Continue watching tile shows the next-up label. Its shelf tile shows its short meta, with no check (FR-25). |
-| A series whose next up wrapped while some episodes stay unwatched | It is not in Continue watching. Its shelf tile shows its short meta (FR-22, FR-25). |
-| An episode marked on the series page, then B | The shelf tile shows `Watched` when that mark watches the last unwatched episode, and the short meta otherwise (FR-23, FR-25). |
+| A series with every episode watched whose next up wrapped and is not unfinished | It is not in Continue watching. Its shelf tile shows the check and `Watched` (FR-22, FR-25). |
+| A finished series rewatched and stopped partway, that episode still next up | Its Continue watching tile shows the next-up label. Its shelf tile shows its short meta, with no check (FR-25). |
+| A finished series rewatched, an episode before its last played to its end | In Continue watching with next up's label; its shelf tile shows the check and `Watched` (FR-22, FR-25, FR-26). |
+| A series whose next up wrapped to a first episode that is not unfinished, while some episodes stay unwatched | It is not in Continue watching. Its shelf tile shows its short meta (FR-22, FR-25). |
+| An episode marked on the series page, then B | The shelf tile shows `Watched` when, after the mark, every episode is watched and next up is not unfinished, and the short meta otherwise (FR-25). |
 
 ### UI tests
 
@@ -572,8 +577,8 @@ This replaces the `home-labels` row of States:
 | `home-labels` | The same progress as `home-continue`, with the `Anime` row focused at its end: Steins;Gate `2 episodes`, That Time I Got Reincarnated as a Slime `Watched` with its check, Vinland Saga `2 seasons`, ぼっち・ざ・ろっく！ `2 episodes`, 葬送のフリーレン its short meta. |
 
 `home-continue` keeps its Continue watching labels. Any series tile of a shelf row it shows below
-that row shows its short meta. The pixel hashes of `home-labels`, `home-continue` and any other
-state that shows a shelf tile of a series with progress change with FR-25. Run `cargo xtask
+that row shows its short meta. The pixel hashes of `home-labels` and of any other state that shows a
+shelf tile of a series with progress change with FR-25; `home-continue`'s does not. Run `cargo xtask
 ui-diff` before updating them. Layer B's `to-continue` step is unchanged: it shows the Continue
 watching row, whose tile keeps its next-up label.
 
@@ -585,6 +590,9 @@ watching row, whose tile keeps its next-up label.
   label, and its shelf-row tile and its shelf-grid tile show its short meta (FR-25, FR-26).
 - A fully watched series shows the check and `Watched` on its shelf tile. A rewatch stopped
   partway and a wrapped series that is not fully watched show the short meta (FR-25).
+- A finished series rewatched, an episode before its last played to its end, is in Continue
+  watching with next up's label, never `Watched`, and its shelf tile shows the check and
+  `Watched` (FR-22, FR-25, FR-26).
 - After an episode is marked on the series page and B is pressed, the shelf tile follows FR-25.
 - `home-labels` and `home-continue` match the descriptions above at every profile (UT-38).
   `cargo xtask ui-evidence` is opened and recorded as `rules/ui-testing.md` requires.
@@ -597,7 +605,8 @@ watching row, whose tile keeps its next-up label.
 ### Decisions
 
 - **Progress in one place.** Continue watching shows where the user is, and a shelf shows what is
-  there, so the two rows never repeat each other. `Watched` stays on the shelf because a finished
-  series appears nowhere else, and the check tells it from one never played (owner, 26 Dec 2026).
+  there, so the two rows never repeat a series' progress; a film shows its bar and check on both its
+  tiles (FR-26). `Watched` stays on the shelf because a finished
+  series appears nowhere else unless it is being rewatched, and the check tells it from one never played (owner, 26 Dec 2026).
 - **The grid follows the rows.** A one-shelf library shows Continue watching above its grid
   (FR-4), so the grid's tiles follow FR-25 as rows do (owner, 26 Dec 2026).
