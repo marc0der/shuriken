@@ -15,7 +15,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 use shuriken::app::{Action, App, Command, Screen};
 use shuriken::diag::{self, Report};
 use shuriken::input::gamepad::Pads;
-use shuriken::input::home::Touched;
+use shuriken::input::home::{PressPoint, Touched};
 use shuriken::input::{self, Gestures, Source, TouchStrip};
 use shuriken::library::{Scan, Video};
 use shuriken::platform::Fit;
@@ -820,12 +820,12 @@ fn main() -> ExitCode {
     });
 
     let home_pressed_shell = Rc::clone(&shell);
-    window.on_home_press(move |row, tile, film, x, y| {
+    window.on_home_press(move |row, tile, film, x, y, line_pitch| {
         let mut shell = home_pressed_shell.borrow_mut();
         let at = shell.process_start.elapsed();
-        shell
-            .gestures
-            .press_home(Touched::from_window(row, tile, film), x, y, at);
+        let target = Touched::from_window(row, tile, film);
+        let point = PressPoint { x, y, line_pitch };
+        shell.gestures.press_home(target, point, at);
     });
     let home_moved_shell = Rc::clone(&shell);
     window.on_home_move(move |x, y| {

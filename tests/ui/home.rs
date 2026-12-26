@@ -34,6 +34,7 @@ enum Touch {
         film: bool,
         x: f32,
         y: f32,
+        line_pitch: f32,
     },
     Move {
         x: f32,
@@ -42,7 +43,7 @@ enum Touch {
     Release,
 }
 
-/// How far a position in tile pitches may differ from the one a test works out.
+/// How far a position or a length in pitches may differ from the one a test works out.
 const PITCH_TOLERANCE: f32 = 1e-3;
 
 fn close(position: f32, expected: f32) -> bool {
@@ -59,6 +60,7 @@ impl Touch {
                     film,
                     x,
                     y,
+                    line_pitch,
                 },
                 Self::Press {
                     row: expected_row,
@@ -66,11 +68,13 @@ impl Touch {
                     film: expected_film,
                     x: expected_x,
                     y: expected_y,
+                    line_pitch: expected_line_pitch,
                 },
             ) => {
                 (row, tile, film) == (expected_row, expected_tile, expected_film)
                     && close(x, expected_x)
                     && close(y, expected_y)
+                    && close(line_pitch, expected_line_pitch)
             }
             (
                 Self::Move { x, y },
@@ -101,13 +105,14 @@ fn assert_touches(reported: &[Touch], expected: &[Touch], at: &str) {
 fn record_touches(window: &AppWindow) -> Rc<RefCell<Vec<Touch>>> {
     let touches = Rc::new(RefCell::new(Vec::new()));
     let log = Rc::clone(&touches);
-    window.on_home_press(move |row, tile, film, x, y| {
+    window.on_home_press(move |row, tile, film, x, y, line_pitch| {
         log.borrow_mut().push(Touch::Press {
             row,
             tile,
             film,
             x,
             y,
+            line_pitch,
         });
     });
     let log = Rc::clone(&touches);
@@ -121,8 +126,8 @@ fn take(touches: &RefCell<Vec<Touch>>) -> Vec<Touch> {
     std::mem::take(&mut *touches.borrow_mut())
 }
 
-/// The lengths in logical pixels that a position is divided by to give tile pitches: a tile's
-/// width and its height, each with the gap after it.
+/// The lengths in logical pixels that a position is divided by to give tile and line pitches: a
+/// tile's width and its height, each with the gap after it.
 #[derive(Debug, Clone, Copy)]
 struct Pitches {
     x: f32,
@@ -155,7 +160,13 @@ impl Pitches {
             film,
             x: at.x / self.x,
             y: at.y / self.y,
+            line_pitch: self.line_pitch(),
         }
+    }
+
+    /// A line pitch in tile pitches.
+    fn line_pitch(self) -> f32 {
+        self.y / self.x
     }
 
     fn moved(self, to: LogicalPosition) -> Touch {
@@ -711,8 +722,7 @@ fn a_tap_beside_or_between_the_lines_of_the_shelf_grid_presses_its_row_and_no_ti
 }
 
 #[test]
-fn a_drag_reports_each_move_and_its_release_in_tile_pitches_from_the_window_corner_at_every_profile()
- {
+fn a_drag_reports_each_move_and_its_release_in_pitches_from_the_window_corner_at_every_profile() {
     let library = screens::test_library();
 
     for profile in PROFILES {
@@ -755,6 +765,45 @@ fn a_drag_reports_each_move_and_its_release_in_tile_pitches_from_the_window_corn
                     Touch::Release,
                 ],
                 &at,
+            );
+        }
+    }
+}
+
+#[test]
+fn a_press_reports_a_line_pitch_in_tile_pitches_at_every_profile() {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (app, window, _) = scanned(&library, profile, &[]);
+        let tree = ElementTree::read(&window);
+        let touches = record_touches(&window);
+        let expected = Pitches::of(&window, &tree).line_pitch();
+        let tile = places(&tree, &app)[0];
+        let heading = tree
+            .named("::row-heading")
+            .find(|node| node.visible)
+            .expect("the window draws a row heading");
+
+        assert!(
+            expected > 1.0,
+            "{}: a line pitch of {expected} tile pitches is no taller than a tile pitch is wide",
+            profile.name
+        );
+        for (position, what) in [
+            (middle(tile.rect), "a tile"),
+            (middle(heading.rect), "a heading"),
+        ] {
+            let at = format!("a press on {what} at {}", profile.name);
+            harness::tap(&window, position);
+
+            let reported = take(&touches);
+            let Some(&Touch::Press { line_pitch, .. }) = reported.first() else {
+                panic!("{at}: the window reported {reported:?}, no press");
+            };
+            assert!(
+                close(line_pitch, expected),
+                "{at}: the window reported a line pitch of {line_pitch} tile pitches, not {expected}"
             );
         }
     }

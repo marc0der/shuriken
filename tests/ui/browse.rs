@@ -1371,7 +1371,7 @@ fn quit_taps_at(window: &AppWindow, position: LogicalPosition) -> QuitTaps {
     let tap_season = browse.clone();
     window.on_tap_season(move |_| tap_season());
     let home_press = browse.clone();
-    window.on_home_press(move |_, _, _, _, _| home_press());
+    window.on_home_press(move |_, _, _, _, _, _| home_press());
     window.on_home_release(browse.clone());
     let grid_press = browse.clone();
     window.on_grid_press(move |_, _| grid_press());

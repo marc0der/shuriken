@@ -119,8 +119,8 @@ export component HomeTile inherits Rectangle {
     }
 }
 
-// A touch area that reports where the pointer is in the window, in tile pitches from the window's top left corner, so a
-// drag keeps its place while the page scrolls under it (crate::input::HomeGesture).
+// A touch area that reports where the pointer is in the window, in pitches from the window's top left corner, so a drag
+// keeps its place while the page scrolls under it (crate::input::HomeGesture).
 component HomeTouch inherits TouchArea {
     in property <length> pitch-x;
     in property <length> pitch-y;
@@ -164,8 +164,9 @@ export component HomeRows inherits Rectangle {
 
     // A press names the row and the tile under the pointer, and whether the tile is a film's. The tile is -1 over a gap between
     // tiles or the room past a row's last tile, and the row too over a heading, a message or the gap between rows
-    // (specs/026-home-screen.md, FR-11).
-    callback home-press(row: int, tile: int, film: bool, x: float, y: float);
+    // (specs/026-home-screen.md, FR-11). x is in tile pitches, y in line pitches, and line-pitch is a line pitch in tile
+    // pitches, so that a drag's distances compare in one unit.
+    callback home-press(row: int, tile: int, film: bool, x: float, y: float, line-pitch: float);
     callback home-move(x: float, y: float);
     callback home-release();
 
@@ -192,7 +193,7 @@ export component HomeRows inherits Rectangle {
         pitch-y: root.line-pitch;
 
         press(x, y) => {
-            root.home-press(-1, -1, false, x, y);
+            root.home-press(-1, -1, false, x, y, root.line-pitch / root.tile-pitch);
         }
         drag(x, y) => {
             root.home-move(x, y);
@@ -275,7 +276,7 @@ export component HomeRows inherits Rectangle {
 
             press(x, y) => {
                 let tile = home-row.tile-at(self.mouse-x, self.mouse-y);
-                root.home-press(row-index, tile, tile >= 0 && row.tiles[tile].film, x, y);
+                root.home-press(row-index, tile, tile >= 0 && row.tiles[tile].film, x, y, root.line-pitch / root.tile-pitch);
             }
             drag(x, y) => {
                 root.home-move(x, y);

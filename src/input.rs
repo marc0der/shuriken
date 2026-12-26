@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use self::home::{HomeGesture, Touched};
+use self::home::{HomeGesture, PressPoint, Touched};
 use crate::app::{Action, Screen};
 
 pub mod gamepad;
@@ -288,11 +288,10 @@ pub struct Gestures {
 }
 
 impl Gestures {
-    /// Starts a press on the home screen at `at`, a time since a fixed start, on `target` or on no
-    /// row. `x` and `y` are the pointer's position in tile pitches from the window's top left
-    /// corner.
-    pub fn press_home(&mut self, target: Option<Touched>, x: f32, y: f32, at: Duration) {
-        self.home.press(target, x, y, at);
+    /// Starts a press on the home screen at `point` and at `at`, a time since a fixed start, on
+    /// `target` or on no row.
+    pub fn press_home(&mut self, target: Option<Touched>, point: PressPoint, at: Duration) {
+        self.home.press(target, point, at);
     }
 
     /// Starts a press on the grid at `at`, a time since a fixed start. `row` and `column` are the
@@ -302,7 +301,8 @@ impl Gestures {
     }
 
     /// Returns the scroll that a move on `strip` makes, if any. `along` and `across` are the
-    /// pointer's position: `x` and `y` on the home screen, `row` and `column` on the grid.
+    /// pointer's position: `x` and `y` of `PressPoint` on the home screen, `row` and `column` on
+    /// the grid.
     #[must_use]
     pub fn moved(&mut self, strip: TouchStrip, along: f32, across: f32) -> Option<Action> {
         match strip {
@@ -622,7 +622,12 @@ mod tests {
     }
 
     fn home_pressed(target: Option<Touched>, x: f32, y: f32, gestures: &mut Gestures) {
-        gestures.press_home(target, x, y, at(0));
+        let point = PressPoint {
+            x,
+            y,
+            line_pitch: 1.0,
+        };
+        gestures.press_home(target, point, at(0));
     }
 
     fn series_tile() -> Option<Touched> {
@@ -675,6 +680,23 @@ mod tests {
         assert_eq!(
             gestures.release(TouchStrip::Grid),
             Some(Action::GridDragEnded)
+        );
+    }
+
+    #[test]
+    fn gestures_press_home_hands_the_line_pitch_to_the_home_gesture() {
+        let mut gestures = Gestures::default();
+        let point = PressPoint {
+            x: 5.0,
+            y: 5.0,
+            line_pitch: 1.5,
+        };
+        gestures.press_home(series_tile(), point, at(0));
+
+        assert_eq!(gestures.moved(TouchStrip::Home, 5.4, 5.3), None);
+        assert_eq!(
+            gestures.release(TouchStrip::Home),
+            Some(Action::PageDragEnded)
         );
     }
 

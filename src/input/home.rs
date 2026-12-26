@@ -31,6 +31,18 @@ impl Touched {
     }
 }
 
+/// Where a press on the home screen starts, and the length of a line pitch, which together let a
+/// move up or down be compared with a move sideways.
+#[derive(Debug, Clone, Copy)]
+pub struct PressPoint {
+    /// From the window's left edge, in tile pitches: a tile's width with the gap after it.
+    pub x: f32,
+    /// From the window's top edge, in line pitches: a tile's height with the gap below it.
+    pub y: f32,
+    /// A line pitch in tile pitches.
+    pub line_pitch: f32,
+}
+
 /// Turns a press on the home screen into a tap, a long press on a film's tile, or a drag of a row
 /// or of the page.
 ///
@@ -44,6 +56,8 @@ pub(crate) struct HomeGesture {
 struct Press {
     target: Option<Touched>,
     start: (f32, f32),
+    /// A line pitch in tile pitches, which turns a distance up or down into tile pitches.
+    line_pitch: f32,
     at: Duration,
     phase: Phase,
 }
@@ -68,13 +82,13 @@ enum Drag {
 
 impl Press {
     /// Returns the drag that moving the pointer to `x` and `y` starts, once it is past
-    /// `DRAG_THRESHOLD_PITCHES` from the press along either axis.
+    /// `DRAG_THRESHOLD_PITCHES` tile pitches from the press along either axis.
     ///
-    /// Moving farther sideways than up or down makes a drag of the row, and anything else a drag of
-    /// the page (`specs/026-home-screen.md, FR-11`).
+    /// Moving farther sideways than up or down, both measured in tile pitches, makes a drag of the
+    /// row, and anything else a drag of the page (`specs/026-home-screen.md, FR-11`).
     fn drag_started_by(&self, x: f32, y: f32) -> Option<Drag> {
         let sideways = (x - self.start.0).abs();
-        let up_or_down = (y - self.start.1).abs();
+        let up_or_down = (y - self.start.1).abs() * self.line_pitch;
         let past_threshold = sideways.max(up_or_down) > DRAG_THRESHOLD_PITCHES;
         if !past_threshold {
             return None;
@@ -115,12 +129,12 @@ impl Drag {
 }
 
 impl HomeGesture {
-    /// Starts a press at `at`, a time since a fixed start, on `target`, or on no row. `x` and `y`
-    /// are the pointer's position in tile pitches from the window's top left corner.
-    pub(super) fn press(&mut self, target: Option<Touched>, x: f32, y: f32, at: Duration) {
+    /// Starts a press at `point` and at `at`, a time since a fixed start, on `target`, or on no row.
+    pub(super) fn press(&mut self, target: Option<Touched>, point: PressPoint, at: Duration) {
         self.press = Some(Press {
             target,
-            start: (x, y),
+            start: (point.x, point.y),
+            line_pitch: point.line_pitch,
             at,
             phase: Phase::Held,
         });
@@ -145,10 +159,10 @@ impl HomeGesture {
 
     /// Returns the scroll that moving the pointer to `x` and `y` makes, if any.
     ///
-    /// The position is in tile pitches from the window's top left corner. A drag scrolls by each
-    /// whole pitch the pointer moved back since its last scroll, positive towards later tiles or
-    /// lines. A press that long pressed, and a sideways drag that started on no row, scroll
-    /// nothing.
+    /// The position is that of `PressPoint`, `x` in tile pitches and `y` in line pitches. A drag
+    /// scrolls by each whole pitch the pointer moved back since its last scroll, positive towards
+    /// later tiles or lines. A press that long pressed, and a sideways drag that started on no row,
+    /// scroll nothing.
     #[must_use]
     pub(super) fn moved(&mut self, x: f32, y: f32) -> Option<Action> {
         let press = self.press.as_mut()?;
@@ -210,13 +224,22 @@ mod tests {
         }
     }
 
+    /// A press point at `x` and `y` among square pitches, where a line pitch is one tile pitch.
+    fn point(x: f32, y: f32) -> PressPoint {
+        PressPoint {
+            x,
+            y,
+            line_pitch: 1.0,
+        }
+    }
+
     fn pressed(target: Option<Touched>, pressed_at: u64) -> HomeGesture {
         pressed_on(target, 1.5, 2.5, pressed_at)
     }
 
     fn pressed_on(target: Option<Touched>, x: f32, y: f32, pressed_at: u64) -> HomeGesture {
         let mut gesture = HomeGesture::default();
-        gesture.press(target, x, y, at(pressed_at));
+        gesture.press(target, point(x, y), at(pressed_at));
         gesture
     }
 
@@ -395,11 +418,11 @@ mod tests {
         let _ = gesture.long_press(at(500));
         let _ = gesture.release();
 
-        gesture.press(Some(film_tile()), 1.5, 2.5, at(1_000));
+        gesture.press(Some(film_tile()), point(1.5, 2.5), at(1_000));
         assert_eq!(gesture.long_press(at(1_499)), None);
         assert_eq!(gesture.release(), Some(Action::TapHomeTile(3, 4)));
 
-        gesture.press(Some(film_tile()), 1.5, 2.5, at(2_000));
+        gesture.press(Some(film_tile()), point(1.5, 2.5), at(2_000));
         assert_eq!(
             gesture.long_press(at(2_500)),
             Some(Action::LongPressTile(3, 4))
@@ -409,7 +432,7 @@ mod tests {
     #[test]
     fn a_new_press_replaces_the_target_of_the_last() {
         let mut gesture = pressed(Some(series_tile()), 0);
-        gesture.press(Some(film_tile()), 1.5, 2.5, at(100));
+        gesture.press(Some(film_tile()), point(1.5, 2.5), at(100));
 
         assert_eq!(gesture.release(), Some(Action::TapHomeTile(3, 4)));
     }
@@ -417,7 +440,7 @@ mod tests {
     #[test]
     fn a_new_press_counts_its_long_press_from_itself() {
         let mut gesture = pressed(Some(film_tile()), 0);
-        gesture.press(Some(film_tile()), 1.5, 2.5, at(400));
+        gesture.press(Some(film_tile()), point(1.5, 2.5), at(400));
 
         assert_eq!(gesture.long_press(at(500)), None);
         assert_eq!(gesture.long_press(at(899)), None);
@@ -431,14 +454,14 @@ mod tests {
     fn a_new_press_over_a_long_press_taps_and_long_presses_again() {
         let mut gesture = pressed(Some(film_tile()), 0);
         let _ = gesture.long_press(at(500));
-        gesture.press(Some(film_tile()), 1.5, 2.5, at(600));
+        gesture.press(Some(film_tile()), point(1.5, 2.5), at(600));
 
         assert_eq!(
             gesture.long_press(at(1_100)),
             Some(Action::LongPressTile(3, 4))
         );
 
-        gesture.press(Some(film_tile()), 1.5, 2.5, at(2_000));
+        gesture.press(Some(film_tile()), point(1.5, 2.5), at(2_000));
         assert_eq!(gesture.release(), Some(Action::TapHomeTile(3, 4)));
     }
 
@@ -480,6 +503,48 @@ mod tests {
         assert_eq!(up_or_down.moved(5.0, 4.5), None);
         assert_eq!(up_or_down.moved(2.0, 4.5), None);
         assert_eq!(up_or_down.moved(2.0, 3.9), Some(Action::ScrollPage(1)));
+    }
+
+    fn pressed_with_line_pitch(line_pitch: f32) -> HomeGesture {
+        let mut gesture = HomeGesture::default();
+        let point = PressPoint {
+            x: 5.0,
+            y: 5.0,
+            line_pitch,
+        };
+        gesture.press(Some(series_tile()), point, at(0));
+        gesture
+    }
+
+    #[test]
+    fn a_move_down_counts_in_tile_pitches_against_one_sideways() {
+        let mut down = pressed_with_line_pitch(1.5);
+        assert_eq!(down.moved(5.4, 5.3), None);
+        assert_eq!(down.release(), Some(Action::PageDragEnded));
+
+        let mut sideways = pressed_with_line_pitch(1.5);
+        assert_eq!(sideways.moved(5.4, 5.25), None);
+        assert_eq!(sideways.release(), Some(Action::RowDragEnded(1)));
+    }
+
+    #[test]
+    fn a_move_up_or_down_past_a_quarter_tile_pitch_starts_a_drag_of_the_page() {
+        let mut past = pressed_with_line_pitch(1.5);
+        assert_eq!(past.moved(5.0, 4.8), None);
+        assert_eq!(past.release(), Some(Action::PageDragEnded));
+
+        let mut within = pressed_with_line_pitch(1.5);
+        assert_eq!(within.moved(5.0, 4.84), None);
+        assert_eq!(within.release(), Some(Action::TapHomeTile(1, 2)));
+    }
+
+    #[test]
+    fn a_drag_of_the_page_scrolls_by_whole_line_pitches_whatever_their_length() {
+        let mut gesture = pressed_with_line_pitch(1.5);
+
+        assert_eq!(gesture.moved(5.0, 4.1), None);
+        assert_eq!(gesture.moved(5.0, 3.9), Some(Action::ScrollPage(1)));
+        assert_eq!(gesture.release(), Some(Action::PageDragEnded));
     }
 
     #[test]
@@ -604,7 +669,7 @@ mod tests {
             let _ = axis.moved(&mut gesture, 4.0);
             let _ = gesture.release();
 
-            gesture.press(Some(film_tile()), 5.0, 5.0, at(100));
+            gesture.press(Some(film_tile()), point(5.0, 5.0), at(100));
             assert_eq!(gesture.release(), Some(Action::TapHomeTile(3, 4)));
         }
     }
@@ -613,12 +678,12 @@ mod tests {
     fn a_new_press_over_a_drag_taps_and_drags_afresh() {
         let mut gesture = pressed_on(Some(series_tile()), 5.0, 5.0, 0);
         let _ = gesture.moved(5.0, 4.0);
-        gesture.press(Some(film_tile()), 5.0, 5.0, at(100));
+        gesture.press(Some(film_tile()), point(5.0, 5.0), at(100));
 
         assert_eq!(gesture.moved(5.0, 4.8), None);
         assert_eq!(gesture.release(), Some(Action::TapHomeTile(3, 4)));
 
-        gesture.press(Some(film_tile()), 5.0, 5.0, at(200));
+        gesture.press(Some(film_tile()), point(5.0, 5.0), at(200));
         assert_eq!(gesture.moved(3.9, 5.0), Some(Action::ScrollRow(3, 1)));
     }
 

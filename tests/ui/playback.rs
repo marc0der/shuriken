@@ -1254,7 +1254,7 @@ fn count_pointer_callbacks(window: &AppWindow) -> Rc<Cell<PointerCallbacks>> {
     window.on_tap_season(move |_| tap_season());
     window.on_tap_series_name(counted(|counts| counts.tap_series_name += 1));
     let home_press = counted(|counts| counts.home_press += 1);
-    window.on_home_press(move |_, _, _, _, _| home_press());
+    window.on_home_press(move |_, _, _, _, _, _| home_press());
     let home_move = counted(|counts| counts.home_move += 1);
     window.on_home_move(move |_, _| home_move());
     window.on_home_release(counted(|counts| counts.home_release += 1));

@@ -147,8 +147,8 @@ export component BrowseScreen inherits Rectangle {
     // The card row at the grid's top, in rows: trails first-row while the window animates it.
     in property <float> grid-scroll;
 
-    // Positions are in tile pitches from the window's top left corner (crate::input::HomeGesture).
-    callback home-press(row: int, tile: int, film: bool, x: float, y: float);
+    // Positions are in pitches from the window's top left corner, as HomeRows reports them (crate::input::HomeGesture).
+    callback home-press(row: int, tile: int, film: bool, x: float, y: float, line-pitch: float);
     callback home-move(x: float, y: float);
     callback home-release();
     // Positions are in card pitches from the grid's top left corner (crate::input::DragGesture).
@@ -292,8 +292,8 @@ export component BrowseScreen inherits Rectangle {
         heading-block: root.home-metrics.heading;
         message-height: root.home-metrics.message;
 
-        home-press(row, tile, film, x, y) => {
-            root.home-press(row, tile, film, x, y);
+        home-press(row, tile, film, x, y, line-pitch) => {
+            root.home-press(row, tile, film, x, y, line-pitch);
         }
         home-move(x, y) => {
             root.home-move(x, y);
