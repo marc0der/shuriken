@@ -49,6 +49,8 @@ pub enum Action {
     RowDragEnded(usize),
     /// A drag of the home screen's page by whole lines, positive towards later lines.
     ScrollPage(i32),
+    /// The end of a drag of the home screen's page.
+    PageDragEnded,
     /// A drag of the series row by whole tiles, positive towards later series.
     ScrollTiles(i32),
     /// A drag of the grid by whole card rows, positive towards later rows.
@@ -100,6 +102,7 @@ impl Action {
             Self::ScrollRow(..) => "ScrollRow",
             Self::RowDragEnded(_) => "RowDragEnded",
             Self::ScrollPage(_) => "ScrollPage",
+            Self::PageDragEnded => "PageDragEnded",
             Self::ScrollTiles(_) => "ScrollTiles",
             Self::ScrollGrid(_) => "ScrollGrid",
             Self::TilesDragEnded => "TilesDragEnded",

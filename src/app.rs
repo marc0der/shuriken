@@ -3122,6 +3122,7 @@ mod tests {
             Action::ScrollRow(11, -12),
             Action::RowDragEnded(13),
             Action::ScrollPage(-14),
+            Action::PageDragEnded,
             Action::ScrollTiles(-1),
             Action::ScrollGrid(2),
             Action::TilesDragEnded,

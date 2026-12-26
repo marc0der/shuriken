@@ -3,7 +3,8 @@
 //! (`specs/026-home-screen.md, FR-11`, `FR-15`).
 
 use super::Row;
-use super::geometry::{stop_after, stops};
+use super::geometry::{TileLine, line_to_focus, stop_after, stops};
+use crate::app::browse::grid::card_in_row;
 use crate::app::browse::{Zone, scrolled_by};
 use crate::app::{Action, App, Command, within_double_tap};
 
@@ -61,6 +62,10 @@ impl App {
             }
             Action::ScrollPage(by) => {
                 self.scroll_page(by);
+                Some(Vec::new())
+            }
+            Action::PageDragEnded => {
+                self.end_page_drag();
                 Some(Vec::new())
             }
             Action::TapSeriesName if self.page_open() => {
@@ -148,6 +153,54 @@ impl App {
         let places = stops(&home.rows, home.metrics, self.layout.tiles);
         if let Some(scroll) = stop_after(&places, home.scroll, by) {
             home.scroll = scroll;
+        }
+    }
+
+    /// Focuses a tile of a line that shows when a drag of the page left the focused line cut by the
+    /// rows area, and leaves the page where it is.
+    fn end_page_drag(&mut self) {
+        if !self.home_shows_tiles() {
+            return;
+        }
+        let home = &self.browse.home;
+        let moved_to = line_to_focus(
+            &home.rows,
+            home.focused,
+            home.scroll,
+            home.metrics,
+            self.layout.tiles,
+        );
+        let Some(line) = moved_to else {
+            return;
+        };
+        let Some(tile) = self.tile_to_focus_on(line) else {
+            return;
+        };
+        self.browse.home.focused = line.row;
+        self.browse.select_series(tile);
+    }
+
+    /// The tile of `at` that a drag of the page focuses: in the row that wraps, the tile in the
+    /// column of the focused tile, or the line's last tile when it is shorter; in any other row,
+    /// its current tile while it shows, else the left one of the middle tiles it shows.
+    fn tile_to_focus_on(&self, at: TileLine) -> Option<usize> {
+        let columns = self.layout.tiles;
+        let home = &self.browse.home;
+        let row = home.rows.get(at.row)?;
+        if row.wraps {
+            let focused = home.focused_row()?;
+            let shown_column = focused.current.saturating_sub(focused.first_shown(columns));
+            let last = row.items.len().checked_sub(1)?;
+            Some(card_in_row(
+                at.line,
+                shown_column.min(columns - 1),
+                columns,
+                last,
+            ))
+        } else if row.shows_current(columns) {
+            Some(row.current)
+        } else {
+            row.middle_shown(columns)
         }
     }
 

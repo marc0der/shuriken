@@ -10,6 +10,7 @@ use crate::shows::{Shelf, ShelfKind};
 
 mod hints;
 mod page_drag;
+mod page_drag_end;
 mod playback;
 mod rebuild;
 mod row_drag;

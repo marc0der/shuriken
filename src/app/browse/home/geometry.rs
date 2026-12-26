@@ -120,6 +120,13 @@ pub(super) struct TileLine {
     row_top: f32,
 }
 
+impl TileLine {
+    /// How far below the top of the page the line's tiles start.
+    fn start(self, metrics: Metrics) -> f32 {
+        line_top(self.row_top, self.line, metrics)
+    }
+}
+
 /// Every line of tiles of `rows` in page order, with `columns` tiles across a wrapping row. An
 /// empty row has none.
 fn tile_lines(
@@ -149,6 +156,47 @@ pub(super) fn stops(rows: &[Row], metrics: Metrics, columns: usize) -> Vec<f32> 
         .collect();
     stops.dedup();
     stops
+}
+
+/// The line of tiles that the focus moves to when a drag leaves the page at `scroll` with the
+/// focused line of row `focused` not whole inside the rows area: the first line from the top that
+/// shows whole, or else the line with most of its height inside the area, the upper of two with
+/// as much. `None` when the focused line shows whole, so the focus stays
+/// (`specs/026-home-screen.md, FR-11`).
+pub(super) fn line_to_focus(
+    rows: &[Row],
+    focused: usize,
+    scroll: f32,
+    metrics: Metrics,
+    columns: usize,
+) -> Option<TileLine> {
+    let area_end = scroll + metrics.area;
+    let shows_whole = |at: &TileLine| {
+        let start = at.start(metrics);
+        scroll <= start && start + metrics.tile <= area_end
+    };
+    let height_inside = |at: &TileLine| {
+        let start = at.start(metrics);
+        ((start + metrics.tile).min(area_end) - start.max(scroll)).max(0.0)
+    };
+    let focused_line = rows.get(focused)?.focused_line(columns);
+    let lines: Vec<TileLine> = tile_lines(rows, metrics, columns).collect();
+    let focused_at = lines
+        .iter()
+        .find(|at| at.row == focused && at.line == focused_line)?;
+    if shows_whole(focused_at) {
+        return None;
+    }
+    let most_inside = || {
+        lines.iter().copied().reduce(|best, next| {
+            if height_inside(&next) > height_inside(&best) {
+                next
+            } else {
+                best
+            }
+        })
+    };
+    lines.iter().copied().find(shows_whole).or_else(most_inside)
 }
 
 /// The place `by` stops after the one of `stops` nearest `scroll`, the earlier of two equally
@@ -560,6 +608,82 @@ mod tests {
         assert_eq!(stop_after(&[], 0.0, 1), None);
         assert_eq!(stop_after(&[40.0], 0.0, 3), Some(40.0));
         assert_eq!(stop_after(&[40.0], 99.0, -3), Some(40.0));
+    }
+
+    fn focus_line_after(
+        rows: &[Row],
+        focused: usize,
+        scroll: f32,
+        area: f32,
+    ) -> Option<(usize, usize)> {
+        let metrics = Metrics { area, ..METRICS };
+        line_to_focus(rows, focused, scroll, metrics, COLUMNS).map(|at| (at.row, at.line))
+    }
+
+    #[test]
+    fn the_focus_stays_while_the_focused_line_lies_whole_in_the_area_edges_included() {
+        let rows = [row_of(&[0]), row_of(&[1])];
+
+        assert_eq!(focus_line_after(&rows, 1, 0.0, 1000.0), None);
+        assert_eq!(focus_line_after(&rows, 1, 0.0, 223.0), None);
+        assert_eq!(focus_line_after(&rows, 1, 123.0, 100.0), None);
+        assert_eq!(focus_line_after(&rows, 0, 10.0, 100.0), None);
+    }
+
+    #[test]
+    fn a_focused_line_that_an_edge_of_the_area_cuts_gives_the_first_line_from_the_top_that_shows() {
+        let rows = [row_of(&[0]), row_of(&[1]), row_of(&[2])];
+
+        assert_eq!(focus_line_after(&rows, 1, 0.0, 222.0), Some((0, 0)));
+        assert_eq!(focus_line_after(&rows, 0, 11.0, 1000.0), Some((1, 0)));
+        assert_eq!(focus_line_after(&rows, 0, 124.0, 1000.0), Some((2, 0)));
+        assert_eq!(focus_line_after(&rows, 2, 0.0, 1000.0), None);
+    }
+
+    #[test]
+    fn without_a_line_that_shows_whole_the_line_with_most_of_its_height_in_the_area_is_the_one() {
+        let rows = [row_of(&[0]), row_of(&[1]), row_of(&[2])];
+
+        assert_eq!(focus_line_after(&rows, 0, 113.0, 60.0), Some((1, 0)));
+        assert_eq!(focus_line_after(&rows, 2, 113.0, 60.0), Some((1, 0)));
+        assert_eq!(focus_line_after(&rows, 1, 113.0, 60.0), Some((1, 0)));
+        assert_eq!(focus_line_after(&rows, 1, 60.0, 60.0), Some((0, 0)));
+    }
+
+    #[test]
+    fn of_two_lines_that_show_equally_the_upper_one_is_the_one() {
+        let rows = [row_of(&[0]), row_of(&[1])];
+
+        assert_eq!(focus_line_after(&rows, 1, 66.5, 100.0), Some((0, 0)));
+        assert_eq!(focus_line_after(&rows, 0, 66.5, 100.0), Some((0, 0)));
+    }
+
+    #[test]
+    fn an_empty_row_has_no_line_to_give_even_where_its_message_shows_whole() {
+        let rows = [row_of(&[]), row_of(&[0]), row_of(&[1])];
+
+        assert_eq!(focus_line_after(&rows, 2, 0.0, 200.0), Some((1, 0)));
+        assert_eq!(focus_line_after(&rows, 0, 0.0, 200.0), None);
+    }
+
+    #[test]
+    fn a_wrapping_row_gives_its_lines_one_at_a_time() {
+        let rows = [wrapping_row(7, 4)];
+        let focus_line = |scroll, area| focus_line_after(&rows, 0, scroll, area);
+
+        assert_eq!(focus_line(117.0, 100.0), None);
+        assert_eq!(focus_line(224.0, 207.0), Some((0, 2)));
+        assert_eq!(focus_line(0.0, 217.0), None);
+        assert_eq!(focus_line(0.0, 216.0), Some((0, 0)));
+    }
+
+    #[test]
+    fn no_line_is_given_without_a_focused_row_or_while_the_focused_row_is_empty() {
+        let rows = [row_of(&[0]), row_of(&[])];
+
+        assert_eq!(focus_line_after(&rows, 1, 113.0, 60.0), None);
+        assert_eq!(focus_line_after(&rows, 2, 113.0, 60.0), None);
+        assert_eq!(focus_line_after(&[], 0, 0.0, 60.0), None);
     }
 
     #[test]
