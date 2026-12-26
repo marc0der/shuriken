@@ -57,3 +57,24 @@ fn a_fully_watched_series_with_a_next_up_shows_it_and_not_watched_in_continue_wa
         Some(&(RowId::Continue, "S1, E2".to_owned(), false))
     );
 }
+
+#[test]
+fn a_series_under_way_shows_its_short_meta_in_the_shelf_grid() {
+    let mut app = scanned_over(
+        App::new(Path::new("/media"), None),
+        &THREE_SERIES,
+        2,
+        &[("B/B - 01.mkv", played_at(9))],
+    );
+    app.set_home_metrics(METRICS);
+
+    let wraps: Vec<(RowId, bool)> = app.home().rows.iter().map(|r| (r.id, r.wraps)).collect();
+    assert_eq!(wraps, [(RowId::Continue, false), (RowId::Shelf(0), true)]);
+    assert_eq!(
+        labels_named(&app, "B"),
+        [
+            (RowId::Continue, "S1, E1".to_owned(), false),
+            (RowId::Shelf(0), "2 episodes".to_owned(), false)
+        ]
+    );
+}
