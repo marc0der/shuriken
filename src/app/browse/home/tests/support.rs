@@ -7,6 +7,7 @@ pub(super) use crate::test_support::{played_at, store_of};
 pub(super) const AKIRA: &str = "Films/Akira (1988).mkv";
 pub(super) const TOTORO: &str = "Films/Totoro (1988).mkv";
 pub(super) const A_1: &str = "Anime/A/A - 01.mkv";
+pub(super) const A_2: &str = "Anime/A/A - 02.mkv";
 pub(super) const B_1: &str = "Anime/B/B - 01.mkv";
 pub(super) const E_1: &str = "TV Shows/E/E - 01.mkv";
 pub(super) const E_2: &str = "TV Shows/E/E - 02.mkv";

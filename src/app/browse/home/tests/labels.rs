@@ -78,3 +78,23 @@ fn a_series_under_way_shows_its_short_meta_in_the_shelf_grid() {
         ]
     );
 }
+
+#[test]
+fn a_fully_watched_series_shows_watched_on_its_shelf_alone() {
+    let app = three_shelves_after(&[(A_1, watched_at(1)), (A_2, watched_at(2))]);
+
+    assert_eq!(
+        labels_named(&app, "A"),
+        [(RowId::Shelf(0), "Watched".to_owned(), true)]
+    );
+}
+
+#[test]
+fn a_wrapped_series_with_an_unwatched_episode_shows_its_short_meta() {
+    let app = three_shelves_after(&[(A_2, watched_at(3))]);
+
+    assert_eq!(
+        labels_named(&app, "A"),
+        [(RowId::Shelf(0), "2 episodes".to_owned(), false)]
+    );
+}
