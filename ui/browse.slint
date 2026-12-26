@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { HintBar, HintData } from "hints.slint";
 import { CheckIcon, PlayIcon } from "icons.slint";
-import { HomeRows, RowData, TileData } from "home.slint";
+import { HomeRows, RowData } from "home.slint";
 
 export struct PillData {
     name: string,
@@ -122,7 +122,6 @@ export component BrowseScreen inherits Rectangle {
     // Empty while scanning.
     in property <string> header-count;
     in property <string> message;
-    in property <[TileData]> tiles;
     in property <[RowData]> rows;
     // How far the home screen's page scrolls up.
     in property <length> home-scroll;
@@ -143,8 +142,7 @@ export component BrowseScreen inherits Rectangle {
     in property <bool> page-open;
     // A pill has focus, so the pill line must not clip the focused pill's scale and shadow.
     in property <bool> pills-focused;
-    // The library indexes of the first tile in tiles and the first card row in cards.
-    in property <int> first-tile;
+    // The library index of the first card row in cards.
     in property <int> first-row;
     // The card row at the grid's top, in rows: trails first-row while the window animates it.
     in property <float> grid-scroll;

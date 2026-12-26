@@ -213,6 +213,7 @@ impl Home {
     }
 
     /// The position of the tile that the focused row shows first, with `line` tiles across.
+    #[cfg(test)]
     pub(super) fn first_tile(&self, line: usize) -> usize {
         self.focused_row().map_or(0, |row| row.first_shown(line))
     }

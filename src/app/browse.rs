@@ -230,8 +230,9 @@ impl App {
 
     /// The position of the tile the focused row shows first: the first tile of its focused line
     /// when it wraps.
+    #[cfg(test)]
     #[must_use]
-    pub fn first_tile(&self) -> usize {
+    pub(in crate::app) fn first_tile(&self) -> usize {
         self.browse.home.first_tile(self.layout.tiles)
     }
 

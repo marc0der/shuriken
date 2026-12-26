@@ -39,7 +39,6 @@ export component AppWindow inherits Window {
     in property <string> header-folder;
     in property <string> header-count;
     in property <string> message;
-    in property <[TileData]> tiles;
     in property <[RowData]> rows;
     // How far the home screen's page scrolls up.
     in property <length> home-scroll;
@@ -55,7 +54,6 @@ export component AppWindow inherits Window {
     in property <string> error-text;
     in property <bool> page-open;
     in property <bool> pills-focused;
-    in property <int> first-tile;
     in property <int> first-row;
     // The card row the grid scrolls to, and whether the scroll to it slides (specs/015-steady-grid.md, FR-2).
     in property <bool> grid-slides;
@@ -211,7 +209,6 @@ export component AppWindow inherits Window {
         header-folder: root.header-folder;
         header-count: root.header-count;
         message: root.message;
-        tiles: root.tiles;
         rows: root.rows;
         home-scroll: root.home-scroll;
         selected-name: root.selected-name;
@@ -226,7 +223,6 @@ export component AppWindow inherits Window {
         error-text: root.error-text;
         page-open: root.page-open;
         pills-focused: root.pills-focused;
-        first-tile: root.first-tile;
         first-row: root.first-row;
         grid-scroll: root.grid-scroll;
     }

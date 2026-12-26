@@ -10,7 +10,7 @@ use crate::app::{App, osd};
 use crate::progress::Entry;
 use crate::shows::Series;
 
-/// A series or film tile as the series row draws it.
+/// A series or film tile as the home screen draws it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TileView {
     pub name: String,
@@ -68,29 +68,9 @@ impl App {
         ))
     }
 
-    /// The focused row's visible tiles, from `first_tile`; none without a zone, and none focused
-    /// while the quit dialog shows.
-    #[must_use]
-    pub fn tiles(&self) -> Vec<TileView> {
-        if self.browse.zone.is_none() {
-            return Vec::new();
-        }
-        self.browse
-            .home
-            .focused_row()
-            .map_or_else(Vec::new, |row| self.row_tiles(row, self.tiles_hold_focus()))
-    }
-
     /// Whether the focus is on the home screen's tiles, with no quit dialog over it.
     pub(super) fn tiles_hold_focus(&self) -> bool {
         self.browse.zone == Some(Zone::Series) && self.quit_dialog.is_none()
-    }
-
-    /// The tiles of `row` that show from its first tile, with its current tile focused when
-    /// `focused`.
-    pub(super) fn row_tiles(&self, row: &Row, focused: bool) -> Vec<TileView> {
-        let first = row.first_shown(self.layout.tiles);
-        self.tiles_at(row, first..first.saturating_add(self.layout.tiles), focused)
     }
 
     /// The tiles of `row` at `positions` among its items, with its current tile focused when

@@ -222,7 +222,7 @@ impl From<OverlaySizes> for frame::Sizes {
     }
 }
 
-/// The tile, pill, card and home row models the browse screen shows for its whole life, and the
+/// The pill, card and home row models the browse screen shows for its whole life, and the
 /// grid `sync` showed last. `sync` changes their rows in place, so Slint keeps each tile and card
 /// and animates its focus instead of re-creating it. A new `pill-line-key` makes Slint create the
 /// pill line and its pills again, and a new `home-key` the home rows.
@@ -232,7 +232,6 @@ impl From<OverlaySizes> for frame::Sizes {
 )]
 #[derive(Default)]
 pub struct BrowseModels {
-    tiles: Rc<VecModel<TileData>>,
     pills: Rc<VecModel<PillData>>,
     cards: Rc<VecModel<CardData>>,
     rows: Rc<VecModel<RowData>>,
@@ -246,7 +245,6 @@ impl fmt::Debug for BrowseModels {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("BrowseModels")
-            .field("tiles", &self.tiles.row_count())
             .field("pills", &self.pills.row_count())
             .field("cards", &self.cards.row_count())
             .field("rows", &self.rows.row_count())
@@ -256,9 +254,8 @@ impl fmt::Debug for BrowseModels {
 }
 
 impl BrowseModels {
-    /// Gives `window` these models as its `tiles`, `pills`, `cards` and `rows`.
+    /// Gives `window` these models as its `pills`, `cards` and `rows`.
     pub fn show_in(&self, window: &AppWindow) {
-        window.set_tiles(ModelRc::from(Rc::clone(&self.tiles)));
         window.set_pills(ModelRc::from(Rc::clone(&self.pills)));
         window.set_cards(ModelRc::from(Rc::clone(&self.cards)));
         window.set_rows(ModelRc::from(Rc::clone(&self.rows)));
@@ -336,12 +333,12 @@ fn sync_home(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_home_key(slint_key(app.home_key()));
 }
 
-/// Writes the browse screen's header, message, tiles, home rows, their scroll and key, selected
+/// Writes the browse screen's header, message, home rows, their scroll and key, selected
 /// series, pills, cards, scroll positions, hints, position, error banner text and layout, the quit
 /// dialog and its focus, and the playback layer's visibility, the heading, track chips, scrubber
 /// and hints, the volume pill's level, the skip hint's label and time left, what `AppWindow`
 /// measures the overlays with, and where the overlays, the skip hint and the picture lie, from
-/// `app` into `window`, with the tiles, pills, cards and rows going into `models`.
+/// `app` into `window`, with the pills, cards and rows going into `models`.
 #[expect(
     clippy::too_long_first_doc_paragraph,
     reason = "debt: cut the first paragraph to one sentence under 200 characters"
@@ -350,10 +347,6 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_header_folder(SharedString::from(app.header_folder()));
     window.set_header_count(SharedString::from(app.header_count().unwrap_or_default()));
     window.set_message(SharedString::from(app.message().unwrap_or_default()));
-    update_rows(
-        &models.tiles,
-        app.tiles().into_iter().map(TileData::from).collect(),
-    );
     sync_home(window, app, models);
     window.set_selected_name(SharedString::from(app.selected_name()));
     window.set_selected_meta(SharedString::from(app.selected_meta()));
@@ -376,7 +369,6 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_position(SharedString::from(app.position().unwrap_or_default()));
     window.set_error_text(SharedString::from(app.error().unwrap_or_default()));
     window.set_page_open(app.page_open());
-    window.set_first_tile(slint_index(app.first_tile()));
     window.set_first_row(slint_index(first_row));
     if let Some(slides) = grid_slides(models.grid.get(), grid) {
         window.set_grid_slides(slides);
