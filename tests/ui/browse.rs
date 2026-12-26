@@ -71,6 +71,19 @@ pub(crate) fn check_drawn(
     also_must_fit: &[String],
 ) {
     let image = harness::snapshot(window);
+    assert_fits(name, window, app, profile, also_must_fit);
+    assert_matches_reference(&image, profile, name);
+}
+
+/// Runs the layout checks of `check_drawn` on `window`, which `app` drew at `profile` as the
+/// screen `name`.
+fn assert_fits(
+    name: &str,
+    window: &AppWindow,
+    app: &App,
+    profile: &Profile,
+    also_must_fit: &[String],
+) {
     harness::assert_no_size_limits(window, profile, name);
     let tree = ElementTree::read(window);
 
@@ -98,7 +111,6 @@ pub(crate) fn check_drawn(
         &CUT_BY_SCROLLING,
         focus_growth(window),
     );
-    assert_matches_reference(&image, profile, name);
 }
 
 /// Draws `state` at every profile, runs every layout check with the fit rules of
