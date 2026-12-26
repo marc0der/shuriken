@@ -2463,7 +2463,7 @@ mod tests {
         assert!(!entry_of(&app, FIRST).watched);
         assert_eq!(last_played(&app, FIRST), Some(1));
         assert_eq!(app.series_next_up(0), next_up_at(0));
-        assert_eq!(app.focused_row_tiles()[0].meta, "S1, E1");
+        assert_eq!(app.focused_row_tiles()[0].meta, "3 episodes");
     }
 
     #[test]

@@ -19,14 +19,14 @@ fn labels_named(app: &App, name: &str) -> Vec<(RowId, String, bool)> {
 }
 
 #[test]
-fn a_mark_on_an_episode_changes_the_label_of_both_tiles_of_its_series_and_no_row() {
+fn a_mark_on_an_episode_changes_its_continue_watching_label_alone() {
     let mut app = three_shelves_after(&[(B_1, played_at(5))]);
     let rows_before = items_of_each_row(&app);
     assert_eq!(
         labels_named(&app, "B"),
         [
             (RowId::Continue, "S1, E1".to_owned(), false),
-            (RowId::Shelf(0), "S1, E1".to_owned(), false)
+            (RowId::Shelf(0), "2 episodes".to_owned(), false)
         ]
     );
     press(&mut app, &[Action::Down, Action::Right, Action::Confirm]);
@@ -38,7 +38,7 @@ fn a_mark_on_an_episode_changes_the_label_of_both_tiles_of_its_series_and_no_row
         labels_named(&app, "B"),
         [
             (RowId::Continue, "S1, E2".to_owned(), false),
-            (RowId::Shelf(0), "S1, E2".to_owned(), false)
+            (RowId::Shelf(0), "2 episodes".to_owned(), false)
         ]
     );
     assert_eq!(items_of_each_row(&app), rows_before);

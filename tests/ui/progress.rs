@@ -387,10 +387,10 @@ fn progress_states_match_the_spec_table() {
                 first_row: 0,
                 tiles: Some(vec![
                     tile("Spy x Family", "2 episodes", false, None),
-                    tile("Steins;Gate", "S1, E2", false, None),
+                    tile("Steins;Gate", "2 episodes", false, None),
                     tile(SLIME, "Watched", true, None),
-                    tile("Vinland Saga", "S2, E1", false, None),
-                    tile("ぼっち・ざ・ろっく！", "Up next", false, None),
+                    tile("Vinland Saga", "2 seasons", false, None),
+                    tile("ぼっち・ざ・ろっく！", "2 episodes", false, None),
                     tile(FRIEREN, "2 episodes", false, None),
                 ]),
                 cards: vec![],

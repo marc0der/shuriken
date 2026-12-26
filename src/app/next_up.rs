@@ -137,10 +137,12 @@ impl TileLabel {
     }
 }
 
-/// The label of a series tile on a shelf row or in the shelf grid (`specs/007-watch-progress.md`,
-/// FR-13; `specs/025-library-shelves.md, FR-15`).
-/// A film series shows its short meta. Any other, also one with a single video, shows `Watched` when
-/// every episode is watched and next up is not unfinished, else its next up's label, else its short meta.
+/// The label of a series tile on a shelf row or in the shelf grid.
+///
+/// `specs/026-home-screen.md, FR-25`: a film series shows its short meta
+/// (`specs/025-library-shelves.md, FR-15`). Any other, also one with a single video, shows
+/// `Watched` when every episode is watched and next up is not unfinished, else its short meta,
+/// never a next-up label.
 #[must_use]
 pub(super) fn shelf_label<'a>(
     series: &Series,
@@ -162,10 +164,7 @@ pub(super) fn shelf_label<'a>(
     if every_episode_watched && !next_up_unfinished {
         return TileLabel::watched();
     }
-    match next_up {
-        Some(next_up) => TileLabel::text(next_up_label(series, next_up)),
-        None => TileLabel::text(&series.short_meta),
-    }
+    TileLabel::text(&series.short_meta)
 }
 
 /// The label of a series tile in Continue watching (`specs/026-home-screen.md, FR-26`): its next
@@ -1070,17 +1069,19 @@ mod tests {
 
     #[test]
     fn a_series_with_an_unwatched_episode_does_not_show_watched() {
-        let series = named_series(&[("Season 1", &[Some(1), Some(2)])]);
+        let named = named_series(&[("Season 1", &[Some(1), Some(2)])]);
+        let series = with_short_meta(named, "2 episodes");
         let entries = [(0, watched(1)), (1, played_at(2))];
 
-        assert_eq!(shelf_of(&series, &entries), label("S1, E2"));
+        assert_eq!(shelf_of(&series, &entries), label("2 episodes"));
     }
 
     #[test]
     fn a_series_with_an_episode_missing_from_the_store_does_not_show_watched() {
-        let series = named_series(&[("Season 1", &[Some(1), Some(2)])]);
+        let named = named_series(&[("Season 1", &[Some(1), Some(2)])]);
+        let series = with_short_meta(named, "2 episodes");
 
-        assert_eq!(shelf_of(&series, &[(0, watched(1))]), label("S1, E2"));
+        assert_eq!(shelf_of(&series, &[(0, watched(1))]), label("2 episodes"));
     }
 
     #[test]

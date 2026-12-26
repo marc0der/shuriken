@@ -3862,7 +3862,7 @@ pub(super) mod tests {
             tiles,
             [
                 ("Watched".to_owned(), true),
-                ("S1, E2".to_owned(), false),
+                ("2 episodes".to_owned(), false),
                 ("2 episodes".to_owned(), false),
             ]
         );
