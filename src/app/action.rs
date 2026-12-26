@@ -47,6 +47,8 @@ pub enum Action {
     ScrollRow(usize, i32),
     /// The end of a drag of a row of the home screen, by its row of `HomeView::rows`.
     RowDragEnded(usize),
+    /// A drag of the home screen's page by whole lines, positive towards later lines.
+    ScrollPage(i32),
     /// A drag of the series row by whole tiles, positive towards later series.
     ScrollTiles(i32),
     /// A drag of the grid by whole card rows, positive towards later rows.
@@ -97,6 +99,7 @@ impl Action {
             Self::TapSeriesName => "TapSeriesName",
             Self::ScrollRow(..) => "ScrollRow",
             Self::RowDragEnded(_) => "RowDragEnded",
+            Self::ScrollPage(_) => "ScrollPage",
             Self::ScrollTiles(_) => "ScrollTiles",
             Self::ScrollGrid(_) => "ScrollGrid",
             Self::TilesDragEnded => "TilesDragEnded",

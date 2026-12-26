@@ -1,7 +1,8 @@
-//! Touch on the home screen: a tap or a long press on a tile, a sideways drag of a row, and the
-//! taps that a double tap's second tap must not repeat (`specs/026-home-screen.md, FR-11`,
-//! `FR-15`).
+//! Touch on the home screen: a tap or a long press on a tile, a sideways drag of a row, a vertical
+//! drag of the page, and the taps that a double tap's second tap must not repeat
+//! (`specs/026-home-screen.md, FR-11`, `FR-15`).
 
+use super::geometry::{stop_after, stops};
 use crate::app::browse::{Zone, scrolled_by};
 use crate::app::{Action, App, Command, within_double_tap};
 
@@ -15,8 +16,8 @@ struct Touched {
 }
 
 impl App {
-    /// Acts on a tap or a long press on a home tile, on a sideways drag of a row, and on the taps
-    /// that a tap that opened or left a series page makes void. `None` for any other action.
+    /// Acts on a tap or a long press on a home tile, on a drag of a row or of the page, and on the
+    /// taps that a tap that opened or left a series page makes void. `None` for any other action.
     pub(in crate::app::browse) fn handle_home_touch(
         &mut self,
         action: Action,
@@ -40,6 +41,10 @@ impl App {
             }
             Action::RowDragEnded(row) => {
                 self.end_row_drag(row);
+                Some(Vec::new())
+            }
+            Action::ScrollPage(by) => {
+                self.scroll_page(by);
                 Some(Vec::new())
             }
             Action::TapSeriesName if self.page_open() => {
@@ -117,6 +122,20 @@ impl App {
         };
         self.browse
             .select_series((first + (tiles - 1) / 2).min(last));
+    }
+
+    /// Scrolls the page `by` lines, from the place of one line to the place of the next
+    /// (`geometry::stops`), and moves neither the focus nor any row. A control that next moves the
+    /// focus scrolls the page back to the focused line.
+    fn scroll_page(&mut self, by: i32) {
+        if !self.home_shows_tiles() {
+            return;
+        }
+        let home = &mut self.browse.home;
+        let places = stops(&home.rows, home.metrics, self.layout.tiles);
+        if let Some(scroll) = stop_after(&places, home.scroll, by) {
+            home.scroll = scroll;
+        }
     }
 
     /// Whether the home screen shows its tiles: neither a series page nor an empty library does.

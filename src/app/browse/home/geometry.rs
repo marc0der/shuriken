@@ -4,6 +4,7 @@
 use std::ops::Range;
 
 use super::Row;
+use crate::app::browse::scrolled_by;
 
 /// The lengths of the home screen that the window measures, all in the unit it lays out in.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -106,6 +107,36 @@ pub(super) fn page_scroll(rows: &[Row], focused: usize, metrics: Metrics, column
         only_empty_rows_above(rows, focused),
         metrics,
     )
+}
+
+/// Every place the page rests in: the scroll that `page_scroll` gives for each line of each row
+/// with items, in page order, each place once. An empty row has no line to rest on
+/// (`specs/026-home-screen.md, FR-11`).
+pub(super) fn stops(rows: &[Row], metrics: Metrics, columns: usize) -> Vec<f32> {
+    let tops = row_tops(rows, metrics, columns);
+    let mut stops: Vec<f32> = rows
+        .iter()
+        .zip(tops)
+        .enumerate()
+        .filter(|(_, (row, _))| !row.items.is_empty())
+        .flat_map(|(index, (row, top))| {
+            let after_empty_rows = only_empty_rows_above(rows, index);
+            (0..row.line_count(columns))
+                .map(move |line| scroll_to_line(row, top, line, after_empty_rows, metrics))
+        })
+        .collect();
+    stops.dedup();
+    stops
+}
+
+/// The place `by` stops after the one of `stops` nearest `scroll`, the earlier of two equally
+/// near, stopping on the first and on the last stop. `None` without stops.
+pub(super) fn stop_after(stops: &[f32], scroll: f32, by: i32) -> Option<f32> {
+    let (nearest, _) = stops
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| (*a - scroll).abs().total_cmp(&(*b - scroll).abs()))?;
+    stops.get(scrolled_by(nearest, by, 1, stops.len())).copied()
 }
 
 /// Whether row `index` has rows above it and every one of them is empty.
@@ -407,6 +438,106 @@ mod tests {
 
         assert_eq!(area_to(line_ends), 0.0);
         assert_eq!(area_to(line_ends - 1.0), 150.0);
+    }
+
+    #[test]
+    fn the_page_rests_at_the_top_of_each_row_with_tiles_and_at_each_line_of_a_wrapping_row() {
+        let rows = [row_of(&[0, 1]), row_of(&[2]), wrapping_row(7, 0)];
+
+        assert_eq!(
+            stops(&rows, METRICS, COLUMNS),
+            [0.0, 113.0, 226.0, 343.0, 450.0]
+        );
+    }
+
+    #[test]
+    fn an_empty_row_gives_the_page_no_place_to_rest() {
+        let rows = [row_of(&[0]), row_of(&[]), row_of(&[1]), row_of(&[])];
+
+        assert_eq!(stops(&rows, METRICS, COLUMNS), [0.0, 146.0]);
+    }
+
+    #[test]
+    fn rows_without_tiles_give_the_page_no_place_to_rest() {
+        assert_eq!(stops(&[], METRICS, COLUMNS), Vec::<f32>::new());
+        let empty = [row_of(&[]), wrapping_row(0, 0), row_of(&[])];
+        assert_eq!(stops(&empty, METRICS, COLUMNS), Vec::<f32>::new());
+    }
+
+    #[test]
+    fn the_first_row_with_tiles_below_empty_rows_is_a_place_that_shows_them_while_its_tiles_fit() {
+        let rows = [row_of(&[]), row_of(&[]), row_of(&[0, 1]), row_of(&[2])];
+        let tiles_end = 30.0 + 3.0 + 30.0 + 3.0 + 110.0;
+        let stops_with_area = |area| stops(&rows, Metrics { area, ..METRICS }, COLUMNS);
+
+        assert_eq!(stops_with_area(tiles_end), [0.0, 179.0]);
+        assert_eq!(stops_with_area(tiles_end - 1.0), [66.0, 179.0]);
+    }
+
+    #[test]
+    fn lines_that_share_a_place_give_the_page_that_place_once() {
+        let rows = [row_of(&[]), wrapping_row(7, 0)];
+        let stops_with_area = |area| stops(&rows, Metrics { area, ..METRICS }, COLUMNS);
+
+        assert_eq!(stops_with_area(1000.0), [0.0]);
+        assert_eq!(stops_with_area(250.0), [0.0, 257.0]);
+        assert_eq!(stops_with_area(249.0), [0.0, 150.0, 257.0]);
+        assert_eq!(stops_with_area(142.0), [33.0, 150.0, 257.0]);
+    }
+
+    #[test]
+    fn the_places_of_the_page_are_those_that_page_scroll_gives_each_line_of_each_row_with_tiles() {
+        let mut rows = [
+            row_of(&[0, 1]),
+            row_of(&[]),
+            row_of(&[2]),
+            wrapping_row(7, 0),
+        ];
+        let mut places = Vec::new();
+        for (focused, current) in [(0, 0), (2, 0), (3, 0), (3, 3), (3, 6)] {
+            rows[focused].current = current;
+            places.push(page_scroll(&rows, focused, METRICS, COLUMNS));
+        }
+
+        assert_eq!(places, [0.0, 146.0, 259.0, 376.0, 483.0]);
+        assert_eq!(stops(&rows, METRICS, COLUMNS), places);
+    }
+
+    #[test]
+    fn a_stop_after_the_nearest_stop_moves_that_many_stops_and_stops_on_the_first_and_last() {
+        let stops = [0.0, 113.0, 226.0];
+        let after = |scroll, by| stop_after(&stops, scroll, by);
+
+        assert_eq!(after(113.0, 0), Some(113.0));
+        assert_eq!(after(113.0, 1), Some(226.0));
+        assert_eq!(after(113.0, -1), Some(0.0));
+        assert_eq!(after(0.0, 2), Some(226.0));
+        assert_eq!(after(226.0, -2), Some(0.0));
+        assert_eq!(after(113.0, 9), Some(226.0));
+        assert_eq!(after(113.0, i32::MAX), Some(226.0));
+        assert_eq!(after(113.0, -9), Some(0.0));
+        assert_eq!(after(113.0, i32::MIN), Some(0.0));
+    }
+
+    #[test]
+    fn a_scroll_between_two_stops_counts_from_the_nearer_one_and_from_the_earlier_on_a_tie() {
+        let stops = [0.0, 100.0, 300.0];
+        let after = |scroll, by| stop_after(&stops, scroll, by);
+
+        assert_eq!(after(120.0, 0), Some(100.0));
+        assert_eq!(after(120.0, 1), Some(300.0));
+        assert_eq!(after(210.0, 0), Some(300.0));
+        assert_eq!(after(200.0, 0), Some(100.0));
+        assert_eq!(after(50.0, 0), Some(0.0));
+        assert_eq!(after(-30.0, 0), Some(0.0));
+        assert_eq!(after(900.0, -1), Some(100.0));
+    }
+
+    #[test]
+    fn without_stops_there_is_no_stop_to_move_to() {
+        assert_eq!(stop_after(&[], 0.0, 1), None);
+        assert_eq!(stop_after(&[40.0], 0.0, 3), Some(40.0));
+        assert_eq!(stop_after(&[40.0], 99.0, -3), Some(40.0));
     }
 
     #[test]
