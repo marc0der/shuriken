@@ -177,7 +177,14 @@ impl App {
     /// Focuses the selected series' next up, in its season, after one of its episodes played to
     /// its end. Moves on to the next card of the season when the series has no next up, except
     /// in a film series, where the focus stays on its film (`specs/025-library-shelves.md, FR-15`).
+    ///
+    /// A playback that started on the home screen returns to it instead
+    /// (`specs/026-home-screen.md, FR-21`).
     pub(in crate::app) fn focus_next_up_after_end(&mut self) {
+        if self.browse.zone == Some(Zone::Series) {
+            self.show_home();
+            return;
+        }
         let in_movies = self
             .selected_series_entry()
             .is_some_and(|series| series.film);
@@ -197,7 +204,12 @@ impl App {
     }
 
     /// Focuses `episode` of the selected series, selecting its season, and scrolls it into view.
+    ///
+    /// Does nothing on the home screen, which has no card to focus.
     pub(in crate::app) fn focus_episode(&mut self, episode: NextUp) {
+        if self.browse.zone == Some(Zone::Series) {
+            return;
+        }
         self.browse.focus_next_up(episode);
         self.scroll_focus_into_view();
     }

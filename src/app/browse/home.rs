@@ -267,6 +267,19 @@ impl App {
         self.browse.home.show_continue(items, self.layout.tiles);
     }
 
+    /// Returns to the browse screen after a playback stopped or failed.
+    ///
+    /// A playback that started on the home screen returns to it, with Continue watching worked out
+    /// again. One that started on a series page focuses the series' next up when the stop was at
+    /// or past the watched point (`specs/026-home-screen.md, FR-21`).
+    pub(in crate::app) fn return_to_browse(&mut self, watched_by_stop: bool) {
+        if self.browse.zone == Some(Zone::Series) {
+            self.show_home();
+        } else if watched_by_stop {
+            self.focus_next_up();
+        }
+    }
+
     /// Moves the focus one line up or down in a row that wraps, and from its first or last line, or
     /// in any other row, to the current tile of the nearest row above or below that has tiles. It
     /// keeps the focus where it is on the first or last such row

@@ -519,7 +519,7 @@ impl App {
         stop_and(recorded)
     }
 
-    /// The played file could not be loaded or played: keep its card focused and show why.
+    /// The played file could not be loaded or played: return to its screen and show why.
     #[must_use]
     pub fn playback_failed(&mut self, reason: &str) -> Vec<Command> {
         let mut commands = self.fail_playback(reason);
@@ -539,6 +539,7 @@ impl App {
             .and_then(|videos| videos.get(playback.video))
             .map_or("", |video| video.name.as_str());
         self.error = Some(format!("Could not play {name}: {reason}"));
+        self.return_to_browse(false);
         stop_and(recorded)
     }
 
@@ -763,9 +764,7 @@ impl App {
         if self.playback.take().is_none() {
             return Vec::new();
         }
-        if watched_by_stop {
-            self.focus_next_up();
-        }
+        self.return_to_browse(watched_by_stop);
         stop_and(recorded)
     }
 }
