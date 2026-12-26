@@ -28,17 +28,17 @@ pub enum RowId {
 /// One row of tiles: the series it holds, the tile its focus returns to and the tile it shows
 /// first.
 #[derive(Debug)]
-pub struct Row {
-    pub id: RowId,
+pub(super) struct Row {
+    pub(super) id: RowId,
     /// Indexes into `Shows::series`, in the order the tiles lie.
-    pub items: Vec<usize>,
+    pub(super) items: Vec<usize>,
     /// The position in `items` of the tile last focused in the row.
-    pub current: usize,
+    pub(super) current: usize,
     /// The position in `items` of the tile shown first, as long as the row does not wrap.
-    pub first: usize,
+    pub(super) first: usize,
     /// Whether the tiles fill lines of the width of the screen, as the shelf grid does, instead of
     /// one line that scrolls sideways.
-    pub wraps: bool,
+    pub(super) wraps: bool,
 }
 
 impl Row {
@@ -87,7 +87,7 @@ impl Row {
 /// The rows of the home screen, the one that has the focus, the lengths that place them and how
 /// far the page scrolls.
 #[derive(Debug, Default)]
-pub struct Home {
+pub(super) struct Home {
     rows: Vec<Row>,
     focused: usize,
     metrics: Metrics,
