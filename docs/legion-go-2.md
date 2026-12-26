@@ -136,7 +136,7 @@ In Desktop Mode:
 2. Open the shortcut's **Properties** and check that its **Launch Options** say
    `--branch=stable`, the release's branch. If they say `--branch=devel`, change it to
    `--branch=stable`.
-3. Switch to Gaming Mode and start Shuriken from the library. B on the series row, then Quit,
+3. Switch to Gaming Mode and start Shuriken from the library. B on the home screen, then Quit,
    quits.
 
 To start a devel install, add a second shortcut for Shuriken the same way. In its
