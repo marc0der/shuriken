@@ -134,13 +134,19 @@ impl Home {
     /// The first showing after a scan focuses the first row that has tiles, on its first tile. A
     /// later one keeps the focused tile and every shelf row as it was, and the Continue watching
     /// row's current tile on the same item, or on its first tile once that item left the row
-    /// (`specs/026-home-screen.md, FR-23`). A focused row that left focuses the first row that
-    /// has tiles.
+    /// (`specs/026-home-screen.md, FR-23`). When the focused tile's item left Continue watching,
+    /// its tile in its shelf row takes the focus and becomes that row's current tile
+    /// (`specs/026-home-screen.md, FR-21`). A focused row that left otherwise focuses the first row
+    /// that has tiles.
     fn show_continue(&mut self, items: Vec<usize>, columns: usize) {
-        let focused = self
+        let before = self
             .focused_row()
             .filter(|_| self.started)
-            .map(|row| row.id);
+            .map(|row| (row.id, row.current_item()));
+        let left_continue = before
+            .filter(|(id, _)| *id == RowId::Continue)
+            .and_then(|(_, item)| item)
+            .filter(|item| !items.contains(item));
         let continue_item = self
             .rows
             .iter()
@@ -160,12 +166,27 @@ impl Home {
             };
             self.rows.insert(0, row);
         }
-        self.focused = focused
-            .and_then(|id| self.rows.iter().position(|row| row.id == id))
+        self.focused = left_continue
+            .and_then(|item| self.focus_shelf_tile_of(item))
+            .or_else(|| {
+                let (id, _) = before?;
+                self.rows.iter().position(|row| row.id == id)
+            })
             .or_else(|| first_with_tiles(self.rows.iter().enumerate()))
             .unwrap_or(0);
         self.started = true;
         self.scroll_to_focus(columns);
+    }
+
+    /// Makes the tile of `item`, an index into `Shows::series`, the current tile of the shelf row
+    /// that holds it, and gives that row's index.
+    fn focus_shelf_tile_of(&mut self, item: usize) -> Option<usize> {
+        let (index, tile) = self.rows.iter().enumerate().find_map(|(index, row)| {
+            let tile = row.items.iter().position(|&candidate| candidate == item)?;
+            Some((index, tile))
+        })?;
+        self.rows.get_mut(index)?.current = tile;
+        Some(index)
     }
 
     /// The index into `Shows::series` of the focused row's current tile, if it has one.

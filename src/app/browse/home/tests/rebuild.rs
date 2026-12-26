@@ -203,7 +203,7 @@ fn working_the_row_out_again_keeps_the_focus_on_the_same_item_of_continue_watchi
 }
 
 #[test]
-fn working_the_row_out_again_focuses_the_first_tile_of_continue_watching_once_its_item_left_it() {
+fn working_the_row_out_again_focuses_the_shelf_tile_of_an_item_that_left_continue_watching() {
     let mut app = continue_watching_on_its_last_tile();
     app.set_progress(store_of(&[(TOTORO, unfinished_at(7)), (E_1, played_at(9))]));
 
@@ -213,12 +213,19 @@ fn working_the_row_out_again_focuses_the_first_tile_of_continue_watching_once_it
     assert_eq!(current_and_first_of_each_row(&app)[0], (0, 0));
     assert_eq!(
         focused_tiles_by_id(&app),
+        [(RowId::Shelf(0), "B".to_owned())]
+    );
+    assert_eq!(current_and_first_of_each_row(&app)[1].0, 1);
+    press(&mut app, &[Action::Up]);
+    assert_eq!(
+        focused_tiles_by_id(&app),
         [(RowId::Continue, "E".to_owned())]
     );
 }
 
 #[test]
-fn working_the_row_out_again_focuses_the_first_shelf_once_continue_watching_has_no_item() {
+fn working_the_row_out_again_focuses_the_shelf_tile_of_the_item_once_continue_watching_has_no_item()
+{
     let mut app = continue_watching_on_its_last_tile();
     app.set_progress(Store::default());
 
@@ -227,8 +234,9 @@ fn working_the_row_out_again_focuses_the_first_shelf_once_continue_watching_has_
     assert_eq!(row_ids(&app), THREE_SHELF_IDS);
     assert_eq!(
         focused_tiles_by_id(&app),
-        [(RowId::Shelf(0), "A".to_owned())]
+        [(RowId::Shelf(0), "B".to_owned())]
     );
+    assert_eq!(current_and_first_of_each_row(&app)[0].0, 1);
 }
 
 #[test]
