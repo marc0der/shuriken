@@ -225,7 +225,7 @@ impl From<OverlaySizes> for frame::Sizes {
 /// The tile, pill, card and home row models the browse screen shows for its whole life, and the
 /// grid `sync` showed last. `sync` changes their rows in place, so Slint keeps each tile and card
 /// and animates its focus instead of re-creating it. A new `pill-line-key` makes Slint create the
-/// pill line and its pills again.
+/// pill line and its pills again, and a new `home-key` the home rows.
 #[expect(
     clippy::too_long_first_doc_paragraph,
     reason = "debt: cut the first paragraph to one sentence under 200 characters"
@@ -327,20 +327,21 @@ fn update_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>
     }
 }
 
-/// Writes the home screen's rows and how far its page scrolls from `app` into `window`, the rows
-/// going into `models`.
+/// Writes the home screen's rows, how far its page scrolls and its key from `app` into `window`,
+/// the rows going into `models`.
 fn sync_home(window: &AppWindow, app: &App, models: &BrowseModels) {
     let home = app.home();
     models.write_rows(home.rows);
     window.set_home_scroll(home.scroll);
+    window.set_home_key(slint_key(app.home_key()));
 }
 
-/// Writes the browse screen's header, message, tiles, home rows and scroll, selected series, pills,
-/// cards, scroll positions, hints, position, error banner text and layout, the quit dialog and its
-/// focus, and the playback layer's visibility, the heading, track chips, scrubber and hints, the
-/// volume pill's level, the skip hint's label and time left, what `AppWindow` measures the
-/// overlays with, and where the overlays, the skip hint and the picture lie, from `app` into
-/// `window`, with the tiles, pills, cards and rows going into `models`.
+/// Writes the browse screen's header, message, tiles, home rows, their scroll and key, selected
+/// series, pills, cards, scroll positions, hints, position, error banner text and layout, the quit
+/// dialog and its focus, and the playback layer's visibility, the heading, track chips, scrubber
+/// and hints, the volume pill's level, the skip hint's label and time left, what `AppWindow`
+/// measures the overlays with, and where the overlays, the skip hint and the picture lie, from
+/// `app` into `window`, with the tiles, pills, cards and rows going into `models`.
 #[expect(
     clippy::too_long_first_doc_paragraph,
     reason = "debt: cut the first paragraph to one sentence under 200 characters"

@@ -95,6 +95,8 @@ pub struct Home {
     /// Whether the rows were shown since the scan that built them: the first showing focuses the
     /// first tile, a later one keeps the focus.
     started: bool,
+    /// How many times the home screen came to show, which tells one showing from the next.
+    shown: u32,
 }
 
 impl Home {
@@ -120,6 +122,7 @@ impl Home {
             metrics: Metrics::default(),
             scroll: 0.0,
             started: false,
+            shown: 0,
         }
     }
 
@@ -128,6 +131,7 @@ impl Home {
     pub(super) fn rebuilt(&self, shelves: &[Shelf], columns: usize) -> Self {
         let mut home = Self {
             metrics: self.metrics,
+            shown: self.shown,
             ..Self::of_shelves(shelves)
         };
         home.scroll_to_focus(columns);
@@ -182,6 +186,7 @@ impl Home {
             .or_else(|| first_with_tiles(self.rows.iter().enumerate()))
             .unwrap_or(0);
         self.started = true;
+        self.shown = self.shown.wrapping_add(1);
         let focused = self.focused;
         for (index, row) in self.rows.iter_mut().enumerate() {
             if row.id == RowId::Continue || index == focused {
@@ -271,7 +276,7 @@ impl App {
     }
 
     /// Works the Continue watching row out from the progress as it is now and scrolls the page to
-    /// the focused line.
+    /// the focused line, as the home screen comes to show: `home_key` changes.
     ///
     /// After a scan it focuses the first tile of the row, or of the first shelf that has items;
     /// later it keeps the focused tile (`specs/026-home-screen.md, FR-8`, `FR-23`).
@@ -291,6 +296,13 @@ impl App {
         } else if watched_by_stop {
             self.focus_next_up();
         }
+    }
+
+    /// The key of the home screen's latest showing, which changes each time the home screen comes
+    /// to show and never otherwise (`specs/026-home-screen.md, FR-23`).
+    #[must_use]
+    pub(crate) fn home_key(&self) -> u32 {
+        self.browse.home.shown
     }
 
     /// Whether the focus is on a tile of the Continue watching row.

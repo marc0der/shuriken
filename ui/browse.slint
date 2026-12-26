@@ -133,6 +133,8 @@ export component BrowseScreen inherits Rectangle {
     in property <int> selected-pill;
     // A new value makes a new pill line, so a newly opened page's pills never slide (specs/026-home-screen.md, FR-17).
     in property <int> pill-line-key;
+    // A new value makes new home rows, so the home screen shows in place at once each time it comes to show (specs/026-home-screen.md, FR-23).
+    in property <int> home-key;
     in property <[CardData]> cards;
     in property <[HintData]> hints;
     in property <string> position;
@@ -278,7 +280,7 @@ export component BrowseScreen inherits Rectangle {
     }
 
     // The home screen's rows, from half a tile-gap above the first row's heading, hidden while the series page shows.
-    rows-area := HomeRows {
+    for _ in [root.home-key]: rows-area := HomeRows {
         visible: !root.page-open;
         x: 0px;
         y: root.tiles-y - Theme.tile-gap / 2;

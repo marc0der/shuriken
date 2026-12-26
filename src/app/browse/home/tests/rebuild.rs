@@ -311,3 +311,62 @@ fn a_new_scan_after_the_rows_showed_again_focuses_the_first_tile_of_continue_wat
     );
     assert_eq!(current_and_first_of_each_row(&app), [(0, 0); 4]);
 }
+
+#[test]
+fn each_scan_changes_the_home_key() {
+    let mut app = App::new(Path::new("/media"), None);
+    let unscanned = app.home_key();
+
+    app.finish_scan(THREE_SHELVES.map(video).to_vec());
+    let scanned = app.home_key();
+    app.finish_scan(THREE_SHELVES.map(video).to_vec());
+
+    assert_ne!(scanned, unscanned);
+    assert_ne!(app.home_key(), scanned);
+}
+
+#[test]
+fn leaving_a_series_page_changes_the_home_key_and_opening_it_does_not() {
+    let mut app = three_shelves_after(&[]);
+    let before = app.home_key();
+
+    press(&mut app, &[Action::Confirm, Action::Right]);
+    assert_eq!(app.home_key(), before);
+    press(&mut app, &[Action::Back]);
+
+    assert_ne!(app.home_key(), before);
+}
+
+#[test]
+fn a_playback_from_the_home_screen_changes_the_home_key_when_it_returns_and_not_before() {
+    let mut app = three_shelves_after(&[]);
+    press(&mut app, &[Action::Down]);
+    let before = app.home_key();
+
+    play_the_focused_tile(&mut app);
+    assert_eq!(app.home_key(), before);
+    back_at(&mut app, 3_000.0);
+
+    assert_ne!(app.home_key(), before);
+}
+
+#[test]
+fn moves_and_a_mark_on_the_home_screen_keep_the_home_key() {
+    let mut app = three_shelves_after(&[]);
+    let before = app.home_key();
+
+    press(
+        &mut app,
+        &[
+            Action::Down,
+            Action::Right,
+            Action::PageDown,
+            Action::Left,
+            Action::Up,
+        ],
+    );
+    press(&mut app, &[Action::Down]);
+    assert_eq!(app.handle(Action::ToggleWatched).len(), 2);
+
+    assert_eq!(app.home_key(), before);
+}

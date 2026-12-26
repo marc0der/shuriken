@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use shuriken::app::{Action, App};
+use shuriken::app::{Action, App, Screen};
 use shuriken::ui::{self, AppWindow, Theme};
 use slint::ComponentHandle;
 use xtask::profiles::{PROFILES, Profile};
@@ -13,7 +13,7 @@ use crate::browse::{home_screen, rows_area_top};
 use crate::harness;
 use crate::layout::{contains, intersect, near};
 use crate::screens::{self, TestLibrary};
-use crate::tree::{ElementTree, Node};
+use crate::tree::{ElementTree, Node, Rect};
 
 /// The home tiles of `tree`, each once, in drawing order. Slint names both the item that scales a
 /// tile and the tile's own rectangle `home-tile`.
@@ -479,5 +479,44 @@ fn a_row_slides_its_tiles_sideways_over_the_focus_duration_at_every_profile() {
             "{at}: the first tile lies at {midway} midway, not between {page_x} and {}",
             page_x + pitch
         );
+    }
+}
+
+/// Plays the focused film, stops it partway and so returns to the home screen.
+fn play_and_stop(app: &mut App) {
+    screens::press(app, &[Action::Confirm]);
+    let _ = app.playback_started();
+    app.set_position(Some(3_000.0));
+    app.set_duration(Some(7_200.0));
+    screens::press(app, &[Action::Back]);
+    assert_eq!(app.screen(), Screen::Browse);
+}
+
+/// The place of every row heading and home tile in `tree`.
+fn row_parts(tree: &ElementTree) -> Vec<Rect> {
+    ["::row-heading", "::home-tile"]
+        .into_iter()
+        .flat_map(|name| tree.named(name).map(|node| node.rect))
+        .collect()
+}
+
+#[test]
+fn a_return_from_playback_shows_every_row_in_its_place_at_once_at_every_profile() {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (mut app, window, models) = scanned(&library, profile, &[Action::Down]);
+        let at = format!("the return from Akira at {}", profile.name);
+        let scroll_before = window.get_home_scroll();
+
+        let (_, midway, settled) =
+            before_midway_and_settled(&window, &mut app, &models, play_and_stop, row_parts);
+
+        assert!(
+            window.get_home_scroll() > scroll_before,
+            "{at}: Continue watching appears above and the page scrolls further"
+        );
+        assert!(!settled.is_empty(), "{at}: no row shows");
+        assert_eq!(midway, settled, "{at}: a row slides into its place");
     }
 }
