@@ -128,3 +128,32 @@ fn a_rewatch_past_an_early_episode_keeps_watched_on_its_shelf() {
         ]
     );
 }
+
+#[test]
+fn a_mark_that_completes_a_series_shows_watched_on_its_shelf_after_back() {
+    let mut app = three_shelves_after(&[(A_1, watched_at(5))]);
+    press(&mut app, &[Action::Down, Action::Confirm]);
+
+    assert_eq!(app.handle(Action::ToggleWatched).len(), 2);
+    press(&mut app, &[Action::Back]);
+
+    assert_eq!(row_ids(&app), THREE_SHELF_IDS);
+    assert_eq!(
+        labels_named(&app, "A"),
+        [(RowId::Shelf(0), "Watched".to_owned(), true)]
+    );
+}
+
+#[test]
+fn an_unmark_in_a_watched_series_shows_its_short_meta_on_its_shelf_after_back() {
+    let mut app = three_shelves_after(&[(A_1, watched_at(1)), (A_2, watched_at(2))]);
+    press(&mut app, &[Action::Confirm]);
+
+    assert_eq!(app.handle(Action::ToggleWatched).len(), 2);
+    press(&mut app, &[Action::Back]);
+
+    assert_eq!(
+        labels_named(&app, "A"),
+        [(RowId::Shelf(0), "2 episodes".to_owned(), false)]
+    );
+}
