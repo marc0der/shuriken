@@ -82,8 +82,10 @@ impl App {
         true
     }
 
-    /// Marks the focused card's episode, or the focused film tile's film, by hand (FR-16). A
-    /// watched episode becomes new again: a played one keeps its last-played time, and one never
+    /// Marks the focused card's episode, or the focused film tile's film, by hand
+    /// (`specs/007-watch-progress.md`, FR-16, and `specs/026-home-screen.md`, FR-15).
+    ///
+    /// A watched episode becomes new again: a played one keeps its last-played time, and one never
     /// played loses it, so nothing of the mark is left. Any other becomes watched with no
     /// position, and the series' last played only when the series has no next up, or when the
     /// episode is next up or comes after it in series order. Asks for a save and the mark's
@@ -112,7 +114,7 @@ impl App {
     }
 
     /// Whether marking the focused card or film tile watched makes it its series' last played
-    /// (FR-16).
+    /// (`specs/007-watch-progress.md`, FR-16).
     fn marking_focused_moves_last_played(&self) -> bool {
         let Some(place) = self.focused_place() else {
             return false;

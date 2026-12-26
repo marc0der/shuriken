@@ -225,7 +225,8 @@ fn assert_fits(
 }
 
 /// Draws `state` at every profile, runs every layout check with the fit rules of
-/// `specs/005-browse-screen.md`, and compares the render with its recorded pixel hash (UT-1 and
+/// `specs/005-browse-screen.md` and `specs/026-home-screen.md`, and compares the render with its
+/// recorded pixel hash (`specs/005-browse-screen.md`, UT-1, and `specs/026-home-screen.md`,
 /// UT-38).
 fn check_state(state: State) {
     let library = screens::test_library();
