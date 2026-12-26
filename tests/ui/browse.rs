@@ -276,6 +276,53 @@ fn ut38_home_end() {
 }
 
 #[test]
+fn ut38_home_empty_shelves() {
+    check_state(State::HomeEmptyShelves);
+}
+
+#[test]
+fn ut38_home_empty_shelves_gives_each_empty_row_its_message() {
+    let library = screens::test_library();
+    let (_, app) = screens::draw(
+        State::HomeEmptyShelves,
+        &library,
+        profile("tv-1080").unwrap(),
+    );
+
+    let rows: Vec<_> = app
+        .home()
+        .rows
+        .into_iter()
+        .map(|row| (row.heading, row.message))
+        .collect();
+
+    assert_eq!(
+        rows,
+        [
+            ("TV Shows".to_owned(), String::new()),
+            (
+                "Cartoons".to_owned(),
+                "No videos were found in ~/Videos/Cartoons".to_owned()
+            ),
+            (
+                "SD Card".to_owned(),
+                "/nonexistent/SD Card: No such file or directory (os error 2)".to_owned()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn ut38_one_shelf() {
+    check_state(State::OneShelf);
+}
+
+#[test]
+fn ut38_one_shelf_line_2() {
+    check_state(State::OneShelfLine2);
+}
+
+#[test]
 fn ut38_series_page() {
     check_state(State::SeriesPage);
 }
@@ -1006,6 +1053,45 @@ fn states_match_the_spec_table() {
                 header: "~/.cache/shuriken-demo · 24 series · 7 films",
                 zone: Some(Zone::Series),
                 series: "葬送のフリーレン",
+                season: None,
+                position: None,
+                message: None,
+                error: None,
+                quit_dialog: None,
+            },
+        ),
+        (
+            "home-empty-shelves",
+            Shown {
+                header: "3 folders · 2 series",
+                zone: Some(Zone::Series),
+                series: "Severance",
+                season: None,
+                position: None,
+                message: None,
+                error: Some("/nonexistent/SD Card: No such file or directory (os error 2)"),
+                quit_dialog: None,
+            },
+        ),
+        (
+            "one-shelf",
+            Shown {
+                header: "~/.cache/shuriken-demo/Anime · 22 series",
+                zone: Some(Zone::Series),
+                series: "86 Eighty-Six",
+                season: None,
+                position: None,
+                message: None,
+                error: None,
+                quit_dialog: None,
+            },
+        ),
+        (
+            "one-shelf-line-2",
+            Shown {
+                header: "~/.cache/shuriken-demo/Anime · 22 series",
+                zone: Some(Zone::Series),
+                series: "Dr. Stone",
                 season: None,
                 position: None,
                 message: None,

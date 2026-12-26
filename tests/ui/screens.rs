@@ -104,6 +104,9 @@ pub(crate) enum State {
     Home,
     HomeFilms,
     HomeEnd,
+    HomeEmptyShelves,
+    OneShelf,
+    OneShelfLine2,
     SeriesPage,
     Seasons,
     ManySeasons,
@@ -117,10 +120,13 @@ pub(crate) enum State {
 
 impl State {
     /// Every state, in the order of the spec's table.
-    pub(crate) const ALL: [Self; 12] = [
+    pub(crate) const ALL: [Self; 15] = [
         Self::Home,
         Self::HomeFilms,
         Self::HomeEnd,
+        Self::HomeEmptyShelves,
+        Self::OneShelf,
+        Self::OneShelfLine2,
         Self::SeriesPage,
         Self::Seasons,
         Self::ManySeasons,
@@ -138,6 +144,9 @@ impl State {
             Self::Home => "home",
             Self::HomeFilms => "home-films",
             Self::HomeEnd => "home-end",
+            Self::HomeEmptyShelves => "home-empty-shelves",
+            Self::OneShelf => "one-shelf",
+            Self::OneShelfLine2 => "one-shelf-line-2",
             Self::SeriesPage => "series-page",
             Self::Seasons => "seasons",
             Self::ManySeasons => "many-seasons",
@@ -150,7 +159,18 @@ impl State {
         }
     }
 
-    /// Brings `app`, made for the test library and not yet scanned, into this state.
+    /// The roots that the state's app is made over, when they are not the test library's one
+    /// folder.
+    fn folders(self, library: &TestLibrary) -> Option<Vec<PathBuf>> {
+        match self {
+            Self::HomeEmptyShelves => Some(empty_shelves(library).into()),
+            Self::OneShelf | Self::OneShelfLine2 => Some(vec![library.anime.clone()]),
+            _ => None,
+        }
+    }
+
+    /// Brings `app`, made over the roots of this state and not yet scanned, into this state, where
+    /// `videos` are the videos that a scan of the roots finds.
     fn drive(self, app: &mut App, videos: &[Video]) {
         let scanned = match self {
             Self::Scanning => return,
@@ -180,6 +200,8 @@ impl State {
             }
             Self::HomeFilms => press(app, &[Action::Down]),
             Self::HomeEnd => select_series(app, "葬送のフリーレン"),
+            Self::HomeEmptyShelves => select_series(app, "Severance"),
+            Self::OneShelfLine2 => press(app, &[Action::Right; 6]),
             Self::Failed => {
                 select_series(app, ATTACK_ON_TITAN);
                 press(app, &[Action::Confirm, Action::Confirm]);
@@ -187,7 +209,7 @@ impl State {
             }
             Self::Quit => press(app, &[Action::Back]),
             Self::QuitEmpty => press(app, &[Action::Back, Action::Right]),
-            Self::Home | Self::Scanning | Self::Empty => {}
+            Self::Home | Self::OneShelf | Self::Scanning | Self::Empty => {}
         }
     }
 }
@@ -283,8 +305,14 @@ pub(crate) fn focus_duration(window: &AppWindow) -> Duration {
 
 /// `state` drawn from `library` at `profile`, and the `App` that drove it.
 pub(crate) fn draw(state: State, library: &TestLibrary, profile: &Profile) -> (AppWindow, App) {
-    let mut app = App::new(&library.folder, Some(library.home.path()));
-    let window = browse(&mut app, profile, |app| state.drive(app, &library.videos));
+    let (mut app, videos) = match state.folders(library) {
+        Some(folders) => app_over_roots(library, &folders),
+        None => (
+            App::new(&library.folder, Some(library.home.path())),
+            library.videos.clone(),
+        ),
+    };
+    let window = browse(&mut app, profile, |app| state.drive(app, &videos));
     (window, app)
 }
 
