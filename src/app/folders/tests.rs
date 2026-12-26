@@ -529,8 +529,12 @@ fn shelves_of_three_roots_are_a_row_each_in_shelf_order_and_the_empty_one_is_pas
         columns: 1,
         rows: 1,
     });
-    let names =
-        |app: &App| -> Vec<String> { app.tiles().into_iter().map(|tile| tile.name).collect() };
+    let names = |app: &App| -> Vec<String> {
+        app.focused_row_tiles()
+            .into_iter()
+            .map(|tile| tile.name)
+            .collect()
+    };
     let first_row = names(&app);
     let _ = app.handle(Action::Down);
     let second_row = names(&app);

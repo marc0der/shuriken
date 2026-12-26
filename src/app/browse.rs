@@ -2394,7 +2394,9 @@ pub(super) mod tests {
         );
         assert_eq!(app.quit_dialog(), Some(QuitChoice::Quit));
         assert_eq!(app.selected_series(), Some(1));
-        assert!(app.tiles().iter().all(|tile| !tile.focused));
+        let tiles = app.focused_row_tiles();
+        assert!(!tiles.is_empty());
+        assert!(tiles.iter().all(|tile| !tile.focused));
 
         handle_all(&mut app, &[Action::Left, Action::Back]);
         assert_eq!(app.quit_dialog(), None);
@@ -3808,11 +3810,14 @@ pub(super) mod tests {
     }
 
     fn tile_names(app: &App) -> Vec<String> {
-        app.tiles().into_iter().map(|tile| tile.name).collect()
+        app.focused_row_tiles()
+            .into_iter()
+            .map(|tile| tile.name)
+            .collect()
     }
 
     fn focused_tiles(app: &App) -> Vec<String> {
-        app.tiles()
+        app.focused_row_tiles()
             .into_iter()
             .filter(|tile| tile.focused)
             .map(|tile| tile.name)
@@ -3849,7 +3854,7 @@ pub(super) mod tests {
             columns: 1,
             rows: 1,
         });
-        let tiles = app.tiles();
+        let tiles = app.focused_row_tiles();
         let tints: Vec<usize> = app
             .shows()
             .unwrap()
@@ -3891,7 +3896,8 @@ pub(super) mod tests {
                 },
             ),
         ];
-        let mut app = scanned_after_progress(
+        let mut app = scan_after_progress(
+            app_over_a_row(),
             &[
                 "/media/A/A - 01.mkv",
                 "/media/B/B - 01.mkv",
@@ -3905,7 +3911,7 @@ pub(super) mod tests {
         handle_all(&mut app, &[Action::Down]);
 
         let tiles: Vec<(String, bool)> = app
-            .tiles()
+            .focused_row_tiles()
             .into_iter()
             .map(|tile| (tile.meta, tile.watched))
             .collect();
@@ -3935,16 +3941,17 @@ pub(super) mod tests {
             &[("A/Season 1/A - 01.mkv", unfinished)],
         );
 
-        let tile = app.tiles().remove(0);
+        let tile = app.focused_row_tiles().remove(0);
 
         assert_eq!((tile.meta.as_str(), tile.watched), ("S1, E1", false));
     }
 
     #[test]
     fn tiles_follow_the_store_as_a_card_is_marked() {
-        let mut app = scanned_after_progress(&["/media/A/Season 1/A - 01.mkv"], 1, &[]);
+        let mut app =
+            scan_after_progress(app_over_a_row(), &["/media/A/Season 1/A - 01.mkv"], 1, &[]);
         let tile = |app: &App| {
-            let tile = app.tiles().remove(0);
+            let tile = app.focused_row_tiles().remove(0);
             (tile.meta, tile.watched)
         };
 
@@ -3999,7 +4006,7 @@ pub(super) mod tests {
 
     /// The `(meta, watched, progress)` of tile `index` of the row `app` shows.
     fn tile_progress(app: &App, index: usize) -> (String, bool, Option<f32>) {
-        let tile = app.tiles().remove(index);
+        let tile = app.focused_row_tiles().remove(index);
         (tile.meta, tile.watched, tile.progress)
     }
 
@@ -4010,7 +4017,12 @@ pub(super) mod tests {
     #[test]
     fn only_the_tiles_of_films_are_flagged_as_films() {
         let mut app = a_series_and_two_films(&[]);
-        let flags = |app: &App| -> Vec<bool> { app.tiles().iter().map(|tile| tile.film).collect() };
+        let flags = |app: &App| -> Vec<bool> {
+            app.focused_row_tiles()
+                .iter()
+                .map(|tile| tile.film)
+                .collect()
+        };
 
         assert_eq!(flags(&app), [false], "the Anime row");
 
@@ -4493,7 +4505,7 @@ pub(super) mod tests {
     #[test]
     fn no_zone_shows_no_tiles_pills_cards_or_name() {
         for app in [App::new(Path::new("/media"), None), scanned(&[])] {
-            assert_eq!(app.tiles(), Vec::new());
+            assert_eq!(app.focused_row_tiles(), Vec::new());
             assert_eq!(app.pills(), Vec::new());
             assert_eq!(app.cards(), Vec::new());
             assert_eq!(app.selected_name(), "");

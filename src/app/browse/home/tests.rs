@@ -416,10 +416,10 @@ fn left_right_and_the_pages_stay_inside_the_focused_row() {
 }
 
 #[test]
-fn the_tiles_are_those_of_the_focused_row_from_its_first_tile() {
+fn the_focused_row_of_home_shows_its_tiles_from_its_first_tile() {
     let mut app = three_shelves(2);
     let names_and_focus = |app: &App| -> Vec<(String, bool)> {
-        app.tiles()
+        app.focused_row_tiles()
             .into_iter()
             .map(|tile| (tile.name, tile.focused))
             .collect()
@@ -533,19 +533,15 @@ fn a_row_of_home_shows_layout_tiles_tiles_from_its_own_first_tile() {
 }
 
 #[test]
-fn the_tiles_of_a_row_of_home_are_built_as_the_tiles_of_the_focused_row_are() {
-    let mut app = three_shelves(2);
+fn the_tiles_of_a_row_of_films_are_film_tiles_and_those_of_a_row_of_series_are_not() {
+    let app = three_shelves(2);
 
-    for action in [None, Some(Action::Down), Some(Action::Right)] {
-        if let Some(action) = action {
-            let _ = app.handle(action);
-        }
-        let home = app.home();
-        assert_eq!(home.rows[app.browse.home.focused].tiles, app.tiles());
-    }
-    let films = &app.home().rows[1];
-    assert!(films.tiles.iter().all(|tile| tile.film));
-    assert!(app.home().rows[0].tiles.iter().all(|tile| !tile.film));
+    let rows = app.home().rows;
+
+    assert!(!rows[0].tiles.is_empty());
+    assert!(rows[0].tiles.iter().all(|tile| !tile.film));
+    assert!(!rows[1].tiles.is_empty());
+    assert!(rows[1].tiles.iter().all(|tile| tile.film));
 }
 
 #[test]
@@ -870,7 +866,10 @@ fn series_after_each(app: &mut App, actions: &[Action]) -> Vec<Option<usize>> {
 }
 
 fn names_of_tiles(app: &App) -> Vec<String> {
-    app.tiles().into_iter().map(|tile| tile.name).collect()
+    app.focused_row_tiles()
+        .into_iter()
+        .map(|tile| tile.name)
+        .collect()
 }
 
 #[test]
@@ -1083,7 +1082,7 @@ fn the_only_shelf_hands_its_focused_line_as_its_tiles_and_its_first_tile() {
         ..METRICS
     });
     let line_of_the_focus = |app: &App| {
-        let focused = app.tiles().iter().position(|tile| tile.focused);
+        let focused = app.focused_row_tiles().iter().position(|tile| tile.focused);
         let row = app.home().rows.remove(0);
         (names_of_tiles(app), focused, app.first_tile(), row.first)
     };
@@ -1109,6 +1108,10 @@ fn the_only_shelf_hands_its_focused_line_as_its_tiles_and_its_first_tile() {
 #[test]
 fn a_new_width_cuts_the_lines_of_the_only_shelf_again_around_the_focused_tile() {
     let mut app = one_shelf(8, 3);
+    app.set_home_metrics(Metrics {
+        area: 100.0,
+        ..METRICS
+    });
     let _ = series_after_each(&mut app, &[Action::Right, Action::Down]);
     assert_eq!(app.selected_series(), Some(4));
     let layout = |tiles| Layout {

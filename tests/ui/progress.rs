@@ -235,11 +235,14 @@ fn draw(state: ProgressState, library: &TestLibrary, profile: &Profile) -> (AppW
     (window, app)
 }
 
-/// The tile labels of `app`, which must fit whole while the series row shows.
+/// The tile labels of the focused row of `app`, which must fit whole while the home rows show.
 fn tile_labels_shown(app: &App) -> Vec<String> {
     match app.zone() {
         Some(Zone::Grid) => Vec::new(),
-        _ => app.tiles().into_iter().map(|tile| tile.meta).collect(),
+        _ => screens::focused_row_tiles(app)
+            .into_iter()
+            .map(|tile| tile.meta)
+            .collect(),
     }
 }
 
@@ -414,7 +417,7 @@ fn progress_states_match_the_spec_table() {
 
     for (state, (name, expected)) in ProgressState::ALL.into_iter().zip(spec_table) {
         let (_, app) = draw(state, &library, tv_1080);
-        let tiles = app.tiles();
+        let tiles = screens::focused_row_tiles(&app);
         let cards = app.cards();
         let shown = Shown {
             zone: app.zone(),
@@ -589,7 +592,10 @@ fn a_watched_tile_draws_its_check_an_icon_gap_before_its_label() {
         let context = format!("the progress-series state at {}", profile.name);
 
         let checks = visible_named(&tree, "::tile-check");
-        let watched = app.tiles().iter().filter(|tile| tile.watched).count();
+        let watched = screens::focused_row_tiles(&app)
+            .iter()
+            .filter(|tile| tile.watched)
+            .count();
         assert_eq!((checks.len(), watched), (1, 1), "the checks of {context}");
         let check = checks[0];
         let tile = &tree.nodes[enclosing(&tree, check, "::home-tile")];
@@ -649,8 +655,7 @@ fn a_film_tile_draws_its_bar_in_the_bottom_padding_below_its_meta_line() {
         let theme = window.global::<Theme>();
         let (padding_x, padding_y) = (theme.get_card_padding_x(), theme.get_card_padding_y());
         let context = format!("the film tiles at {}", profile.name);
-        let with_bar: Vec<_> = app
-            .tiles()
+        let with_bar: Vec<_> = screens::focused_row_tiles(&app)
             .into_iter()
             .filter_map(|tile| Some((tile.progress?, tile.meta)))
             .collect();
@@ -704,8 +709,7 @@ fn a_watched_film_tile_draws_its_check_an_icon_gap_before_its_year() {
         let tree = ElementTree::read(&window);
         let icon_gap = window.global::<Theme>().get_icon_gap();
         let context = format!("the film tiles at {}", profile.name);
-        let watched: Vec<_> = app
-            .tiles()
+        let watched: Vec<_> = screens::focused_row_tiles(&app)
             .into_iter()
             .filter(|tile| tile.watched)
             .map(|tile| tile.meta)

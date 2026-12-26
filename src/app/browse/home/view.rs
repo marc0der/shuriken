@@ -117,3 +117,15 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+impl App {
+    /// The tiles that the home screen shows in its focused row.
+    pub(in crate::app) fn focused_row_tiles(&self) -> Vec<TileView> {
+        self.home()
+            .rows
+            .into_iter()
+            .nth(self.browse.home.focused)
+            .map_or_else(Vec::new, |row| row.tiles)
+    }
+}

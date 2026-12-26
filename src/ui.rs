@@ -785,34 +785,20 @@ mod tests {
 
     #[test]
     fn take_layout_gives_the_app_the_tiles_that_show() {
-        let mut app = App::new(Path::new("/media"), None);
-        app.finish_scan(
-            ["/media/A.mkv", "/media/B.mkv", "/media/C.mkv"]
-                .map(|path| Video::new(Path::new("/media"), PathBuf::from(path), 0))
-                .to_vec(),
-        );
+        let mut app = app_of_two_shelves();
+        let across = |tiles| BrowseLayout {
+            tiles,
+            columns: 1,
+            rows: 1,
+            home: HomeMetrics::default(),
+        };
+        let shown_in_the_first_row = |app: &App| app.home().rows[0].tiles.len();
 
-        take_layout(
-            &mut app,
-            BrowseLayout {
-                tiles: 2,
-                columns: 1,
-                rows: 1,
-                home: HomeMetrics::default(),
-            },
-        );
-        assert_eq!(app.tiles().len(), 2);
+        take_layout(&mut app, across(1));
+        assert_eq!(shown_in_the_first_row(&app), 1);
 
-        take_layout(
-            &mut app,
-            BrowseLayout {
-                tiles: 3,
-                columns: 1,
-                rows: 1,
-                home: HomeMetrics::default(),
-            },
-        );
-        assert_eq!(app.tiles().len(), 3);
+        take_layout(&mut app, across(2));
+        assert_eq!(shown_in_the_first_row(&app), 2);
     }
 
     #[test]

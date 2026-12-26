@@ -273,6 +273,7 @@ mod tests {
     use crate::app::tests::press_pause;
     use crate::app::{Action, Screen};
     use crate::library::Video;
+    use crate::test_support::app_over_a_row;
 
     const FIRST: &str = "Show/Show - 01.mkv";
 
@@ -281,7 +282,7 @@ mod tests {
     }
 
     fn scanned(names: &[&str]) -> App {
-        let mut app = App::new(Path::new("/media"), None);
+        let mut app = app_over_a_row();
         app.finish_scan(names.iter().map(|name| video(name)).collect());
         app
     }
@@ -2013,7 +2014,7 @@ mod tests {
 
     /// The meta and the check of tile `index` as the browse screen draws it.
     fn tile_of(app: &App, index: usize) -> (String, bool) {
-        let tile = app.tiles().remove(index);
+        let tile = app.focused_row_tiles().remove(index);
         (tile.meta, tile.watched)
     }
 
@@ -2402,7 +2403,7 @@ mod tests {
         assert!(!entry_of(&app, SECOND).has_progress());
         assert_eq!(app.series_next_up(0), None);
         assert!(app.continue_watching().is_empty());
-        assert_eq!(app.tiles()[0].meta, "3 episodes");
+        assert_eq!(app.focused_row_tiles()[0].meta, "3 episodes");
     }
 
     #[test]
@@ -2458,14 +2459,14 @@ mod tests {
     #[test]
     fn after_a_wrap_x_on_the_watched_first_episode_clears_it_and_keeps_next_up() {
         let mut app = wrapped_on(0);
-        assert_eq!(app.tiles()[0].meta, "Watched");
+        assert_eq!(app.focused_row_tiles()[0].meta, "Watched");
 
         assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Unwatched));
 
         assert!(!entry_of(&app, FIRST).watched);
         assert_eq!(last_played(&app, FIRST), Some(1));
         assert_eq!(app.series_next_up(0), next_up_at(0));
-        assert_eq!(app.tiles()[0].meta, "S1, E1");
+        assert_eq!(app.focused_row_tiles()[0].meta, "S1, E1");
     }
 
     #[test]

@@ -5,6 +5,7 @@ use std::iter;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use shuriken::app::browse::TileView;
 use shuriken::app::browse::home::RowId;
 use shuriken::app::{Action, App};
 use shuriken::library::{self, Video};
@@ -230,6 +231,16 @@ fn focused_row_index(app: &App) -> Option<usize> {
         .rows
         .iter()
         .position(|row| row.tiles.iter().any(|tile| tile.focused))
+}
+
+/// The tiles that show in the home screen's row with the focused tile; none while no tile has the
+/// focus.
+pub(crate) fn focused_row_tiles(app: &App) -> Vec<TileView> {
+    app.home()
+        .rows
+        .into_iter()
+        .find(|row| row.tiles.iter().any(|tile| tile.focused))
+        .map_or_else(Vec::new, |row| row.tiles)
 }
 
 /// The index in the series row of the series called `name`.

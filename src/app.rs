@@ -1070,15 +1070,18 @@ mod tests {
         assert_eq!(app.handle(Action::Quit), vec![Command::Quit]);
     }
 
-    /// `App::tiles`' focused flags, in order.
+    /// The focused flags of `App::focused_row_tiles`, in order.
     fn focused_tiles(app: &App) -> Vec<bool> {
-        app.tiles().iter().map(|tile| tile.focused).collect()
+        app.focused_row_tiles()
+            .iter()
+            .map(|tile| tile.focused)
+            .collect()
     }
 
     /// Two series, `A` and `B`, both on screen and focused on `B`'s tile, with the quit dialog
     /// open.
     fn asking_to_quit_on_b() -> App {
-        let mut app = App::new(Path::new("/media"), None);
+        let mut app = app_over_a_row();
         app.set_layout(Layout {
             tiles: 3,
             columns: 2,
