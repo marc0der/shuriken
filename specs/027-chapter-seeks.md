@@ -195,7 +195,7 @@ These rows replace the matching playback rows of 001 and 012; the others are unc
 | --- | --- | --- |
 | NFR-1 | Render cost | 006 NFR-1 holds with the seek pill showing, during 1080p playback, while seeking 10 s once a second. |
 | NFR-2 | Responsiveness | The pill shows on the frame after the press. Switching subtitles for a replay never uses a waiting call on the UI thread (006 FR-8), and keeps `ui_ticks/s` at 100 or more (001 NFR-3). |
-| NFR-3 | UI check | 019 NFR-4 still holds: `cargo xtask ui-check` takes under 75 s on a warm build, and `cargo xtask ui-evidence` finishes all 10 profiles within 6 minutes. |
+| NFR-3 | UI check | 026 NFR-3 still holds: `cargo xtask ui-check` takes under 85 s on a warm build, and `cargo xtask ui-evidence` finishes all 10 profiles within 7 minutes. |
 
 ## UI tests
 
