@@ -235,7 +235,11 @@ impl App {
 
     /// The video of the focused card or film tile, an index into the scanned videos.
     pub(in crate::app) fn focused_video(&self) -> Option<usize> {
-        let place = self.focused_place()?;
+        self.video_at(self.focused_place()?)
+    }
+
+    /// The video of the episode at `place`, an index into the scanned videos.
+    fn video_at(&self, place: EpisodeAt) -> Option<usize> {
         let episode = self
             .shows
             .as_ref()?
