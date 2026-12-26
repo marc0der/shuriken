@@ -12,6 +12,17 @@ fn three_placed_rows() -> App {
     app
 }
 
+/// The shelf grid of the series `S00` to `S07`, three across, placed by `METRICS` in a rows area
+/// shorter than a line: its lines lie at 0, 117 and 224.
+fn three_lines_in_a_short_area() -> App {
+    let mut app = one_shelf(8, 3);
+    app.set_home_metrics(Metrics {
+        area: 100.0,
+        ..METRICS
+    });
+    app
+}
+
 /// What a drag of the page leaves alone: the zone, the focused row and tile, and the current and
 /// first tile of every row.
 #[derive(Debug, PartialEq)]
@@ -93,11 +104,7 @@ fn a_drag_starts_from_the_place_of_the_page_and_not_from_the_focused_row() {
 
 #[test]
 fn a_drag_through_the_shelf_grid_moves_a_line_at_a_time_and_hands_the_tiles_that_show() {
-    let mut app = one_shelf(8, 3);
-    app.set_home_metrics(Metrics {
-        area: 100.0,
-        ..METRICS
-    });
+    let mut app = three_lines_in_a_short_area();
     let shown = |app: &App| {
         let row = app.home().rows.remove(0);
         let names: Vec<String> = row.tiles.into_iter().map(|tile| tile.name).collect();
