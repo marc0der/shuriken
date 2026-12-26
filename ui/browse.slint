@@ -21,6 +21,22 @@ export struct CardData {
     focused: bool,
 }
 
+// The lengths the core places the home screen's rows by (specs/026-home-screen.md, FR-2, FR-5).
+export struct HomeMetrics {
+    // The rows area's height.
+    area: length,
+    // A row's heading with the gap below it.
+    heading: length,
+    // A line of tiles.
+    tile: length,
+    // The line that stands in place of an empty shelf's tiles.
+    message: length,
+    // Between two rows.
+    row-gap: length,
+    // Between two lines of tiles in the shelf grid.
+    line-gap: length,
+}
+
 // A season pill: filled while focused or selected, else only its name (specs/005-browse-screen.md, FR-2).
 component Pill inherits Rectangle {
     in property <PillData> pill;
@@ -166,6 +182,15 @@ export component BrowseScreen inherits Rectangle {
     property <length> pill-fit-slack: 1px;
     // How far a pill's touch area reaches above and below the pill.
     property <length> pill-touch-inset: max(0px, (Theme.touch-target - Theme.pill-height) / 2);
+    // The lengths of the home screen, measured for the core. The rows area runs from the tiles' top to the grid's bottom.
+    out property <HomeMetrics> home-metrics: {
+        area: root.grid-bottom - root.tiles-y,
+        heading: row-heading-measure.preferred-height + Theme.shelf-heading-gap,
+        tile: root.tile-height,
+        message: row-message-measure.preferred-height,
+        row-gap: Theme.section-gap,
+        line-gap: Theme.tile-gap,
+    };
     // Trails first-tile while animating, so tiles slide to their new places.
     property <length> tile-scroll: root.first-tile * root.tile-pitch;
     property <length> card-scroll: root.grid-scroll * root.card-pitch-y;
@@ -236,6 +261,25 @@ export component BrowseScreen inherits Rectangle {
                 vertical-alignment: center;
             }
         }
+    }
+
+    // Never drawn: home-metrics reads the height of a row's heading and of an empty shelf's message from them.
+    row-heading-measure := Text {
+        visible: false;
+        x: 0px;
+        y: 0px;
+        text: "Heading";
+        font-size: Theme.control-size;
+        font-weight: Theme.control-weight;
+    }
+
+    row-message-measure := Text {
+        visible: false;
+        x: 0px;
+        y: 0px;
+        text: "Message";
+        font-size: Theme.caption-size;
+        font-weight: Theme.caption-weight;
     }
 
     // The series row, hidden while the series page shows.

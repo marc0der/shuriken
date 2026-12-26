@@ -1,11 +1,11 @@
 import { Theme } from "theme.slint";
-import { BrowseScreen, CardData, PillData } from "browse.slint";
+import { BrowseScreen, CardData, HomeMetrics, PillData } from "browse.slint";
 import { TileData } from "home.slint";
 import { HintBar, HintData } from "hints.slint";
 import { BackButton, BottomPanel, Heading, InfoPanel, InfoRow, InfoRowLine, PausedGlyph, SkipHint, VolumePill } from "playback.slint";
 import { QuitDialog } from "quit.slint";
 
-export { Theme, TileData, PillData, CardData, HintData, InfoRow }
+export { Theme, TileData, PillData, CardData, HintData, HomeMetrics, InfoRow }
 
 // The window and the overlays, in the window's lengths, from which the core places the overlays
 // (specs/006-playback-overlays.md, FR-17 to FR-22).
@@ -26,11 +26,13 @@ export struct OverlaySizes {
     hints-width: length,
 }
 
-// The counts the core pages and scrolls by (specs/005-browse-screen.md, FR-6).
+// The counts the core pages and scrolls by (specs/005-browse-screen.md, FR-6), and the lengths it
+// places the home screen's rows by (specs/026-home-screen.md, FR-5).
 export struct BrowseLayout {
     tiles: int,
     columns: int,
     rows: int,
+    home: HomeMetrics,
 }
 
 export component AppWindow inherits Window {
@@ -145,6 +147,7 @@ export component AppWindow inherits Window {
         tiles: root.tiles-visible,
         columns: root.grid-columns,
         rows: root.grid-rows,
+        home: browse.home-metrics,
     };
 
     callback key(string);

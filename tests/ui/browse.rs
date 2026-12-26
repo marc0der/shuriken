@@ -219,6 +219,135 @@ fn theme_scale_is_the_logical_window_height_over_800_at_every_profile() {
     }
 }
 
+/// The test library scanned and drawn at `profile`: the home screen as a scan leaves it.
+fn home_screen(library: &screens::TestLibrary, profile: &Profile) -> (AppWindow, App) {
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let window = screens::browse(&mut app, profile, |app| {
+        app.finish_scan(library.videos.clone());
+    });
+    (window, app)
+}
+
+/// Where the rows area starts in `tree`: `section-gap` below the header.
+fn rows_area_top(window: &AppWindow, tree: &ElementTree) -> f32 {
+    let header = tree
+        .named("::header")
+        .next()
+        .expect("the window holds the header");
+    header.rect.y + header.rect.height + window.global::<Theme>().get_section_gap()
+}
+
+/// The height of a home tile of `tree`, the last one so that it is not the focused one.
+fn home_tile_height(tree: &ElementTree) -> f32 {
+    tree.named("::home-tile")
+        .last()
+        .expect("the window holds a home tile")
+        .rect
+        .height
+}
+
+/// The height of the one line that the visible text `text` of `tree` takes.
+fn text_line_height(tree: &ElementTree, text: &str) -> f32 {
+    tree.nodes
+        .iter()
+        .find(|node| node.visible && node.text.as_deref() == Some(text))
+        .and_then(|node| node.natural_size)
+        .unwrap_or_else(|| panic!("the window draws {text:?} with a natural size"))
+        .height
+}
+
+#[test]
+fn the_window_measures_the_lengths_of_the_home_screen_by_what_it_draws_at_every_profile() {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (window, app) = home_screen(&library, profile);
+        let tree = ElementTree::read(&window);
+        let theme = window.global::<Theme>();
+        let metrics = window.get_browse_layout().home;
+        let at = profile.name;
+
+        let hint_row = tree
+            .named("::hint-row")
+            .next()
+            .expect("the window holds the hint row");
+        let area = hint_row.rect.y - rows_area_top(&window, &tree);
+        assert!(
+            near(metrics.area, area),
+            "{at}: area {metrics:?}, drawn {area}"
+        );
+        let tile = home_tile_height(&tree);
+        assert!(
+            near(metrics.tile, tile),
+            "{at}: tile {metrics:?}, drawn {tile}"
+        );
+        assert!(
+            near(metrics.row_gap, theme.get_section_gap()),
+            "{at}: {metrics:?}"
+        );
+        assert!(
+            near(metrics.line_gap, theme.get_tile_gap()),
+            "{at}: {metrics:?}"
+        );
+        let heading = metrics.heading - theme.get_shelf_heading_gap();
+        let control_line = text_line_height(&tree, "Shuriken");
+        assert!(
+            near(heading, control_line),
+            "{at}: a heading of {heading} before its gap, a control line of {control_line}"
+        );
+        let count = app.header_count().expect("the header counts the series");
+        let caption_line = text_line_height(&tree, &count);
+        assert!(
+            near(metrics.message, caption_line),
+            "{at}: a message of {}, a caption line of {caption_line}",
+            metrics.message
+        );
+    }
+}
+
+#[test]
+fn the_rows_area_ends_above_the_error_banner_while_it_shows_at_every_profile() {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (window, _) = screens::draw(State::Failed, &library, profile);
+        let tree = ElementTree::read(&window);
+        let banner = tree
+            .named("::error-banner")
+            .find(|node| node.visible)
+            .expect("the failed state shows the error banner");
+
+        let area = banner.rect.y - rows_area_top(&window, &tree);
+
+        let measured = window.get_browse_layout().home.area;
+        assert!(
+            near(measured, area),
+            "{}: area {measured}, drawn {area}",
+            profile.name
+        );
+    }
+}
+
+#[test]
+fn home_places_its_second_row_below_the_first_by_the_measured_lengths_at_every_profile() {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (window, app) = home_screen(&library, profile);
+        let metrics = window.get_browse_layout().home;
+
+        let top = app.home().rows[1].top;
+
+        assert!(top > 0.0, "{}: the second row lies at {top}", profile.name);
+        let expected = metrics.heading + metrics.tile + metrics.row_gap;
+        assert!(
+            near(top, expected),
+            "{}: the second row lies at {top}, not {expected}",
+            profile.name
+        );
+    }
+}
+
 #[test]
 fn a_long_media_folder_is_cut_short_and_the_series_count_shows_whole() {
     let tv_1080 = profile("tv-1080").unwrap();

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, GenericFamily};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
+use crate::app::browse::home::Metrics;
 use crate::app::browse::{CardView, Hint, Layout, PillView, QuitChoice, TileView};
 use crate::app::{App, Screen, frame, osd};
 
@@ -176,8 +177,22 @@ impl From<BrowseLayout> for Layout {
     }
 }
 
-/// Gives `app` the browse layout that `AppWindow` measures.
+impl From<HomeMetrics> for Metrics {
+    fn from(metrics: HomeMetrics) -> Self {
+        Self {
+            area: metrics.area,
+            heading: metrics.heading,
+            tile: metrics.tile,
+            message: metrics.message,
+            row_gap: metrics.row_gap,
+            line_gap: metrics.line_gap,
+        }
+    }
+}
+
+/// Gives `app` the browse layout and the home screen's lengths that `AppWindow` measures.
 pub fn take_layout(app: &mut App, layout: BrowseLayout) {
+    app.set_home_metrics(layout.home.clone().into());
     app.set_layout(layout.into());
 }
 
@@ -702,6 +717,7 @@ mod tests {
                 tiles: 6,
                 columns: 4,
                 rows: 3,
+                home: HomeMetrics::default(),
             }),
             Layout {
                 tiles: 6,
@@ -718,6 +734,7 @@ mod tests {
                 tiles: -1,
                 columns: 4,
                 rows: -2,
+                home: HomeMetrics::default(),
             }),
             Layout {
                 tiles: 0,
@@ -742,6 +759,7 @@ mod tests {
                 tiles: 2,
                 columns: 1,
                 rows: 1,
+                home: HomeMetrics::default(),
             },
         );
         assert_eq!(app.tiles().len(), 2);
@@ -752,9 +770,82 @@ mod tests {
                 tiles: 3,
                 columns: 1,
                 rows: 1,
+                home: HomeMetrics::default(),
             },
         );
         assert_eq!(app.tiles().len(), 3);
+    }
+
+    #[test]
+    fn home_metrics_keep_each_measured_length_in_its_field() {
+        assert_eq!(
+            Metrics::from(HomeMetrics {
+                area: 1.0,
+                heading: 2.0,
+                tile: 3.0,
+                message: 4.0,
+                row_gap: 5.0,
+                line_gap: 6.0,
+            }),
+            Metrics {
+                area: 1.0,
+                heading: 2.0,
+                tile: 3.0,
+                message: 4.0,
+                row_gap: 5.0,
+                line_gap: 6.0,
+            }
+        );
+    }
+
+    fn rows_laid_out_by(home: HomeMetrics) -> BrowseLayout {
+        BrowseLayout {
+            tiles: 2,
+            columns: 1,
+            rows: 1,
+            home,
+        }
+    }
+
+    #[test]
+    fn take_layout_places_the_home_rows_by_the_lengths_the_window_measured() {
+        let mut app = App::new(Path::new("/media"), None);
+        app.finish_scan(
+            [
+                "/media/Anime/A/A - 01.mkv",
+                "/media/Anime/A/A - 02.mkv",
+                "/media/Anime/B/B - 01.mkv",
+                "/media/Anime/B/B - 02.mkv",
+                "/media/Films/Akira (1988).mkv",
+                "/media/Films/Totoro (1988).mkv",
+            ]
+            .map(|path| Video::new(Path::new("/media"), PathBuf::from(path), 0))
+            .to_vec(),
+        );
+        let home = HomeMetrics {
+            area: 900.0,
+            heading: 10.0,
+            tile: 100.0,
+            message: 20.0,
+            row_gap: 3.0,
+            line_gap: 7.0,
+        };
+        let row_tops = |app: &App| {
+            app.home()
+                .rows
+                .iter()
+                .map(|row| row.top)
+                .collect::<Vec<_>>()
+        };
+
+        take_layout(&mut app, rows_laid_out_by(home.clone()));
+        assert_eq!(row_tops(&app), [0.0, 113.0]);
+
+        take_layout(
+            &mut app,
+            rows_laid_out_by(HomeMetrics { tile: 50.0, ..home }),
+        );
+        assert_eq!(row_tops(&app), [0.0, 63.0]);
     }
 
     #[test]
