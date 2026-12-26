@@ -144,6 +144,9 @@ impl Home {
     /// its tile in its shelf row takes the focus and becomes that row's current tile
     /// (`specs/026-home-screen.md, FR-21`). A focused row that left otherwise focuses the first row
     /// that has tiles.
+    ///
+    /// The Continue watching row keeps the tile it showed first, and it and the focused row then
+    /// scroll as far as shows their current tile (`specs/026-home-screen.md, FR-21`).
     fn show_continue(&mut self, items: Vec<usize>, columns: usize) {
         let before = self
             .focused_row()
@@ -153,11 +156,9 @@ impl Home {
             .filter(|(id, _)| *id == RowId::Continue)
             .and_then(|(_, item)| item)
             .filter(|item| !items.contains(item));
-        let continue_item = self
-            .rows
-            .iter()
-            .find(|row| row.id == RowId::Continue)
-            .and_then(Row::current_item);
+        let old_continue = self.rows.iter().find(|row| row.id == RowId::Continue);
+        let continue_item = old_continue.and_then(Row::current_item);
+        let continue_first = old_continue.map_or(0, |row| row.first);
         self.rows.retain(|row| row.id != RowId::Continue);
         if !items.is_empty() {
             let current = continue_item
@@ -167,7 +168,7 @@ impl Home {
                 id: RowId::Continue,
                 items,
                 current,
-                first: 0,
+                first: continue_first,
                 wraps: false,
             };
             self.rows.insert(0, row);
@@ -181,6 +182,12 @@ impl Home {
             .or_else(|| first_with_tiles(self.rows.iter().enumerate()))
             .unwrap_or(0);
         self.started = true;
+        let focused = self.focused;
+        for (index, row) in self.rows.iter_mut().enumerate() {
+            if row.id == RowId::Continue || index == focused {
+                row.show_current(columns);
+            }
+        }
         self.scroll_to_focus(columns);
     }
 

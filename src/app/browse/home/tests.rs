@@ -10,6 +10,7 @@ use crate::shows::{Shelf, ShelfKind};
 
 mod playback;
 mod rebuild;
+mod row_scroll;
 mod startup;
 mod support;
 

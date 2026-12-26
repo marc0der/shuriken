@@ -195,7 +195,7 @@ fn working_the_row_out_again_keeps_the_focus_on_the_same_item_of_continue_watchi
     app.show_home();
 
     assert_eq!(items_of_each_row(&app)[0], [6, 1, TOTORO_INDEX]);
-    assert_eq!(current_and_first_of_each_row(&app)[0], (1, 0));
+    assert_eq!(current_and_first_of_each_row(&app)[0], (1, 1));
     assert_eq!(
         focused_tiles_by_id(&app),
         [(RowId::Continue, "B".to_owned())]
