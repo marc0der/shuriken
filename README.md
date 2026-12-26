@@ -22,10 +22,11 @@ Shuriken makes the decisions so you don't have to.
 ## What it does
 
 - **Finds your library.** It scans a media folder and its subfolders for MKV, MP4, WebM and other common video files.
-- **Groups your library.** Folders become shelves, series and seasons, and a shelf of single videos becomes films, so anime, TV series and films can live side by side. Episode numbers are read from file names, and film names are tidied, with their year.
+- **Groups your library.** Folders become shelves, series and seasons, and a shelf of single videos becomes films, so anime, TV series and films each get a row of their own. Episode numbers are read from file names, and film names are tidied, with their year.
 - **Plays smoothly.** In Steam Gaming Mode it plays fullscreen at the screen's native resolution, and on a desktop in a normal window, with hardware decoding that keeps the CPU and battery cool.
 - **Picks the right tracks.** It plays Japanese audio with full English subtitles whenever a file has both, and the file's default tracks otherwise.
 - **Remembers where you were.** It saves your place in every episode and resumes it where you stopped. It marks an episode watched near its end and puts you on the next episode of each series.
+- **Picks up where you left off.** A Continue watching row puts the episode or film you are on first.
 - **Skips intros and credits.** A hint offers to skip a recap, an intro or the credits, or to play the next episode, and A presses it. It reads a file's chapter names, such as `Opening`, `OP`, `Previously On`, `Ending` and `End Credits`, and never guesses from unnamed chapters. The hint counts down what is left of the part it skips.
 - **Feels at home in Gaming Mode.** It detects Gamescope and fits the window to the screen, so the picture stays sharp.
 - **Handles controllers.** It picks up gamepads when you plug them in or remove them, even mid-episode.
@@ -118,18 +119,18 @@ How to add Shuriken to Steam and run it in Gaming Mode is in
 
 | Action | Gamepad | Touch | Keyboard |
 | --- | --- | --- | --- |
-| Move between series, seasons and episodes | D-pad or left stick | Drag the series row or the episodes, tap a series or season | Arrow keys |
+| Move between shelves, series, seasons and episodes | D-pad or left stick | Drag a row, the page or the episodes, tap a series or season | Arrow keys |
 | Jump a page | LB / RB | | Page Up / Page Down |
-| Play the selected episode | A | Tap an episode | Enter or Space |
+| Play the selected episode or film | A | Tap an episode or a film | Enter or Space |
 | Pause or resume; while playing, the first press shows the controls | A | Double tap the video, or tap the paused glyph to resume | Enter or Space |
 | Skip an intro, recap or credits, or play the next episode, while a skip hint shows | A | Tap the hint | Enter or Space |
 | Seek 10 s / 60 s, showing the controls | Left, right / up, down | | Left, right / up, down |
 | Volume down / up while playing | LB / RB | | - / = |
 | Show or hide the info panel | Y | Tap the video | y |
 | Write a snapshot to the report | View | | x |
-| Mark an episode watched or unwatched | X | Long press an episode | w |
-| Back to the series, or out of playback; while playing, B first dismisses a skip hint, then hides the controls | B | Back button, or tap the series name | Esc or Backspace |
-| Quit | B on the series row, then Quit | Quit in the quit dialog | q |
+| Mark an episode or film watched or unwatched | X | Long press an episode or a film | w |
+| Back to the home screen, or out of playback; while playing, B first dismisses a skip hint, then hides the controls | B | Back button, or tap the series name | Esc or Backspace |
+| Quit | B on the home screen, then Quit | Quit in the quit dialog | q |
 
 ## Principles
 
