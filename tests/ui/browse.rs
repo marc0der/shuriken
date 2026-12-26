@@ -321,7 +321,7 @@ fn ut15_quit_empty() {
 fn the_home_screen_passes_the_fit_rules_of_the_rows_area_at_every_profile() {
     let library = screens::test_library();
     for profile in PROFILES {
-        for state in [State::Series, State::LastPage, State::Quit] {
+        for state in [State::Home, State::HomeEnd, State::Quit] {
             let (window, app) = screens::draw(state, &library, profile);
             let dialog = if state == State::Quit {
                 quit_dialog_texts()
@@ -337,7 +337,7 @@ fn the_home_screen_passes_the_fit_rules_of_the_rows_area_at_every_profile() {
 fn the_rows_area_may_cut_the_shadow_of_the_focused_home_tile_but_the_grid_area_may_not() {
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();
-    let (window, home) = screens::draw(State::Series, &library, tv_1080);
+    let (window, home) = screens::draw(State::Home, &library, tv_1080);
     let (_, page) = screens::draw(State::SeriesPage, &library, tv_1080);
     let mut tree = ElementTree::read(&window);
     let focused = tree
@@ -368,7 +368,7 @@ fn the_rows_area_may_cut_the_shadow_of_the_focused_home_tile_but_the_grid_area_m
 fn a_focused_home_tile_must_lie_whole_inside_the_rows_area_grown_by_the_focus_scale_alone() {
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();
-    let (window, _) = screens::draw(State::Series, &library, tv_1080);
+    let (window, _) = screens::draw(State::Home, &library, tv_1080);
     let focus_scale = window.global::<Theme>().get_focus_scale();
     let tree = ElementTree::read(&window);
     let tile = tree
@@ -396,7 +396,7 @@ fn a_focused_home_tile_must_lie_whole_inside_the_rows_area_grown_by_the_focus_sc
 fn a_window_too_short_for_the_focused_tile_fails_the_fit_rules_of_the_home_screen() {
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();
-    let (window, app) = screens::draw(State::Series, &library, tv_1080);
+    let (window, app) = screens::draw(State::Home, &library, tv_1080);
     window
         .window()
         .set_size(PhysicalSize::new(tv_1080.width, tv_1080.height / 4));
@@ -409,7 +409,7 @@ fn a_window_too_short_for_the_focused_tile_fails_the_fit_rules_of_the_home_scree
 fn the_window_must_grow_as_many_home_tiles_as_the_core_focuses() {
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();
-    let (window, app) = screens::draw(State::Series, &library, tv_1080);
+    let (window, app) = screens::draw(State::Home, &library, tv_1080);
     let focus_scale = window.global::<Theme>().get_focus_scale();
     let tree = ElementTree::read(&window);
 
@@ -483,7 +483,7 @@ fn the_metas_of_the_tiles_that_lie_whole_inside_the_rows_area_must_fit_whole() {
     let library = screens::test_library();
     for (profile_name, films_fit) in [("deck-lcd", true), ("tv-1080", false)] {
         let profile = profile(profile_name).unwrap();
-        let (window, app) = screens::draw(State::Series, &library, profile);
+        let (window, app) = screens::draw(State::Home, &library, profile);
         let tree = ElementTree::read(&window);
         let rows = app.home().rows;
         let metas_of = |row: usize| rows[row].tiles.iter().map(|tile| tile.meta.as_str());
@@ -770,7 +770,7 @@ fn ut2_no_browse_text_splits_a_word() {
     let library = screens::test_library();
     for profile_name in ["deck-lcd", "tv-1080"] {
         let profile = profile(profile_name).unwrap();
-        for state in [State::Series, State::LastPage] {
+        for state in [State::Home, State::HomeEnd] {
             let (window, app) = screens::draw(state, &library, profile);
             let tree = ElementTree::read(&window);
 
@@ -850,7 +850,7 @@ fn the_home_rows_and_the_series_page_never_show_together() {
     let page_parts = ["::name", "::series-meta", "::season-pill", "::episode-card"];
     for profile in PROFILES {
         for (state, page_shows) in [
-            (State::Series, false),
+            (State::Home, false),
             (State::Seasons, true),
             (State::SeriesPage, true),
         ] {
@@ -966,7 +966,7 @@ fn states_match_the_spec_table() {
     let library = screens::test_library();
     let spec_table = [
         (
-            "series",
+            "home",
             Shown {
                 zone: Some(Zone::Series),
                 series: "86 Eighty-Six",
@@ -1026,7 +1026,7 @@ fn states_match_the_spec_table() {
             },
         ),
         (
-            "last-page",
+            "home-end",
             Shown {
                 zone: Some(Zone::Series),
                 series: "葬送のフリーレン",

@@ -79,12 +79,12 @@ pub(crate) const ATTACK_ON_TITAN: &str = "Attack on Titan";
 /// `specs/012-natural-controls.md`, States).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum State {
-    Series,
+    Home,
     SeriesPage,
     Seasons,
     ManySeasons,
     LongSeason,
-    LastPage,
+    HomeEnd,
     Scanning,
     Empty,
     Failed,
@@ -95,12 +95,12 @@ pub(crate) enum State {
 impl State {
     /// Every state, in the order of the specs' tables.
     pub(crate) const ALL: [Self; 11] = [
-        Self::Series,
+        Self::Home,
         Self::SeriesPage,
         Self::Seasons,
         Self::ManySeasons,
         Self::LongSeason,
-        Self::LastPage,
+        Self::HomeEnd,
         Self::Scanning,
         Self::Empty,
         Self::Failed,
@@ -111,12 +111,12 @@ impl State {
     /// The state's name in the spec's table, such as `series-page`.
     pub(crate) fn name(self) -> &'static str {
         match self {
-            Self::Series => "series",
+            Self::Home => "home",
             Self::SeriesPage => "series-page",
             Self::Seasons => "seasons",
             Self::ManySeasons => "many-seasons",
             Self::LongSeason => "long-season",
-            Self::LastPage => "last-page",
+            Self::HomeEnd => "home-end",
             Self::Scanning => "scanning",
             Self::Empty => "empty",
             Self::Failed => "failed",
@@ -153,7 +153,7 @@ impl State {
                 select_series(app, "One Piece");
                 press(app, &[Action::Confirm, Action::PageDown]);
             }
-            Self::LastPage => select_series(app, "葬送のフリーレン"),
+            Self::HomeEnd => select_series(app, "葬送のフリーレン"),
             Self::Failed => {
                 select_series(app, ATTACK_ON_TITAN);
                 press(app, &[Action::Confirm, Action::Confirm]);
@@ -161,7 +161,7 @@ impl State {
             }
             Self::Quit => press(app, &[Action::Back]),
             Self::QuitEmpty => press(app, &[Action::Back, Action::Right]),
-            Self::Series | Self::Scanning | Self::Empty => {}
+            Self::Home | Self::Scanning | Self::Empty => {}
         }
     }
 }
