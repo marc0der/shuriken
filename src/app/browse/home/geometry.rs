@@ -99,11 +99,32 @@ pub(super) fn page_scroll(rows: &[Row], focused: usize, metrics: Metrics, column
         return 0.0;
     };
     let line = row.focused_line(columns);
+    scroll_to_line(
+        row,
+        top,
+        line,
+        only_empty_rows_above(rows, focused),
+        metrics,
+    )
+}
+
+/// Whether row `index` has rows above it and every one of them is empty.
+fn only_empty_rows_above(rows: &[Row], index: usize) -> bool {
+    index > 0 && rows[..index].iter().all(|above| above.items.is_empty())
+}
+
+/// How far the page scrolls so that line `line` of `row`, which starts `top` below the top of the
+/// page, stands at the top of the rows area.
+fn scroll_to_line(
+    row: &Row,
+    top: f32,
+    line: usize,
+    after_empty_rows: bool,
+    metrics: Metrics,
+) -> f32 {
     let line_start = line_top(top, line, metrics);
-    let only_empty_rows_above =
-        focused > 0 && rows[..focused].iter().all(|above| above.items.is_empty());
     let ends_within_area = line_start + metrics.line_height(row) <= metrics.area;
-    if only_empty_rows_above && ends_within_area {
+    if after_empty_rows && ends_within_area {
         0.0
     } else if line == 0 {
         top
