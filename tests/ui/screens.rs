@@ -296,16 +296,23 @@ pub(crate) fn draw_roots(
     profile: &Profile,
     actions: &[Action],
 ) -> (AppWindow, App) {
+    let (mut app, videos) = app_over_roots(library, folders);
+    let window = browse(&mut app, profile, |app| {
+        app.finish_scan(videos);
+        press(app, actions);
+    });
+    (window, app)
+}
+
+/// An app over `folders` as its roots, with the home folder of `library`, and the videos that a
+/// scan of them finds.
+fn app_over_roots(library: &TestLibrary, folders: &[PathBuf]) -> (App, Vec<Video>) {
     let arguments = iter::once(OsString::from("shuriken"))
         .chain(folders.iter().map(|folder| folder.clone().into_os_string()));
     let roots = library::roots(arguments, |_| None).expect("a root can be read");
     let scan = library::scan_roots(&roots.folders);
-    let mut app = App::with_roots(&roots, Some(library.home.path()));
-    let window = browse(&mut app, profile, |app| {
-        app.finish_scan(scan.videos);
-        press(app, actions);
-    });
-    (window, app)
+    let app = App::with_roots(&roots, Some(library.home.path()));
+    (app, scan.videos)
 }
 
 /// The window of `app` at `profile`, drawn as `browse_with_models` draws it.
