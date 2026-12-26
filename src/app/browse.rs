@@ -608,6 +608,11 @@ pub(super) mod tests {
         }
     }
 
+    /// Lets a second pass, so that the next tap makes no double tap with one before it.
+    fn let_a_second_pass(app: &mut App) {
+        let _ = app.tick(app.now + Duration::from_secs(1));
+    }
+
     #[test]
     fn finished_scan_focuses_the_first_tile() {
         let app = scanned(&[
@@ -1930,7 +1935,9 @@ pub(super) mod tests {
                 (Some(1), Some(2)),
                 "{back:?}"
             );
-            handle_all(&mut app, &[back, Action::Left, Action::Confirm, back]);
+            handle_all(&mut app, &[back, Action::Left, Action::Confirm]);
+            let_a_second_pass(&mut app);
+            handle_all(&mut app, &[back]);
             assert_eq!(app.selected_series(), Some(0), "{back:?}");
 
             handle_all(&mut app, &[Action::Right, Action::Confirm]);
@@ -2011,16 +2018,9 @@ pub(super) mod tests {
         for back in BACK_TO_THE_TILE {
             for way_in in ways_in {
                 let mut app = next_up_in_season_1();
-                handle_all(
-                    &mut app,
-                    &[
-                        Action::Right,
-                        Action::Confirm,
-                        back,
-                        Action::TapSeason(0),
-                        Action::Right,
-                    ],
-                );
+                handle_all(&mut app, &[Action::Right, Action::Confirm, back]);
+                let_a_second_pass(&mut app);
+                handle_all(&mut app, &[Action::TapSeason(0), Action::Right]);
                 handle_all(&mut app, &[Action::Confirm]);
                 assert_eq!(
                     (app.selected_season(), app.card()),
@@ -2029,6 +2029,7 @@ pub(super) mod tests {
                 );
 
                 handle_all(&mut app, &[back]);
+                let_a_second_pass(&mut app);
                 handle_all(&mut app, way_in);
 
                 let at = format!("{back:?}, then {way_in:?}");
