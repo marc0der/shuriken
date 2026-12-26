@@ -401,12 +401,12 @@ fn before_midway_and_settled<T>(
     window: &AppWindow,
     app: &mut App,
     models: &ui::BrowseModels,
-    change: &[Action],
+    change: impl FnOnce(&mut App),
     read: impl Fn(&ElementTree) -> T,
 ) -> (T, T, T) {
     // Reading the tree evaluates every animated property, so the change animates from it.
     let before = read(&ElementTree::read(window));
-    screens::press(app, change);
+    change(app);
     ui::sync(window, app, models);
     harness::advance_animations(screens::focus_duration(window) / 2);
     let midway = read(&ElementTree::read(window));
@@ -424,10 +424,13 @@ fn the_page_slides_to_the_focused_row_over_the_focus_duration_at_every_profile()
         let at = format!("Down at {}", profile.name);
         let top = rows_area_top(&window, &ElementTree::read(&window));
 
-        let (before, midway, settled) =
-            before_midway_and_settled(&window, &mut app, &models, &[Action::Down], |tree| {
-                shown_text(tree, "::row-heading", "Films", &at).rect.y
-            });
+        let (before, midway, settled) = before_midway_and_settled(
+            &window,
+            &mut app,
+            &models,
+            |app| screens::press(app, &[Action::Down]),
+            |tree| shown_text(tree, "::row-heading", "Films", &at).rect.y,
+        );
 
         assert!(
             near(settled, top),
@@ -449,10 +452,13 @@ fn a_row_slides_its_tiles_sideways_over_the_focus_duration_at_every_profile() {
         let at = format!("Right past the last tile at {}", profile.name);
         let page_x = window.global::<Theme>().get_page_x();
 
-        let (before, midway, settled) =
-            before_midway_and_settled(&window, &mut app, &models, &[Action::Right], |tree| {
-                home_tiles(tree)[0].rect.x
-            });
+        let (before, midway, settled) = before_midway_and_settled(
+            &window,
+            &mut app,
+            &models,
+            |app| screens::press(app, &[Action::Right]),
+            |tree| home_tiles(tree)[0].rect.x,
+        );
 
         assert_eq!(app.home().rows[0].first, 1, "{at}");
         let pitch = {
