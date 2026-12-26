@@ -691,24 +691,6 @@ fn a_watched_tile_draws_its_check_an_icon_gap_before_its_label() {
     }
 }
 
-/// The last page of the Films row of the test library, with Tokyo Godfathers focused: Paprika is
-/// stopped part-way, Perfect Blue is watched, and Tokyo Godfathers is watched and stopped again.
-fn draw_film_tiles(library: &TestLibrary, profile: &Profile) -> (AppWindow, App) {
-    let videos = library.videos.clone();
-    let store = Seed::new(&videos)
-        .stopped("Paprika", 5400, 10_790)
-        .watched_for("Perfect Blue", 4890)
-        .rewatch_stopped("Tokyo Godfathers", 4200, 5540)
-        .store;
-    let mut app = App::new(&library.folder, Some(library.home.path()));
-    let window = screens::browse(&mut app, profile, |app| {
-        app.set_progress(store);
-        app.finish_scan(videos);
-        select_series(app, "Tokyo Godfathers");
-    });
-    (window, app)
-}
-
 /// The visible text node of `tree` that draws `text` inside node `tile`.
 fn text_in<'a>(tree: &'a ElementTree, tile: usize, text: &str) -> Option<&'a Node> {
     tree.nodes.iter().find(|node| {
@@ -724,7 +706,7 @@ fn text_in<'a>(tree: &'a ElementTree, tile: usize, text: &str) -> Option<&'a Nod
 fn a_film_tile_draws_its_bar_in_the_bottom_padding_below_its_meta_line() {
     let library = screens::test_library();
     for profile in PROFILES {
-        let (window, app) = draw_film_tiles(&library, profile);
+        let (window, app) = draw(ProgressState::HomeFilmProgress, &library, profile);
         let tree = ElementTree::read(&window);
         let theme = window.global::<Theme>();
         let (padding_x, padding_y) = (theme.get_card_padding_x(), theme.get_card_padding_y());
@@ -779,7 +761,7 @@ fn a_film_tile_draws_its_bar_in_the_bottom_padding_below_its_meta_line() {
 fn a_watched_film_tile_draws_its_check_an_icon_gap_before_its_year() {
     let library = screens::test_library();
     for profile in PROFILES {
-        let (window, app) = draw_film_tiles(&library, profile);
+        let (window, app) = draw(ProgressState::HomeFilmProgress, &library, profile);
         let tree = ElementTree::read(&window);
         let icon_gap = window.global::<Theme>().get_icon_gap();
         let context = format!("the film tiles at {}", profile.name);
