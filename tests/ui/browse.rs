@@ -33,7 +33,7 @@ fn focus_growth(window: &AppWindow) -> FocusGrowth {
 
 /// Elements that scrolling may cut: tiles at the ends of the series row and pills at the ends of
 /// the pill line (`specs/005-browse-screen.md`, Fit rules).
-const CUT_BY_SCROLLING: [&str; 2] = ["::series-tile", "::season-pill"];
+const CUT_BY_SCROLLING: [&str; 2] = ["::home-tile", "::season-pill"];
 
 /// The texts `app` hands the browse screen that must fit whole (`specs/005-browse-screen.md`, Fit
 /// rules): the hint glyphs and labels, the grid position, ` · <n> series` and the wordmark.
@@ -354,7 +354,7 @@ fn the_series_row_and_the_series_page_never_show_together() {
             let at = format!("the {} state at {}", state.name(), profile.name);
 
             assert_eq!(
-                visible_count(&tree, "::series-tile") > 0,
+                visible_count(&tree, "::home-tile") > 0,
                 !page_shows,
                 "{at}: the series row"
             );
@@ -807,7 +807,7 @@ fn a_tap_on_the_quit_dialog_quit_button_quits() {
 fn a_tap_on_the_quit_dialog_beside_its_buttons_cancels_and_reaches_nothing_behind() {
     for (window, tree, at) in quit_dialogs() {
         let tile = tree
-            .named("::series-tile")
+            .named("::home-tile")
             .find(|node| node.visible)
             .unwrap_or_else(|| panic!("{at} shows no series tile"));
         let (tile_x, tile_y) = (tile.rect.x + 1.0, tile.rect.y + 1.0);

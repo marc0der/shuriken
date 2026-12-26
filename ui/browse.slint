@@ -1,16 +1,7 @@
 import { Theme } from "theme.slint";
 import { HintBar, HintData } from "hints.slint";
 import { CheckIcon, PlayIcon } from "icons.slint";
-
-export struct TileData {
-    name: string,
-    meta: string,
-    // An index into Theme.series-tints.
-    tint: int,
-    // A check goes before the label `Watched`.
-    watched: bool,
-    focused: bool,
-}
+import { HomeTile, TileData } from "home.slint";
 
 export struct PillData {
     name: string,
@@ -150,7 +141,6 @@ export component BrowseScreen inherits Rectangle {
     property <length> content-width: root.width - 2 * Theme.page-x;
     property <length> tile-width: (root.content-width - (Theme.tiles-per-row - 1) * Theme.tile-gap) / Theme.tiles-per-row;
     property <length> tile-height: root.tile-width * Theme.tile-aspect;
-    property <length> tile-text-width: root.tile-width - 2 * Theme.card-padding-x;
     property <length> tile-pitch: root.tile-width + Theme.tile-gap;
     property <length> tiles-y: header.y + header.height + Theme.section-gap;
     property <length> hint-bar-y: root.height - Theme.page-y - Theme.glyph-size;
@@ -257,76 +247,13 @@ export component BrowseScreen inherits Rectangle {
         height: root.height - self.y;
         clip: true;
 
-        for tile[index] in root.message == "" ? root.tiles : []: series-tile := Rectangle {
+        for tile[index] in root.message == "" ? root.tiles : []: home-tile := HomeTile {
             x: Theme.page-x + (root.first-tile + index) * root.tile-pitch - root.tile-scroll;
             y: root.tiles-y - parent.y;
             z: tile.focused ? 1 : 0;
             width: root.tile-width;
             height: root.tile-height;
-            background: Theme.series-tints[tile.tint];
-            border-radius: Theme.tile-radius;
-            border-width: tile.focused ? Theme.focus-ring : 0px;
-            border-color: Theme.focus-fill;
-            transform-scale: tile.focused ? Theme.focus-scale : 1.0;
-            // Offset 0px too when unfocused, so no hard shadow peeks out below the tile.
-            drop-shadow-blur: tile.focused ? Theme.focus-shadow-blur : 0px;
-            drop-shadow-offset-y: tile.focused ? Theme.focus-shadow-y : 0px;
-            drop-shadow-color: Theme.shadow;
-            animate transform-scale, drop-shadow-blur, drop-shadow-offset-y {
-                duration: Theme.focus-duration;
-                easing: ease-out;
-            }
-
-            // Never drawn: a wrapping text's min-width is the width of its longest word, rounded up to a whole pixel.
-            name-measure := Text {
-                visible: false;
-                text: tile.name;
-                font-size: Theme.headline-size;
-                font-weight: Theme.headline-weight;
-                wrap: word-wrap;
-            }
-
-            VerticalLayout {
-                alignment: end;
-                padding-left: Theme.card-padding-x;
-                padding-right: Theme.card-padding-x;
-                padding-top: Theme.card-padding-y;
-                padding-bottom: Theme.card-padding-y;
-
-                Text {
-                    text: tile.name;
-                    color: Theme.text;
-                    font-size: Theme.headline-size;
-                    font-weight: Theme.headline-weight;
-                    // Breaks only between words, so a word too wide for the line elides the name on one line (specs/005-browse-screen.md, FR-15).
-                    wrap: name-measure.min-width <= root.tile-text-width ? TextWrap.word-wrap : TextWrap.no-wrap;
-                    max-lines: self.wrap == TextWrap.word-wrap ? 3 : 1;
-                    overflow: elide;
-                }
-
-                HorizontalLayout {
-                    spacing: Theme.icon-gap;
-
-                    if tile.watched: VerticalLayout {
-                        alignment: center;
-
-                        tile-check := CheckIcon {
-                            width: Theme.check-size;
-                            height: Theme.check-size;
-                            stroke: Theme.text-on-tile;
-                        }
-                    }
-
-                    Text {
-                        horizontal-stretch: 1;
-                        text: tile.meta;
-                        color: Theme.text-on-tile;
-                        font-size: Theme.caption-size;
-                        font-weight: Theme.caption-weight;
-                        overflow: elide;
-                    }
-                }
-            }
+            tile: tile;
         }
 
         if root.message == "": TouchArea {

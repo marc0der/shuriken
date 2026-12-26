@@ -592,7 +592,7 @@ fn a_watched_tile_draws_its_check_an_icon_gap_before_its_label() {
         let watched = app.tiles().iter().filter(|tile| tile.watched).count();
         assert_eq!((checks.len(), watched), (1, 1), "the checks of {context}");
         let check = checks[0];
-        let tile = &tree.nodes[enclosing(&tree, check, "::series-tile")];
+        let tile = &tree.nodes[enclosing(&tree, check, "::home-tile")];
         let check = &tree.nodes[check];
         assert!(
             contains(tile.rect, check.rect),

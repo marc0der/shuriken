@@ -40,7 +40,7 @@ const SHOWN_AT_ONCE: [&str; 5] = [
 /// The parts of the browse screen that the grid area never overlaps (`specs/015-steady-grid.md`,
 /// FR-4).
 const OUTSIDE_THE_GRID_AREA: [&str; 6] = [
-    "::series-tile",
+    "::home-tile",
     "::name",
     "::series-meta",
     "::season-pill",

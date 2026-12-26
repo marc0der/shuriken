@@ -1,0 +1,84 @@
+import { Theme } from "theme.slint";
+import { CheckIcon } from "icons.slint";
+
+export struct TileData {
+    name: string,
+    meta: string,
+    // An index into Theme.series-tints.
+    tint: int,
+    // A check goes before the label `Watched`.
+    watched: bool,
+    focused: bool,
+}
+
+// A series or film tile of the home screen (specs/026-home-screen.md, FR-14); its caller gives it a place and a size.
+export component HomeTile inherits Rectangle {
+    in property <TileData> tile;
+
+    property <length> text-width: root.width - 2 * Theme.card-padding-x;
+
+    background: Theme.series-tints[root.tile.tint];
+    border-radius: Theme.tile-radius;
+    border-width: root.tile.focused ? Theme.focus-ring : 0px;
+    border-color: Theme.focus-fill;
+    transform-scale: root.tile.focused ? Theme.focus-scale : 1.0;
+    // Offset 0px too when unfocused, so no hard shadow peeks out below the tile.
+    drop-shadow-blur: root.tile.focused ? Theme.focus-shadow-blur : 0px;
+    drop-shadow-offset-y: root.tile.focused ? Theme.focus-shadow-y : 0px;
+    drop-shadow-color: Theme.shadow;
+    animate transform-scale, drop-shadow-blur, drop-shadow-offset-y {
+        duration: Theme.focus-duration;
+        easing: ease-out;
+    }
+
+    // Never drawn: a wrapping text's min-width is the width of its longest word, rounded up to a whole pixel.
+    name-measure := Text {
+        visible: false;
+        text: root.tile.name;
+        font-size: Theme.headline-size;
+        font-weight: Theme.headline-weight;
+        wrap: word-wrap;
+    }
+
+    VerticalLayout {
+        alignment: end;
+        padding-left: Theme.card-padding-x;
+        padding-right: Theme.card-padding-x;
+        padding-top: Theme.card-padding-y;
+        padding-bottom: Theme.card-padding-y;
+
+        Text {
+            text: root.tile.name;
+            color: Theme.text;
+            font-size: Theme.headline-size;
+            font-weight: Theme.headline-weight;
+            // Breaks only between words, so a word too wide for the line elides the name on one line (specs/005-browse-screen.md, FR-15).
+            wrap: name-measure.min-width <= root.text-width ? TextWrap.word-wrap : TextWrap.no-wrap;
+            max-lines: self.wrap == TextWrap.word-wrap ? 3 : 1;
+            overflow: elide;
+        }
+
+        HorizontalLayout {
+            spacing: Theme.icon-gap;
+
+            if root.tile.watched: VerticalLayout {
+                alignment: center;
+
+                tile-check := CheckIcon {
+                    width: Theme.check-size;
+                    height: Theme.check-size;
+                    stroke: Theme.text-on-tile;
+                }
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: root.tile.meta;
+                color: Theme.text-on-tile;
+                font-size: Theme.caption-size;
+                font-weight: Theme.caption-weight;
+                overflow: elide;
+            }
+        }
+    }
+}
