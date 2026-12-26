@@ -2,6 +2,7 @@
 //! drag of the page, and the taps that a double tap's second tap must not repeat
 //! (`specs/026-home-screen.md, FR-11`, `FR-15`).
 
+use super::Row;
 use super::geometry::{stop_after, stops};
 use crate::app::browse::{Zone, scrolled_by};
 use crate::app::{Action, App, Command, within_double_tap};
@@ -13,6 +14,21 @@ struct Touched {
     /// The tile's position among that row's items.
     position: usize,
     film: bool,
+}
+
+impl Row {
+    /// Whether the current tile is among the `columns` tiles that the row shows.
+    fn shows_current(&self, columns: usize) -> bool {
+        let first = self.first_shown(columns);
+        (first..first.saturating_add(columns)).contains(&self.current)
+    }
+
+    /// The left one of the middle tiles that the row shows with `columns` tiles across, or its
+    /// last tile when it holds fewer. `None` for an empty row.
+    fn middle_shown(&self, columns: usize) -> Option<usize> {
+        let last = self.items.len().checked_sub(1)?;
+        Some((self.first_shown(columns) + (columns - 1) / 2).min(last))
+    }
 }
 
 impl App {
@@ -109,19 +125,16 @@ impl App {
         if !self.home_shows_tiles() || row != home.focused {
             return;
         }
-        let Some(focused) = home.focused_row() else {
+        let columns = self.layout.tiles;
+        let Some(focused) = home
+            .focused_row()
+            .filter(|focused| !focused.shows_current(columns))
+        else {
             return;
         };
-        let tiles = self.layout.tiles;
-        let first = focused.first_shown(tiles);
-        if (first..first.saturating_add(tiles)).contains(&focused.current) {
-            return;
+        if let Some(tile) = focused.middle_shown(columns) {
+            self.browse.select_series(tile);
         }
-        let Some(last) = focused.items.len().checked_sub(1) else {
-            return;
-        };
-        self.browse
-            .select_series((first + (tiles - 1) / 2).min(last));
     }
 
     /// Scrolls the page `by` lines, from the place of one line to the place of the next
