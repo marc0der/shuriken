@@ -501,15 +501,6 @@ pub(super) mod tests {
         scan_after_progress(App::new(Path::new("/media"), None), paths, tiles, entries)
     }
 
-    /// `scanned_after_progress` over `app_over_a_row`.
-    fn scanned_in_a_row_after_progress(
-        paths: &[&str],
-        tiles: usize,
-        entries: &[(&str, Entry)],
-    ) -> App {
-        scan_after_progress(app_over_a_row(), paths, tiles, entries)
-    }
-
     fn played_at(stamp: u64) -> Entry {
         Entry {
             last_played: Some(stamp),
@@ -639,19 +630,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn finished_scan_focuses_the_tile_of_the_most_recently_played_series() {
-        let app = scanned_after_progress(
-            &["/media/A.mkv", "/media/B.mkv", "/media/C.mkv"],
-            3,
-            &[("C.mkv", played_at(5)), ("B.mkv", played_at(9))],
-        );
-
-        assert_eq!(app.zone(), Some(Zone::Series));
-        assert_eq!(app.selected_series(), Some(1));
-        assert_eq!(app.card(), None);
-    }
-
-    #[test]
     fn finished_scan_focuses_the_first_series_when_it_was_played_last() {
         let mut app = scanned_after_progress(
             &[
@@ -699,18 +677,6 @@ pub(super) mod tests {
         handle_all(&mut app, &[Action::Confirm]);
         assert_eq!(app.selected_season(), Some(1));
         assert_eq!(app.card(), Some(1));
-    }
-
-    #[test]
-    fn finished_scan_scrolls_the_series_row_to_the_most_recently_played_series() {
-        let paths: Vec<String> = (0..10).map(|n| format!("/media/S{n:02}.mkv")).collect();
-        let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
-
-        let app = scanned_in_a_row_after_progress(&paths, 3, &[("S07.mkv", played_at(5))]);
-
-        assert_eq!(app.selected_series(), Some(7));
-        assert_eq!(app.first_tile(), 5);
-        assert_eq!(app.tiles().iter().filter(|tile| tile.focused).count(), 1);
     }
 
     #[test]
@@ -2425,8 +2391,9 @@ pub(super) mod tests {
         app.finish_scan(
             [
                 "/media/A/A - 01.mkv",
+                "/media/A/A - 02.mkv",
                 "/media/B/B - 01.mkv",
-                "/media/C/C - 01.mkv",
+                "/media/B/B - 02.mkv",
             ]
             .iter()
             .map(|path| Video::new(Path::new("/media"), PathBuf::from(path), 0))
@@ -2438,8 +2405,14 @@ pub(super) mod tests {
 
         handle_all(&mut app, &[Action::Left, Action::Back]);
         assert_eq!(app.quit_dialog(), None);
-        let focused: Vec<bool> = app.tiles().iter().map(|tile| tile.focused).collect();
-        assert_eq!(focused, [false, true, false]);
+        let continue_watching = app.home().rows.remove(0);
+        assert_eq!(continue_watching.id, home::RowId::Continue);
+        let focused: Vec<(&str, bool)> = continue_watching
+            .tiles
+            .iter()
+            .map(|tile| (tile.name.as_str(), tile.focused))
+            .collect();
+        assert_eq!(focused, [("B", true)]);
     }
 
     /// The library of `seasons(2, 6)` focused in each zone, with a card remembered.
@@ -3924,7 +3897,7 @@ pub(super) mod tests {
                 },
             ),
         ];
-        let app = scanned_after_progress(
+        let mut app = scanned_after_progress(
             &[
                 "/media/A/A - 01.mkv",
                 "/media/B/B - 01.mkv",
@@ -3935,6 +3908,7 @@ pub(super) mod tests {
             4,
             &entries,
         );
+        handle_all(&mut app, &[Action::Down]);
 
         let tiles: Vec<(String, bool)> = app
             .tiles()
@@ -4020,10 +3994,12 @@ pub(super) mod tests {
     const AKIRA: &str = "Films/Akira (1988).mkv";
     const PERFECT_BLUE: &str = "Films/Perfect Blue (1997).mkv";
 
-    /// `a_series_and_two_films`, with the focus on the `Films` row.
+    /// `a_series_and_two_films`, with the focus on the `Films` row, the last: below the `Anime`
+    /// row, and the Continue watching row when `entries` give it items.
     fn the_films_row(entries: &[(&str, Entry)]) -> App {
         let mut app = a_series_and_two_films(entries);
-        handle_all(&mut app, &[Action::Down]);
+        let rows_above = app.home().rows.len() - 1;
+        handle_all(&mut app, &vec![Action::Down; rows_above]);
         app
     }
 

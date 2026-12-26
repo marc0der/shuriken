@@ -328,7 +328,7 @@ impl App {
         self.browse.after_scan(&shows, self.layout.tiles);
         self.shows = Some(shows);
         self.videos = Some(videos);
-        self.select_most_recently_played_series();
+        self.show_home();
     }
 
     #[must_use]

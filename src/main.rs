@@ -1232,17 +1232,23 @@ mod tests {
     }
 
     #[test]
-    fn hand_over_scan_selects_the_series_the_progress_store_played_last() {
+    fn hand_over_scan_focuses_the_first_tile_of_continue_watching_from_the_progress_store() {
         let media = Path::new("/media");
-        let videos = ["A.mkv", "B.mkv"]
-            .map(|name| Video::new(media, media.join(name), 0))
-            .to_vec();
+        let videos = [
+            "A/A - 01.mkv",
+            "A/A - 02.mkv",
+            "B/B - 01.mkv",
+            "B/B - 02.mkv",
+        ]
+        .map(|name| Video::new(media, media.join(name), 0))
+        .to_vec();
         let mut store = Store::default();
-        store.entry_mut("B.mkv").last_played = Some(9);
+        store.entry_mut("B/B - 01.mkv").last_played = Some(9);
         let mut app = App::new(media, None);
 
         hand_over_scan(&mut app, store, videos);
 
+        assert_eq!(app.home().rows[0].heading, "Continue watching");
         assert_eq!(app.selected_series(), Some(1));
     }
 

@@ -119,6 +119,25 @@ impl Home {
         home
     }
 
+    /// Puts the Continue watching row of `items` before the shelf rows, or no such row without
+    /// `items`, and focuses the first row that has tiles, which a scan leaves on its first tile,
+    /// with `columns` tiles across.
+    fn start_with_continue(&mut self, items: Vec<usize>, columns: usize) {
+        self.rows.retain(|row| row.id != RowId::Continue);
+        if !items.is_empty() {
+            let row = Row {
+                id: RowId::Continue,
+                items,
+                current: 0,
+                first: 0,
+                wraps: false,
+            };
+            self.rows.insert(0, row);
+        }
+        self.focused = first_with_tiles(self.rows.iter().enumerate()).unwrap_or(0);
+        self.scroll_to_focus(columns);
+    }
+
     /// The index into `Shows::series` of the focused row's current tile, if it has one.
     pub(super) fn series(&self) -> Option<usize> {
         let row = self.focused_row()?;
@@ -134,20 +153,6 @@ impl Home {
     pub(super) fn focus_tile(&mut self, tile: usize) {
         if let Some(row) = self.focused_row_mut() {
             row.current = tile;
-        }
-    }
-
-    /// Focuses the tile of `series` in the row that holds it, if a row does, and scrolls the page
-    /// to its line, with `columns` tiles across.
-    fn focus_series(&mut self, series: usize, columns: usize) {
-        let place = self.rows.iter().enumerate().find_map(|(index, row)| {
-            let tile = row.items.iter().position(|&item| item == series)?;
-            Some((index, tile))
-        });
-        if let Some((row, tile)) = place {
-            self.focused = row;
-            self.focus_tile(tile);
-            self.scroll_to_focus(columns);
         }
     }
 
@@ -202,13 +207,14 @@ impl App {
         self.browse.home.scroll_to_focus(self.layout.tiles);
     }
 
-    /// Selects the series with the most recently played episode and scrolls its row to its tile
-    /// (`specs/007-watch-progress.md`, FR-11).
-    pub(in crate::app) fn select_most_recently_played_series(&mut self) {
-        if let Some(series) = self.most_recently_played_series() {
-            self.browse.home.focus_series(series, self.layout.tiles);
-            self.scroll_series_row_to_selection();
-        }
+    /// Works the Continue watching row out from the progress as it is now, and focuses its first
+    /// tile, or the first tile of the first shelf that has items, with the page scrolled to it
+    /// (`specs/026-home-screen.md, FR-8`, `FR-23`).
+    pub(in crate::app) fn show_home(&mut self) {
+        let items = self.continue_watching();
+        self.browse
+            .home
+            .start_with_continue(items, self.layout.tiles);
     }
 
     /// Moves the focus one line up or down in a row that wraps, and from its first or last line, or

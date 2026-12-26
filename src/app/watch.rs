@@ -38,21 +38,6 @@ impl App {
         next_up::next_up(series, |video| self.progress_of(video))
     }
 
-    /// The series with the newest played episode (FR-11), an index into `Shows::series`.
-    #[must_use]
-    pub(super) fn most_recently_played_series(&self) -> Option<usize> {
-        let series = &self.shows.as_ref()?.series;
-        series
-            .iter()
-            .enumerate()
-            .filter_map(|(index, series)| {
-                let stamp = next_up::newest_stamp(series, |video| self.progress_of(video))?;
-                Some((index, stamp))
-            })
-            .max_by_key(|&(_, stamp)| stamp)
-            .map(|(index, _)| index)
-    }
-
     /// The played file showed its first frame. Asks for a save when the playback counts as
     /// played at once; later calls, and calls outside playback, do nothing.
     #[must_use]
@@ -645,7 +630,7 @@ mod tests {
     }
 
     #[test]
-    fn a_play_that_never_counts_as_played_keeps_the_startup_series() {
+    fn a_play_that_never_counts_as_played_adds_nothing_to_continue_watching() {
         let mut app = scanned(&["Another/Another - 01.mkv", FIRST, SECOND]);
         let _ = app.handle(Action::Confirm);
         app.set_progress(store_with(
@@ -673,7 +658,7 @@ mod tests {
                 ..Entry::default()
             })
         );
-        assert_eq!(app.most_recently_played_series(), Some(1));
+        assert_eq!(app.continue_watching(), [1]);
     }
 
     #[test]
@@ -2416,7 +2401,7 @@ mod tests {
 
         assert!(!entry_of(&app, SECOND).has_progress());
         assert_eq!(app.series_next_up(0), None);
-        assert_eq!(app.most_recently_played_series(), None);
+        assert!(app.continue_watching().is_empty());
         assert_eq!(app.tiles()[0].meta, "3 episodes");
     }
 
@@ -2516,7 +2501,6 @@ mod tests {
         assert!(paprika.watched);
         assert_eq!(paprika.position, None);
         assert_eq!(paprika.last_played, Some(5_000));
-        assert_eq!(app.most_recently_played_series(), Some(1));
         assert_eq!(app.progress_snapshot().len(), 2);
         assert_eq!(entry_of(&app, AKIRA), unfinished_entry());
     }
@@ -2531,7 +2515,6 @@ mod tests {
 
         assert_eq!(app.handle(Action::ToggleWatched), marked(Mark::Unwatched));
         assert!(!entry_of(&app, PAPRIKA).has_progress());
-        assert_eq!(app.most_recently_played_series(), None);
         assert_on_film_tile(&app, 1);
     }
 

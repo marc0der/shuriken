@@ -8,6 +8,8 @@ use crate::library::{Roots, Video};
 use crate::progress::{Entry, Store};
 use crate::shows::{Shelf, ShelfKind};
 
+mod startup;
+
 /// The files below `/media`, scanned, with `tiles` tiles across.
 fn scanned(files: &[&str], tiles: usize) -> App {
     let mut app = App::new(Path::new("/media"), None);
@@ -145,33 +147,6 @@ fn home_of_shelves_without_tiles_focuses_the_first_row_and_no_series() {
 
     assert_eq!((home.rows.len(), home.focused), (2, 0));
     assert_eq!(home.series(), None);
-}
-
-#[test]
-fn a_scan_focuses_the_row_and_tile_of_the_most_recently_played_series() {
-    let played_at = |stamp| Entry {
-        last_played: Some(stamp),
-        ..Entry::default()
-    };
-    let mut store = Store::default();
-    *store.entry_mut("TV Shows/E/E - 01.mkv") = played_at(5);
-    *store.entry_mut("Films/Totoro (1988).mkv") = played_at(9);
-    let mut app = App::new(Path::new("/media"), None);
-    app.set_layout(Layout {
-        tiles: 1,
-        columns: 1,
-        rows: 1,
-    });
-    app.set_progress(store);
-
-    app.finish_scan(THREE_SHELVES.map(video).to_vec());
-
-    assert_eq!(app.selected_name(), "Totoro");
-    assert_eq!(app.browse.home.focused, 1);
-    assert_eq!(
-        current_and_first_of_each_row(&app),
-        [(0, 0), (1, 1), (0, 0)]
-    );
 }
 
 #[test]
@@ -809,20 +784,6 @@ fn taking_lengths_scrolls_the_page_to_the_focused_row_again() {
 }
 
 #[test]
-fn a_scan_scrolls_the_page_to_the_row_that_it_focuses() {
-    let mut store = Store::default();
-    store.entry_mut("Films/Totoro (1988).mkv").last_played = Some(9);
-    let mut app = App::new(Path::new("/media"), None);
-    app.set_home_metrics(METRICS);
-    app.set_progress(store);
-
-    app.finish_scan(THREE_SHELVES.map(video).to_vec());
-
-    assert_eq!(app.browse.home.focused, 1);
-    assert_eq!(scroll(&app), 113.0);
-}
-
-#[test]
 fn a_scan_keeps_the_page_at_the_top_when_it_focuses_the_first_row() {
     let mut app = App::new(Path::new("/media"), None);
     app.set_home_metrics(METRICS);
@@ -1361,30 +1322,6 @@ fn a_new_width_scrolls_the_page_to_the_line_that_the_focused_tile_is_on_by_then(
         rows: 1,
     });
     assert_eq!(scroll(&app), 113.0);
-}
-
-#[test]
-fn a_scan_scrolls_the_page_to_the_line_of_the_series_played_last_in_the_shelf_grid() {
-    let mut store = Store::default();
-    store.entry_mut("S05/S05 - 02.mkv").last_played = Some(9);
-    let mut app = App::new(Path::new("/media"), None);
-    app.set_layout(Layout {
-        tiles: 3,
-        columns: 1,
-        rows: 1,
-    });
-    app.set_home_metrics(METRICS);
-    app.set_progress(store);
-    let files: Vec<String> = (0..8)
-        .flat_map(|series| {
-            (1..=2).map(move |episode| format!("S{series:02}/S{series:02} - {episode:02}.mkv"))
-        })
-        .collect();
-
-    app.finish_scan(files.iter().map(|file| video(file)).collect());
-
-    assert_eq!(app.selected_series(), Some(5));
-    assert_eq!(scroll(&app), 10.0 + 107.0);
 }
 
 /// The names of the tiles of the shelf grid that `app.home()` hands, with the position of the
