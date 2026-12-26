@@ -807,8 +807,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn take_layout_places_the_home_rows_by_the_lengths_the_window_measured() {
+    /// An app that scanned two shelves: `Anime` of the series A and B, and `Films` of two films.
+    fn app_of_two_shelves() -> App {
         let mut app = App::new(Path::new("/media"), None);
         app.finish_scan(
             [
@@ -822,6 +822,12 @@ mod tests {
             .map(|path| Video::new(Path::new("/media"), PathBuf::from(path), 0))
             .to_vec(),
         );
+        app
+    }
+
+    #[test]
+    fn take_layout_places_the_home_rows_by_the_lengths_the_window_measured() {
+        let mut app = app_of_two_shelves();
         let home = HomeMetrics {
             area: 900.0,
             heading: 10.0,
