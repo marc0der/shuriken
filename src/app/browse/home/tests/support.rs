@@ -1,6 +1,7 @@
 //! The fixtures that the tests of the home screen's sub-modules share.
 
 use super::*;
+use crate::app::{Command, Screen};
 
 pub(super) const AKIRA: &str = "Films/Akira (1988).mkv";
 pub(super) const TOTORO: &str = "Films/Totoro (1988).mkv";
@@ -13,6 +14,8 @@ pub(super) const E_2: &str = "TV Shows/E/E - 02.mkv";
 /// `B` and `C`.
 pub(super) const AKIRA_INDEX: usize = 3;
 pub(super) const TOTORO_INDEX: usize = 4;
+
+pub(super) const TWO_HOURS: f64 = 7_200.0;
 
 pub(super) const THREE_SHELF_IDS: [RowId; 3] = [RowId::Shelf(0), RowId::Shelf(1), RowId::Shelf(2)];
 
@@ -93,4 +96,22 @@ pub(super) fn focused_tiles_by_id(app: &App) -> Vec<(RowId, String)> {
             focused.map(move |tile| (id, tile.name)).collect::<Vec<_>>()
         })
         .collect()
+}
+
+/// Plays the focused tile with A and shows its first frame.
+pub(super) fn play_the_focused_tile(app: &mut App) {
+    let commands = app.handle(Action::Confirm);
+    assert!(
+        matches!(commands.as_slice(), [Command::Play(..)]),
+        "{commands:?}"
+    );
+    let _ = app.playback_started();
+}
+
+/// Stops `app`'s playback with Back at `position` of `TWO_HOURS`.
+pub(super) fn back_at(app: &mut App, position: f64) {
+    app.set_position(Some(position));
+    app.set_duration(Some(TWO_HOURS));
+    let _ = app.handle(Action::Back);
+    assert_eq!(app.screen(), Screen::Browse);
 }

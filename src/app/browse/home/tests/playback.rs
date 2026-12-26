@@ -8,8 +8,6 @@ use super::*;
 use crate::app::{Command, Screen};
 use crate::segments::Chapter;
 
-const TWO_HOURS: f64 = 7_200.0;
-
 /// `THREE_SHELVES` after the progress `entries`, with the focus on the film tile `name`.
 fn on_film_tile(entries: &[(&str, Entry)], name: &str, moves: &[Action]) -> App {
     let mut app = three_shelves_after(entries);
@@ -21,24 +19,6 @@ fn on_film_tile(entries: &[(&str, Entry)], name: &str, moves: &[Action]) -> App 
         .collect();
     assert_eq!(focused, [name]);
     app
-}
-
-/// Plays the focused tile with A and shows its first frame.
-fn play_the_focused_tile(app: &mut App) {
-    let commands = app.handle(Action::Confirm);
-    assert!(
-        matches!(commands.as_slice(), [Command::Play(..)]),
-        "{commands:?}"
-    );
-    let _ = app.playback_started();
-}
-
-/// Stops `app`'s playback with Back at `position` of `TWO_HOURS`.
-fn back_at(app: &mut App, position: f64) {
-    app.set_position(Some(position));
-    app.set_duration(Some(TWO_HOURS));
-    let _ = app.handle(Action::Back);
-    assert_eq!(app.screen(), Screen::Browse);
 }
 
 /// Brings up the `Next Episode` hint of the playing first episode of `A` and presses it with A.
