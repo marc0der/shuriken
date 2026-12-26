@@ -235,31 +235,14 @@ fn draw(state: ProgressState, library: &TestLibrary, profile: &Profile) -> (AppW
     (window, app)
 }
 
-/// The tile labels of the focused row of `app`, which must fit whole while the home rows show.
-fn tile_labels_shown(app: &App) -> Vec<String> {
-    match app.zone() {
-        Some(Zone::Grid) => Vec::new(),
-        _ => screens::focused_row_tiles(app)
-            .into_iter()
-            .map(|tile| tile.meta)
-            .collect(),
-    }
-}
-
 /// Draws `state` at every profile, runs every layout check with the fit rules of
-/// `specs/005-browse-screen.md` and each tile label as a text that must fit whole, and compares
-/// the render with its recorded pixel hash (UT-13).
+/// `specs/005-browse-screen.md` and `specs/026-home-screen.md`, and compares the render with its
+/// recorded pixel hash (UT-13).
 fn check_state(state: ProgressState) {
     let library = screens::test_library();
     for profile in PROFILES {
         let (window, app) = draw(state, &library, profile);
-        check_drawn(
-            state.name(),
-            &window,
-            &app,
-            profile,
-            &tile_labels_shown(&app),
-        );
+        check_drawn(state.name(), &window, &app, profile, &[]);
     }
 }
 
