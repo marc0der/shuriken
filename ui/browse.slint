@@ -147,14 +147,11 @@ export component BrowseScreen inherits Rectangle {
     // The card row at the grid's top, in rows: trails first-row while the window animates it.
     in property <float> grid-scroll;
 
-    // Touch positions are in item pitches from the first shown tile or card (crate::input::DragGesture).
-    callback tiles-press(along: float, across: float);
-    callback tiles-move(along: float, across: float);
-    callback tiles-release();
     // Positions are in tile pitches from the window's top left corner (crate::input::HomeGesture).
     callback home-press(row: int, tile: int, film: bool, x: float, y: float);
     callback home-move(x: float, y: float);
     callback home-release();
+    // Positions are in card pitches from the grid's top left corner (crate::input::DragGesture).
     callback grid-press(row: float, column: float);
     callback grid-move(row: float, column: float);
     callback grid-release();

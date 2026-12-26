@@ -1226,9 +1226,9 @@ struct PointerCallbacks {
     playback_taps: Taps,
     tap_season: u32,
     tap_series_name: u32,
-    tiles_press: u32,
-    tiles_move: u32,
-    tiles_release: u32,
+    home_press: u32,
+    home_move: u32,
+    home_release: u32,
     grid_press: u32,
     grid_move: u32,
     grid_release: u32,
@@ -1253,11 +1253,11 @@ fn count_pointer_callbacks(window: &AppWindow) -> Rc<Cell<PointerCallbacks>> {
     let tap_season = counted(|counts| counts.tap_season += 1);
     window.on_tap_season(move |_| tap_season());
     window.on_tap_series_name(counted(|counts| counts.tap_series_name += 1));
-    let tiles_press = counted(|counts| counts.tiles_press += 1);
-    window.on_tiles_press(move |_, _| tiles_press());
-    let tiles_move = counted(|counts| counts.tiles_move += 1);
-    window.on_tiles_move(move |_, _| tiles_move());
-    window.on_tiles_release(counted(|counts| counts.tiles_release += 1));
+    let home_press = counted(|counts| counts.home_press += 1);
+    window.on_home_press(move |_, _, _, _, _| home_press());
+    let home_move = counted(|counts| counts.home_move += 1);
+    window.on_home_move(move |_, _| home_move());
+    window.on_home_release(counted(|counts| counts.home_release += 1));
     let grid_press = counted(|counts| counts.grid_press += 1);
     window.on_grid_press(move |_, _| grid_press());
     let grid_move = counted(|counts| counts.grid_move += 1);

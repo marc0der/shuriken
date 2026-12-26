@@ -895,7 +895,7 @@ fn ut17_the_quit_buttons_are_touch_targets() {
 struct QuitTaps {
     cancel: u32,
     quit: u32,
-    /// Taps, presses and releases that reached the series row, the pills or the grid.
+    /// Taps, presses and releases that reached the home rows, the pills or the grid.
     browse: u32,
 }
 
@@ -916,9 +916,9 @@ fn quit_taps_at(window: &AppWindow, position: LogicalPosition) -> QuitTaps {
     window.on_tap_series_name(browse.clone());
     let tap_season = browse.clone();
     window.on_tap_season(move |_| tap_season());
-    let tiles_press = browse.clone();
-    window.on_tiles_press(move |_, _| tiles_press());
-    window.on_tiles_release(browse.clone());
+    let home_press = browse.clone();
+    window.on_home_press(move |_, _, _, _, _| home_press());
+    window.on_home_release(browse.clone());
     let grid_press = browse.clone();
     window.on_grid_press(move |_, _| grid_press());
     window.on_grid_release(browse);
