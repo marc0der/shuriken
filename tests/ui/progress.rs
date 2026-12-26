@@ -322,7 +322,7 @@ struct Shown<'a> {
 fn progress_states_match_the_spec_table() {
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();
-    let series_row_hints = ["A Episodes", "LB RB Page", "B Quit"].map(String::from);
+    let series_row_hints = ["A Open", "LB RB Page", "B Quit"].map(String::from);
     let watched_hints = ["A Play", "LB RB Page", "X Watched", "B Back"].map(String::from);
     let unwatched_hints = ["A Play", "LB RB Page", "X Unwatched", "B Back"].map(String::from);
     let spec_table = [

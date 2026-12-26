@@ -21,6 +21,11 @@ pub(super) const EPISODES: Hint = Hint {
     label: "Episodes",
     rooms: &[],
 };
+pub(super) const OPEN: Hint = Hint {
+    glyph: "A",
+    label: "Open",
+    rooms: &[],
+};
 pub(super) const PLAY: Hint = Hint {
     glyph: "A",
     label: "Play",
@@ -62,6 +67,18 @@ pub(super) const CANCEL: Hint = Hint {
     rooms: &[],
 };
 
+/// The hints on a series tile of a shelf row, which A opens
+/// (`specs/026-home-screen.md`, FR-12).
+pub(super) const SHELF_SERIES_HINTS: &[Hint] = &[OPEN, PAGE, QUIT];
+/// The hints on a series tile of Continue watching, which A plays (`specs/026-home-screen.md`,
+/// FR-12).
+pub(super) const CONTINUE_SERIES_HINTS: &[Hint] = &[PLAY, PAGE, QUIT];
+/// The hints on an unwatched film tile (`specs/026-home-screen.md`, FR-12).
+pub(super) const FILM_HINTS: &[Hint] = &[PLAY, PAGE, WATCHED, QUIT];
+/// The hints on a watched film tile: with [`FILM_HINTS`], the film tile's steady row
+/// (`specs/026-home-screen.md`, FR-12).
+pub(super) const FILM_HINTS_ON_WATCHED: &[Hint] = &[PLAY, PAGE, UNWATCHED, QUIT];
+
 /// The grid's hints on an unwatched card (`specs/007-watch-progress.md`, FR-18).
 pub(super) const GRID_HINTS: &[Hint] = &[PLAY, PAGE, WATCHED, BACK];
 /// The grid's hints on a watched card: with [`GRID_HINTS`], the grid's steady row
@@ -70,7 +87,7 @@ pub(super) const GRID_HINTS_ON_WATCHED: &[Hint] = &[PLAY, PAGE, UNWATCHED, BACK]
 
 impl App {
     /// The hint bar's controls: the quit dialog's while it shows, else the focused zone's, and
-    /// B Quit alone without a zone.
+    /// B Quit alone without a zone. On the home screen the focused tile's kind picks them.
     #[must_use]
     pub fn hints(&self) -> &'static [Hint] {
         if self.quit_dialog.is_some() {
@@ -78,10 +95,24 @@ impl App {
         }
         match self.browse.zone {
             None => &[QUIT],
-            Some(Zone::Series) => &[EPISODES, PAGE, QUIT],
+            Some(Zone::Series) => self.home_hints(),
             Some(Zone::Seasons) => &[EPISODES, BACK],
             Some(Zone::Grid) if self.focused_is_watched() => GRID_HINTS_ON_WATCHED,
             Some(Zone::Grid) => GRID_HINTS,
+        }
+    }
+
+    fn home_hints(&self) -> &'static [Hint] {
+        if self.on_film_tile() {
+            if self.focused_is_watched() {
+                FILM_HINTS_ON_WATCHED
+            } else {
+                FILM_HINTS
+            }
+        } else if self.on_continue_row() {
+            CONTINUE_SERIES_HINTS
+        } else {
+            SHELF_SERIES_HINTS
         }
     }
 

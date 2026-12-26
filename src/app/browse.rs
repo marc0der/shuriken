@@ -377,7 +377,7 @@ pub(super) mod tests {
     use std::time::Duration;
 
     use super::hints::{
-        BACK, CANCEL, EPISODES, GRID_HINTS, GRID_HINTS_ON_WATCHED, PAGE, PLAY, QUIT, SELECT,
+        BACK, CANCEL, EPISODES, GRID_HINTS, GRID_HINTS_ON_WATCHED, OPEN, PAGE, PLAY, QUIT, SELECT,
         UNWATCHED, WATCHED,
     };
     use super::*;
@@ -3600,10 +3600,10 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn series_row_hints_are_episodes_page_quit() {
+    fn a_series_tile_of_a_shelf_row_hints_open_page_quit() {
         let app = library();
 
-        assert_eq!(app.hints(), &[EPISODES, PAGE, QUIT]);
+        assert_eq!(app.hints(), &[OPEN, PAGE, QUIT]);
     }
 
     #[test]
@@ -3687,7 +3687,7 @@ pub(super) mod tests {
     #[test]
     fn hint_glyphs_and_labels_follow_fr_12_and_fr_18() {
         let hints = [
-            EPISODES, PLAY, PAGE, WATCHED, UNWATCHED, BACK, QUIT, SELECT, CANCEL,
+            EPISODES, OPEN, PLAY, PAGE, WATCHED, UNWATCHED, BACK, QUIT, SELECT, CANCEL,
         ]
         .map(|hint| (hint.glyph, hint.label));
 
@@ -3695,6 +3695,7 @@ pub(super) mod tests {
             hints,
             [
                 ("A", "Episodes"),
+                ("A", "Open"),
                 ("A", "Play"),
                 ("LB RB", "Page"),
                 ("X", "Watched"),
@@ -3718,7 +3719,7 @@ pub(super) mod tests {
 
     #[test]
     fn hints_outside_the_grid_keep_no_room() {
-        for hint in [EPISODES, PLAY, PAGE, BACK, QUIT, SELECT, CANCEL] {
+        for hint in [EPISODES, OPEN, PLAY, PAGE, BACK, QUIT, SELECT, CANCEL] {
             assert!(hint.rooms.is_empty(), "{hint:?}");
         }
     }
@@ -3781,7 +3782,7 @@ pub(super) mod tests {
         handle_all(&mut app, &[Action::Back, Action::Back]);
 
         assert_eq!(app.quit_dialog(), None);
-        assert_eq!(app.hints(), &[EPISODES, PAGE, QUIT]);
+        assert_eq!(app.hints(), &[OPEN, PAGE, QUIT]);
     }
 
     #[test]
