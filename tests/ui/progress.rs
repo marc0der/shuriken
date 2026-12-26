@@ -611,6 +611,143 @@ fn a_watched_tile_draws_its_check_an_icon_gap_before_its_label() {
     }
 }
 
+/// The last page of the Films row of the test library, with Tokyo Godfathers focused: Paprika is
+/// stopped part-way, Perfect Blue is watched, and Tokyo Godfathers is watched and stopped again.
+fn draw_film_tiles(library: &TestLibrary, profile: &Profile) -> (AppWindow, App) {
+    let videos = library.videos.clone();
+    let store = Seed::new(&videos)
+        .stopped("Paprika", 5400, 10_790)
+        .watched_for("Perfect Blue", 4890)
+        .rewatch_stopped("Tokyo Godfathers", 4200, 5540)
+        .store;
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let window = screens::browse(&mut app, profile, |app| {
+        app.set_progress(store);
+        app.finish_scan(videos);
+        select_series(app, "Tokyo Godfathers");
+    });
+    (window, app)
+}
+
+/// The visible text node of `tree` that draws `text` inside node `tile`.
+fn text_in<'a>(tree: &'a ElementTree, tile: usize, text: &str) -> Option<&'a Node> {
+    tree.nodes.iter().find(|node| {
+        node.visible
+            && node.text.as_deref() == Some(text)
+            && tree
+                .ancestors(node)
+                .any(|ancestor| std::ptr::eq(ancestor, &tree.nodes[tile]))
+    })
+}
+
+#[test]
+fn a_film_tile_draws_its_bar_in_the_bottom_padding_below_its_meta_line() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, app) = draw_film_tiles(&library, profile);
+        let tree = ElementTree::read(&window);
+        let theme = window.global::<Theme>();
+        let (padding_x, padding_y) = (theme.get_card_padding_x(), theme.get_card_padding_y());
+        let context = format!("the film tiles at {}", profile.name);
+        let with_bar: Vec<_> = app
+            .tiles()
+            .into_iter()
+            .filter_map(|tile| Some((tile.progress?, tile.meta)))
+            .collect();
+
+        let rails = visible_named(&tree, "::tile-bar");
+        let fills = visible_named(&tree, "::tile-bar-fill");
+        assert_eq!(with_bar.len(), 3, "the films of {context} that have a bar");
+        assert_eq!(rails.len(), with_bar.len(), "the rails of {context}");
+        assert_eq!(fills.len(), with_bar.len(), "the fills of {context}");
+        for ((&rail, &fill), (share, meta)) in rails.iter().zip(&fills).zip(&with_bar) {
+            let tile_index = enclosing(&tree, rail, "::home-tile");
+            let (tile, rail, fill) = (
+                &tree.nodes[tile_index].rect,
+                &tree.nodes[rail].rect,
+                &tree.nodes[fill].rect,
+            );
+            let meta = text_in(&tree, tile_index, meta)
+                .unwrap_or_else(|| panic!("a tile of {context} draws no meta line {meta:?}"));
+            assert!(
+                (rail.x - (tile.x + padding_x)).abs() <= TOLERANCE
+                    && ((tile.x + tile.width) - (rail.x + rail.width) - padding_x).abs()
+                        <= TOLERANCE,
+                "the rail of {context} is not a tile padding in from both tile edges: \
+                 {rail:?} in {tile:?}"
+            );
+            assert!(
+                ((rail.y + rail.height / 2.0) - (tile.y + tile.height - padding_y / 2.0)).abs()
+                    <= TOLERANCE,
+                "the rail of {context} is not centred in the tile's bottom padding: \
+                 {rail:?} in {tile:?}"
+            );
+            assert!(
+                rail.y >= meta.rect.y + meta.rect.height - TOLERANCE,
+                "the rail of {context} is not below the meta line: {rail:?} under {meta:?}"
+            );
+            assert!(
+                (fill.width - rail.width * share).abs() <= TOLERANCE,
+                "the fill of {context} is {} px of a {} px rail, not {share} of it",
+                fill.width,
+                rail.width
+            );
+        }
+    }
+}
+
+#[test]
+fn a_watched_film_tile_draws_its_check_an_icon_gap_before_its_year() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, app) = draw_film_tiles(&library, profile);
+        let tree = ElementTree::read(&window);
+        let icon_gap = window.global::<Theme>().get_icon_gap();
+        let context = format!("the film tiles at {}", profile.name);
+        let watched: Vec<_> = app
+            .tiles()
+            .into_iter()
+            .filter(|tile| tile.watched)
+            .map(|tile| tile.meta)
+            .collect();
+
+        let checks = visible_named(&tree, "::tile-check");
+        assert_eq!(watched.len(), 2, "the watched films of {context}");
+        assert_eq!(checks.len(), watched.len(), "the checks of {context}");
+        for (&check, meta) in checks.iter().zip(&watched) {
+            let tile_index = enclosing(&tree, check, "::home-tile");
+            let label = text_in(&tree, tile_index, meta)
+                .unwrap_or_else(|| panic!("a tile of {context} draws no year {meta:?}"));
+            let check = &tree.nodes[check].rect;
+            assert!(
+                contains(tree.nodes[tile_index].rect, *check),
+                "the check leaves its tile in {context}"
+            );
+            assert!(
+                (label.rect.x - (check.x + check.width + icon_gap)).abs() <= TOLERANCE,
+                "the year {meta:?} of {context} does not start an icon gap after the check: \
+                 {label:?} after {check:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_series_tile_draws_no_bar_whatever_its_progress() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, _) = draw(ProgressState::Series, &library, profile);
+        let tree = ElementTree::read(&window);
+
+        assert_eq!(
+            visible_named(&tree, "::tile-bar").len(),
+            0,
+            "the progress-series state at {} draws a bar on a series tile",
+            profile.name
+        );
+    }
+}
+
 /// The visible glyphs and labels of the browse screen's hint bar in `tree`, in order; `at` names
 /// the render.
 fn hint_texts<'a>(tree: &'a ElementTree, at: &str) -> Vec<&'a Node> {

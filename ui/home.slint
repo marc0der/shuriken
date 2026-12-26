@@ -6,8 +6,13 @@ export struct TileData {
     meta: string,
     // An index into Theme.series-tints.
     tint: int,
-    // A check goes before the label `Watched`.
+    // A check goes before the label: a series' `Watched`, or a watched film.
     watched: bool,
+    // Whether the tile stands for a film.
+    film: bool,
+    // A bar in the bottom padding, filled to `progress` as a share of its rail's width.
+    has-bar: bool,
+    progress: float,
     focused: bool,
 }
 
@@ -79,6 +84,23 @@ export component HomeTile inherits Rectangle {
                 font-weight: Theme.caption-weight;
                 overflow: elide;
             }
+        }
+    }
+
+    // The same on a focused tile, which keeps its tint (specs/026-home-screen.md, FR-14).
+    if root.tile.has-bar: tile-bar := Rectangle {
+        x: Theme.card-padding-x;
+        y: parent.height - (Theme.card-padding-y + self.height) / 2;
+        width: parent.width - 2 * Theme.card-padding-x;
+        height: Theme.card-progress-height;
+        background: Theme.track;
+        border-radius: self.height / 2;
+
+        tile-bar-fill := Rectangle {
+            x: 0px;
+            width: parent.width * root.tile.progress;
+            background: Theme.text;
+            border-radius: parent.border-radius;
         }
     }
 }

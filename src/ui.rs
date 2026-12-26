@@ -58,6 +58,9 @@ impl From<TileView> for TileData {
             meta: SharedString::from(tile.meta),
             tint: i32::try_from(tile.tint).unwrap_or_default(),
             watched: tile.watched,
+            film: tile.film,
+            has_bar: tile.progress.is_some(),
+            progress: tile.progress.unwrap_or_default(),
             focused: tile.focused,
         }
     }
@@ -467,14 +470,26 @@ mod tests {
         assert!(!installed);
     }
 
+    fn tile_with(watched: bool, film: bool, progress: Option<f32>) -> TileData {
+        TileData::from(TileView {
+            name: "Paprika".to_owned(),
+            meta: "2006".to_owned(),
+            watched,
+            film,
+            progress,
+            tint: 5,
+            focused: false,
+        })
+    }
+
     #[test]
     fn tile_data_keeps_every_tile_field() {
         let tile = TileData::from(TileView {
             name: "Frieren".to_owned(),
             meta: "Watched".to_owned(),
             watched: true,
-            film: false,
-            progress: None,
+            film: true,
+            progress: Some(0.25),
             tint: 5,
             focused: true,
         });
@@ -483,22 +498,31 @@ mod tests {
         assert_eq!(tile.meta, "Watched");
         assert_eq!(tile.tint, 5);
         assert!(tile.watched);
+        assert!(tile.film);
+        assert!(tile.has_bar);
+        assert!((tile.progress - 0.25).abs() < f32::EPSILON);
         assert!(tile.focused);
     }
 
     #[test]
     fn tile_data_is_not_watched_when_the_tile_is_not() {
-        let tile = TileData::from(TileView {
-            name: "Frieren".to_owned(),
-            meta: "2 seasons".to_owned(),
-            watched: false,
-            film: false,
-            progress: None,
-            tint: 5,
-            focused: false,
-        });
+        assert!(!tile_with(false, false, None).watched);
+    }
 
-        assert!(!tile.watched);
+    #[test]
+    fn tile_data_is_a_film_only_when_the_tile_is() {
+        assert!(tile_with(false, true, None).film);
+        assert!(!tile_with(false, false, None).film);
+    }
+
+    #[test]
+    fn tile_data_has_a_bar_only_when_the_tile_has_a_progress() {
+        let unfinished = tile_with(false, true, Some(0.5));
+        let new = tile_with(false, true, None);
+
+        assert!(unfinished.has_bar);
+        assert!((unfinished.progress - 0.5).abs() < f32::EPSILON);
+        assert!(!new.has_bar);
     }
 
     #[test]
