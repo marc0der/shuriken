@@ -9,6 +9,8 @@ pub mod player;
 pub mod progress;
 pub mod segments;
 pub mod shows;
+#[cfg(test)]
+mod test_support;
 pub mod tracks;
 pub mod ui;
 pub mod video;

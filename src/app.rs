@@ -773,7 +773,8 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::browse::Zone;
-    use crate::app::browse::tests::{app_over_a_row, focus};
+    use crate::app::browse::tests::focus;
+    use crate::test_support::app_over_a_row;
 
     pub(super) fn video(name: &str) -> Video {
         Video::new(Path::new("/media"), Path::new("/media").join(name), 0)

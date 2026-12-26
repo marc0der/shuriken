@@ -382,20 +382,10 @@ pub(super) mod tests {
     };
     use super::*;
     use crate::app::Screen;
-    use crate::library::{Roots, Video};
+    use crate::library::Video;
     use crate::progress::{Entry, Mark, Store};
     use crate::shows::EpisodeAt;
-
-    /// An app over `/media` and a second root that holds no video, so that the one shelf which
-    /// holds every video shows as a row of tiles, not as the shelf grid
-    /// (`specs/026-home-screen.md, FR-4`).
-    pub(in crate::app) fn app_over_a_row() -> App {
-        let roots = Roots {
-            folders: vec![PathBuf::from("/media"), PathBuf::from("/empty")],
-            unreadable: Vec::new(),
-        };
-        App::with_roots(&roots, None)
-    }
+    use crate::test_support::app_over_a_row;
 
     /// `app` scanned with a video at each of `paths`.
     fn scan(mut app: App, paths: &[&str]) -> App {
