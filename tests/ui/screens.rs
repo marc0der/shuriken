@@ -74,54 +74,56 @@ pub(crate) fn assert_in_the_shelf(library: &TestLibrary, video: &Video) {
 
 pub(crate) const ATTACK_ON_TITAN: &str = "Attack on Titan";
 
-/// A state of the browse screen that Layer A draws from the test library
-/// (`specs/005-browse-screen.md`, "Steel-thread states and steps", and the quit states of
-/// `specs/012-natural-controls.md`, States).
+/// A state of the home screen or the series page that Layer A draws from the test library
+/// (`specs/026-home-screen.md`, States).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum State {
     Home,
+    HomeFilms,
+    HomeEnd,
     SeriesPage,
     Seasons,
     ManySeasons,
     LongSeason,
-    HomeEnd,
+    Failed,
     Scanning,
     Empty,
-    Failed,
-    Quit,
     QuitEmpty,
+    Quit,
 }
 
 impl State {
-    /// Every state, in the order of the specs' tables.
-    pub(crate) const ALL: [Self; 11] = [
+    /// Every state, in the order of the spec's table.
+    pub(crate) const ALL: [Self; 12] = [
         Self::Home,
+        Self::HomeFilms,
+        Self::HomeEnd,
         Self::SeriesPage,
         Self::Seasons,
         Self::ManySeasons,
         Self::LongSeason,
-        Self::HomeEnd,
+        Self::Failed,
         Self::Scanning,
         Self::Empty,
-        Self::Failed,
-        Self::Quit,
         Self::QuitEmpty,
+        Self::Quit,
     ];
 
     /// The state's name in the spec's table, such as `series-page`.
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Home => "home",
+            Self::HomeFilms => "home-films",
+            Self::HomeEnd => "home-end",
             Self::SeriesPage => "series-page",
             Self::Seasons => "seasons",
             Self::ManySeasons => "many-seasons",
             Self::LongSeason => "long-season",
-            Self::HomeEnd => "home-end",
+            Self::Failed => "failed",
             Self::Scanning => "scanning",
             Self::Empty => "empty",
-            Self::Failed => "failed",
-            Self::Quit => "quit",
             Self::QuitEmpty => "quit-empty",
+            Self::Quit => "quit",
         }
     }
 
@@ -153,6 +155,7 @@ impl State {
                 select_series(app, "One Piece");
                 press(app, &[Action::Confirm, Action::PageDown]);
             }
+            Self::HomeFilms => press(app, &[Action::Down]),
             Self::HomeEnd => select_series(app, "葬送のフリーレン"),
             Self::Failed => {
                 select_series(app, ATTACK_ON_TITAN);

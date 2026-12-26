@@ -257,6 +257,21 @@ fn ut1_empty() {
 }
 
 #[test]
+fn ut38_home() {
+    check_state(State::Home);
+}
+
+#[test]
+fn ut38_home_films() {
+    check_state(State::HomeFilms);
+}
+
+#[test]
+fn ut38_home_end() {
+    check_state(State::HomeEnd);
+}
+
+#[test]
 fn ut38_series_page() {
     check_state(State::SeriesPage);
 }
@@ -318,19 +333,8 @@ fn ut15_quit_empty() {
 }
 
 #[test]
-fn the_home_screen_passes_the_fit_rules_of_the_rows_area_at_every_profile() {
-    let library = screens::test_library();
-    for profile in PROFILES {
-        for state in [State::Home, State::HomeEnd, State::Quit] {
-            let (window, app) = screens::draw(state, &library, profile);
-            let dialog = if state == State::Quit {
-                quit_dialog_texts()
-            } else {
-                Vec::new()
-            };
-            assert_fits(state.name(), &window, &app, profile, &dialog);
-        }
-    }
+fn ut38_quit() {
+    check_quit_state(State::Quit);
 }
 
 #[test]
@@ -940,6 +944,7 @@ fn the_pill_line_cuts_its_sliding_pills_only_while_no_pill_has_focus() {
 /// What the browse screen shows of a state, as its `App` reports it.
 #[derive(Debug, PartialEq)]
 struct Shown<'a> {
+    header: &'a str,
     zone: Option<Zone>,
     series: &'a str,
     season: Option<&'a str>,
@@ -968,6 +973,7 @@ fn states_match_the_spec_table() {
         (
             "home",
             Shown {
+                header: "~/.cache/shuriken-demo · 24 series · 7 films",
                 zone: Some(Zone::Series),
                 series: "86 Eighty-Six",
                 season: None,
@@ -978,8 +984,35 @@ fn states_match_the_spec_table() {
             },
         ),
         (
+            "home-films",
+            Shown {
+                header: "~/.cache/shuriken-demo · 24 series · 7 films",
+                zone: Some(Zone::Series),
+                series: "Akira",
+                season: None,
+                position: None,
+                message: None,
+                error: None,
+                quit_dialog: None,
+            },
+        ),
+        (
+            "home-end",
+            Shown {
+                header: "~/.cache/shuriken-demo · 24 series · 7 films",
+                zone: Some(Zone::Series),
+                series: "葬送のフリーレン",
+                season: None,
+                position: None,
+                message: None,
+                error: None,
+                quit_dialog: None,
+            },
+        ),
+        (
             "series-page",
             Shown {
+                header: "Anime",
                 zone: Some(Zone::Grid),
                 series: "Attack on Titan",
                 season: Some("Season 1"),
@@ -992,6 +1025,7 @@ fn states_match_the_spec_table() {
         (
             "seasons",
             Shown {
+                header: "Anime",
                 zone: Some(Zone::Seasons),
                 series: "Attack on Titan",
                 season: Some("Season 1"),
@@ -1004,6 +1038,7 @@ fn states_match_the_spec_table() {
         (
             "many-seasons",
             Shown {
+                header: "Anime",
                 zone: Some(Zone::Seasons),
                 series: "Pokémon",
                 season: Some("Season 12"),
@@ -1016,6 +1051,7 @@ fn states_match_the_spec_table() {
         (
             "long-season",
             Shown {
+                header: "Anime",
                 zone: Some(Zone::Grid),
                 series: "One Piece",
                 season: Some("Season 1"),
@@ -1026,44 +1062,9 @@ fn states_match_the_spec_table() {
             },
         ),
         (
-            "home-end",
-            Shown {
-                zone: Some(Zone::Series),
-                series: "葬送のフリーレン",
-                season: None,
-                position: None,
-                message: None,
-                error: None,
-                quit_dialog: None,
-            },
-        ),
-        (
-            "scanning",
-            Shown {
-                zone: None,
-                series: "",
-                season: None,
-                position: None,
-                message: Some("Scanning ~/.cache/shuriken-demo…"),
-                error: None,
-                quit_dialog: None,
-            },
-        ),
-        (
-            "empty",
-            Shown {
-                zone: None,
-                series: "",
-                season: None,
-                position: None,
-                message: Some("No videos were found in ~/.cache/shuriken-demo"),
-                error: None,
-                quit_dialog: None,
-            },
-        ),
-        (
             "failed",
             Shown {
+                header: "Anime",
                 zone: Some(Zone::Grid),
                 series: "Attack on Titan",
                 season: Some("Season 1"),
@@ -1077,20 +1078,35 @@ fn states_match_the_spec_table() {
             },
         ),
         (
-            "quit",
+            "scanning",
             Shown {
-                zone: Some(Zone::Series),
-                series: "86 Eighty-Six",
+                header: "~/.cache/shuriken-demo",
+                zone: None,
+                series: "",
                 season: None,
                 position: None,
-                message: None,
+                message: Some("Scanning ~/.cache/shuriken-demo…"),
                 error: None,
-                quit_dialog: Some(QuitChoice::Cancel),
+                quit_dialog: None,
+            },
+        ),
+        (
+            "empty",
+            Shown {
+                header: "~/.cache/shuriken-demo · 0 series",
+                zone: None,
+                series: "",
+                season: None,
+                position: None,
+                message: Some("No videos were found in ~/.cache/shuriken-demo"),
+                error: None,
+                quit_dialog: None,
             },
         ),
         (
             "quit-empty",
             Shown {
+                header: "~/.cache/shuriken-demo · 0 series",
                 zone: None,
                 series: "",
                 season: None,
@@ -1098,6 +1114,19 @@ fn states_match_the_spec_table() {
                 message: Some("No videos were found in ~/.cache/shuriken-demo"),
                 error: None,
                 quit_dialog: Some(QuitChoice::Quit),
+            },
+        ),
+        (
+            "quit",
+            Shown {
+                header: "~/.cache/shuriken-demo · 24 series · 7 films",
+                zone: Some(Zone::Series),
+                series: "86 Eighty-Six",
+                season: None,
+                position: None,
+                message: None,
+                error: None,
+                quit_dialog: Some(QuitChoice::Cancel),
             },
         ),
     ];
@@ -1110,7 +1139,9 @@ fn states_match_the_spec_table() {
         let (_, app) = screens::draw(state, &library, tv_1080);
         let position = app.position();
         let message = app.message();
+        let header = app.header_folder() + &app.header_count().unwrap_or_default();
         let shown = Shown {
+            header: &header,
             zone: app.zone(),
             series: app.selected_name(),
             season: season_name(&app),
