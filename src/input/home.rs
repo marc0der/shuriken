@@ -16,6 +16,19 @@ pub struct Touched {
     pub film: bool,
 }
 
+impl Touched {
+    /// The tile that a press names by the `row` and `tile` of `home-press` in `ui/home.slint`, or
+    /// `None` for the -1 that it gives over no tile.
+    #[must_use]
+    pub fn from_window(row: i32, tile: i32, film: bool) -> Option<Self> {
+        Some(Self {
+            row: usize::try_from(row).ok()?,
+            tile: usize::try_from(tile).ok()?,
+            film,
+        })
+    }
+}
+
 /// Turns a press on the home screen into a tap, a long press on a film's tile, or a drag of a row
 /// or of the page.
 ///
@@ -228,6 +241,22 @@ mod tests {
             let (x, y) = (self.pointer)(position);
             gesture.moved(x, y)
         }
+    }
+
+    #[test]
+    fn the_window_names_a_tile_by_its_row_tile_and_film() {
+        let series = Touched::from_window(2, 5, false).unwrap();
+        assert_eq!((series.row, series.tile, series.film), (2, 5, false));
+
+        let film = Touched::from_window(0, 0, true).unwrap();
+        assert_eq!((film.row, film.tile, film.film), (0, 0, true));
+    }
+
+    #[test]
+    fn the_window_names_no_tile_with_a_negative_row_or_tile() {
+        assert!(Touched::from_window(-1, -1, false).is_none());
+        assert!(Touched::from_window(-1, 3, true).is_none());
+        assert!(Touched::from_window(3, -1, true).is_none());
     }
 
     #[test]

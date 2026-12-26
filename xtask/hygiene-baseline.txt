@@ -3,7 +3,7 @@
 # the file is at or under the limit. Format: specs/024-code-hygiene.md, FR-8.
 src/app.rs 771
 src/diag.rs 837
-src/main.rs 921
+src/main.rs 919
 src/player.rs 966
 src/video.rs 536
 xtask/src/run.rs 1301

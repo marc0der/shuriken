@@ -15,6 +15,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 use shuriken::app::{Action, App, Command, Screen};
 use shuriken::diag::{self, Report};
 use shuriken::input::gamepad::Pads;
+use shuriken::input::home::Touched;
 use shuriken::input::{self, Gestures, Source, TouchStrip};
 use shuriken::library::{Scan, Video};
 use shuriken::platform::Fit;
@@ -347,11 +348,6 @@ impl Shell {
         if let Some(window) = self.window.upgrade() {
             window.window().request_redraw();
         }
-    }
-
-    fn touch_press(&mut self, strip: TouchStrip, along: f32, across: f32) {
-        let at = self.process_start.elapsed();
-        self.gestures.press(strip, along, across, at);
     }
 
     fn touch_move(&mut self, strip: TouchStrip, along: f32, across: f32) {
@@ -823,29 +819,31 @@ fn main() -> ExitCode {
             .dispatch(Action::Back, Source::Touch);
     });
 
-    let tiles_pressed_shell = Rc::clone(&shell);
-    window.on_tiles_press(move |along, across| {
-        tiles_pressed_shell
-            .borrow_mut()
-            .touch_press(TouchStrip::Tiles, along, across);
+    let home_pressed_shell = Rc::clone(&shell);
+    window.on_home_press(move |row, tile, film, x, y| {
+        let mut shell = home_pressed_shell.borrow_mut();
+        let at = shell.process_start.elapsed();
+        shell
+            .gestures
+            .press_home(Touched::from_window(row, tile, film), x, y, at);
     });
-    let tiles_moved_shell = Rc::clone(&shell);
-    window.on_tiles_move(move |along, across| {
-        tiles_moved_shell
+    let home_moved_shell = Rc::clone(&shell);
+    window.on_home_move(move |x, y| {
+        home_moved_shell
             .borrow_mut()
-            .touch_move(TouchStrip::Tiles, along, across);
+            .touch_move(TouchStrip::Home, x, y);
     });
-    let tiles_released_shell = Rc::clone(&shell);
-    window.on_tiles_release(move || {
-        tiles_released_shell
+    let home_released_shell = Rc::clone(&shell);
+    window.on_home_release(move || {
+        home_released_shell
             .borrow_mut()
-            .touch_release(TouchStrip::Tiles);
+            .touch_release(TouchStrip::Home);
     });
     let grid_pressed_shell = Rc::clone(&shell);
     window.on_grid_press(move |row, column| {
-        grid_pressed_shell
-            .borrow_mut()
-            .touch_press(TouchStrip::Grid, row, column);
+        let mut shell = grid_pressed_shell.borrow_mut();
+        let at = shell.process_start.elapsed();
+        shell.gestures.press_grid(row, column, at);
     });
     let grid_moved_shell = Rc::clone(&shell);
     window.on_grid_move(move |row, column| {

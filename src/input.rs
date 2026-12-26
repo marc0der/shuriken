@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use self::home::{HomeGesture, Touched};
 use crate::app::{Action, Screen};
 
 pub mod gamepad;
@@ -189,21 +190,20 @@ const DRAG_THRESHOLD_PITCHES: f32 = 0.25;
 /// (`specs/007-watch-progress.md`, FR-16).
 const LONG_PRESS: Duration = Duration::from_millis(500);
 
-/// The part of the browse screen a drag scrolls.
+/// The part of the browse screen a touch reaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TouchStrip {
-    /// The series row, which scrolls sideways.
-    Tiles,
+    /// The home screen's rows, which scroll sideways, and its page, which scrolls up and down.
+    Home,
     /// The episode grid, which scrolls up and down.
     Grid,
 }
 
-/// Turns pointer positions on a strip into taps, drags and, on the grid, long presses. Positions
-/// are in item pitches from the strip's first visible item: `along` the strip's scroll
+/// Turns pointer positions on the episode grid into taps, drags and long presses. Positions are
+/// in card pitches from the grid's first visible row and column: `along` the grid's scroll
 /// direction, and `across` it.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct DragGesture {
-    strip: TouchStrip,
     press: Option<Press>,
 }
 
@@ -218,11 +218,6 @@ struct Press {
 }
 
 impl DragGesture {
-    #[must_use]
-    fn new(strip: TouchStrip) -> Self {
-        Self { strip, press: None }
-    }
-
     /// Starts a press at `at`, a time since a fixed start.
     fn press(&mut self, along: f32, across: f32, at: Duration) {
         self.press = Some(Press {
@@ -235,14 +230,10 @@ impl DragGesture {
         });
     }
 
-    /// Returns the long press of the card under a grid press once it has been held `LONG_PRESS`
-    /// at `now` without a drag, and nothing after that or on the series row. The press then
-    /// scrolls and taps nothing.
+    /// Returns the long press of the card under a press once it has been held `LONG_PRESS` at
+    /// `now` without a drag, and nothing after that. The press then scrolls and taps nothing.
     #[must_use]
     fn long_press(&mut self, now: Duration) -> Option<Action> {
-        if self.strip != TouchStrip::Grid {
-            return None;
-        }
         let press = self.press.as_mut()?;
         if press.dragging || press.long_pressed || now.saturating_sub(press.at) < LONG_PRESS {
             return None;
@@ -254,8 +245,8 @@ impl DragGesture {
         ))
     }
 
-    /// Returns a scroll by the whole items the pointer moved back along the strip since the last
-    /// scroll, positive towards later items. A press that moves across the strip before it drags
+    /// Returns a scroll by the whole rows the pointer moved back along the grid since the last
+    /// scroll, positive towards later rows. A press that moves across the grid before it drags
     /// is cancelled, so its release taps nothing. A press that has long pressed scrolls nothing.
     #[must_use]
     fn moved(&mut self, along: f32, across: f32) -> Option<Action> {
@@ -272,11 +263,7 @@ impl DragGesture {
             }
             return None;
         }
-        let items = scrolled_items(&mut press.scrolled_from, along)?;
-        Some(match self.strip {
-            TouchStrip::Tiles => Action::ScrollTiles(items),
-            TouchStrip::Grid => Action::ScrollGrid(items),
-        })
+        scrolled_items(&mut press.scrolled_from, along).map(Action::ScrollGrid)
     }
 
     #[must_use]
@@ -285,62 +272,61 @@ impl DragGesture {
         if press.long_pressed {
             return None;
         }
-        Some(match (self.strip, press.dragging) {
-            (TouchStrip::Tiles, true) => Action::TilesDragEnded,
-            (TouchStrip::Grid, true) => Action::GridDragEnded,
-            (TouchStrip::Tiles, false) => Action::TapTile(item_at(press.along)),
-            (TouchStrip::Grid, false) => {
-                Action::TapCard(item_at(press.along), item_at(press.across))
-            }
+        Some(if press.dragging {
+            Action::GridDragEnded
+        } else {
+            Action::TapCard(item_at(press.along), item_at(press.across))
         })
     }
 }
 
-/// Both touch strips' drag gestures, each reached through its `TouchStrip`.
-#[derive(Debug)]
+/// The home screen's touch gesture and the episode grid's, each reached through its `TouchStrip`.
+#[derive(Debug, Default)]
 pub struct Gestures {
-    tiles: DragGesture,
+    home: HomeGesture,
     grid: DragGesture,
 }
 
-impl Default for Gestures {
-    fn default() -> Self {
-        Self {
-            tiles: DragGesture::new(TouchStrip::Tiles),
-            grid: DragGesture::new(TouchStrip::Grid),
-        }
-    }
-}
-
 impl Gestures {
-    fn gesture(&mut self, strip: TouchStrip) -> &mut DragGesture {
-        match strip {
-            TouchStrip::Tiles => &mut self.tiles,
-            TouchStrip::Grid => &mut self.grid,
-        }
+    /// Starts a press on the home screen at `at`, a time since a fixed start, on `target` or on no
+    /// tile. `x` and `y` are the pointer's position in tile pitches from the window's top left
+    /// corner.
+    pub fn press_home(&mut self, target: Option<Touched>, x: f32, y: f32, at: Duration) {
+        self.home.press(target, x, y, at);
     }
 
-    /// Starts a press on `strip` at `at`, a time since a fixed start.
-    pub fn press(&mut self, strip: TouchStrip, along: f32, across: f32, at: Duration) {
-        self.gesture(strip).press(along, across, at);
+    /// Starts a press on the grid at `at`, a time since a fixed start. `row` and `column` are the
+    /// pointer's position in card pitches from the grid's first visible row and column.
+    pub fn press_grid(&mut self, row: f32, column: f32, at: Duration) {
+        self.grid.press(row, column, at);
     }
 
-    /// Returns the scroll that a move on `strip` makes, if any.
+    /// Returns the scroll that a move on `strip` makes, if any. `along` and `across` are the
+    /// position of the press: `x` and `y` on the home screen, `row` and `column` on the grid.
     #[must_use]
     pub fn moved(&mut self, strip: TouchStrip, along: f32, across: f32) -> Option<Action> {
-        self.gesture(strip).moved(along, across)
+        match strip {
+            TouchStrip::Home => self.home.moved(along, across),
+            TouchStrip::Grid => self.grid.moved(along, across),
+        }
     }
 
     /// Returns the tap or the drag end that releasing `strip` makes, if any.
     #[must_use]
     pub fn release(&mut self, strip: TouchStrip) -> Option<Action> {
-        self.gesture(strip).release()
+        match strip {
+            TouchStrip::Home => self.home.release(),
+            TouchStrip::Grid => self.grid.release(),
+        }
     }
 
-    /// Returns the long press of the grid's press once it has been held long enough at `now`.
+    /// Returns the long press of a held home tile or card once it has been held long enough at
+    /// `now`.
     #[must_use]
     pub fn long_press(&mut self, now: Duration) -> Option<Action> {
-        self.grid.long_press(now)
+        self.home
+            .long_press(now)
+            .or_else(|| self.grid.long_press(now))
     }
 }
 
@@ -377,18 +363,6 @@ fn scrolled_items(scrolled_from: &mut f32, position: f32) -> Option<i32> {
 mod tests {
     use super::*;
 
-    /// A strip with its scroll action and its drag end.
-    type StripActions = (TouchStrip, fn(i32) -> Action, Action);
-
-    const STRIPS: [StripActions; 2] = [
-        (
-            TouchStrip::Tiles,
-            Action::ScrollTiles,
-            Action::TilesDragEnded,
-        ),
-        (TouchStrip::Grid, Action::ScrollGrid, Action::GridDragEnded),
-    ];
-
     #[test]
     fn whole_items_pins_every_input() {
         assert_eq!(whole_items(2.9), 2);
@@ -405,164 +379,114 @@ mod tests {
         assert_eq!(item_at(f32::INFINITY), usize::MAX);
     }
 
-    fn tap_at(strip: TouchStrip, along: f32, across: f32) -> Option<Action> {
-        let mut gesture = DragGesture::new(strip);
+    fn tap_at(along: f32, across: f32) -> Option<Action> {
+        let mut gesture = DragGesture::default();
         gesture.press(along, across, at(0));
         gesture.release()
     }
 
     #[test]
-    fn tiles_tap_gives_its_tile() {
-        assert_eq!(
-            tap_at(TouchStrip::Tiles, 2.7, 0.4),
-            Some(Action::TapTile(2))
-        );
-    }
-
-    #[test]
-    fn tiles_tap_ignores_the_position_across_the_row() {
-        assert_eq!(
-            tap_at(TouchStrip::Tiles, 1.2, 3.9),
-            Some(Action::TapTile(1))
-        );
-    }
-
-    #[test]
     fn grid_tap_gives_its_row_and_column() {
-        assert_eq!(
-            tap_at(TouchStrip::Grid, 2.7, 1.3),
-            Some(Action::TapCard(2, 1))
-        );
+        assert_eq!(tap_at(2.7, 1.3), Some(Action::TapCard(2, 1)));
     }
 
     #[test]
     fn tap_before_the_first_item_taps_the_first_item() {
-        assert_eq!(
-            tap_at(TouchStrip::Tiles, -0.1, 0.0),
-            Some(Action::TapTile(0))
-        );
-        assert_eq!(
-            tap_at(TouchStrip::Grid, -0.1, -0.2),
-            Some(Action::TapCard(0, 0))
-        );
+        assert_eq!(tap_at(-0.1, -0.2), Some(Action::TapCard(0, 0)));
     }
 
     #[test]
     fn move_within_a_quarter_item_keeps_the_tap() {
-        let taps = [Action::TapTile(1), Action::TapCard(1, 2)];
-        for ((strip, ..), tap) in STRIPS.into_iter().zip(taps) {
-            let mut gesture = DragGesture::new(strip);
-            gesture.press(1.5, 2.5, at(0));
-            assert_eq!(gesture.moved(1.75, 2.75), None, "{strip:?}");
-            assert_eq!(gesture.moved(1.25, 2.25), None, "{strip:?}");
-            assert_eq!(gesture.release(), Some(tap), "{strip:?}");
-        }
+        let mut gesture = DragGesture::default();
+        gesture.press(1.5, 2.5, at(0));
+        assert_eq!(gesture.moved(1.75, 2.75), None);
+        assert_eq!(gesture.moved(1.25, 2.25), None);
+        assert_eq!(gesture.release(), Some(Action::TapCard(1, 2)));
     }
 
     #[test]
     fn move_across_the_strip_cancels_the_tap() {
-        for (strip, ..) in STRIPS {
-            let mut gesture = DragGesture::new(strip);
-            gesture.press(1.5, 2.5, at(0));
-            assert_eq!(gesture.moved(1.5, 2.8), None, "{strip:?}");
-            assert_eq!(gesture.moved(4.0, 2.8), None, "{strip:?}");
-            assert_eq!(gesture.release(), None, "{strip:?}");
-        }
+        let mut gesture = DragGesture::default();
+        gesture.press(1.5, 2.5, at(0));
+        assert_eq!(gesture.moved(1.5, 2.8), None);
+        assert_eq!(gesture.moved(4.0, 2.8), None);
+        assert_eq!(gesture.release(), None);
     }
 
     #[test]
     fn move_across_the_strip_after_a_drag_keeps_the_drag() {
-        for (strip, scroll, drag_ended) in STRIPS {
-            let mut gesture = DragGesture::new(strip);
-            gesture.press(5.0, 0.5, at(0));
-            assert_eq!(gesture.moved(3.9, 0.5), Some(scroll(1)), "{strip:?}");
-            assert_eq!(gesture.moved(2.9, 3.0), Some(scroll(1)), "{strip:?}");
-            assert_eq!(gesture.release(), Some(drag_ended), "{strip:?}");
-        }
+        let mut gesture = DragGesture::default();
+        gesture.press(5.0, 0.5, at(0));
+        assert_eq!(gesture.moved(3.9, 0.5), Some(Action::ScrollGrid(1)));
+        assert_eq!(gesture.moved(2.9, 3.0), Some(Action::ScrollGrid(1)));
+        assert_eq!(gesture.release(), Some(Action::GridDragEnded));
     }
 
     #[test]
     fn move_past_a_quarter_item_starts_a_drag() {
-        for (strip, _, drag_ended) in STRIPS {
-            let mut gesture = DragGesture::new(strip);
-            gesture.press(1.5, 0.5, at(0));
-            assert_eq!(gesture.moved(1.8, 0.5), None, "{strip:?}");
-            assert_eq!(gesture.release(), Some(drag_ended), "{strip:?}");
-        }
+        let mut gesture = DragGesture::default();
+        gesture.press(1.5, 0.5, at(0));
+        assert_eq!(gesture.moved(1.8, 0.5), None);
+        assert_eq!(gesture.release(), Some(Action::GridDragEnded));
     }
 
     #[test]
     fn drag_back_scrolls_forward_by_whole_items() {
-        for (strip, scroll, _) in STRIPS {
-            let mut gesture = DragGesture::new(strip);
-            gesture.press(5.0, 0.5, at(0));
-            assert_eq!(gesture.moved(4.5, 0.5), None, "{strip:?}");
-            assert_eq!(gesture.moved(3.9, 0.5), Some(scroll(1)), "{strip:?}");
-            assert_eq!(gesture.moved(3.5, 0.5), None, "{strip:?}");
-            assert_eq!(gesture.moved(1.0, 0.5), Some(scroll(3)), "{strip:?}");
-        }
+        let mut gesture = DragGesture::default();
+        gesture.press(5.0, 0.5, at(0));
+        assert_eq!(gesture.moved(4.5, 0.5), None);
+        assert_eq!(gesture.moved(3.9, 0.5), Some(Action::ScrollGrid(1)));
+        assert_eq!(gesture.moved(3.5, 0.5), None);
+        assert_eq!(gesture.moved(1.0, 0.5), Some(Action::ScrollGrid(3)));
     }
 
     #[test]
     fn drag_forward_scrolls_back_by_whole_items() {
-        for (strip, scroll, _) in STRIPS {
-            let mut gesture = DragGesture::new(strip);
-            gesture.press(1.0, 0.5, at(0));
-            assert_eq!(gesture.moved(2.5, 0.5), Some(scroll(-1)), "{strip:?}");
-            assert_eq!(gesture.moved(4.0, 0.5), Some(scroll(-2)), "{strip:?}");
-        }
+        let mut gesture = DragGesture::default();
+        gesture.press(1.0, 0.5, at(0));
+        assert_eq!(gesture.moved(2.5, 0.5), Some(Action::ScrollGrid(-1)));
+        assert_eq!(gesture.moved(4.0, 0.5), Some(Action::ScrollGrid(-2)));
     }
 
     #[test]
     fn drag_back_past_its_last_scroll_scrolls_the_other_way() {
-        for (strip, scroll, _) in STRIPS {
-            let mut gesture = DragGesture::new(strip);
-            gesture.press(5.0, 0.5, at(0));
-            assert_eq!(gesture.moved(3.0, 0.5), Some(scroll(2)), "{strip:?}");
-            assert_eq!(gesture.moved(4.0, 0.5), Some(scroll(-1)), "{strip:?}");
-        }
+        let mut gesture = DragGesture::default();
+        gesture.press(5.0, 0.5, at(0));
+        assert_eq!(gesture.moved(3.0, 0.5), Some(Action::ScrollGrid(2)));
+        assert_eq!(gesture.moved(4.0, 0.5), Some(Action::ScrollGrid(-1)));
     }
 
     #[test]
     fn release_after_a_drag_ends_the_drag() {
-        for (strip, _, drag_ended) in STRIPS {
-            let mut gesture = DragGesture::new(strip);
-            gesture.press(5.0, 0.5, at(0));
-            let _ = gesture.moved(2.0, 0.5);
-            assert_eq!(gesture.release(), Some(drag_ended), "{strip:?}");
-        }
+        let mut gesture = DragGesture::default();
+        gesture.press(5.0, 0.5, at(0));
+        let _ = gesture.moved(2.0, 0.5);
+        assert_eq!(gesture.release(), Some(Action::GridDragEnded));
     }
 
     #[test]
     fn press_after_a_drag_starts_a_new_tap() {
-        let taps = [Action::TapTile(3), Action::TapCard(3, 1)];
-        for ((strip, ..), tap) in STRIPS.into_iter().zip(taps) {
-            let mut gesture = DragGesture::new(strip);
-            gesture.press(5.0, 0.5, at(0));
-            let _ = gesture.moved(2.0, 0.5);
-            gesture.press(3.2, 1.7, at(0));
-            assert_eq!(gesture.release(), Some(tap), "{strip:?}");
-        }
+        let mut gesture = DragGesture::default();
+        gesture.press(5.0, 0.5, at(0));
+        let _ = gesture.moved(2.0, 0.5);
+        gesture.press(3.2, 1.7, at(0));
+        assert_eq!(gesture.release(), Some(Action::TapCard(3, 1)));
     }
 
     #[test]
     fn move_and_release_without_a_press_do_nothing() {
-        for (strip, ..) in STRIPS {
-            let mut gesture = DragGesture::new(strip);
-            assert_eq!(gesture.moved(3.0, 0.5), None, "{strip:?}");
-            assert_eq!(gesture.release(), None, "{strip:?}");
-        }
+        let mut gesture = DragGesture::default();
+        assert_eq!(gesture.moved(3.0, 0.5), None);
+        assert_eq!(gesture.release(), None);
     }
 
     #[test]
     fn release_forgets_the_press() {
-        for (strip, ..) in STRIPS {
-            let mut gesture = DragGesture::new(strip);
-            gesture.press(1.0, 0.5, at(0));
-            let _ = gesture.release();
-            assert_eq!(gesture.moved(4.0, 0.5), None, "{strip:?}");
-            assert_eq!(gesture.release(), None, "{strip:?}");
-        }
+        let mut gesture = DragGesture::default();
+        gesture.press(1.0, 0.5, at(0));
+        let _ = gesture.release();
+        assert_eq!(gesture.moved(4.0, 0.5), None);
+        assert_eq!(gesture.release(), None);
     }
 
     fn at(millis: u64) -> Duration {
@@ -570,7 +494,7 @@ mod tests {
     }
 
     fn grid_pressed(along: f32, across: f32, pressed_at: u64) -> DragGesture {
-        let mut gesture = DragGesture::new(TouchStrip::Grid);
+        let mut gesture = DragGesture::default();
         gesture.press(along, across, at(pressed_at));
         gesture
     }
@@ -688,18 +612,8 @@ mod tests {
     }
 
     #[test]
-    fn a_tiles_press_never_long_presses_and_taps_on_release() {
-        let mut gesture = DragGesture::new(TouchStrip::Tiles);
-        gesture.press(2.7, 0.5, at(0));
-
-        assert_eq!(gesture.long_press(at(500)), None);
-        assert_eq!(gesture.long_press(at(5_000)), None);
-        assert_eq!(gesture.release(), Some(Action::TapTile(2)));
-    }
-
-    #[test]
     fn long_press_without_a_press_or_after_a_release_gives_nothing() {
-        let mut gesture = DragGesture::new(TouchStrip::Grid);
+        let mut gesture = DragGesture::default();
         assert_eq!(gesture.long_press(at(5_000)), None);
 
         gesture.press(1.0, 0.5, at(0));
@@ -707,26 +621,31 @@ mod tests {
         assert_eq!(gesture.long_press(at(5_000)), None);
     }
 
-    fn other_strip(strip: TouchStrip) -> TouchStrip {
-        match strip {
-            TouchStrip::Tiles => TouchStrip::Grid,
-            TouchStrip::Grid => TouchStrip::Tiles,
-        }
+    fn home_pressed(target: Option<Touched>, x: f32, y: f32, gestures: &mut Gestures) {
+        gestures.press_home(target, x, y, at(0));
+    }
+
+    fn series_tile() -> Option<Touched> {
+        Touched::from_window(1, 2, false)
+    }
+
+    fn film_tile() -> Option<Touched> {
+        Touched::from_window(3, 4, true)
     }
 
     #[test]
     fn gestures_press_and_release_reach_the_gesture_of_their_strip() {
         let mut gestures = Gestures::default();
 
-        gestures.press(TouchStrip::Tiles, 2.7, 0.4, at(0));
+        home_pressed(series_tile(), 2.7, 0.4, &mut gestures);
         assert_eq!(gestures.release(TouchStrip::Grid), None);
         assert_eq!(
-            gestures.release(TouchStrip::Tiles),
-            Some(Action::TapTile(2))
+            gestures.release(TouchStrip::Home),
+            Some(Action::TapHomeTile(1, 2))
         );
 
-        gestures.press(TouchStrip::Grid, 2.7, 1.3, at(0));
-        assert_eq!(gestures.release(TouchStrip::Tiles), None);
+        gestures.press_grid(2.7, 1.3, at(0));
+        assert_eq!(gestures.release(TouchStrip::Home), None);
         assert_eq!(
             gestures.release(TouchStrip::Grid),
             Some(Action::TapCard(2, 1))
@@ -735,31 +654,50 @@ mod tests {
 
     #[test]
     fn gestures_moved_reaches_the_gesture_of_its_strip() {
-        for (strip, scroll, drag_end) in STRIPS {
-            let mut gestures = Gestures::default();
-            gestures.press(strip, 3.0, 0.5, at(0));
+        let mut gestures = Gestures::default();
+        home_pressed(series_tile(), 3.0, 8.0, &mut gestures);
+        assert_eq!(gestures.moved(TouchStrip::Grid, 1.0, 8.0), None);
+        assert_eq!(
+            gestures.moved(TouchStrip::Home, 1.0, 8.0),
+            Some(Action::ScrollRow(1, 2))
+        );
+        assert_eq!(
+            gestures.release(TouchStrip::Home),
+            Some(Action::RowDragEnded(1))
+        );
 
-            assert_eq!(gestures.moved(other_strip(strip), 1.0, 0.5), None);
-            assert_eq!(gestures.moved(strip, 1.0, 0.5), Some(scroll(2)));
-            assert_eq!(gestures.release(strip), Some(drag_end));
-        }
+        gestures.press_grid(3.0, 0.5, at(0));
+        assert_eq!(gestures.moved(TouchStrip::Home, 1.0, 0.5), None);
+        assert_eq!(
+            gestures.moved(TouchStrip::Grid, 1.0, 0.5),
+            Some(Action::ScrollGrid(2))
+        );
+        assert_eq!(
+            gestures.release(TouchStrip::Grid),
+            Some(Action::GridDragEnded)
+        );
     }
 
     #[test]
-    fn gestures_long_press_reaches_the_grid_gesture_and_not_the_tiles_one() {
+    fn gestures_long_press_reaches_the_home_gesture_and_the_grid_gesture() {
         let mut gestures = Gestures::default();
-        gestures.press(TouchStrip::Tiles, 1.2, 0.4, at(0));
+        home_pressed(series_tile(), 1.2, 0.4, &mut gestures);
         assert_eq!(gestures.long_press(at(5_000)), None);
+        let _ = gestures.release(TouchStrip::Home);
 
-        gestures.press(TouchStrip::Grid, 2.7, 1.3, at(0));
+        home_pressed(film_tile(), 1.2, 0.4, &mut gestures);
+        assert_eq!(
+            gestures.long_press(at(500)),
+            Some(Action::LongPressTile(3, 4))
+        );
+        assert_eq!(gestures.release(TouchStrip::Home), None);
+
+        gestures.press_grid(2.7, 1.3, at(0));
         assert_eq!(
             gestures.long_press(at(500)),
             Some(Action::LongPressCard(2, 1))
         );
-        assert_eq!(
-            gestures.release(TouchStrip::Tiles),
-            Some(Action::TapTile(1))
-        );
+        assert_eq!(gestures.release(TouchStrip::Grid), None);
     }
 
     fn moves_between(stick: &mut StickRepeat, x: f32, y: f32, from: u64, to: u64) -> Vec<u64> {
