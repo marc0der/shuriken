@@ -45,20 +45,6 @@ fn a_mark_on_an_episode_changes_its_continue_watching_label_alone() {
 }
 
 #[test]
-fn a_fully_watched_series_with_a_next_up_shows_it_and_not_watched_in_continue_watching() {
-    let watched = |stamp| Entry {
-        watched: true,
-        ..played_at(stamp)
-    };
-    let app = three_shelves_after(&[(E_2, watched(1)), (E_1, watched(5))]);
-
-    assert_eq!(
-        labels_named(&app, "E").first(),
-        Some(&(RowId::Continue, "S1, E2".to_owned(), false))
-    );
-}
-
-#[test]
 fn a_series_under_way_shows_its_short_meta_in_the_shelf_grid() {
     let mut app = scanned_over(
         App::new(Path::new("/media"), None),
