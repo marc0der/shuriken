@@ -98,3 +98,33 @@ fn a_wrapped_series_with_an_unwatched_episode_shows_its_short_meta() {
         [(RowId::Shelf(0), "2 episodes".to_owned(), false)]
     );
 }
+
+#[test]
+fn a_rewatch_stopped_partway_shows_its_short_meta_on_its_shelf() {
+    let stopped_partway = Entry {
+        watched: true,
+        ..unfinished_at(9)
+    };
+    let app = three_shelves_after(&[(A_2, watched_at(2)), (A_1, stopped_partway)]);
+
+    assert_eq!(
+        labels_named(&app, "A"),
+        [
+            (RowId::Continue, "S1, E1".to_owned(), false),
+            (RowId::Shelf(0), "2 episodes".to_owned(), false)
+        ]
+    );
+}
+
+#[test]
+fn a_rewatch_past_an_early_episode_keeps_watched_on_its_shelf() {
+    let app = three_shelves_after(&[(A_2, watched_at(1)), (A_1, watched_at(5))]);
+
+    assert_eq!(
+        labels_named(&app, "A"),
+        [
+            (RowId::Continue, "S1, E2".to_owned(), false),
+            (RowId::Shelf(0), "Watched".to_owned(), true)
+        ]
+    );
+}
