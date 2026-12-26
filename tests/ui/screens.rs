@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use shuriken::app::browse::home::RowId;
 use shuriken::app::{Action, App};
 use shuriken::library::{self, Video};
 use shuriken::ui::{self, AppWindow, BrowseModels, Theme};
@@ -169,10 +170,24 @@ pub(crate) fn press(app: &mut App, actions: &[Action]) {
     }
 }
 
-/// Moves the selection along the series row, right or left, until it reaches the series called
-/// `name`.
+/// Moves the focus to the tile of the series called `name` in its shelf row: down or up to the row,
+/// then right or left along it.
 pub(crate) fn select_series(app: &mut App, name: &str) {
     let target = series_index(app, name);
+    let row = shelf_row_index(app, target);
+    while let Some(focused) = focused_row_index(app).filter(|&focused| focused != row) {
+        let direction = if focused < row {
+            Action::Down
+        } else {
+            Action::Up
+        };
+        press(app, &[direction]);
+        assert_ne!(
+            focused_row_index(app),
+            Some(focused),
+            "the rows stop before the row of the series called {name:?}"
+        );
+    }
     while app.selected_series() != Some(target) {
         let before = app.selected_series();
         let direction = if before < Some(target) {
@@ -187,6 +202,32 @@ pub(crate) fn select_series(app: &mut App, name: &str) {
             "the series row stops before the series called {name:?}"
         );
     }
+}
+
+/// The position among the home screen's rows of the row of the shelf that holds series `series`.
+fn shelf_row_index(app: &App, series: usize) -> usize {
+    let shelf = app
+        .shows()
+        .and_then(|shows| {
+            shows
+                .shelves
+                .iter()
+                .position(|shelf| shelf.items.contains(&series))
+        })
+        .unwrap_or_else(|| panic!("no shelf holds series {series}"));
+    app.home()
+        .rows
+        .iter()
+        .position(|row| row.id == RowId::Shelf(shelf))
+        .unwrap_or_else(|| panic!("the home screen has no row for shelf {shelf}"))
+}
+
+/// The position among the home screen's rows of the row with the focused tile, if a row has one.
+fn focused_row_index(app: &App) -> Option<usize> {
+    app.home()
+        .rows
+        .iter()
+        .position(|row| row.tiles.iter().any(|tile| tile.focused))
 }
 
 /// The index in the series row of the series called `name`.
