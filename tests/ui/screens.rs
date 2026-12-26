@@ -16,8 +16,8 @@ use xtask::profiles::Profile;
 
 use crate::harness;
 
-/// The test library (`xtask/test-library.txt`), generated in `Videos/Anime` of a temporary home
-/// folder, which is removed when this is dropped.
+/// The test library (`xtask/test-library.txt`), generated in `.cache/shuriken-demo` of a temporary
+/// home folder, where the demo library lives, which is removed when this is dropped.
 pub(crate) struct TestLibrary {
     pub folder: PathBuf,
     /// The folder of the anime series, where a test puts a video that it adds to the library.
@@ -36,7 +36,7 @@ impl TestLibrary {
 /// Generates and scans the test library.
 pub(crate) fn test_library() -> TestLibrary {
     let home = tempfile::tempdir().expect("a temporary folder is created");
-    let folder = home.path().join("Videos/Anime");
+    let folder = home.path().join(".cache/shuriken-demo");
     xtask::library::generate(&folder).expect("the test library is generated");
     let scan = library::scan(&folder);
     assert!(scan.errors.is_empty(), "{:?}", scan.errors);
@@ -375,6 +375,17 @@ fn an_anime_video_lies_in_the_anime_folder_and_is_reported_from_the_scan_root() 
         library.folder.join(&video.folder),
         library.anime.join("A Series/Season 2")
     );
+}
+
+#[test]
+fn the_test_library_lies_in_the_demo_librarys_folder_of_its_temporary_home() {
+    let library = test_library();
+
+    assert_eq!(
+        library.folder,
+        library.home.path().join(".cache/shuriken-demo")
+    );
+    assert!(library.folder.join("Anime").is_dir());
 }
 
 #[test]
