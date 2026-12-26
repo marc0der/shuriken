@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use super::Zone;
 use super::home::Row;
-use crate::app::next_up::tile_label;
+use crate::app::next_up::shelf_label;
 use crate::app::{App, osd};
 use crate::progress::Entry;
 use crate::shows::Series;
@@ -91,7 +91,7 @@ impl App {
             .take(positions.len())
             .filter_map(|(position, &index)| Some((position, shows.series.get(index)?)))
             .map(|(position, series)| {
-                let label = tile_label(series, |video| self.progress_of(video));
+                let label = shelf_label(series, |video| self.progress_of(video));
                 let film_entry = self.film_entry(series);
                 TileView {
                     name: series.name.clone(),

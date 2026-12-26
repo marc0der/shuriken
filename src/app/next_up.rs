@@ -137,11 +137,12 @@ impl TileLabel {
     }
 }
 
-/// The label of a series tile (`specs/007-watch-progress.md`, FR-13; `specs/025-library-shelves.md, FR-15`).
+/// The label of a series tile on a shelf row or in the shelf grid (`specs/007-watch-progress.md`,
+/// FR-13; `specs/025-library-shelves.md, FR-15`).
 /// A film series shows its short meta. Any other, also one with a single video, shows `Watched` when
 /// every episode is watched and next up is not unfinished, else its next up's label, else its short meta.
 #[must_use]
-pub(super) fn tile_label<'a>(
+pub(super) fn shelf_label<'a>(
     series: &Series,
     entry_of: impl Fn(usize) -> Option<&'a Entry>,
 ) -> TileLabel {
@@ -881,9 +882,9 @@ mod tests {
         }
     }
 
-    fn tile_of(series: &Series, entries: &[(usize, Entry)]) -> (String, bool) {
+    fn shelf_of(series: &Series, entries: &[(usize, Entry)]) -> (String, bool) {
         let entries: HashMap<usize, Entry> = entries.iter().cloned().collect();
-        let label = tile_label(series, |video| entries.get(&video));
+        let label = shelf_label(series, |video| entries.get(&video));
         (label.text, label.check)
     }
 
@@ -911,7 +912,7 @@ mod tests {
     fn a_series_with_no_progress_shows_its_short_meta() {
         let series = with_short_meta(two_seasons(), "2 seasons");
 
-        assert_eq!(tile_of(&series, &[]), label("2 seasons"));
+        assert_eq!(shelf_of(&series, &[]), label("2 seasons"));
     }
 
     #[test]
@@ -920,7 +921,7 @@ mod tests {
         let series = with_short_meta(named, "3 episodes");
         let entries = [(0, watched(1)), (1, watched(2))];
 
-        assert_eq!(tile_of(&series, &entries), label("S1, E3"));
+        assert_eq!(shelf_of(&series, &entries), label("S1, E3"));
     }
 
     #[test]
@@ -928,14 +929,14 @@ mod tests {
         let series = named_series(&[("Season 1", &[Some(1), Some(2)])]);
         let entries = [(0, watched(1)), (1, unfinished(300, played_at(2)))];
 
-        assert_eq!(tile_of(&series, &entries), label("S1, E2"));
+        assert_eq!(shelf_of(&series, &entries), label("S1, E2"));
     }
 
     #[test]
     fn a_next_up_without_an_episode_number_shows_up_next() {
         let series = named_series(&[("Season 1", &[None, None])]);
 
-        assert_eq!(tile_of(&series, &[(0, watched(1))]), label("Up next"));
+        assert_eq!(shelf_of(&series, &[(0, watched(1))]), label("Up next"));
     }
 
     #[test]
@@ -948,7 +949,7 @@ mod tests {
             (21, watched(5)),
         ];
 
-        assert_eq!(tile_of(&two_seasons(), &entries), watched_label());
+        assert_eq!(shelf_of(&two_seasons(), &entries), watched_label());
     }
 
     #[test]
@@ -960,7 +961,7 @@ mod tests {
             (1, unfinished(300, watched(3))),
         ];
 
-        assert_eq!(tile_of(&series, &entries), label("S1, E2"));
+        assert_eq!(shelf_of(&series, &entries), label("S1, E2"));
     }
 
     #[test]
@@ -972,7 +973,7 @@ mod tests {
             (2, watched(3)),
         ];
 
-        assert_eq!(tile_of(&series, &entries), watched_label());
+        assert_eq!(shelf_of(&series, &entries), watched_label());
     }
 
     #[test]
@@ -987,14 +988,14 @@ mod tests {
         ]);
         let entries = [(10, watched(1)), (11, watched(2)), (20, watched(3))];
 
-        assert_eq!(tile_of(&series, &entries), label("E2"));
+        assert_eq!(shelf_of(&series, &entries), label("E2"));
     }
 
     #[test]
     fn a_tile_of_a_one_season_series_shows_season_one() {
         let series = named_series(&[("Season 4", &[Some(1), Some(2)])]);
 
-        assert_eq!(tile_of(&series, &[(0, watched(1))]), label("S1, E2"));
+        assert_eq!(shelf_of(&series, &[(0, watched(1))]), label("S1, E2"));
     }
 
     #[test]
@@ -1022,10 +1023,10 @@ mod tests {
         ];
 
         for entries in progress_cases {
-            assert_eq!(tile_of(&three_films, &entries), label("3 films"));
+            assert_eq!(shelf_of(&three_films, &entries), label("3 films"));
         }
         assert_eq!(
-            tile_of(&one_film, &[(7, timed(None, Some(4890), watched(1)))]),
+            shelf_of(&one_film, &[(7, timed(None, Some(4890), watched(1)))]),
             label("1 film")
         );
     }
@@ -1034,7 +1035,7 @@ mod tests {
     fn a_series_whose_last_episode_is_watched_wraps_to_the_first_episode_not_watched() {
         let series = named_series(&[("Season 1", &[Some(1), Some(2), Some(3)])]);
 
-        assert_eq!(tile_of(&series, &[(2, watched(1))]), label("S1, E1"));
+        assert_eq!(shelf_of(&series, &[(2, watched(1))]), label("S1, E1"));
     }
 
     #[test]
@@ -1042,14 +1043,14 @@ mod tests {
         let series = named_series(&[("Season 1", &[Some(1), Some(2)])]);
         let entries = [(0, watched(1)), (1, played_at(2))];
 
-        assert_eq!(tile_of(&series, &entries), label("S1, E2"));
+        assert_eq!(shelf_of(&series, &entries), label("S1, E2"));
     }
 
     #[test]
     fn a_series_with_an_episode_missing_from_the_store_does_not_show_watched() {
         let series = named_series(&[("Season 1", &[Some(1), Some(2)])]);
 
-        assert_eq!(tile_of(&series, &[(0, watched(1))]), label("S1, E2"));
+        assert_eq!(shelf_of(&series, &[(0, watched(1))]), label("S1, E2"));
     }
 
     #[test]
@@ -1058,25 +1059,25 @@ mod tests {
         let unnumbered = with_short_meta(named_series(&[("Episodes", &[None])]), "1 episode");
         let unfinished_played = unfinished(4200, timed(None, Some(5540), played_at(1)));
 
-        assert_eq!(tile_of(&numbered, &[]), label("1 episode"));
+        assert_eq!(shelf_of(&numbered, &[]), label("1 episode"));
         assert_eq!(
-            tile_of(&numbered, &[(0, timed(None, Some(5540), Entry::default()))]),
+            shelf_of(&numbered, &[(0, timed(None, Some(5540), Entry::default()))]),
             label("1 episode")
         );
         assert_eq!(
-            tile_of(&numbered, &[(0, unfinished_played.clone())]),
+            shelf_of(&numbered, &[(0, unfinished_played.clone())]),
             label("S1, E1")
         );
         assert_eq!(
-            tile_of(&unnumbered, &[(0, unfinished_played)]),
+            shelf_of(&unnumbered, &[(0, unfinished_played)]),
             label("Up next")
         );
         assert_eq!(
-            tile_of(&numbered, &[(0, timed(None, Some(4890), watched(1)))]),
+            shelf_of(&numbered, &[(0, timed(None, Some(4890), watched(1)))]),
             watched_label()
         );
         assert_eq!(
-            tile_of(&unnumbered, &[(0, unfinished(1200, watched(1)))]),
+            shelf_of(&unnumbered, &[(0, unfinished(1200, watched(1)))]),
             label("Up next")
         );
     }
@@ -1085,6 +1086,6 @@ mod tests {
     fn a_series_with_no_episodes_shows_its_short_meta_and_no_check() {
         let series = with_short_meta(series_of(Vec::new()), "0 episodes");
 
-        assert_eq!(tile_of(&series, &[]), label("0 episodes"));
+        assert_eq!(shelf_of(&series, &[]), label("0 episodes"));
     }
 }
