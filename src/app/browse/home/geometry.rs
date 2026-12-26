@@ -9,7 +9,8 @@ use crate::app::browse::scrolled_by;
 /// The lengths of the home screen that the window measures, all in the unit it lays out in.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct Metrics {
-    /// The height of the rows area.
+    /// The length from the first line's place to the bottom of the rows area, half a `line_gap`
+    /// less than the area's height.
     pub area: f32,
     /// A row's heading with the gap below it.
     pub heading: f32,

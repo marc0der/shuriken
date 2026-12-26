@@ -1,5 +1,5 @@
-//! Focus and selection on the browse screen: the series row, the season pills and the episode
-//! grid.
+//! Focus and selection on the browse screen: the home screen's rows, the season pills and the
+//! episode grid.
 
 use std::collections::HashMap;
 use std::time::Duration;

@@ -44,7 +44,7 @@ pub struct ReportLine {
     pub fields: Vec<(&'static str, String)>,
 }
 
-/// Groups `videos` into shelves, and the shelves' items into the series row.
+/// Groups `videos` into shelves, and the shelves' items into the list of series.
 ///
 /// A video belongs to the longest root its folder lies in, or else to the first root
 /// (`specs/025-library-shelves.md, FR-3`). Each root is one shelf, in the order of `roots`. A lone
@@ -195,7 +195,7 @@ fn are_shelves(videos: &[Video], items: &[Item]) -> bool {
         && folders().any(|(_, path, below)| films_of(&items_of(videos, below, path)).is_none())
 }
 
-/// Adds the shelf read from `source`, and its items to the series row.
+/// Adds the shelf read from `source`, and its items to the list of series.
 ///
 /// A shelf whose every item is film-shaped is a films shelf, and any other is a series shelf
 /// (`specs/025-library-shelves.md, FR-6`).

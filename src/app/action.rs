@@ -23,7 +23,8 @@ pub enum Action {
     Confirm,
     ToggleInfo,
     Snapshot,
-    /// Marks the focused card's episode watched, or new again when it is watched.
+    /// Marks the focused card's episode, or the focused film tile's film, watched, or new again
+    /// when it is watched.
     ToggleWatched,
     Back,
     Quit,

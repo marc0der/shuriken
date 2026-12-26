@@ -23,7 +23,7 @@ export struct CardData {
 
 // The lengths the core places the home screen's rows by (specs/026-home-screen.md, FR-2, FR-5).
 export struct HomeMetrics {
-    // The rows area's height.
+    // From the first line's place to the rows area's bottom: half a line-gap less than the rows area's height.
     area: length,
     // A row's heading with the gap below it.
     heading: length,
@@ -188,7 +188,7 @@ export component BrowseScreen inherits Rectangle {
     property <length> pill-fit-slack: 1px;
     // How far a pill's touch area reaches above and below the pill.
     property <length> pill-touch-inset: max(0px, (Theme.touch-target - Theme.pill-height) / 2);
-    // The lengths of the home screen, measured for the core. The rows area runs from the tiles' top to the grid's bottom.
+    // The lengths of the home screen, measured for the core. Its area runs from the first line's place, tiles-y, to the grid's bottom.
     out property <HomeMetrics> home-metrics: {
         area: root.grid-bottom - root.tiles-y,
         heading: row-heading-measure.preferred-height + Theme.shelf-heading-gap,

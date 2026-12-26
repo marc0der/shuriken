@@ -142,7 +142,7 @@ impl App {
     }
 
     /// Scrolls the grid, keeping its last page full while it has focus, or else stopping on
-    /// its last row, since the series-focused layout shows fewer rows than `Layout::rows`.
+    /// its last row.
     pub(super) fn scroll_grid(&mut self, by: i32) {
         let card_rows = self.selected_episodes().len().div_ceil(self.layout.columns);
         let last_page_rows = match self.browse.zone {
