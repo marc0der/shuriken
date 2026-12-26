@@ -10,7 +10,7 @@ mod geometry;
 mod touch;
 mod view;
 
-pub use geometry::Metrics;
+pub(crate) use geometry::Metrics;
 use geometry::{lines_per_page, page_scroll};
 pub use view::{HomeView, RowView};
 
@@ -265,7 +265,7 @@ fn first_with_tiles<'a>(mut rows: impl Iterator<Item = (usize, &'a Row)>) -> Opt
 impl App {
     /// Takes the lengths of the home screen that the window measured, places the rows by them and
     /// scrolls the page to the focused line (`specs/026-home-screen.md, FR-2`, `FR-5`).
-    pub fn set_home_metrics(&mut self, metrics: Metrics) {
+    pub(crate) fn set_home_metrics(&mut self, metrics: Metrics) {
         self.browse.home.metrics = metrics;
         self.browse.home.scroll_to_focus(self.layout.tiles);
     }

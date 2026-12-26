@@ -15,7 +15,7 @@ impl App {
     /// unfinished; so does every unfinished film. An item takes its last-played time from its
     /// newest played episode, or from its film; the items without one come last, in series order.
     #[must_use]
-    pub fn continue_watching(&self) -> Vec<usize> {
+    pub(in crate::app) fn continue_watching(&self) -> Vec<usize> {
         let Some(shows) = &self.shows else {
             return Vec::new();
         };
