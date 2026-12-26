@@ -11,12 +11,14 @@ use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::browse::{check_drawn, season_name};
 use crate::layout::{TOLERANCE, contains};
+use crate::rows::home_tiles;
 use crate::screens::{self, TestLibrary, press, select_series};
 use crate::tree::{ElementTree, Node};
 
 const ONE_PIECE: &str = "One Piece";
 const POKEMON: &str = "Pokémon";
 const FRIEREN: &str = "葬送のフリーレン";
+const SLIME: &str = "That Time I Got Reincarnated as a Slime";
 /// A series that exists in this module only: its file names hold no episode number, and sort in
 /// the order of its episodes.
 const SHORT_FILMS: &str = "Short Films";
@@ -36,35 +38,38 @@ const EPISODE_SECONDS: u32 = 1420;
 /// Where a seed stops an unfinished episode: 40 % of `EPISODE_SECONDS`.
 const UNFINISHED_SECONDS: u32 = 568;
 
-/// A state of the browse screen with watch progress that Layer A draws
-/// (`specs/007-watch-progress.md`, "UI tests", "States").
+/// A state of the home screen or the series page with watch progress that Layer A draws
+/// (`specs/026-home-screen.md`, "UI tests", "States", and `specs/007-watch-progress.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ProgressState {
-    Series,
+    HomeContinue,
+    HomeLabels,
+    HomeFilmProgress,
     Grid,
     FocusedWatched,
     NoOverline,
-    WideLabels,
 }
 
 impl ProgressState {
     /// Every state, in the order of the spec's table.
-    const ALL: [Self; 5] = [
-        Self::Series,
+    const ALL: [Self; 6] = [
+        Self::HomeContinue,
+        Self::HomeLabels,
+        Self::HomeFilmProgress,
         Self::Grid,
         Self::FocusedWatched,
         Self::NoOverline,
-        Self::WideLabels,
     ];
 
     /// The state's name in the spec's table, such as `progress-grid`.
     fn name(self) -> &'static str {
         match self {
-            Self::Series => "progress-series",
+            Self::HomeContinue => "home-continue",
+            Self::HomeLabels => "home-labels",
+            Self::HomeFilmProgress => "home-film-progress",
             Self::Grid => "progress-grid",
             Self::FocusedWatched => "progress-focused-watched",
             Self::NoOverline => "progress-no-overline",
-            Self::WideLabels => "progress-wide-labels",
         }
     }
 
@@ -82,14 +87,18 @@ impl ProgressState {
     fn seed(self, videos: &[Video]) -> Store {
         let seed = Seed::new(videos);
         match self {
-            Self::Series => seed
-                .watched("Steins.Gate.S01E01")
-                .watched("Slime and Then Somehow")
+            Self::HomeContinue | Self::HomeLabels | Self::HomeFilmProgress => seed
+                .watched("ぼっち・ざ・ろっく！ 第1話")
+                // The long-named episode sorts last, so playing it last wraps Slime's next up.
                 .watched("Slime - S01E02")
-                .stopped("Tokyo Godfathers", 4200, 5540)
+                .watched("Slime and Then Somehow")
+                .watched_for("Perfect Blue", 4890)
+                .watched("Steins.Gate.S01E01")
                 .watched("Vinland Saga - S01E01")
                 .watched("Vinland Saga - S01E02")
-                .watched("ぼっち・ざ・ろっく！ 第1話"),
+                .rewatch_stopped("Tokyo Godfathers", 4200, 5540)
+                .stopped("Paprika", 5400, 10_790)
+                .watched("S11E01"),
             Self::Grid | Self::FocusedWatched => seed
                 .watched("One Piece - S01E01")
                 .rewatch_stopped("One Piece - S01E02", 710, EPISODE_SECONDS)
@@ -100,10 +109,6 @@ impl ProgressState {
                 .watched("Dockside Dawn")
                 .watched("Empty Platform")
                 .stopped("Fog Over the Bay", UNFINISHED_SECONDS, EPISODE_SECONDS),
-            Self::WideLabels => seed
-                .stopped("Paprika", 100, 10_790)
-                .watched_for("Perfect Blue", 4890)
-                .watched("S11E01"),
         }
         .store
     }
@@ -111,7 +116,12 @@ impl ProgressState {
     /// Brings `app`, which has finished its scan, into this state.
     fn drive(self, app: &mut App) {
         match self {
-            Self::Series => select_series(app, FRIEREN),
+            Self::HomeContinue => {}
+            Self::HomeLabels => select_series(app, FRIEREN),
+            Self::HomeFilmProgress => {
+                select_series(app, "Tokyo Godfathers");
+                select_series(app, "Paprika");
+            }
             Self::Grid => {
                 select_series(app, ONE_PIECE);
                 press(app, &[Action::Confirm]);
@@ -124,7 +134,6 @@ impl ProgressState {
                 select_series(app, SHORT_FILMS);
                 press(app, &[Action::Confirm]);
             }
-            Self::WideLabels => select_series(app, POKEMON),
         }
     }
 }
@@ -247,6 +256,21 @@ fn check_state(state: ProgressState) {
 }
 
 #[test]
+fn ut38_home_continue() {
+    check_state(ProgressState::HomeContinue);
+}
+
+#[test]
+fn ut38_home_labels() {
+    check_state(ProgressState::HomeLabels);
+}
+
+#[test]
+fn ut38_home_film_progress() {
+    check_state(ProgressState::HomeFilmProgress);
+}
+
+#[test]
 fn ut13_progress_grid() {
     check_state(ProgressState::Grid);
 }
@@ -261,8 +285,29 @@ fn ut13_progress_no_overline() {
     check_state(ProgressState::NoOverline);
 }
 
-/// A tile as the series row shows it: its name, its label and whether a check goes before it.
-type TileShown<'a> = (&'a str, &'a str, bool);
+/// A tile as the home screen shows it: its name, its label, whether a check goes before the label,
+/// and the share of its bar's rail that its fill covers in percent when it has a bar.
+#[derive(Debug, PartialEq)]
+struct TileShown<'a> {
+    name: &'a str,
+    label: &'a str,
+    watched: bool,
+    percent: Option<u32>,
+}
+
+const fn tile<'a>(
+    name: &'a str,
+    label: &'a str,
+    watched: bool,
+    percent: Option<u32>,
+) -> TileShown<'a> {
+    TileShown {
+        name,
+        label,
+        watched,
+        percent,
+    }
+}
 
 /// A card as the grid shows it: whether it is watched, the share of its rail's width its bar fills
 /// in percent when it has one, and whether it has focus.
@@ -288,7 +333,7 @@ struct Shown<'a> {
     series: &'a str,
     season: Option<&'a str>,
     first_row: usize,
-    /// Every visible tile, for the states whose series row the spec table spells out.
+    /// Every tile of the focused row, for the states whose row the spec table spells out.
     tiles: Option<Vec<TileShown<'a>>>,
     /// The first visible cards, from the first row shown.
     cards: Vec<CardShown>,
@@ -309,19 +354,66 @@ fn progress_states_match_the_spec_table() {
     let tv_1080 = profile("tv-1080").unwrap();
     let library = screens::test_library();
     let series_row_hints = ["A Open", "LB RB Page", "B Quit"].map(String::from);
+    let continue_hints = ["A Play", "LB RB Page", "B Quit"].map(String::from);
+    let film_hints = ["A Play", "LB RB Page", "X Watched", "B Quit"].map(String::from);
     let watched_hints = ["A Play", "LB RB Page", "X Watched", "B Back"].map(String::from);
     let unwatched_hints = ["A Play", "LB RB Page", "X Unwatched", "B Back"].map(String::from);
     let spec_table = [
         (
-            "progress-series",
+            "home-continue",
+            Shown {
+                zone: Some(Zone::Series),
+                series: POKEMON,
+                season: None,
+                first_row: 0,
+                tiles: Some(vec![
+                    tile(POKEMON, "S12, E1", false, None),
+                    tile("Paprika", "2006", false, Some(50)),
+                    tile("Tokyo Godfathers", "2003", true, Some(76)),
+                    tile("Vinland Saga", "S2, E1", false, None),
+                    tile("Steins;Gate", "S1, E2", false, None),
+                    tile("ぼっち・ざ・ろっく！", "Up next", false, None),
+                ]),
+                cards: vec![],
+                hints: continue_hints.to_vec(),
+            },
+        ),
+        (
+            "home-labels",
             Shown {
                 zone: Some(Zone::Series),
                 series: FRIEREN,
                 season: None,
                 first_row: 0,
-                tiles: None,
-                cards: vec![card(false, None, false), card(false, None, false)],
+                tiles: Some(vec![
+                    tile("Spy x Family", "2 episodes", false, None),
+                    tile("Steins;Gate", "S1, E2", false, None),
+                    tile(SLIME, "Watched", true, None),
+                    tile("Vinland Saga", "S2, E1", false, None),
+                    tile("ぼっち・ざ・ろっく！", "Up next", false, None),
+                    tile(FRIEREN, "2 episodes", false, None),
+                ]),
+                cards: vec![],
                 hints: series_row_hints.to_vec(),
+            },
+        ),
+        (
+            "home-film-progress",
+            Shown {
+                zone: Some(Zone::Series),
+                series: "Paprika",
+                season: None,
+                first_row: 0,
+                tiles: Some(vec![
+                    tile("Amélie", "2001", false, None),
+                    tile("My Neighbor Totoro", "1988", false, None),
+                    tile("Paprika", "2006", false, Some(50)),
+                    tile("Perfect Blue", "1997", true, Some(100)),
+                    tile("Spirited Away", "2001", false, None),
+                    tile("Tokyo Godfathers", "2003", true, Some(76)),
+                ]),
+                cards: vec![],
+                hints: film_hints.to_vec(),
             },
         ),
         (
@@ -380,18 +472,6 @@ fn progress_states_match_the_spec_table() {
                 hints: watched_hints.to_vec(),
             },
         ),
-        (
-            "progress-wide-labels",
-            Shown {
-                zone: Some(Zone::Series),
-                series: POKEMON,
-                season: None,
-                first_row: 0,
-                tiles: None,
-                cards: vec![card(false, None, false)],
-                hints: series_row_hints.to_vec(),
-            },
-        ),
     ];
     assert_eq!(
         ProgressState::ALL.map(ProgressState::name),
@@ -410,7 +490,12 @@ fn progress_states_match_the_spec_table() {
             tiles: expected.tiles.as_ref().map(|_| {
                 tiles
                     .iter()
-                    .map(|tile| (tile.name.as_str(), tile.meta.as_str(), tile.watched))
+                    .map(|tile| TileShown {
+                        name: &tile.name,
+                        label: &tile.meta,
+                        watched: tile.watched,
+                        percent: tile.progress.map(|share| (share * 100.0).round() as u32),
+                    })
                     .collect()
             }),
             cards: cards
@@ -569,29 +654,35 @@ fn a_card_check_comes_an_icon_gap_before_its_overline_in_line_with_it() {
 fn a_watched_tile_draws_its_check_an_icon_gap_before_its_label() {
     let library = screens::test_library();
     for profile in PROFILES {
-        let (window, app) = draw(ProgressState::Series, &library, profile);
+        let (window, _) = draw(ProgressState::HomeLabels, &library, profile);
         let tree = ElementTree::read(&window);
         let icon_gap = window.global::<Theme>().get_icon_gap();
-        let context = format!("the progress-series state at {}", profile.name);
+        let context = format!("the home-labels state at {}", profile.name);
 
-        let checks = visible_named(&tree, "::tile-check");
-        let watched = screens::focused_row_tiles(&app)
+        let label = tree
+            .nodes
             .iter()
-            .filter(|tile| tile.watched)
-            .count();
-        assert_eq!((checks.len(), watched), (1, 1), "the checks of {context}");
-        let check = checks[0];
-        let tile = &tree.nodes[enclosing(&tree, check, "::home-tile")];
-        let check = &tree.nodes[check];
+            .position(|node| node.visible && node.text.as_deref() == Some("Watched"))
+            .unwrap_or_else(|| panic!("{context} draws no Watched label"));
+        let tile = enclosing(&tree, label, "::home-tile");
+        let checks: Vec<_> = visible_named(&tree, "::tile-check")
+            .into_iter()
+            .filter(|&check| enclosing(&tree, check, "::home-tile") == tile)
+            .collect();
+        assert_eq!(
+            checks.len(),
+            1,
+            "the checks in the Watched tile of {context}"
+        );
+        let (tile, check, label) = (
+            &tree.nodes[tile],
+            &tree.nodes[checks[0]],
+            &tree.nodes[label],
+        );
         assert!(
             contains(tile.rect, check.rect),
             "the check leaves its tile in {context}: {check:?} in {tile:?}"
         );
-        let label = tree
-            .nodes
-            .iter()
-            .find(|node| node.visible && node.text.as_deref() == Some("Watched"))
-            .unwrap_or_else(|| panic!("{context} draws no Watched label"));
         assert!(
             (label.rect.x - (check.rect.x + check.rect.width + icon_gap)).abs() <= TOLERANCE,
             "the label of {context} does not start an icon gap after the check: \
@@ -722,16 +813,45 @@ fn a_watched_film_tile_draws_its_check_an_icon_gap_before_its_year() {
 #[test]
 fn a_series_tile_draws_no_bar_whatever_its_progress() {
     let library = screens::test_library();
-    for profile in PROFILES {
-        let (window, _) = draw(ProgressState::Series, &library, profile);
-        let tree = ElementTree::read(&window);
+    for (state, series_with_progress) in [
+        (ProgressState::HomeContinue, POKEMON),
+        (ProgressState::HomeLabels, SLIME),
+    ] {
+        for profile in PROFILES {
+            let (window, app) = draw(state, &library, profile);
+            let tree = ElementTree::read(&window);
+            let context = format!("the {} state at {}", state.name(), profile.name);
+            let tiles: Vec<_> = app
+                .home()
+                .rows
+                .into_iter()
+                .flat_map(|row| row.tiles)
+                .collect();
 
-        assert_eq!(
-            visible_named(&tree, "::tile-bar").len(),
-            0,
-            "the progress-series state at {} draws a bar on a series tile",
-            profile.name
-        );
+            let mut series_tiles_shown = Vec::new();
+            for (drawn, tile) in home_tiles(&tree).into_iter().zip(&tiles) {
+                if !drawn.visible || tile.film {
+                    continue;
+                }
+                let bars = tree
+                    .named("::tile-bar")
+                    .filter(|bar| {
+                        tree.ancestors(bar)
+                            .any(|ancestor| std::ptr::eq(ancestor, drawn))
+                    })
+                    .count();
+                assert_eq!(
+                    bars, 0,
+                    "{context} draws a bar on the tile of {}",
+                    tile.name
+                );
+                series_tiles_shown.push(tile.name.as_str());
+            }
+            assert!(
+                series_tiles_shown.contains(&series_with_progress),
+                "{context} shows no tile of {series_with_progress}: {series_tiles_shown:?}"
+            );
+        }
     }
 }
 
