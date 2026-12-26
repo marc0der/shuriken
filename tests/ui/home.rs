@@ -1197,3 +1197,80 @@ fn ut41_empty_rows_before_the_first_shelf_take_the_top_and_leave_its_first_tile_
         );
     }
 }
+
+/// The home screen of the test library at `profile`, focused on Akira, under the error banner of
+/// its playback when `failed`, with the models that the window shows.
+fn home_on_akira(
+    library: &TestLibrary,
+    profile: &Profile,
+    failed: bool,
+) -> (App, AppWindow, ui::BrowseModels) {
+    let mut app = App::new(&library.folder, Some(library.home.path()));
+    let (window, models) = screens::browse_with_models(&mut app, profile, |app| {
+        app.finish_scan(library.videos.clone());
+        screens::select_series(app, "Akira");
+        if failed {
+            screens::press(app, &[Action::Confirm]);
+            let _ = app.playback_failed("loading failed");
+        }
+    });
+    assert_eq!(
+        app.error().is_some(),
+        failed,
+        "the error banner at {}",
+        profile.name
+    );
+    (app, window, models)
+}
+
+#[test]
+fn the_browse_layout_holds_still_as_the_focus_moves_between_tiles_under_the_error_banner_at_every_profile()
+ {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (mut app, window, models) = home_on_akira(&library, profile, true);
+        let at = format!("the home screen under the error banner at {}", profile.name);
+        let on_akira = window.get_browse_layout();
+        assert!(
+            on_akira.rows_with_pills < on_akira.rows,
+            "{at}: a pill line takes no card row, {on_akira:?}"
+        );
+
+        for name in [screens::ATTACK_ON_TITAN, "葬送のフリーレン"] {
+            screens::select_series(&mut app, name);
+            ui::sync(&window, &app, &models);
+            assert_eq!(window.get_browse_layout(), on_akira, "{at}, {name} focused");
+        }
+    }
+}
+
+#[test]
+fn the_browse_layout_holds_the_card_rows_of_a_page_with_pills_and_of_one_without_at_every_profile()
+{
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        for failed in [false, true] {
+            let (mut app, window, models) = home_on_akira(&library, profile, failed);
+            let layout = window.get_browse_layout();
+
+            for (name, rows) in [
+                (screens::ATTACK_ON_TITAN, layout.rows_with_pills),
+                ("One Piece", layout.rows),
+            ] {
+                let at = format!(
+                    "{name}'s page, the error banner {failed}, at {}",
+                    profile.name
+                );
+                screens::select_series(&mut app, name);
+                screens::press(&mut app, &[Action::Confirm]);
+                ui::sync(&window, &app, &models);
+
+                assert_eq!(app.pills().is_empty(), name == "One Piece", "{at}");
+                assert_eq!(window.get_grid_rows(), rows, "{at}");
+                screens::press(&mut app, &[Action::Back]);
+            }
+        }
+    }
+}

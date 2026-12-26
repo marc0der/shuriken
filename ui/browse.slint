@@ -168,7 +168,7 @@ export component BrowseScreen inherits Rectangle {
     property <length> grid-bottom: root.hint-bar-y - root.banner-height;
     property <length> below-selected: selected.preferred-height + Theme.tile-gap;
     // The grid's top on the series page: the name and meta under the header, then the pill line when the series has one.
-    property <length> grid-y: root.tiles-y + root.below-selected + (root.pills.length > 0 ? Theme.pill-height + Theme.tile-gap : 0px);
+    property <length> grid-y: root.grid-top(root.pills.length > 0);
     // The room the grid area leaves above the grid's top row, more than a focused card grows into.
     property <length> grid-area-headroom: Theme.tile-gap / 2;
     property <length> card-width: (root.content-width - (Theme.episode-columns - 1) * Theme.tile-gap) / Theme.episode-columns;
@@ -177,6 +177,9 @@ export component BrowseScreen inherits Rectangle {
     property <length> card-pitch-y: Theme.card-height + Theme.tile-gap;
     // The full card rows that fit below the grid's top, above the error banner and the hint bar.
     out property <int> grid-rows: root.rows-fitting-below(root.grid-y);
+    // The grid-rows of a page without pills and of one with them, whichever series has the focus (specs/026-home-screen.md, FR-17).
+    out property <int> rows-without-pills: root.rows-fitting-below(root.grid-top(false));
+    out property <int> rows-with-pills: root.rows-fitting-below(root.grid-top(true));
     // The card rows drawn: only whole rows, and only rows that hold cards.
     property <int> shown-card-rows: min(ceil(root.cards.length / Theme.episode-columns), root.grid-rows);
     // Scrolls the pill line left just far enough to show the selected pill's right edge.
@@ -195,6 +198,11 @@ export component BrowseScreen inherits Rectangle {
         line-gap: Theme.tile-gap,
     };
     property <length> card-scroll: root.grid-scroll * root.card-pitch-y;
+
+    // The grid-y of a page with a pill line when pills, else of one without.
+    pure function grid-top(pills: bool) -> length {
+        root.tiles-y + root.below-selected + (pills ? Theme.pill-height + Theme.tile-gap : 0px)
+    }
 
     // The full card rows between top and the error banner or the hint bar.
     pure function rows-fitting-below(top: length) -> int {

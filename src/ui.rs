@@ -165,14 +165,18 @@ fn scroll_rows(rows: i32) -> f32 {
     rows as f32
 }
 
+/// A count that `AppWindow` measures, a negative one read as 0.
+fn measured_count(value: i32) -> usize {
+    usize::try_from(value).unwrap_or_default()
+}
+
 impl From<BrowseLayout> for Layout {
     /// Reads a negative count as 0.
     fn from(layout: BrowseLayout) -> Self {
-        let count = |value: i32| usize::try_from(value).unwrap_or_default();
         Self {
-            tiles: count(layout.tiles),
-            columns: count(layout.columns),
-            rows: count(layout.rows),
+            tiles: measured_count(layout.tiles),
+            columns: measured_count(layout.columns),
+            rows: measured_count(layout.rows),
         }
     }
 }
@@ -190,9 +194,11 @@ impl From<HomeMetrics> for Metrics {
     }
 }
 
-/// Gives `app` the browse layout and the home screen's lengths that `AppWindow` measures.
+/// Gives `app` the browse layout, the card rows below a pill line and the home screen's lengths
+/// that `AppWindow` measures.
 pub fn take_layout(app: &mut App, layout: BrowseLayout) {
     app.set_home_metrics(layout.home.clone().into());
+    app.set_rows_with_pills(measured_count(layout.rows_with_pills));
     app.set_layout(layout.into());
 }
 
@@ -748,6 +754,7 @@ mod tests {
                 tiles: 6,
                 columns: 4,
                 rows: 3,
+                rows_with_pills: 2,
                 home: HomeMetrics::default(),
             }),
             Layout {
@@ -765,6 +772,7 @@ mod tests {
                 tiles: -1,
                 columns: 4,
                 rows: -2,
+                rows_with_pills: 2,
                 home: HomeMetrics::default(),
             }),
             Layout {
@@ -782,6 +790,7 @@ mod tests {
             tiles,
             columns: 1,
             rows: 1,
+            rows_with_pills: 1,
             home: HomeMetrics::default(),
         };
         let shown_in_the_first_row = |app: &App| app.home().rows[0].tiles.len();
@@ -791,6 +800,57 @@ mod tests {
 
         take_layout(&mut app, across(2));
         assert_eq!(shown_in_the_first_row(&app), 2);
+    }
+
+    /// An app that scanned the series `P`, of two seasons, the first of three episodes, and `Q`,
+    /// of one season of three episodes, with `layout` taken first.
+    fn app_of_a_series_with_pills_and_one_without(layout: BrowseLayout) -> App {
+        let mut app = App::new(Path::new("/media"), None);
+        take_layout(&mut app, layout);
+        let paths = [
+            "/media/P/Season 1/P - 01.mkv",
+            "/media/P/Season 1/P - 02.mkv",
+            "/media/P/Season 1/P - 03.mkv",
+            "/media/P/Season 2/P - 01.mkv",
+            "/media/Q/Q - 01.mkv",
+            "/media/Q/Q - 02.mkv",
+            "/media/Q/Q - 03.mkv",
+        ];
+        app.finish_scan(
+            paths
+                .map(|path| Video::new(Path::new("/media"), PathBuf::from(path), 0))
+                .to_vec(),
+        );
+        app
+    }
+
+    /// How many cards the page that A opens on the focused tile hands, before Back closes it.
+    fn cards_of_the_focused_series_page(app: &mut App) -> usize {
+        let _ = app.handle(Action::Confirm);
+        assert!(app.page_open());
+        let cards = app.cards().len();
+        let _ = app.handle(Action::Back);
+        cards
+    }
+
+    #[test]
+    fn take_layout_gives_a_page_with_pills_its_own_card_rows_and_at_least_one() {
+        let layout = |rows_with_pills| BrowseLayout {
+            tiles: 2,
+            columns: 1,
+            rows: 3,
+            rows_with_pills,
+            home: HomeMetrics::default(),
+        };
+        let mut app = app_of_a_series_with_pills_and_one_without(layout(2));
+
+        assert_eq!(cards_of_the_focused_series_page(&mut app), 2, "P");
+        let _ = app.handle(Action::Right);
+        assert_eq!(cards_of_the_focused_series_page(&mut app), 3, "Q");
+
+        let _ = app.handle(Action::Left);
+        take_layout(&mut app, layout(-1));
+        assert_eq!(cards_of_the_focused_series_page(&mut app), 1, "P");
     }
 
     #[test]
@@ -820,6 +880,7 @@ mod tests {
             tiles: 2,
             columns: 1,
             rows: 1,
+            rows_with_pills: 1,
             home,
         }
     }

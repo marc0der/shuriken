@@ -1,7 +1,7 @@
 //! The season pills and the episode grid on the browse screen: moving, scrolling and focusing
 //! their cards, and the selected series' seasons and episodes.
 
-use super::{Layout, Zone, scrolled_by, scrolled_to};
+use super::{Zone, scrolled_by, scrolled_to};
 use crate::app::next_up::NextUp;
 use crate::app::{Action, App, Command};
 use crate::shows::{Episode, EpisodeAt, Season, Series};
@@ -9,6 +9,14 @@ use crate::shows::{Episode, EpisodeAt, Season, Series};
 impl App {
     pub(super) fn has_pills(&self) -> bool {
         self.selected_seasons().len() > 1
+    }
+
+    /// The whole card rows that the selected series' page shows: fewer below a pill line.
+    pub(super) fn grid_rows(&self) -> usize {
+        match self.browse.rows_with_pills {
+            Some(rows) if self.has_pills() => rows,
+            _ => self.layout.rows,
+        }
     }
 
     pub(super) fn on_top_row(&self) -> bool {
@@ -119,7 +127,7 @@ impl App {
             return;
         };
         let columns = self.layout.columns;
-        let page = self.layout.rows;
+        let page = self.grid_rows();
         let (row, column) = (card / columns, card % columns);
         let in_row = |target: usize| card_in_row(target, column, columns, last);
         self.browse.card = Some(match action {
@@ -138,7 +146,7 @@ impl App {
     pub(super) fn scroll_grid(&mut self, by: i32) {
         let card_rows = self.selected_episodes().len().div_ceil(self.layout.columns);
         let last_page_rows = match self.browse.zone {
-            Some(Zone::Grid) => self.layout.rows,
+            Some(Zone::Grid) => self.grid_rows(),
             _ => 1,
         };
         let first_row = self.browse.first_row;
@@ -156,7 +164,7 @@ impl App {
         let Some(last) = self.selected_episodes().len().checked_sub(1) else {
             return;
         };
-        let Layout { columns, rows, .. } = self.layout;
+        let (columns, rows) = (self.layout.columns, self.grid_rows());
         let first = self.browse.first_row;
         if (first..first.saturating_add(rows)).contains(&(card / columns)) {
             return;
@@ -167,7 +175,7 @@ impl App {
 
     /// Scrolls the grid to the focused card, or, without one, keeps its last page full.
     pub(super) fn scroll_grid_to_focus(&mut self) {
-        let Layout { columns, rows, .. } = self.layout;
+        let (columns, rows) = (self.layout.columns, self.grid_rows());
         let browse = &self.browse;
         let focus_row = browse.card.map_or(browse.first_row, |card| card / columns);
         let card_rows = self.selected_episodes().len().div_ceil(columns);

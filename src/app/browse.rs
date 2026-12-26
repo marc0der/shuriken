@@ -35,7 +35,8 @@ pub enum QuitChoice {
     Quit,
 }
 
-/// How many series tiles, card columns and fully visible card rows the browse screen shows.
+/// How many series tiles, card columns and fully visible card rows the browse screen shows, the
+/// rows on a series page without pills.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Layout {
     pub tiles: usize,
@@ -69,6 +70,9 @@ pub(super) struct Browse {
     season_cards: Vec<Option<usize>>,
     /// The card row shown at the grid's top.
     first_row: usize,
+    /// The whole card rows that a series page shows below its pill line, once the window has
+    /// measured them; until then, as many as `Layout::rows`.
+    rows_with_pills: Option<usize>,
     /// How many series pages opened since the scan, which tells one opening from the next.
     page_opens: u32,
     /// Why each root cannot be read, if it cannot, in the order of the roots.
@@ -87,12 +91,13 @@ impl Browse {
     }
 
     /// The focus on the first series tile, or on nothing when `shows` has no series, and the
-    /// roots' errors kept, with `columns` tiles across.
+    /// roots' errors and the card rows below a pill line kept, with `columns` tiles across.
     pub(super) fn after_scan(&mut self, shows: &Shows, columns: usize) {
         *self = Self {
             zone: (!shows.series.is_empty()).then_some(Zone::Series),
             home: self.home.rebuilt(&shows.shelves, columns),
             root_errors: std::mem::take(&mut self.root_errors),
+            rows_with_pills: self.rows_with_pills,
             ..Self::default()
         };
     }
@@ -254,6 +259,13 @@ impl App {
         };
         self.browse.home.scroll_to_focus(self.layout.tiles);
         self.scroll_focus_into_view();
+    }
+
+    /// Takes the whole card rows that a series page shows below its pill line, at least 1, and
+    /// keeps the focused card in view.
+    pub(crate) fn set_rows_with_pills(&mut self, rows: usize) {
+        self.browse.rows_with_pills = Some(rows.max(1));
+        self.scroll_grid_to_focus();
     }
 
     pub(super) fn handle_browse(&mut self, action: Action) -> Vec<Command> {
@@ -1891,6 +1903,115 @@ pub(super) mod tests {
         );
         assert_eq!((app.card(), app.first_row()), (Some(2), 1));
         assert_eq!(app.screen(), Screen::Browse);
+    }
+
+    /// The series `S` of the shelf `Anime`, with two seasons of eight episodes and its next up at
+    /// the fifth episode of the second, then the film Akira of the shelf `Films`, two cards across.
+    /// A series page shows three card rows, and two below its pill line, both taken before the
+    /// scan as at startup.
+    fn two_seasons_and_a_film() -> App {
+        let mut paths: Vec<String> = (1..=2)
+            .flat_map(|season| {
+                (1..=8).map(move |episode| {
+                    format!("/media/Anime/S/Season {season}/S - {episode:02}.mkv")
+                })
+            })
+            .collect();
+        paths.push("/media/Films/Akira (1988).mkv".to_owned());
+        let mut app = App::new(Path::new("/media"), None);
+        app.set_layout(Layout {
+            tiles: 2,
+            columns: 2,
+            rows: 3,
+        });
+        app.set_rows_with_pills(2);
+        let unfinished = Entry {
+            position: Some(300),
+            last_played: Some(5),
+            ..Entry::default()
+        };
+        app.set_progress(store_of(&[("Anime/S/Season 2/S - 05.mkv", unfinished)]));
+        let app = scan(app, &paths.iter().map(String::as_str).collect::<Vec<_>>());
+        let headings: Vec<String> = app.home().rows.into_iter().map(|row| row.heading).collect();
+        assert_eq!(headings, ["Continue watching", "Anime", "Films"]);
+        app
+    }
+
+    /// `two_seasons_and_a_film` with the page of `S` opened from its tile in the `Anime` row.
+    fn the_page_of_two_seasons() -> App {
+        let mut app = two_seasons_and_a_film();
+        handle_all(&mut app, &[Action::Down, Action::Confirm]);
+        assert_eq!((app.selected_season(), app.card()), (Some(1), Some(4)));
+        app
+    }
+
+    #[test]
+    fn a_tap_on_a_series_tile_from_a_film_tile_opens_its_page_with_next_up_s_row_on_top() {
+        let mut app = two_seasons_and_a_film();
+        handle_all(&mut app, &[Action::Down, Action::Down]);
+        assert!(app.on_film_tile());
+
+        assert_eq!(app.handle(Action::TapHomeTile(1, 0)), Vec::new());
+
+        assert_eq!(
+            (app.zone(), app.selected_season(), app.card()),
+            (Some(Zone::Grid), Some(1), Some(4))
+        );
+        assert!(!app.pills().is_empty());
+        assert_eq!(app.first_row(), 2);
+    }
+
+    #[test]
+    fn a_page_with_pills_hands_the_cards_of_the_rows_below_its_pill_line() {
+        let mut app = the_page_of_two_seasons();
+
+        handle_all(&mut app, &[Action::PageUp]);
+
+        assert_eq!(app.first_row(), 0);
+        assert_eq!(app.cards().len(), 4);
+    }
+
+    #[test]
+    fn page_down_on_a_page_with_pills_moves_the_card_rows_below_its_pill_line() {
+        let mut app = the_page_of_two_seasons();
+        handle_all(&mut app, &[Action::PageUp]);
+        assert_eq!((app.card(), app.first_row()), (Some(0), 0));
+
+        handle_all(&mut app, &[Action::PageDown]);
+
+        assert_eq!((app.card(), app.first_row()), (Some(4), 1));
+    }
+
+    #[test]
+    fn a_drag_of_a_page_with_pills_stops_on_a_full_last_page_of_the_rows_below_its_pill_line() {
+        let mut app = the_page_of_two_seasons();
+        handle_all(&mut app, &[Action::PageUp]);
+
+        handle_all(&mut app, &[Action::ScrollGrid(5)]);
+
+        assert_eq!(app.first_row(), 2);
+    }
+
+    #[test]
+    fn a_drag_of_a_page_with_pills_ends_on_the_middle_of_the_rows_below_its_pill_line() {
+        let mut app = the_page_of_two_seasons();
+        handle_all(&mut app, &[Action::PageUp, Action::ScrollGrid(1)]);
+        assert_eq!((app.card(), app.first_row()), (Some(0), 1));
+
+        handle_all(&mut app, &[Action::GridDragEnded]);
+
+        assert_eq!((app.card(), app.first_row()), (Some(2), 1));
+    }
+
+    #[test]
+    fn fewer_card_rows_below_a_pill_line_keep_the_focused_card_in_view() {
+        let mut app = the_page_of_two_seasons();
+        handle_all(&mut app, &[Action::Down]);
+        assert_eq!((app.card(), app.first_row()), (Some(6), 2));
+
+        app.set_rows_with_pills(1);
+
+        assert_eq!(app.first_row(), 3);
     }
 
     #[test]

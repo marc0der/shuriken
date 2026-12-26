@@ -31,7 +31,9 @@ export struct OverlaySizes {
 export struct BrowseLayout {
     tiles: int,
     columns: int,
+    // The card rows of a series page without pills, and of one with them.
     rows: int,
+    rows-with-pills: int,
     home: HomeMetrics,
 }
 
@@ -145,10 +147,12 @@ export component AppWindow inherits Window {
     out property <int> tiles-visible: Theme.tiles-per-row;
     out property <int> grid-columns: Theme.episode-columns;
     out property <int> grid-rows: browse.grid-rows;
+    // Holds nothing that follows the focus: each change makes the core scroll back to the focus.
     out property <BrowseLayout> browse-layout: {
         tiles: root.tiles-visible,
         columns: root.grid-columns,
-        rows: root.grid-rows,
+        rows: browse.rows-without-pills,
+        rows-with-pills: browse.rows-with-pills,
         home: browse.home-metrics,
     };
 

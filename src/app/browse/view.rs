@@ -3,8 +3,8 @@
 
 use std::ops::Range;
 
+use super::Zone;
 use super::home::Row;
-use super::{Layout, Zone};
 use crate::app::next_up::tile_label;
 use crate::app::{App, osd};
 use crate::progress::Entry;
@@ -144,7 +144,7 @@ impl App {
         let Some(zone) = self.browse.zone else {
             return Vec::new();
         };
-        let Layout { columns, rows, .. } = self.layout;
+        let (columns, rows) = (self.layout.columns, self.grid_rows());
         self.selected_episodes()
             .iter()
             .enumerate()
