@@ -342,10 +342,11 @@ mod tests {
 
     use super::*;
     use crate::app::browse::{Layout, Zone};
-    use crate::app::tests::{browsing, playing_card, video};
+    use crate::app::tests::{browsing, playing_card};
     use crate::app::{Action, Screen, USUAL_SUBTITLE_POSITION};
     use crate::progress::{Entry, Stopped, Store};
     use crate::segments::{Chapter, EndSource, Span, Summary};
+    use crate::test_support::video;
 
     const EPISODE_SECONDS: f64 = 1_440.0;
 

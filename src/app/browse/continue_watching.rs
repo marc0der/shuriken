@@ -66,9 +66,8 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::app::tests::video;
     use crate::progress::Entry;
-    use crate::test_support::{played_at, store_of};
+    use crate::test_support::{played_at, store_of, video};
 
     const A_1: &str = "Anime/A/A - 01.mkv";
     const A_2: &str = "Anime/A/A - 02.mkv";

@@ -3,10 +3,10 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::app::browse::{Layout, Zone};
-use crate::app::tests::video;
 use crate::library::{Roots, Video};
 use crate::progress::{Entry, Store};
 use crate::shows::{Shelf, ShelfKind};
+use crate::test_support::video;
 
 mod hints;
 mod page_drag;

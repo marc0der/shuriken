@@ -1,10 +1,15 @@
 //! The fixtures that the tests of more than one module share.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::app::App;
-use crate::library::Roots;
+use crate::library::{Roots, Video};
 use crate::progress::{Entry, Store};
+
+/// The video at `name` below the root `/media`.
+pub(crate) fn video(name: &str) -> Video {
+    Video::new(Path::new("/media"), Path::new("/media").join(name), 0)
+}
 
 /// An app over `/media` and a second root that holds no video, so that the one shelf which holds
 /// every video shows as a row of tiles, not as the shelf grid
