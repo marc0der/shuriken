@@ -147,13 +147,14 @@ export component HomeRows inherits Rectangle {
     for row in root.rows: home-row := Rectangle {
         // The lines of tiles the row draws, from its first line to its last shown one.
         property <int> line-count: row.wraps ? ceil((row.first + row.tiles.length) / Theme.tiles-per-row) : min(1, row.tiles.length);
+        property <length> tiles-height: self.line-count > 0 ? self.line-count * root.tile-height + (self.line-count - 1) * Theme.tile-gap : 0px;
         // Trails the row's first tile while animating, so a row that scrolls sideways slides its tiles. A wrapping row never does.
         property <length> sideways-scroll: row.wraps ? 0px : row.first * root.tile-pitch;
 
         x: 0px;
         y: Theme.tile-gap / 2 + row.top - root.shown-page-scroll;
         width: root.width;
-        height: root.heading-block + (row.message != "" ? root.message-height : self.line-count > 0 ? self.line-count * root.tile-height + (self.line-count - 1) * Theme.tile-gap : 0px);
+        height: root.heading-block + (row.message != "" ? root.message-height : self.tiles-height);
         visible: self.y < root.height && self.y + self.height > 0px;
 
         animate sideways-scroll {
