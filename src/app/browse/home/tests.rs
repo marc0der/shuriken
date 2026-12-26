@@ -255,48 +255,6 @@ fn a_page_moves_the_current_tile_of_the_focused_row_alone() {
 }
 
 #[test]
-fn a_tap_selects_the_tile_of_the_focused_row_from_its_first_tile() {
-    let mut app = three_series(2);
-    app.browse.home = two_rows_the_second_focused();
-    app.browse.home.rows[1].first = 1;
-
-    assert_eq!(app.handle(Action::TapTile(1)), Vec::new());
-
-    assert_eq!(app.selected_series(), Some(0));
-    assert_eq!(current_and_first_of_each_row(&app), [(0, 0), (2, 1)]);
-}
-
-#[test]
-fn a_tap_past_the_items_of_the_focused_row_changes_nothing() {
-    let mut app = three_series(4);
-    app.browse.home = two_rows_the_second_focused();
-    app.browse.home.rows[0].items.push(0);
-
-    assert_eq!(app.handle(Action::TapTile(3)), Vec::new());
-
-    assert_eq!(app.selected_series(), Some(1));
-    assert_eq!(current_and_first_of_each_row(&app), [(0, 0), (1, 0)]);
-}
-
-#[test]
-fn a_drag_scrolls_the_focused_row_alone_and_ending_it_selects_a_tile_of_that_row() {
-    let mut app = three_series(2);
-    app.browse.home = two_rows_the_second_focused();
-
-    assert_eq!(app.handle(Action::ScrollTiles(1)), Vec::new());
-    assert_eq!(current_and_first_of_each_row(&app), [(0, 0), (1, 1)]);
-
-    assert_eq!(app.handle(Action::ScrollTiles(-1)), Vec::new());
-    assert_eq!(app.handle(Action::Left), Vec::new());
-    assert_eq!(current_and_first_of_each_row(&app), [(0, 0), (0, 0)]);
-
-    assert_eq!(app.handle(Action::ScrollTiles(1)), Vec::new());
-    assert_eq!(app.handle(Action::TilesDragEnded), Vec::new());
-    assert_eq!(app.selected_series(), Some(1));
-    assert_eq!(current_and_first_of_each_row(&app), [(0, 0), (1, 1)]);
-}
-
-#[test]
 fn a_new_layout_scrolls_the_focused_row_alone_to_its_current_tile() {
     let mut app = three_series(3);
     app.browse.home = two_rows_the_second_focused();
@@ -444,28 +402,6 @@ fn the_focused_row_of_home_shows_its_tiles_from_its_first_tile() {
 
     let _ = app.handle(Action::Up);
     assert_eq!(names_and_focus(&app), [tile("B", false), tile("C", true)]);
-}
-
-#[test]
-fn a_tap_and_a_drag_act_on_the_tiles_of_the_focused_row_alone() {
-    let mut app = three_shelves(1);
-    assert_eq!(app.handle(Action::Down), Vec::new());
-
-    assert_eq!(app.handle(Action::ScrollTiles(1)), Vec::new());
-    assert_eq!(app.handle(Action::TilesDragEnded), Vec::new());
-    assert_eq!(app.selected_name(), "Totoro");
-    assert_eq!(
-        current_and_first_of_each_row(&app),
-        [(0, 0), (1, 1), (0, 0)]
-    );
-
-    assert_eq!(app.handle(Action::ScrollTiles(-1)), Vec::new());
-    assert_eq!(app.handle(Action::TapTile(0)), Vec::new());
-    assert_eq!(app.selected_name(), "Akira");
-    assert_eq!(
-        current_and_first_of_each_row(&app),
-        [(0, 0), (0, 0), (0, 0)]
-    );
 }
 
 fn owned(names: &[&str]) -> Vec<String> {
@@ -1139,32 +1075,6 @@ fn a_new_width_cuts_the_lines_of_the_only_shelf_again_around_the_focused_tile() 
 }
 
 #[test]
-fn a_tap_reaches_a_tile_of_the_focused_line_of_the_only_shelf() {
-    let mut app = one_shelf(8, 3);
-    let _ = series_after_each(&mut app, &[Action::Right, Action::Down]);
-
-    let taps = [Action::TapTile(2), Action::TapTile(0)];
-    assert_eq!(series_after_each(&mut app, &taps), [5, 3].map(Some));
-
-    let _ = series_after_each(&mut app, &[Action::Down, Action::Down]);
-    assert_eq!(app.selected_series(), Some(6));
-    let taps = [Action::TapTile(1), Action::TapTile(2)];
-    assert_eq!(series_after_each(&mut app, &taps), [7, 7].map(Some));
-}
-
-#[test]
-fn a_sideways_drag_leaves_the_focus_and_the_line_of_the_only_shelf_where_they_are() {
-    let mut app = one_shelf(8, 3);
-    let _ = series_after_each(&mut app, &[Action::Right, Action::Down]);
-
-    let after_the_drag = series_after_each(&mut app, &[Action::ScrollTiles(-2)]);
-    assert_eq!((after_the_drag, app.first_tile()), (vec![Some(4)], 3));
-
-    let after_its_end = series_after_each(&mut app, &[Action::TilesDragEnded]);
-    assert_eq!((after_its_end, app.first_tile()), (vec![Some(4)], 3));
-}
-
-#[test]
 fn up_from_the_first_line_and_down_from_the_last_line_of_a_wrapping_row_go_to_the_next_row_with_tiles()
  {
     let mut app = one_shelf(8, 3);
@@ -1290,8 +1200,6 @@ fn the_page_follows_each_move_that_crosses_a_line_of_the_shelf_grid_and_no_other
         (Action::PageUp, 113.0),
         (Action::Left, 113.0),
         (Action::Down, 230.0),
-        (Action::TapTile(2), 230.0),
-        (Action::TapTile(0), 230.0),
     ];
 
     for (action, scroll_to) in moves {

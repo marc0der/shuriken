@@ -2,7 +2,7 @@
 //! scrolled and how far the page scrolls.
 
 use super::grid::card_in_row;
-use super::{Zone, scrolled_by, scrolled_to};
+use super::{Zone, scrolled_to};
 use crate::app::{Action, App, Command};
 use crate::shows::{EpisodeAt, Shelf};
 
@@ -414,48 +414,6 @@ impl App {
             _ => current,
         };
         self.change_series(target);
-    }
-
-    /// Selects and focuses the series on tile `offset` of the focused row, if it exists.
-    pub(super) fn tap_tile(&mut self, offset: usize) {
-        let Some(row) = self.browse.home.focused_row() else {
-            return;
-        };
-        let Some(tile) = row
-            .first_shown(self.layout.tiles)
-            .checked_add(offset)
-            .filter(|&tile| tile < row.items.len())
-        else {
-            return;
-        };
-        self.change_series(tile);
-        self.browse.zone = Some(Zone::Series);
-    }
-
-    pub(super) fn scroll_tiles(&mut self, by: i32) {
-        let visible = self.layout.tiles;
-        if let Some(row) = self.browse.home.focused_row_mut() {
-            row.first = scrolled_by(row.first, by, visible, row.items.len());
-        }
-    }
-
-    /// Selects the left of the two middle visible tiles when the focused tile is off screen.
-    pub(super) fn end_tiles_drag(&mut self) {
-        if self.browse.zone != Some(Zone::Series) {
-            return;
-        }
-        let tiles = self.layout.tiles;
-        let Some(row) = self.browse.home.focused_row() else {
-            return;
-        };
-        let first = row.first_shown(tiles);
-        if (first..first.saturating_add(tiles)).contains(&row.current) {
-            return;
-        }
-        let Some(last) = row.items.len().checked_sub(1) else {
-            return;
-        };
-        self.change_series((first + (tiles - 1) / 2).min(last));
     }
 
     pub(super) fn scroll_series_row_to_selection(&mut self) {

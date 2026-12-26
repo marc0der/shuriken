@@ -27,8 +27,6 @@ pub enum Action {
     ToggleWatched,
     Back,
     Quit,
-    /// A tap on a series tile, counted from the first visible tile.
-    TapTile(usize),
     /// A tap on a tile of the home screen, by its row of `HomeView::rows` and its place among that
     /// row's `tiles`.
     TapHomeTile(usize, usize),
@@ -51,11 +49,8 @@ pub enum Action {
     ScrollPage(i32),
     /// The end of a drag of the home screen's page.
     PageDragEnded,
-    /// A drag of the series row by whole tiles, positive towards later series.
-    ScrollTiles(i32),
     /// A drag of the grid by whole card rows, positive towards later rows.
     ScrollGrid(i32),
-    TilesDragEnded,
     GridDragEnded,
     /// A tap on the video, at its time since the process started.
     TapVideo(Duration),
@@ -92,7 +87,6 @@ impl Action {
             Self::ToggleWatched => "ToggleWatched",
             Self::Back => "Back",
             Self::Quit => "Quit",
-            Self::TapTile(_) => "TapTile",
             Self::TapHomeTile(..) => "TapHomeTile",
             Self::LongPressTile(..) => "LongPressTile",
             Self::TapSeason(_) => "TapSeason",
@@ -103,9 +97,7 @@ impl Action {
             Self::RowDragEnded(_) => "RowDragEnded",
             Self::ScrollPage(_) => "ScrollPage",
             Self::PageDragEnded => "PageDragEnded",
-            Self::ScrollTiles(_) => "ScrollTiles",
             Self::ScrollGrid(_) => "ScrollGrid",
-            Self::TilesDragEnded => "TilesDragEnded",
             Self::GridDragEnded => "GridDragEnded",
             Self::TapVideo(_) => "TapVideo",
             Self::TapPausedGlyph(_) => "TapPausedGlyph",

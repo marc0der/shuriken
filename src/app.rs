@@ -1042,13 +1042,11 @@ mod tests {
         for action in [
             Action::PageUp,
             Action::PageDown,
-            Action::TapTile(0),
             Action::TapHomeTile(0, 0),
             Action::TapSeason(0),
             Action::TapCard(0, 0),
             Action::LongPressCard(0, 0),
             Action::ScrollRow(0, 1),
-            Action::ScrollTiles(1),
             Action::ScrollGrid(1),
         ] {
             let mut without_the_dialog = in_the_middle();
@@ -3112,7 +3110,6 @@ mod tests {
             Action::ToggleWatched,
             Action::Back,
             Action::Quit,
-            Action::TapTile(1),
             Action::TapHomeTile(7, 8),
             Action::LongPressTile(9, 10),
             Action::TapSeason(2),
@@ -3123,9 +3120,7 @@ mod tests {
             Action::RowDragEnded(13),
             Action::ScrollPage(-14),
             Action::PageDragEnded,
-            Action::ScrollTiles(-1),
             Action::ScrollGrid(2),
-            Action::TilesDragEnded,
             Action::GridDragEnded,
             Action::TapVideo(Duration::from_millis(5)),
             Action::TapPausedGlyph(Duration::from_millis(6)),

@@ -302,7 +302,7 @@ impl Gestures {
     }
 
     /// Returns the scroll that a move on `strip` makes, if any. `along` and `across` are the
-    /// position of the press: `x` and `y` on the home screen, `row` and `column` on the grid.
+    /// pointer's position: `x` and `y` on the home screen, `row` and `column` on the grid.
     #[must_use]
     pub fn moved(&mut self, strip: TouchStrip, along: f32, across: f32) -> Option<Action> {
         match strip {
