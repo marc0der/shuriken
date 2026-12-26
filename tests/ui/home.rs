@@ -14,12 +14,14 @@ use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition};
 use xtask::profiles::{PROFILES, Profile};
 
-use crate::browse::home_screen;
+use crate::browse::{home_screen, rows_area_top};
 use crate::harness;
-use crate::layout::{contains, near};
+use crate::layout::{contains, near, scaled_about_centre};
 use crate::playback::centre;
 use crate::progress::Seed;
-use crate::rows::{before_midway_and_settled, play_and_stop, row_parts, rows_area, scanned};
+use crate::rows::{
+    before_midway_and_settled, play_and_stop, row_parts, rows_area, scanned, shown_text,
+};
 use crate::screens::{self, State, TestLibrary};
 use crate::tree::{ElementTree, Node, Rect};
 
@@ -985,5 +987,111 @@ fn ut39_a_return_from_the_eighth_continue_watching_tile_shows_every_tile_in_its_
         );
         assert!(!settled.is_empty(), "{at}: no row shows");
         assert_eq!(midway, settled, "{at}: a tile slides into its place");
+    }
+}
+
+#[test]
+fn ut41_the_focused_rows_heading_starts_a_section_gap_below_the_header_at_every_profile() {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        for state in [
+            State::Home,
+            State::HomeFilms,
+            State::HomeEnd,
+            State::OneShelf,
+        ] {
+            let (window, app) = screens::draw(state, &library, profile);
+            let tree = ElementTree::read(&window);
+            let at = format!("the {} state at {}", state.name(), profile.name);
+
+            let home = app.home();
+            let row = home
+                .rows
+                .iter()
+                .find(|row| row.tiles.iter().any(|tile| tile.focused))
+                .unwrap_or_else(|| panic!("{at}: no row holds the focused tile"));
+            let heading = shown_text(&tree, "::row-heading", &row.heading, &at);
+
+            let top = rows_area_top(&window, &tree);
+            assert!(
+                near(heading.rect.y, top),
+                "{at}: the heading of the {:?} row lies at {}, not at {top}",
+                row.heading,
+                heading.rect.y
+            );
+        }
+    }
+}
+
+#[test]
+fn ut41_the_focused_line_of_the_shelf_grid_starts_a_section_gap_below_the_header_at_every_profile()
+{
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (window, app) = screens::draw(State::OneShelfLine2, &library, profile);
+        let tree = ElementTree::read(&window);
+        let at = format!("the one-shelf-line-2 state at {}", profile.name);
+
+        let home = app.home();
+        assert!(
+            home.rows[0].first > 0,
+            "{at}: the shelf grid still shows its first line"
+        );
+        let focused = places(&tree, &app)
+            .into_iter()
+            .find(|place| home.rows[place.row].tiles[place.tile].focused)
+            .unwrap_or_else(|| panic!("{at}: the window draws no focused tile"));
+
+        let top = rows_area_top(&window, &tree);
+        assert!(
+            near(focused.rect.y, top),
+            "{at}: the focused tile lies at {}, not at {top}",
+            focused.rect.y
+        );
+    }
+}
+
+#[test]
+fn ut41_empty_rows_before_the_first_shelf_take_the_top_and_leave_its_first_tile_whole_at_every_profile()
+ {
+    let library = screens::test_library();
+    let roots = [screens::empty_shelf(&library), library.anime.clone()];
+
+    for profile in PROFILES {
+        let (window, app) = screens::draw_roots(&library, &roots, profile, &[]);
+        let tree = ElementTree::read(&window);
+        let at = format!("an empty root before the Anime folder at {}", profile.name);
+
+        let home = app.home();
+        assert!(
+            home.rows.iter().all(|row| row.id != RowId::Continue),
+            "{at}: the home screen holds a Continue watching row"
+        );
+        let (empty, anime) = (&home.rows[0], &home.rows[1]);
+        assert!(
+            empty.tiles.is_empty() && !empty.message.is_empty(),
+            "{at}: the first row is not empty"
+        );
+        assert_eq!(anime.heading, "Anime", "{at}");
+        assert!(anime.tiles[0].focused, "{at}: Anime's first tile");
+        let heading = shown_text(&tree, "::row-heading", &empty.heading, &at);
+        let top = rows_area_top(&window, &tree);
+        assert!(
+            near(heading.rect.y, top),
+            "{at}: the empty row's heading lies at {}, not at {top}",
+            heading.rect.y
+        );
+        let tile = places(&tree, &app)
+            .into_iter()
+            .find(|place| (place.row, place.tile) == (1, 0))
+            .unwrap_or_else(|| panic!("{at}: the window draws no first tile of Anime"));
+        let grown = scaled_about_centre(tile.rect, window.global::<Theme>().get_focus_scale());
+        let area = rows_area(&tree).rect;
+        assert!(
+            contains(area, grown),
+            "{at}: the focused tile at {grown:?} lies outside the rows area at {area:?}"
+        );
     }
 }
