@@ -19,25 +19,25 @@ How Shuriken's interface behaves for gamepad, touch and keyboard users on handhe
 
 ### Must Have (Critical)
 
-- *RULE-001:* Every action is reachable by gamepad and by keyboard. Touch covers at least: scrolling and choosing on the browse screen, play and pause, the info panel, and back.
+- *RULE-001:* Every action is reachable by gamepad and by keyboard. Touch covers at least: scrolling and choosing on the home screen and the series page, play and pause, the info panel, and back.
 - *RULE-002:* Use this fixed control mapping:
 
   | Action | Gamepad | Keyboard | Touch |
   |---|---|---|---|
-  | Move (browse) | D-pad, left stick | Arrows | Drag the series row or the episodes, tap a series or season |
-  | Page (browse) | LB / RB | Page Up / Page Down | |
-  | Play (browse) | A | Enter, Space | Tap an episode |
+  | Move (home screen and series page) | D-pad, left stick | Arrows | Drag a row, the page or the episodes, tap a series or season |
+  | Page (home screen and series page) | LB / RB | Page Up / Page Down | |
+  | Play (home screen and series page) | A | Enter, Space | Tap an episode or a film |
   | Show the OSD, then pause / resume (playback) | A | Enter, Space | Double tap the video / tap the paused glyph |
   | Skip intro, recap or credits; next episode (playback, while the hint shows) | A | Enter, Space | Tap the hint |
   | Seek 10 s / 60 s (playback), showing the OSD | Left, Right / Up, Down | Same arrows | |
   | Volume (playback) | LB / RB | -, = | |
   | Info panel | Y | y | Tap the video |
   | Snapshot to report | View | x | |
-  | Mark watched or unwatched | X | w | Long press an episode |
+  | Mark watched or unwatched | X | w | Long press an episode or a film |
   | Back; dismiss the hint, then hide the OSD, while playing | B | Esc, Backspace | Back button |
-  | Quit | B on the series row, then Quit | q | Quit in the quit dialog |
+  | Quit | B on the home screen, then Quit | q | Quit in the quit dialog |
 
-- *RULE-003:* On the browse screen, exactly one item has visible focus, and moving the focus scrolls it into view.
+- *RULE-003:* On the home screen and the series page, exactly one item has visible focus, and moving the focus scrolls it into view.
 - *RULE-004:* The info panel is hidden when playback starts; Y or a tap on the video toggles it, except that the first input after the paused OSD's idle hide only brings the OSD back.
 - *RULE-005:* The on-screen Back button shows only while playback is paused.
 - *RULE-006:* Layout follows the window's physical size. Never hard-code a screen size, aspect ratio or scale; the OS scale factor changes only how sharp the screen is, never its layout, and the UI must read correctly at every display profile in `rules/ui-testing.md`.
