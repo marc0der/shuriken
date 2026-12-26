@@ -16,6 +16,16 @@ pub(super) const E_2: &str = "TV Shows/E/E - 02.mkv";
 pub(super) const AKIRA_INDEX: usize = 3;
 pub(super) const TOTORO_INDEX: usize = 4;
 
+/// The series `A`, `B` and `C` of two episodes each, which fill one root.
+pub(super) const THREE_SERIES: [&str; 6] = [
+    "A/A - 01.mkv",
+    "A/A - 02.mkv",
+    "B/B - 01.mkv",
+    "B/B - 02.mkv",
+    "C/C - 01.mkv",
+    "C/C - 02.mkv",
+];
+
 pub(super) const TWO_HOURS: f64 = 7_200.0;
 
 pub(super) const THREE_SHELF_IDS: [RowId; 3] = [RowId::Shelf(0), RowId::Shelf(1), RowId::Shelf(2)];

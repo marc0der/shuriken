@@ -5,16 +5,6 @@ use super::support::*;
 use super::*;
 use crate::app::QuitChoice;
 
-/// The series `A`, `B` and `C` of two episodes each, which fill one root.
-const THREE_SERIES: [&str; 6] = [
-    "A/A - 01.mkv",
-    "A/A - 02.mkv",
-    "B/B - 01.mkv",
-    "B/B - 02.mkv",
-    "C/C - 01.mkv",
-    "C/C - 02.mkv",
-];
-
 /// An app over an empty root and `/media`, so that the first shelf is empty.
 fn over_an_empty_root_then_media() -> App {
     let roots = Roots {
