@@ -289,7 +289,7 @@ pub struct Gestures {
 
 impl Gestures {
     /// Starts a press on the home screen at `at`, a time since a fixed start, on `target` or on no
-    /// tile. `x` and `y` are the pointer's position in tile pitches from the window's top left
+    /// row. `x` and `y` are the pointer's position in tile pitches from the window's top left
     /// corner.
     pub fn press_home(&mut self, target: Option<Touched>, x: f32, y: f32, at: Duration) {
         self.home.press(target, x, y, at);

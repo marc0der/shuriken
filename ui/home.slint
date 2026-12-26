@@ -162,8 +162,9 @@ export component HomeRows inherits Rectangle {
     in property <length> heading-block: 0px;
     in property <length> message-height: 0px;
 
-    // A press names the row and the tile under the pointer, and whether the tile is a film's, or -1 and -1 over no tile: a
-    // heading, a message, a gap between tiles or the room past a row's last tile (specs/026-home-screen.md, FR-11).
+    // A press names the row and the tile under the pointer, and whether the tile is a film's. The tile is -1 over a gap between
+    // tiles or the room past a row's last tile, and the row too over a heading, a message or the gap between rows
+    // (specs/026-home-screen.md, FR-11).
     callback home-press(row: int, tile: int, film: bool, x: float, y: float);
     callback home-move(x: float, y: float);
     callback home-release();
@@ -274,7 +275,7 @@ export component HomeRows inherits Rectangle {
 
             press(x, y) => {
                 let tile = home-row.tile-at(self.mouse-x, self.mouse-y);
-                root.home-press(tile >= 0 ? row-index : -1, tile, tile >= 0 && row.tiles[tile].film, x, y);
+                root.home-press(row-index, tile, tile >= 0 && row.tiles[tile].film, x, y);
             }
             drag(x, y) => {
                 root.home-move(x, y);

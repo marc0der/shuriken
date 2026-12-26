@@ -6,24 +6,26 @@ use std::time::Duration;
 use super::{DRAG_THRESHOLD_PITCHES, LONG_PRESS, scrolled_items};
 use crate::app::Action;
 
-/// The tile of the home screen under a press.
+/// The row of the home screen under a press, and the tile in it, if any.
 #[derive(Debug, Clone, Copy)]
 pub struct Touched {
     /// The row among `HomeView::rows`.
     pub row: usize,
-    /// The tile among that row's shown tiles.
-    pub tile: usize,
+    /// The tile among that row's shown tiles, or `None` between two tiles or past the last one.
+    pub tile: Option<usize>,
     pub film: bool,
 }
 
 impl Touched {
-    /// The tile that a press names by the `row` and `tile` of `home-press` in `ui/home.slint`, or
-    /// `None` for the -1 that it gives over no tile.
+    /// The row and tile that a press names by the `row` and `tile` of `home-press` in
+    /// `ui/home.slint`, or `None` for the -1 that it gives over no row.
+    ///
+    /// A `tile` of -1 names a press on a row but on none of its tiles.
     #[must_use]
     pub fn from_window(row: i32, tile: i32, film: bool) -> Option<Self> {
         Some(Self {
             row: usize::try_from(row).ok()?,
-            tile: usize::try_from(tile).ok()?,
+            tile: usize::try_from(tile).ok(),
             film,
         })
     }
@@ -32,7 +34,7 @@ impl Touched {
 /// Turns a press on the home screen into a tap, a long press on a film's tile, or a drag of a row
 /// or of the page.
 ///
-/// The window works out which tile is under the press.
+/// The window works out which row and tile are under the press.
 #[derive(Debug, Default)]
 pub(crate) struct HomeGesture {
     press: Option<Press>,
@@ -113,7 +115,7 @@ impl Drag {
 }
 
 impl HomeGesture {
-    /// Starts a press at `at`, a time since a fixed start, on `target`, or on no tile. `x` and `y`
+    /// Starts a press at `at`, a time since a fixed start, on `target`, or on no row. `x` and `y`
     /// are the pointer's position in tile pitches from the window's top left corner.
     pub(super) fn press(&mut self, target: Option<Touched>, x: f32, y: f32, at: Duration) {
         self.press = Some(Press {
@@ -133,11 +135,12 @@ impl HomeGesture {
     pub(super) fn long_press(&mut self, now: Duration) -> Option<Action> {
         let press = self.press.as_mut()?;
         let target = press.target.filter(|target| target.film)?;
+        let tile = target.tile?;
         if !matches!(press.phase, Phase::Held) || now.saturating_sub(press.at) < LONG_PRESS {
             return None;
         }
         press.phase = Phase::LongPressed;
-        Some(Action::LongPressTile(target.row, target.tile))
+        Some(Action::LongPressTile(target.row, tile))
     }
 
     /// Returns the scroll that moving the pointer to `x` and `y` makes, if any.
@@ -169,7 +172,7 @@ impl HomeGesture {
             Phase::Dragging(drag) => drag.ended(),
             Phase::Held => {
                 let target = press.target?;
-                Some(Action::TapHomeTile(target.row, target.tile))
+                Some(Action::TapHomeTile(target.row, target.tile?))
             }
         }
     }
@@ -186,7 +189,7 @@ mod tests {
     fn series_tile() -> Touched {
         Touched {
             row: 1,
-            tile: 2,
+            tile: Some(2),
             film: false,
         }
     }
@@ -194,8 +197,16 @@ mod tests {
     fn film_tile() -> Touched {
         Touched {
             row: 3,
-            tile: 4,
+            tile: Some(4),
             film: true,
+        }
+    }
+
+    fn gap_in_row_1() -> Touched {
+        Touched {
+            row: 1,
+            tile: None,
+            film: false,
         }
     }
 
@@ -246,17 +257,23 @@ mod tests {
     #[test]
     fn the_window_names_a_tile_by_its_row_tile_and_film() {
         let series = Touched::from_window(2, 5, false).unwrap();
-        assert_eq!((series.row, series.tile, series.film), (2, 5, false));
+        assert_eq!((series.row, series.tile, series.film), (2, Some(5), false));
 
         let film = Touched::from_window(0, 0, true).unwrap();
-        assert_eq!((film.row, film.tile, film.film), (0, 0, true));
+        assert_eq!((film.row, film.tile, film.film), (0, Some(0), true));
     }
 
     #[test]
-    fn the_window_names_no_tile_with_a_negative_row_or_tile() {
+    fn the_window_names_a_row_without_a_tile_with_a_tile_of_minus_1() {
+        let between_tiles = Touched::from_window(2, -1, false).unwrap();
+
+        assert_eq!((between_tiles.row, between_tiles.tile), (2, None));
+    }
+
+    #[test]
+    fn the_window_names_no_row_with_a_negative_row() {
         assert!(Touched::from_window(-1, -1, false).is_none());
         assert!(Touched::from_window(-1, 3, true).is_none());
-        assert!(Touched::from_window(3, -1, true).is_none());
     }
 
     #[test]
@@ -274,8 +291,15 @@ mod tests {
     }
 
     #[test]
-    fn releasing_a_press_on_no_tile_taps_nothing() {
+    fn releasing_a_press_on_no_row_taps_nothing() {
         let mut gesture = pressed(None, 0);
+
+        assert_eq!(gesture.release(), None);
+    }
+
+    #[test]
+    fn releasing_a_press_between_tiles_taps_nothing() {
+        let mut gesture = pressed(Some(gap_in_row_1()), 0);
 
         assert_eq!(gesture.release(), None);
     }
@@ -343,10 +367,21 @@ mod tests {
     }
 
     #[test]
-    fn a_press_held_on_no_tile_never_long_presses() {
+    fn a_press_held_on_no_row_never_long_presses() {
         let mut gesture = pressed(None, 0);
 
         assert_eq!(gesture.long_press(at(5_000)), None);
+    }
+
+    #[test]
+    fn a_press_held_between_tiles_never_long_presses_whatever_the_window_calls_it() {
+        for film in [false, true] {
+            let between_tiles = Touched::from_window(3, -1, film);
+            let mut gesture = pressed(between_tiles, 0);
+
+            assert_eq!(gesture.long_press(at(500)), None);
+            assert_eq!(gesture.long_press(at(5_000)), None);
+        }
     }
 
     #[test]
@@ -457,12 +492,29 @@ mod tests {
     }
 
     #[test]
-    fn a_sideways_drag_on_no_tile_scrolls_nothing_and_ends_with_nothing() {
+    fn a_sideways_drag_on_no_row_scrolls_nothing_and_ends_with_nothing() {
         let mut gesture = pressed_on(None, 5.0, 5.0, 0);
 
         assert_eq!(gesture.moved(3.9, 5.0), None);
         assert_eq!(gesture.moved(2.0, 1.0), None);
         assert_eq!(gesture.release(), None);
+    }
+
+    #[test]
+    fn a_sideways_drag_from_between_tiles_scrolls_its_row_and_taps_nothing() {
+        let mut gesture = pressed_on(Some(gap_in_row_1()), 5.0, 8.0, 0);
+
+        assert_eq!(gesture.moved(3.9, 8.0), Some(Action::ScrollRow(1, 1)));
+        assert_eq!(gesture.moved(1.0, 8.0), Some(Action::ScrollRow(1, 3)));
+        assert_eq!(gesture.release(), Some(Action::RowDragEnded(1)));
+    }
+
+    #[test]
+    fn a_drag_up_or_down_from_between_tiles_scrolls_the_page() {
+        let mut gesture = pressed_on(Some(gap_in_row_1()), 8.0, 5.0, 0);
+
+        assert_eq!(gesture.moved(8.0, 3.9), Some(Action::ScrollPage(1)));
+        assert_eq!(gesture.release(), Some(Action::PageDragEnded));
     }
 
     #[test]

@@ -143,10 +143,12 @@ impl Pitches {
         }
     }
 
-    fn press(self, at: LogicalPosition, place: Option<&Place>) -> Touch {
-        let (row, tile, film) = place.map_or((-1, -1, false), |place| {
-            (index(place.row), index(place.tile), place.film)
-        });
+    fn press(self, at: LogicalPosition, pressed: Pressed) -> Touch {
+        let (row, tile, film) = match pressed {
+            Pressed::Tile(place) => (index(place.row), index(place.tile), place.film),
+            Pressed::Row(row) => (index(row), -1, false),
+            Pressed::Nothing => (-1, -1, false),
+        };
         Touch::Press {
             row,
             tile,
@@ -175,6 +177,14 @@ struct Place {
     tile: usize,
     film: bool,
     rect: Rect,
+}
+
+/// What a press names: a tile, a row without a tile, or no row.
+#[derive(Debug, Clone, Copy)]
+enum Pressed<'a> {
+    Tile(&'a Place),
+    Row(usize),
+    Nothing,
 }
 
 /// Every tile that `tree` draws, in the order of `HomeView::rows` and of `RowView::tiles`.
@@ -256,20 +266,20 @@ fn drag(window: &AppWindow, positions: &[LogicalPosition]) {
     window.dispatch_event(WindowEvent::PointerExited);
 }
 
-/// Taps `at`, and asserts that the window reports a press there on `place`, or on no tile, and
-/// then the release.
+/// Taps `at`, and asserts that the window reports a press there on `pressed`, and then the
+/// release.
 fn assert_tap_presses(
     window: &AppWindow,
     touches: &RefCell<Vec<Touch>>,
     pitches: Pitches,
-    at: (LogicalPosition, Option<&Place>),
+    at: (LogicalPosition, Pressed),
     context: &str,
 ) {
-    let (position, place) = at;
+    let (position, pressed) = at;
     harness::tap(window, position);
     assert_touches(
         &take(touches),
-        &[pitches.press(position, place), Touch::Release],
+        &[pitches.press(position, pressed), Touch::Release],
         context,
     );
 }
@@ -294,7 +304,7 @@ fn tap_every_tile(window: &AppWindow, app: &App, at: &str) -> (usize, usize) {
                 window,
                 &touches,
                 pitches,
-                (position, Some(&place)),
+                (position, Pressed::Tile(&place)),
                 &context,
             );
         }
@@ -428,7 +438,7 @@ fn a_tap_on_a_tile_while_its_row_slides_presses_the_tile_drawn_there_at_every_pr
                     &window,
                     &touches,
                     pitches,
-                    (position, Some(place)),
+                    (position, Pressed::Tile(place)),
                     &context,
                 );
             }
@@ -437,7 +447,8 @@ fn a_tap_on_a_tile_while_its_row_slides_presses_the_tile_drawn_there_at_every_pr
 }
 
 #[test]
-fn a_tap_in_the_left_margin_as_a_row_starts_to_slide_presses_no_row_at_every_profile() {
+fn a_tap_in_the_left_margin_as_a_row_starts_to_slide_presses_its_row_and_no_tile_at_every_profile()
+{
     let library = screens::test_library();
 
     for profile in PROFILES {
@@ -457,13 +468,13 @@ fn a_tap_in_the_left_margin_as_a_row_starts_to_slide_presses_no_row_at_every_pro
             Duration::ZERO,
         );
 
-        let tile = places(&tree, &app)[0].rect;
-        let margin = LogicalPosition::new(1.0, tile.y + tile.height / 2.0);
+        let tile = places(&tree, &app)[0];
+        let margin = LogicalPosition::new(1.0, tile.rect.y + tile.rect.height / 2.0);
         assert_tap_presses(
             &window,
             &record_touches(&window),
             Pitches::of(&window, &tree),
-            (margin, None),
+            (margin, Pressed::Row(tile.row)),
             &at,
         );
     }
@@ -519,7 +530,13 @@ fn tap_every_cut_tile(window: &AppWindow, app: &App, tree: &ElementTree, at: &st
             continue;
         };
         let context = format!("{at}: row {}, tile {}", place.row, place.tile);
-        assert_tap_presses(window, &touches, pitches, (visible, Some(&place)), &context);
+        assert_tap_presses(
+            window,
+            &touches,
+            pitches,
+            (visible, Pressed::Tile(&place)),
+            &context,
+        );
         harness::tap(window, cut);
         assert_touches(&take(&touches), &[], &format!("{context}, the cut part"));
         edges.push(edge);
@@ -559,20 +576,60 @@ fn shelves_with_room_and_a_message(library: &TestLibrary) -> [PathBuf; 2] {
 }
 
 #[test]
-fn a_tap_on_no_tile_presses_no_row_at_every_profile() {
+fn a_tap_between_two_tiles_or_past_the_last_presses_its_row_and_no_tile_at_every_profile() {
     let library = screens::test_library();
     let shelves = shelves_with_room_and_a_message(&library);
 
     for profile in PROFILES {
         let (window, app) = screens::draw_roots(&library, &shelves, profile, &[]);
         let tree = ElementTree::read(&window);
-        let theme = window.global::<Theme>();
+        let gap = window.global::<Theme>().get_tile_gap();
         let at = format!("the shelves of two roots at {}", profile.name);
         let touches = record_touches(&window);
         let pitches = Pitches::of(&window, &tree);
         let tiles = places(&tree, &app);
         assert_eq!(tiles.len(), 2, "{at}: the TV Shows row holds two tiles");
-        let (first, second) = (tiles[0].rect, tiles[1].rect);
+        let (first, second) = (tiles[0], tiles[1]);
+        assert_eq!(first.row, second.row, "{at}: the two tiles share a row");
+
+        for (position, what) in [
+            (
+                LogicalPosition::new(
+                    first.rect.x + first.rect.width + gap / 2.0,
+                    first.rect.y + first.rect.height / 2.0,
+                ),
+                "the gap between two tiles",
+            ),
+            (
+                LogicalPosition::new(
+                    second.rect.x + second.rect.width + gap + 1.0,
+                    second.rect.y + second.rect.height / 2.0,
+                ),
+                "the room past the last tile",
+            ),
+        ] {
+            assert_tap_presses(
+                &window,
+                &touches,
+                pitches,
+                (position, Pressed::Row(first.row)),
+                &format!("{at}: {what}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_tap_on_a_heading_or_a_message_presses_no_row_at_every_profile() {
+    let library = screens::test_library();
+    let shelves = shelves_with_room_and_a_message(&library);
+
+    for profile in PROFILES {
+        let (window, _) = screens::draw_roots(&library, &shelves, profile, &[]);
+        let tree = ElementTree::read(&window);
+        let at = format!("the shelves of two roots at {}", profile.name);
+        let touches = record_touches(&window);
+        let pitches = Pitches::of(&window, &tree);
         let heading = tree
             .named("::row-heading")
             .find(|node| node.visible)
@@ -582,19 +639,7 @@ fn a_tap_on_no_tile_presses_no_row_at_every_profile() {
             .find(|node| node.visible)
             .expect("the window draws an empty shelf's message");
 
-        let beside_the_tiles = LogicalPosition::new(
-            second.x + second.width + theme.get_tile_gap() + 1.0,
-            second.y + second.height / 2.0,
-        );
         for (position, what) in [
-            (
-                LogicalPosition::new(
-                    first.x + first.width + theme.get_tile_gap() / 2.0,
-                    first.y + first.height / 2.0,
-                ),
-                "the gap between two tiles",
-            ),
-            (beside_the_tiles, "the room past the last tile"),
             (middle(heading.rect), "a row's heading"),
             (middle(message.rect), "an empty shelf's message"),
         ] {
@@ -602,7 +647,7 @@ fn a_tap_on_no_tile_presses_no_row_at_every_profile() {
                 &window,
                 &touches,
                 pitches,
-                (position, None),
+                (position, Pressed::Nothing),
                 &format!("{at}: {what}"),
             );
         }
@@ -610,7 +655,8 @@ fn a_tap_on_no_tile_presses_no_row_at_every_profile() {
 }
 
 #[test]
-fn a_tap_beside_or_between_the_lines_of_the_shelf_grid_presses_no_row_at_every_profile() {
+fn a_tap_beside_or_between_the_lines_of_the_shelf_grid_presses_its_row_and_no_tile_at_every_profile()
+ {
     let library = screens::test_library();
 
     for profile in PROFILES {
@@ -627,7 +673,7 @@ fn a_tap_beside_or_between_the_lines_of_the_shelf_grid_presses_no_row_at_every_p
         let pitches = Pitches::of(&window, &tree);
         let area = rows_area(&tree).rect;
         let tiles = places(&tree, &app);
-        let line = tiles[0].rect;
+        let (row, line) = (tiles[0].row, tiles[0].rect);
         let next_line = tiles
             .iter()
             .map(|tile| tile.rect)
@@ -657,7 +703,7 @@ fn a_tap_beside_or_between_the_lines_of_the_shelf_grid_presses_no_row_at_every_p
                 &window,
                 &touches,
                 pitches,
-                (position, None),
+                (position, Pressed::Row(row)),
                 &format!("{at}: {what}"),
             );
         }
@@ -681,9 +727,16 @@ fn a_drag_reports_each_move_and_its_release_in_tile_pitches_from_the_window_corn
             .find(|node| node.visible)
             .expect("the window draws a row heading");
 
-        for (start, place, what) in [
-            (middle(tile.rect), Some(&tile), "a tile"),
-            (middle(heading.rect), None, "a heading"),
+        let second = places(&tree, &app)[1];
+        let between_tiles = LogicalPosition::new(
+            tile.rect.x + tile.rect.width + (second.rect.x - tile.rect.x - tile.rect.width) / 2.0,
+            tile.rect.y + tile.rect.height / 2.0,
+        );
+
+        for (start, pressed, what) in [
+            (middle(tile.rect), Pressed::Tile(&tile), "a tile"),
+            (between_tiles, Pressed::Row(tile.row), "a gap between tiles"),
+            (middle(heading.rect), Pressed::Nothing, "a heading"),
         ] {
             let sideways = LogicalPosition::new(start.x + pitches.x / 2.0, start.y);
             let down = LogicalPosition::new(sideways.x, start.y + pitches.y * 0.3);
@@ -695,7 +748,7 @@ fn a_drag_reports_each_move_and_its_release_in_tile_pitches_from_the_window_corn
             assert_touches(
                 &take(&touches),
                 &[
-                    pitches.press(start, place),
+                    pitches.press(start, pressed),
                     pitches.moved(sideways),
                     pitches.moved(down),
                     pitches.moved(above_the_rows_area),
