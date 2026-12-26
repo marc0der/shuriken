@@ -5,6 +5,7 @@ use std::time::Duration;
 use crate::app::{Action, Screen};
 
 pub mod gamepad;
+pub mod home;
 
 /// The kind of device an action came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,7 +185,7 @@ fn stick_direction(x: f32, y: f32) -> Option<Action> {
 
 const DRAG_THRESHOLD_PITCHES: f32 = 0.25;
 
-/// How long a touch on a card is held, without a drag, before it toggles the card
+/// How long a touch on a card or a film tile is held, without a drag, before it toggles it
 /// (`specs/007-watch-progress.md`, FR-16).
 const LONG_PRESS: Duration = Duration::from_millis(500);
 
