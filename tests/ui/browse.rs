@@ -31,7 +31,7 @@ fn focus_growth(window: &AppWindow) -> FocusGrowth {
     }
 }
 
-/// Elements that scrolling may cut: tiles at the ends of the series row and pills at the ends of
+/// Elements that scrolling may cut: tiles at the ends of a home row and pills at the ends of
 /// the pill line (`specs/005-browse-screen.md`, Fit rules).
 const CUT_BY_SCROLLING: [&str; 2] = ["::home-tile", "::season-pill"];
 
@@ -220,7 +220,7 @@ fn theme_scale_is_the_logical_window_height_over_800_at_every_profile() {
 }
 
 /// The test library scanned and drawn at `profile`: the home screen as a scan leaves it.
-fn home_screen(library: &screens::TestLibrary, profile: &Profile) -> (AppWindow, App) {
+pub(crate) fn home_screen(library: &screens::TestLibrary, profile: &Profile) -> (AppWindow, App) {
     let mut app = App::new(&library.folder, Some(library.home.path()));
     let window = screens::browse(&mut app, profile, |app| {
         app.finish_scan(library.videos.clone());
@@ -229,7 +229,7 @@ fn home_screen(library: &screens::TestLibrary, profile: &Profile) -> (AppWindow,
 }
 
 /// Where the rows area starts in `tree`: `section-gap` below the header.
-fn rows_area_top(window: &AppWindow, tree: &ElementTree) -> f32 {
+pub(crate) fn rows_area_top(window: &AppWindow, tree: &ElementTree) -> f32 {
     let header = tree
         .named("::header")
         .next()
@@ -512,7 +512,7 @@ fn visible_count(tree: &ElementTree, suffix: &str) -> usize {
 }
 
 #[test]
-fn the_series_row_and_the_series_page_never_show_together() {
+fn the_home_rows_and_the_series_page_never_show_together() {
     let library = screens::test_library();
     let page_parts = ["::name", "::series-meta", "::season-pill", "::episode-card"];
     for profile in PROFILES {
@@ -528,7 +528,7 @@ fn the_series_row_and_the_series_page_never_show_together() {
             assert_eq!(
                 visible_count(&tree, "::home-tile") > 0,
                 !page_shows,
-                "{at}: the series row"
+                "{at}: the home rows"
             );
             for part in page_parts {
                 assert_eq!(visible_count(&tree, part) > 0, page_shows, "{at}: {part}");

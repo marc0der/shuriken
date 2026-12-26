@@ -462,6 +462,7 @@ mod tests {
             text: None,
             natural_size: None,
             wraps: false,
+            elides: false,
             longest_word: None,
             scale: 1.0,
         });

@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { HintBar, HintData } from "hints.slint";
 import { CheckIcon, PlayIcon } from "icons.slint";
-import { HomeTile, TileData } from "home.slint";
+import { HomeRows, RowData, TileData } from "home.slint";
 
 export struct PillData {
     name: string,
@@ -123,6 +123,9 @@ export component BrowseScreen inherits Rectangle {
     in property <string> header-count;
     in property <string> message;
     in property <[TileData]> tiles;
+    in property <[RowData]> rows;
+    // How far the home screen's page scrolls up.
+    in property <length> home-scroll;
     in property <string> selected-name;
     in property <string> selected-meta;
     in property <[PillData]> pills;
@@ -134,7 +137,7 @@ export component BrowseScreen inherits Rectangle {
     in property <[HintData]> hints;
     in property <string> position;
     in property <string> error-text;
-    // The series page shows: the series' name, pills and grid, in place of the series row.
+    // The series page shows: the series' name, pills and grid, in place of the home screen's rows.
     in property <bool> page-open;
     // A pill has focus, so the pill line must not clip the focused pill's scale and shadow.
     in property <bool> pills-focused;
@@ -157,7 +160,6 @@ export component BrowseScreen inherits Rectangle {
     property <length> content-width: root.width - 2 * Theme.page-x;
     property <length> tile-width: (root.content-width - (Theme.tiles-per-row - 1) * Theme.tile-gap) / Theme.tiles-per-row;
     property <length> tile-height: root.tile-width * Theme.tile-aspect;
-    property <length> tile-pitch: root.tile-width + Theme.tile-gap;
     property <length> tiles-y: header.y + header.height + Theme.section-gap;
     property <length> hint-bar-y: root.height - Theme.page-y - Theme.glyph-size;
     property <length> banner-height: root.error-text != "" ? Theme.glyph-size : 0px;
@@ -191,14 +193,7 @@ export component BrowseScreen inherits Rectangle {
         row-gap: Theme.section-gap,
         line-gap: Theme.tile-gap,
     };
-    // Trails first-tile while animating, so tiles slide to their new places.
-    property <length> tile-scroll: root.first-tile * root.tile-pitch;
     property <length> card-scroll: root.grid-scroll * root.card-pitch-y;
-
-    animate tile-scroll {
-        duration: Theme.focus-duration;
-        easing: ease-out;
-    }
 
     // The full card rows between top and the error banner or the hint bar.
     pure function rows-fitting-below(top: length) -> int {
@@ -282,41 +277,19 @@ export component BrowseScreen inherits Rectangle {
         font-weight: Theme.caption-weight;
     }
 
-    // The series row, hidden while the series page shows.
-    series-row := Rectangle {
+    // The home screen's rows, from half a tile-gap above the first row's heading, hidden while the series page shows.
+    rows-area := HomeRows {
         visible: !root.page-open;
         x: 0px;
-        y: header.y + header.height;
+        y: root.tiles-y - Theme.tile-gap / 2;
         width: root.width;
-        height: root.height - self.y;
-        clip: true;
-
-        for tile[index] in root.message == "" ? root.tiles : []: home-tile := HomeTile {
-            x: Theme.page-x + (root.first-tile + index) * root.tile-pitch - root.tile-scroll;
-            y: root.tiles-y - parent.y;
-            z: tile.focused ? 1 : 0;
-            width: root.tile-width;
-            height: root.tile-height;
-            tile: tile;
-        }
-
-        if root.message == "": TouchArea {
-            x: Theme.page-x;
-            y: root.tiles-y - parent.y;
-            width: root.content-width;
-            height: root.tile-height;
-
-            pointer-event(event) => {
-                if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
-                    root.tiles-press(self.mouse-x / root.tile-pitch, self.mouse-y / root.tile-height);
-                } else if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
-                    root.tiles-release();
-                }
-            }
-            moved => {
-                root.tiles-move(self.mouse-x / root.tile-pitch, self.mouse-y / root.tile-height);
-            }
-        }
+        height: max(0px, root.grid-bottom - self.y);
+        rows: root.rows;
+        page-scroll: root.home-scroll;
+        tile-width: root.tile-width;
+        tile-height: root.tile-height;
+        heading-block: root.home-metrics.heading;
+        message-height: root.home-metrics.message;
     }
 
     selected := VerticalLayout {

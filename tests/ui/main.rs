@@ -8,6 +8,7 @@ mod layout;
 mod playback;
 mod progress;
 mod reference;
+mod rows;
 mod screens;
 mod skip;
 mod steady;

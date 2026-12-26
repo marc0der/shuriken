@@ -1,5 +1,7 @@
 //! Shuriken's screens, built through the testable core and drawn at a display profile.
 
+use std::ffi::OsString;
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -246,6 +248,26 @@ pub(crate) fn focus_duration(window: &AppWindow) -> Duration {
 pub(crate) fn draw(state: State, library: &TestLibrary, profile: &Profile) -> (AppWindow, App) {
     let mut app = App::new(&library.folder, Some(library.home.path()));
     let window = browse(&mut app, profile, |app| state.drive(app, &library.videos));
+    (window, app)
+}
+
+/// `folders` of `library`'s home as the roots of an app, scanned and then driven by `actions`,
+/// drawn at `profile`: the home screen of a library of those roots.
+pub(crate) fn draw_roots(
+    library: &TestLibrary,
+    folders: &[PathBuf],
+    profile: &Profile,
+    actions: &[Action],
+) -> (AppWindow, App) {
+    let arguments = iter::once(OsString::from("shuriken"))
+        .chain(folders.iter().map(|folder| folder.clone().into_os_string()));
+    let roots = library::roots(arguments, |_| None).expect("a root can be read");
+    let scan = library::scan_roots(&roots.folders);
+    let mut app = App::with_roots(&roots, Some(library.home.path()));
+    let window = browse(&mut app, profile, |app| {
+        app.finish_scan(scan.videos);
+        press(app, actions);
+    });
     (window, app)
 }
 

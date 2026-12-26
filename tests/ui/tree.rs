@@ -8,7 +8,8 @@ use i_slint_core::accessibility::AccessibleStringProperty;
 use i_slint_core::item_rendering::RenderText;
 use i_slint_core::item_tree::ItemRc;
 use i_slint_core::items::{
-    AccessibleRole, Clip, ComplexText, SimpleText, StyledTextItem, TextWrap, TouchArea, Transform,
+    AccessibleRole, Clip, ComplexText, SimpleText, StyledTextItem, TextOverflow, TextWrap,
+    TouchArea, Transform,
 };
 use i_slint_core::layout::Orientation;
 use i_slint_core::window::{WindowAdapter, WindowInner};
@@ -57,6 +58,8 @@ pub(crate) struct Node {
     pub natural_size: Option<Size>,
     /// Whether a text item breaks its text onto more lines when it runs out of width.
     pub wraps: bool,
+    /// Whether a text item ends its text in an ellipsis when it runs out of width.
+    pub elides: bool,
     /// The width of a text item's longest word: the widest run of its text that Unicode's
     /// line-breaking rules allow no break in. `None` for every other item, and for a text item
     /// the renderer cannot measure.
@@ -98,9 +101,13 @@ impl ElementTree {
                 .renderer()
                 .text_content_widths(render_text, item)
                 .map(|widths| widths.min.get());
-            (render_text.wrap() != TextWrap::NoWrap, longest_word)
+            (
+                render_text.wrap() != TextWrap::NoWrap,
+                render_text.overflow() == TextOverflow::Elide,
+                longest_word,
+            )
         });
-        let (wraps, longest_word) = wrapping.unwrap_or_default();
+        let (wraps, elides, longest_word) = wrapping.unwrap_or_default();
         let name = match parent {
             Some(parent) if clips_its_parent(item) => self.nodes[parent].name.clone(),
             _ => name_of(item),
@@ -124,6 +131,7 @@ impl ElementTree {
             natural_size: text.is_some().then(|| natural_size(item, adapter)),
             text: text.map(Into::into),
             wraps,
+            elides,
             longest_word,
             scale: item
                 .downcast::<Transform>()
