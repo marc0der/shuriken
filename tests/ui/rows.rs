@@ -26,7 +26,12 @@ pub(crate) fn home_tiles(tree: &ElementTree) -> Vec<&Node> {
 }
 
 /// The visible item of `tree` named `suffix` that holds `text`; `at` names the render.
-fn shown_text<'a>(tree: &'a ElementTree, suffix: &'a str, text: &str, at: &str) -> &'a Node {
+pub(crate) fn shown_text<'a>(
+    tree: &'a ElementTree,
+    suffix: &'a str,
+    text: &str,
+    at: &str,
+) -> &'a Node {
     tree.named(suffix)
         .find(|node| node.visible && node.text.as_deref() == Some(text))
         .unwrap_or_else(|| panic!("{at} draws no {suffix} that holds {text:?}"))
