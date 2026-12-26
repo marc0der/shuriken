@@ -313,9 +313,13 @@ impl App {
             ) => self.move_in_grid(action),
             (Some(Zone::Grid), Action::Confirm) => return self.play_focused(),
             (Some(Zone::Grid), Action::ToggleWatched) => return self.toggle_watched(),
-            (Some(_), Action::TapSeason(index)) => self.tap_season(index),
-            (Some(_), Action::TapCard(row, column)) => return self.tap_card(row, column),
-            (Some(_), Action::LongPressCard(row, column)) => {
+            (Some(Zone::Seasons | Zone::Grid), Action::TapSeason(index)) => {
+                self.tap_season(index);
+            }
+            (Some(Zone::Seasons | Zone::Grid), Action::TapCard(row, column)) => {
+                return self.tap_card(row, column);
+            }
+            (Some(Zone::Seasons | Zone::Grid), Action::LongPressCard(row, column)) => {
                 return self.long_press_card(row, column);
             }
             // A drag scrolls without moving the focus, so it skips the scroll back to the focus.
@@ -1680,8 +1684,8 @@ pub(super) mod tests {
     fn confirm_and_down_through_the_pills_focus_next_up_in_a_later_season() {
         let ways_in: [&[Action]; 3] = [
             &[Action::Confirm],
-            &[Action::TapSeason(1), Action::Confirm],
-            &[Action::TapSeason(1), Action::Down],
+            &[Action::Confirm, Action::TapSeason(1), Action::Confirm],
+            &[Action::Confirm, Action::TapSeason(1), Action::Down],
         ];
         for way_in in ways_in {
             let mut app = next_up_in_season_2();
@@ -1723,7 +1727,12 @@ pub(super) mod tests {
         let mut app = next_up_in_season_2();
         handle_all(
             &mut app,
-            &[Action::Right, Action::TapSeason(1), Action::Left],
+            &[
+                Action::Right,
+                Action::Confirm,
+                Action::TapSeason(1),
+                Action::Left,
+            ],
         );
         assert_eq!(app.selected_season(), Some(0));
 
@@ -1748,7 +1757,12 @@ pub(super) mod tests {
         ]);
         handle_all(
             &mut app,
-            &[Action::Right, Action::TapSeason(1), Action::Left],
+            &[
+                Action::Right,
+                Action::Confirm,
+                Action::TapSeason(1),
+                Action::Left,
+            ],
         );
         assert_eq!(app.selected_season(), Some(0));
 
@@ -1849,7 +1863,12 @@ pub(super) mod tests {
         let mut app = next_up_in_season_2();
         handle_all(
             &mut app,
-            &[Action::Right, Action::TapSeason(1), Action::Left],
+            &[
+                Action::Right,
+                Action::Confirm,
+                Action::TapSeason(1),
+                Action::Left,
+            ],
         );
         assert_eq!(app.selected_season(), Some(0));
 
@@ -2008,15 +2027,18 @@ pub(super) mod tests {
     fn back_from_another_season_s_grid_leads_a_and_down_to_next_up() {
         let ways_in: [&[Action]; 3] = [
             &[Action::Confirm],
-            &[Action::TapSeason(0), Action::Confirm],
-            &[Action::TapSeason(0), Action::Down],
+            &[Action::Confirm, Action::TapSeason(0), Action::Confirm],
+            &[Action::Confirm, Action::TapSeason(0), Action::Down],
         ];
         for back in BACK_TO_THE_TILE {
             for way_in in ways_in {
                 let mut app = next_up_in_season_1();
                 handle_all(&mut app, &[Action::Right, Action::Confirm, back]);
                 let_a_second_pass(&mut app);
-                handle_all(&mut app, &[Action::TapSeason(0), Action::Right]);
+                handle_all(
+                    &mut app,
+                    &[Action::Confirm, Action::TapSeason(0), Action::Right],
+                );
                 handle_all(&mut app, &[Action::Confirm]);
                 assert_eq!(
                     (app.selected_season(), app.card()),
@@ -2272,7 +2294,12 @@ pub(super) mod tests {
             let mut app = next_up_in_season_2();
             handle_all(
                 &mut app,
-                &[Action::Right, Action::TapSeason(1), Action::Left],
+                &[
+                    Action::Right,
+                    Action::Confirm,
+                    Action::TapSeason(1),
+                    Action::Left,
+                ],
             );
 
             handle_all(&mut app, way_up);
@@ -2422,6 +2449,12 @@ pub(super) mod tests {
         })
     }
 
+    /// The pills and the grid of `each_zone`, where the series page shows.
+    fn each_page_zone() -> [App; 2] {
+        let [_, pills, grid] = each_zone();
+        [pills, grid]
+    }
+
     #[test]
     fn each_zone_fixture_focuses_each_zone() {
         let zones = each_zone().map(|app| app.zone());
@@ -2529,7 +2562,12 @@ pub(super) mod tests {
         app.set_wall_clock(5_000);
         handle_all(
             &mut app,
-            &[Action::Right, Action::TapSeason(1), Action::Down],
+            &[
+                Action::Right,
+                Action::Confirm,
+                Action::TapSeason(1),
+                Action::Down,
+            ],
         );
         assert_eq!(
             (app.selected_series(), app.selected_season(), app.card()),
@@ -2559,6 +2597,7 @@ pub(super) mod tests {
             &mut app,
             &[
                 Action::Right,
+                Action::Confirm,
                 Action::TapSeason(0),
                 Action::Down,
                 Action::Down,
@@ -2832,8 +2871,7 @@ pub(super) mod tests {
 
     #[test]
     fn tap_on_a_pill_selects_and_focuses_its_season() {
-        let remembered_cards = [None, Some(0), Some(0)];
-        for (mut app, card) in each_zone_of_b().into_iter().zip(remembered_cards) {
+        for mut app in each_page_zone_of_b() {
             let zone = app.zone();
 
             assert_eq!(app.handle(Action::TapSeason(0)), Vec::new(), "{zone:?}");
@@ -2841,7 +2879,7 @@ pub(super) mod tests {
             assert_eq!(app.zone(), Some(Zone::Seasons), "{zone:?}");
             assert_eq!(app.selected_series(), Some(1), "{zone:?}");
             assert_eq!(app.selected_season(), Some(0), "{zone:?}");
-            assert_eq!(app.card(), card, "{zone:?}");
+            assert_eq!(app.card(), Some(0), "{zone:?}");
             assert_eq!(app.screen(), Screen::Browse, "{zone:?}");
         }
     }
@@ -2896,7 +2934,7 @@ pub(super) mod tests {
 
     #[test]
     fn tap_on_a_card_plays_it() {
-        for mut app in each_zone() {
+        for mut app in each_page_zone() {
             let zone = app.zone();
 
             let commands = app.handle(Action::TapCard(1, 1));
@@ -2952,7 +2990,7 @@ pub(super) mod tests {
 
     #[test]
     fn long_press_on_a_card_focuses_and_marks_it_without_playing() {
-        for mut app in each_zone() {
+        for mut app in each_page_zone() {
             let zone = app.zone();
 
             let commands = app.handle(Action::LongPressCard(1, 1));
@@ -3147,7 +3185,7 @@ pub(super) mod tests {
 
     #[test]
     fn double_tap_on_a_pill_acts_as_two_taps() {
-        for (mut once, mut twice) in each_zone_of_b().into_iter().zip(each_zone_of_b()) {
+        for (mut once, mut twice) in each_page_zone_of_b().into_iter().zip(each_page_zone_of_b()) {
             let zone = twice.zone();
 
             handle_all(&mut once, &[Action::TapSeason(0)]);
@@ -3163,7 +3201,7 @@ pub(super) mod tests {
 
     #[test]
     fn double_tap_on_a_card_plays_it_then_taps_the_video() {
-        for mut app in each_zone() {
+        for mut app in each_page_zone() {
             let zone = app.zone();
             let played = PathBuf::from("/media/S/Season 1/S - 04.mkv");
 

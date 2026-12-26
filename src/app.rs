@@ -1043,9 +1043,6 @@ mod tests {
             Action::PageUp,
             Action::PageDown,
             Action::TapHomeTile(0, 0),
-            Action::TapSeason(0),
-            Action::TapCard(0, 0),
-            Action::LongPressCard(0, 0),
             Action::ScrollRow(0, 1),
             Action::ScrollGrid(1),
         ] {

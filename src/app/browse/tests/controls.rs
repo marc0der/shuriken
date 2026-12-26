@@ -429,6 +429,55 @@ mod home_screen {
 
         assert_eq!(zone_and_season(&app), (Some(Zone::Seasons), Some(2)));
     }
+
+    /// The home screen focused on `Show` after B left its page from the grid, as when B comes
+    /// while a card is held.
+    fn left_the_grid() -> App {
+        let mut app = grid();
+        handle_all(&mut app, &[Action::Back]);
+        assert!(!app.page_open());
+        app
+    }
+
+    /// Asserts that a pill tap, a card tap and a long press on a card, each on a new `fixture`,
+    /// change nothing and give no command.
+    fn assert_pill_and_card_touches_change_nothing(fixture: fn() -> App, on: &str) {
+        for action in [
+            Action::TapSeason(1),
+            Action::TapCard(0, 0),
+            Action::LongPressCard(0, 0),
+        ] {
+            let mut app = fixture();
+            let before = (state_of(&app), app.home());
+
+            assert_eq!(app.handle(action), Vec::new(), "{action:?} on {on}");
+
+            assert_eq!((state_of(&app), app.home()), before, "{action:?} on {on}");
+        }
+    }
+
+    #[test]
+    fn pill_and_card_touches_change_nothing_on_a_series_tile() {
+        assert_pill_and_card_touches_change_nothing(home, "Show after the scan");
+        assert_pill_and_card_touches_change_nothing(left_the_grid, "Show after Back");
+    }
+
+    #[test]
+    fn pill_and_card_touches_change_nothing_on_a_film_tile_and_give_no_command() {
+        assert_pill_and_card_touches_change_nothing(on_a_film, "Akira");
+    }
+
+    #[test]
+    fn a_tap_on_the_series_name_keeps_the_home_screen_as_it_shows() {
+        let mut app = home();
+        let key = app.home_key();
+        let before = state_of(&app);
+
+        assert_eq!(app.handle(Action::TapSeriesName), Vec::new());
+
+        assert_eq!(app.home_key(), key);
+        assert_eq!(state_of(&app), before);
+    }
 }
 
 mod pills {
