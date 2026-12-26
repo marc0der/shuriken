@@ -12,7 +12,7 @@ content.
 
 ## Core Principles
 
-1. *Content is the colour:* the interface is monochrome; colour comes from series tiles today and artwork later.
+1. *Content is the colour:* the interface is monochrome; colour comes from series and film tiles today and artwork later.
 2. *One focus look:* the focused thing lifts, scales and turns white (or gains a white ring); the skip hint is white only for the time left in its segment (RULE-003), the same way everywhere.
 3. *Sized from the window:* every size scales with the window's height, so 1280×800 (Steam Deck), 1920×1080 (ROG Ally, 1080p TV) and 1920×1200 (Legion Go 2) all match the reference.
 4. *Only what Slint draws well:* the design uses solid fills, rounded rectangles, drop shadows and scale, all of which femtovg renders cheaply.
@@ -23,16 +23,16 @@ content.
 
 - *RULE-001:* Every colour, font size, weight, spacing, radius, size and duration comes from the `Theme` global in `ui/theme.slint`. Other `.slint` files contain no colour literals and no length literals other than `0px` and `1px`. A value the design needs that `Theme` lacks is added to `Theme` first, with a comment saying where it is used.
 - *RULE-002:* `AppWindow` writes its own height to `Theme.window-height`, and nothing else does. Sizes come from `Theme`, whose values are the 1280×800 reference multiplied by `Theme.scale`; components never compute a scale of their own.
-- *RULE-003:* Focus looks the same everywhere. The focused item scales to `Theme.focus-scale` and gets a drop shadow (`focus-shadow-blur`, `focus-shadow-y`, `shadow`). Episode cards, season pills and on-screen buttons also fill with `focus-fill` and switch their text to `focus-ink` and `focus-ink-secondary`. Series tiles keep their tint and gain a `focus-ring` border in `focus-fill`, because white text on a white tile would vanish. The skip hint keeps the scale and shadow, but is white only for the time left in its segment, with its label in `focus-ink` over the white and `text` over the rest. Unfocused items have no ring, shadow or scale.
+- *RULE-003:* Focus looks the same everywhere. The focused item scales to `Theme.focus-scale` and gets a drop shadow (`focus-shadow-blur`, `focus-shadow-y`, `shadow`). Episode cards, season pills and on-screen buttons also fill with `focus-fill` and switch their text to `focus-ink` and `focus-ink-secondary`. Series and film tiles keep their tint and gain a `focus-ring` border in `focus-fill`, because white text on a white tile would vanish. The skip hint keeps the scale and shadow, but is white only for the time left in its segment, with its label in `focus-ink` over the white and `text` over the rest. Unfocused items have no ring, shadow or scale.
 - *RULE-004:* Anything drawn over video (OSD panel, info panel, Back button, paused glyph) is a solid `Theme.overlay` fill, except the skip hint, which has the focus look of RULE-003 and is white for the time left in its segment, as it holds A. No blur, no gradients. *Why:* femtovg has no backdrop blur, and a solid 78 % fill reads well over any frame.
 - *RULE-005:* Text is set in Inter, from `ui/fonts/`, at the roles below. Never use SF Pro or any other Apple font. *Why:* Apple licenses SF Pro for Apple platforms only and forbids embedding it.
 
   | Role | Size at 800 px | Weight | Use |
   |---|---|---|---|
-  | display | 44 | 800 | Selected series title |
+  | display | 44 | 800 | Series name on the series page |
   | title | 32 | 800 | Episode title in the OSD |
   | headline | 24 | 700 | Series tile and episode card titles |
-  | control | 20 | 600 | Season pills, wordmark |
+  | control | 20 | 600 | Season pills, row headings, wordmark |
   | body | 18 | 400 or 600 | Series meta line, Back button, skip hint (600) |
   | caption | 16 | 400 or 600 | Meta, hints, info rows, chips |
 
@@ -40,8 +40,8 @@ content.
 
 ### Should Have (Important)
 
-- *RULE-101:* Each kind of shape has one radius: series tile `tile-radius`, episode card `card-radius`, overlay panel `panel-radius`, chip `chip-radius`. Pills, round buttons and controller glyphs are fully round (radius = height / 2).
-- *RULE-102:* Series tiles are 2:3 (`tile-aspect`), `tiles-per-row` across the window inside `page-x`, with the title bottom-left in headline, at most three lines and then elided, over a caption meta line. The shape stays 2:3 so artwork can replace the tint without a layout change.
+- *RULE-101:* Each kind of shape has one radius: series and film tile `tile-radius`, episode card `card-radius`, overlay panel `panel-radius`, chip `chip-radius`. Pills, round buttons and controller glyphs are fully round (radius = height / 2).
+- *RULE-102:* Tiles lie in the home screen's rows and the shelf grid, `tiles-per-row` across the window inside `page-x`. A series tile is 2:3 (`tile-aspect`), with the title bottom-left in headline, at most three lines and then elided, over a caption meta line, and a film tile has the series tile's shape. The shape stays 2:3 so artwork can replace the tint without a layout change.
 - *RULE-103:* Text never overflows its box: single lines elide; only tile and card titles wrap, to the line limit the spec gives. Numbers that change while you watch (times, counters) use a fixed width so the layout does not jitter. A row of hints whose controls stay the same, in the same order, while their labels change, such as the bottom panel's hints or the grid's X Watched and X Unwatched, keeps every control in its place: each takes the width of the widest label it can show in that row. A change of focus that changes which controls show may move them.
 - *RULE-104:* The hint bar shows only controls that act on the current screen and focus, as a round controller glyph (A, B, X, Y) or a pill glyph (LB RB, View, arrows) followed by a caption label. Order: A, arrows, LB RB, Y, X, View, B.
 - *RULE-105:* Icons are Slint `Path` elements stroked or filled with a `Theme` colour. No emoji, icon fonts or image icons.
