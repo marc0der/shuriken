@@ -383,6 +383,8 @@ pub(super) mod tests {
     use crate::shows::EpisodeAt;
     use crate::test_support::app_over_a_row;
 
+    mod controls;
+
     /// `app` scanned with a video at each of `paths`.
     fn scan(mut app: App, paths: &[&str]) -> App {
         app.finish_scan(
