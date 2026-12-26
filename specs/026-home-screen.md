@@ -518,5 +518,12 @@ cargo test --workspace && cargo xtask ui-check && cargo xtask hygiene`)
   most of its height counts only where no line fits whole. A sideways drag on the shelf grid
   scrolls nothing, as its lines already show every tile. A long press on a film tile focuses it
   and scrolls neither the page nor its row, as the tile is under the finger; the next move by a
-  control scrolls as FR-5 says. Assumption: none of these matters enough to the owner to need a
-  rule of its own.
+  control scrolls as FR-5 says. A page of lines in the shelf grid (FR-7) is as many lines as fit
+  whole in the rows area from its top, the same on every line. On the grid's first line the
+  heading takes some of that room, so a page from there may pass a line that the bottom edge cut
+  by no more than the heading and the gap below it. An empty shelf's row holds no line, so it has
+  no place for a vertical drag to stop at, and the focus move that ends a drag passes over it, as
+  Up and Down do (FR-3). When the home screen comes to show, the focused row and the Continue
+  watching row show their current tiles, each with a full last page, as a move along the row
+  leaves them (FR-5). Assumption: none of these matters enough to the owner to need a rule of its
+  own.
