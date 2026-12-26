@@ -1,0 +1,796 @@
+//! The touch areas of the home screen's rows, as the window reports the presses, moves and
+//! releases that reach them (`specs/026-home-screen.md`, FR-11).
+
+use std::cell::RefCell;
+use std::fs;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+use shuriken::app::{Action, App};
+use shuriken::ui::{self, AppWindow, Theme};
+use slint::platform::{PointerEventButton, WindowEvent};
+use slint::{ComponentHandle, LogicalPosition};
+use xtask::profiles::{PROFILES, Profile};
+
+use crate::browse::home_screen;
+use crate::harness;
+use crate::layout::{contains, near};
+use crate::playback::centre;
+use crate::rows::{rows_area, scanned};
+use crate::screens::{self, State, TestLibrary};
+use crate::tree::{ElementTree, Node, Rect};
+
+/// One of the window's callbacks that report the pointer on the home screen, with its arguments.
+#[derive(Debug, Clone, Copy)]
+enum Touch {
+    Press {
+        row: i32,
+        tile: i32,
+        film: bool,
+        x: f32,
+        y: f32,
+    },
+    Move {
+        x: f32,
+        y: f32,
+    },
+    Release,
+}
+
+/// How far a position in tile pitches may differ from the one a test works out.
+const PITCH_TOLERANCE: f32 = 1e-3;
+
+fn close(position: f32, expected: f32) -> bool {
+    (position - expected).abs() < PITCH_TOLERANCE
+}
+
+impl Touch {
+    fn matches(self, expected: Self) -> bool {
+        match (self, expected) {
+            (
+                Self::Press {
+                    row,
+                    tile,
+                    film,
+                    x,
+                    y,
+                },
+                Self::Press {
+                    row: expected_row,
+                    tile: expected_tile,
+                    film: expected_film,
+                    x: expected_x,
+                    y: expected_y,
+                },
+            ) => {
+                (row, tile, film) == (expected_row, expected_tile, expected_film)
+                    && close(x, expected_x)
+                    && close(y, expected_y)
+            }
+            (
+                Self::Move { x, y },
+                Self::Move {
+                    x: expected_x,
+                    y: expected_y,
+                },
+            ) => close(x, expected_x) && close(y, expected_y),
+            (Self::Release, Self::Release) => true,
+            _ => false,
+        }
+    }
+}
+
+fn assert_touches(reported: &[Touch], expected: &[Touch], at: &str) {
+    let same = reported.len() == expected.len()
+        && reported
+            .iter()
+            .zip(expected)
+            .all(|(reported, expected)| reported.matches(*expected));
+    assert!(
+        same,
+        "{at}: the window reported {reported:?}, not {expected:?}"
+    );
+}
+
+/// The touches that `window` reports from now on.
+fn record_touches(window: &AppWindow) -> Rc<RefCell<Vec<Touch>>> {
+    let touches = Rc::new(RefCell::new(Vec::new()));
+    let log = Rc::clone(&touches);
+    window.on_home_press(move |row, tile, film, x, y| {
+        log.borrow_mut().push(Touch::Press {
+            row,
+            tile,
+            film,
+            x,
+            y,
+        });
+    });
+    let log = Rc::clone(&touches);
+    window.on_home_move(move |x, y| log.borrow_mut().push(Touch::Move { x, y }));
+    let log = Rc::clone(&touches);
+    window.on_home_release(move || log.borrow_mut().push(Touch::Release));
+    touches
+}
+
+fn take(touches: &RefCell<Vec<Touch>>) -> Vec<Touch> {
+    std::mem::take(&mut *touches.borrow_mut())
+}
+
+/// The lengths in logical pixels that a position is divided by to give tile pitches: a tile's
+/// width and its height, each with the gap after it.
+#[derive(Debug, Clone, Copy)]
+struct Pitches {
+    x: f32,
+    y: f32,
+}
+
+impl Pitches {
+    fn of(window: &AppWindow, tree: &ElementTree) -> Self {
+        let gap = window.global::<Theme>().get_tile_gap();
+        let tile = tree
+            .named("::home-tile")
+            .last()
+            .expect("the window holds a home tile")
+            .rect;
+        Self {
+            x: tile.width + gap,
+            y: tile.height + gap,
+        }
+    }
+
+    fn press(self, at: LogicalPosition, place: Option<&Place>) -> Touch {
+        let (row, tile, film) = place.map_or((-1, -1, false), |place| {
+            (index(place.row), index(place.tile), place.film)
+        });
+        Touch::Press {
+            row,
+            tile,
+            film,
+            x: at.x / self.x,
+            y: at.y / self.y,
+        }
+    }
+
+    fn moved(self, to: LogicalPosition) -> Touch {
+        Touch::Move {
+            x: to.x / self.x,
+            y: to.y / self.y,
+        }
+    }
+}
+
+fn index(position: usize) -> i32 {
+    i32::try_from(position).expect("a place on the home screen is a small number")
+}
+
+/// A tile of the home screen: its place among the rows, and where the window draws it.
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    row: usize,
+    tile: usize,
+    film: bool,
+    rect: Rect,
+}
+
+/// Every tile that `tree` draws, in the order of `HomeView::rows` and of `RowView::tiles`.
+///
+/// The item that scales a tile stands for it.
+fn places(tree: &ElementTree, app: &App) -> Vec<Place> {
+    let rows = app.home().rows;
+    let drawn: Vec<Vec<&Node>> = tree
+        .named("::home-row")
+        .map(|row| {
+            row.children
+                .iter()
+                .map(|&child| &tree.nodes[child])
+                .filter(|node| node.name.ends_with("::home-tile"))
+                .collect()
+        })
+        .collect();
+    assert_eq!(drawn.len(), rows.len(), "the window draws every row");
+    let mut places = Vec::new();
+    for (row, nodes) in drawn.iter().enumerate() {
+        assert_eq!(nodes.len(), rows[row].tiles.len(), "the tiles of row {row}");
+        for (tile, node) in nodes.iter().enumerate() {
+            places.push(Place {
+                row,
+                tile,
+                film: rows[row].tiles[tile].film,
+                rect: node.rect,
+            });
+        }
+    }
+    places
+}
+
+/// The part of `part` that lies in `area`, if it is more than a pixel each way.
+fn overlap(part: Rect, area: Rect) -> Option<Rect> {
+    let (x, y) = (part.x.max(area.x), part.y.max(area.y));
+    let right = (part.x + part.width).min(area.x + area.width);
+    let bottom = (part.y + part.height).min(area.y + area.height);
+    (right - x > 1.0 && bottom - y > 1.0).then_some(Rect {
+        x,
+        y,
+        width: right - x,
+        height: bottom - y,
+    })
+}
+
+fn middle(rect: Rect) -> LogicalPosition {
+    let (x, y) = centre(rect);
+    LogicalPosition::new(x, y)
+}
+
+/// The middle of `rect`, and the points one pixel inside its top left and bottom right corners,
+/// where a tile's edges would show a touch area that lies off by a pixel.
+fn probes(rect: Rect) -> [LogicalPosition; 3] {
+    [
+        middle(rect),
+        LogicalPosition::new(rect.x + 1.0, rect.y + 1.0),
+        LogicalPosition::new(rect.x + rect.width - 1.0, rect.y + rect.height - 1.0),
+    ]
+}
+
+/// A left press at the first of `positions`, a move to each of the others, and a release at the
+/// last.
+fn drag(window: &AppWindow, positions: &[LogicalPosition]) {
+    let button = PointerEventButton::Left;
+    let (first, rest) = positions.split_first().expect("a drag has a position");
+    let window = window.window();
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: *first,
+        button,
+    });
+    for &position in rest {
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+    }
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: *rest.last().unwrap_or(first),
+        button,
+    });
+    window.dispatch_event(WindowEvent::PointerExited);
+}
+
+/// Taps `at`, and asserts that the window reports a press there on `place`, or on no tile, and
+/// then the release.
+fn assert_tap_presses(
+    window: &AppWindow,
+    touches: &RefCell<Vec<Touch>>,
+    pitches: Pitches,
+    at: (LogicalPosition, Option<&Place>),
+    context: &str,
+) {
+    let (position, place) = at;
+    harness::tap(window, position);
+    assert_touches(
+        &take(touches),
+        &[pitches.press(position, place), Touch::Release],
+        context,
+    );
+}
+
+/// Taps the middle and the corners of the visible part of every tile of `window` and asserts that
+/// the window reports the tile's place.
+///
+/// Returns how many tiles it tapped, and how many of them were films.
+fn tap_every_tile(window: &AppWindow, app: &App, at: &str) -> (usize, usize) {
+    let tree = ElementTree::read(window);
+    let touches = record_touches(window);
+    let pitches = Pitches::of(window, &tree);
+    let area = rows_area(&tree).rect;
+    let (mut tapped, mut films) = (0, 0);
+    for place in places(&tree, app) {
+        let Some(visible) = overlap(place.rect, area) else {
+            continue;
+        };
+        let context = format!("{at}: row {}, tile {}", place.row, place.tile);
+        for position in probes(visible) {
+            assert_tap_presses(
+                window,
+                &touches,
+                pitches,
+                (position, Some(&place)),
+                &context,
+            );
+        }
+        tapped += 1;
+        films += usize::from(place.film);
+    }
+    (tapped, films)
+}
+
+#[test]
+fn a_tap_on_a_tile_presses_its_row_and_tile_at_every_profile() {
+    let library = screens::test_library();
+    let mut films = 0;
+
+    for profile in PROFILES {
+        for actions in [&[][..], &[Action::Down]] {
+            let (app, window, _) = scanned(&library, profile, actions);
+            let at = format!("{} after {actions:?}", profile.name);
+
+            let (tapped, film_taps) = tap_every_tile(&window, &app, &at);
+
+            assert!(tapped >= 6, "{at}: the window shows {tapped} tiles");
+            films += film_taps;
+        }
+    }
+
+    assert!(films > 0, "no film tile was tapped");
+}
+
+#[test]
+fn a_tap_on_a_tile_of_a_row_scrolled_sideways_presses_its_place_among_the_shown_tiles_at_every_profile()
+ {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (app, window, _) = scanned(&library, profile, &[Action::PageDown, Action::Right]);
+        let at = format!("a row scrolled sideways at {}", profile.name);
+
+        assert!(app.home().rows[0].first > 0, "{at}: the row did not scroll");
+        let (tapped, _) = tap_every_tile(&window, &app, &at);
+
+        assert!(tapped >= 6, "{at}: the window shows {tapped} tiles");
+    }
+}
+
+#[test]
+fn a_tap_on_a_tile_of_the_shelf_grid_presses_its_place_among_the_shown_tiles_at_every_profile() {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (window, app) = screens::draw_roots(
+            &library,
+            std::slice::from_ref(&library.anime),
+            profile,
+            &[Action::Right; 6],
+        );
+        let at = format!("the shelf grid at {}", profile.name);
+
+        let row = &app.home().rows[0];
+        assert!(
+            row.wraps && row.first > 0,
+            "{at}: the grid shows its first line"
+        );
+        let (tapped, _) = tap_every_tile(&window, &app, &at);
+
+        assert!(tapped >= 6, "{at}: the window shows {tapped} tiles");
+    }
+}
+
+/// The element tree of `window` once `elapsed` has passed after `change` acts on `app` and
+/// `ui::sync` shows it.
+fn tree_after(
+    window: &AppWindow,
+    app: &mut App,
+    models: &ui::BrowseModels,
+    change: impl FnOnce(&mut App),
+    elapsed: Duration,
+) -> ElementTree {
+    // Reading the tree evaluates every animated property, so the change animates from it.
+    let _ = ElementTree::read(window);
+    change(app);
+    ui::sync(window, app, models);
+    harness::advance_animations(elapsed);
+    ElementTree::read(window)
+}
+
+/// The element tree of `window` halfway through `Theme.focus-duration` after `change` acts on
+/// `app` and `ui::sync` shows it.
+fn tree_midway_after(
+    window: &AppWindow,
+    app: &mut App,
+    models: &ui::BrowseModels,
+    change: impl FnOnce(&mut App),
+) -> ElementTree {
+    let midway = screens::focus_duration(window) / 2;
+    tree_after(window, app, models, change, midway)
+}
+
+#[test]
+fn a_tap_on_a_tile_while_its_row_slides_presses_the_tile_drawn_there_at_every_profile() {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (mut app, window, models) = scanned(&library, profile, &[Action::Right; 5]);
+        let at = format!("Right past the last tile at {}", profile.name);
+        let page_x = window.global::<Theme>().get_page_x();
+
+        let tree = tree_midway_after(&window, &mut app, &models, |app| {
+            screens::press(app, &[Action::Right]);
+        });
+
+        let touches = record_touches(&window);
+        let pitches = Pitches::of(&window, &tree);
+        let area = rows_area(&tree).rect;
+        let first_row: Vec<_> = places(&tree, &app)
+            .into_iter()
+            .filter(|place| place.row == 0)
+            .collect();
+        assert_eq!(app.home().rows[0].first, 1, "{at}");
+        let slid = first_row[0].rect.x;
+        assert!(
+            slid > page_x + 1.0 && slid < page_x + pitches.x - 1.0,
+            "{at}: the first tile lies at {slid} midway, not between {page_x} and {}",
+            page_x + pitches.x
+        );
+        for place in &first_row {
+            let visible = overlap(place.rect, area).expect("the row lies in the rows area");
+            let context = format!("{at}: tile {}", place.tile);
+            for position in probes(visible) {
+                assert_tap_presses(
+                    &window,
+                    &touches,
+                    pitches,
+                    (position, Some(place)),
+                    &context,
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tap_in_the_left_margin_as_a_row_starts_to_slide_presses_no_row_at_every_profile() {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (mut app, window, models) = scanned(&library, profile, &[Action::Right; 5]);
+        let at = format!(
+            "the left margin as a row starts to slide at {}",
+            profile.name
+        );
+
+        let tree = tree_after(
+            &window,
+            &mut app,
+            &models,
+            |app| {
+                screens::press(app, &[Action::Right]);
+            },
+            Duration::ZERO,
+        );
+
+        let tile = places(&tree, &app)[0].rect;
+        let margin = LogicalPosition::new(1.0, tile.y + tile.height / 2.0);
+        assert_tap_presses(
+            &window,
+            &record_touches(&window),
+            Pitches::of(&window, &tree),
+            (margin, None),
+            &at,
+        );
+    }
+}
+
+/// An edge of the rows area that cuts a tile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Edge {
+    Top,
+    Bottom,
+}
+
+/// The middle of the part of the tile at `rect` that `area` leaves visible, a point of the part it
+/// cuts, and the edge that cuts it, if `area` cuts the tile.
+fn cut_tile(rect: Rect, area: Rect) -> Option<(LogicalPosition, LogicalPosition, Edge)> {
+    let visible = overlap(rect, area)?;
+    let below = rect.y + rect.height - (area.y + area.height);
+    let above = area.y - rect.y;
+    let (cut, edge) = if below > 1.0 {
+        (
+            Rect {
+                y: area.y + area.height,
+                height: below,
+                ..rect
+            },
+            Edge::Bottom,
+        )
+    } else if above > 1.0 {
+        (
+            Rect {
+                height: above,
+                ..rect
+            },
+            Edge::Top,
+        )
+    } else {
+        return None;
+    };
+    Some((middle(visible), middle(cut), edge))
+}
+
+/// Taps the visible and the cut part of every tile of `window` that the rows area cuts, and
+/// asserts that only the visible part reports a press.
+///
+/// Returns the edges that cut them.
+fn tap_every_cut_tile(window: &AppWindow, app: &App, tree: &ElementTree, at: &str) -> Vec<Edge> {
+    let touches = record_touches(window);
+    let pitches = Pitches::of(window, tree);
+    let area = rows_area(tree).rect;
+    let mut edges = Vec::new();
+    for place in places(tree, app) {
+        let Some((visible, cut, edge)) = cut_tile(place.rect, area) else {
+            continue;
+        };
+        let context = format!("{at}: row {}, tile {}", place.row, place.tile);
+        assert_tap_presses(window, &touches, pitches, (visible, Some(&place)), &context);
+        harness::tap(window, cut);
+        assert_touches(&take(&touches), &[], &format!("{context}, the cut part"));
+        edges.push(edge);
+    }
+    edges
+}
+
+#[test]
+fn a_tap_on_a_part_that_the_rows_area_cuts_calls_nothing_at_every_profile() {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (mut app, window, models) = scanned(&library, profile, &[]);
+        let at = format!("midway through Down at {}", profile.name);
+        let tree = tree_midway_after(&window, &mut app, &models, |app| {
+            screens::press(app, &[Action::Down]);
+        });
+
+        let edges = tap_every_cut_tile(&window, &app, &tree, &at);
+
+        for edge in [Edge::Top, Edge::Bottom] {
+            assert!(
+                edges.contains(&edge),
+                "{at}: the rows area cuts no tile at its {edge:?}"
+            );
+        }
+    }
+}
+
+/// The library's `TV Shows` folder and an empty `Cartoons` folder as the roots of an app: a row
+/// of two tiles, and a row that holds a message.
+fn shelves_with_room_and_a_message(library: &TestLibrary) -> [PathBuf; 2] {
+    let cartoons = library.home.path().join("Videos/Cartoons");
+    fs::create_dir_all(&cartoons).expect("an empty shelf folder is created");
+    [library.folder.join("TV Shows"), cartoons]
+}
+
+#[test]
+fn a_tap_on_no_tile_presses_no_row_at_every_profile() {
+    let library = screens::test_library();
+    let shelves = shelves_with_room_and_a_message(&library);
+
+    for profile in PROFILES {
+        let (window, app) = screens::draw_roots(&library, &shelves, profile, &[]);
+        let tree = ElementTree::read(&window);
+        let theme = window.global::<Theme>();
+        let at = format!("the shelves of two roots at {}", profile.name);
+        let touches = record_touches(&window);
+        let pitches = Pitches::of(&window, &tree);
+        let tiles = places(&tree, &app);
+        assert_eq!(tiles.len(), 2, "{at}: the TV Shows row holds two tiles");
+        let (first, second) = (tiles[0].rect, tiles[1].rect);
+        let heading = tree
+            .named("::row-heading")
+            .find(|node| node.visible)
+            .expect("the window draws a row heading");
+        let message = tree
+            .named("::row-message")
+            .find(|node| node.visible)
+            .expect("the window draws an empty shelf's message");
+
+        let beside_the_tiles = LogicalPosition::new(
+            second.x + second.width + theme.get_tile_gap() + 1.0,
+            second.y + second.height / 2.0,
+        );
+        for (position, what) in [
+            (
+                LogicalPosition::new(
+                    first.x + first.width + theme.get_tile_gap() / 2.0,
+                    first.y + first.height / 2.0,
+                ),
+                "the gap between two tiles",
+            ),
+            (beside_the_tiles, "the room past the last tile"),
+            (middle(heading.rect), "a row's heading"),
+            (middle(message.rect), "an empty shelf's message"),
+        ] {
+            assert_tap_presses(
+                &window,
+                &touches,
+                pitches,
+                (position, None),
+                &format!("{at}: {what}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_tap_beside_or_between_the_lines_of_the_shelf_grid_presses_no_row_at_every_profile() {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (window, app) = screens::draw_roots(
+            &library,
+            std::slice::from_ref(&library.anime),
+            profile,
+            &[Action::Right; 6],
+        );
+        let tree = ElementTree::read(&window);
+        let theme = window.global::<Theme>();
+        let at = format!("the shelf grid at {}", profile.name);
+        let touches = record_touches(&window);
+        let pitches = Pitches::of(&window, &tree);
+        let area = rows_area(&tree).rect;
+        let tiles = places(&tree, &app);
+        let line = tiles[0].rect;
+        let next_line = tiles
+            .iter()
+            .map(|tile| tile.rect)
+            .find(|rect| rect.y > line.y + 1.0)
+            .expect("the window shows a second line of tiles");
+        let margin = theme.get_page_x() / 2.0;
+
+        assert!(next_line.y > line.y + line.height, "{at}: the lines touch");
+        for (position, what) in [
+            (
+                LogicalPosition::new(margin, line.y + line.height / 2.0),
+                "the left margin",
+            ),
+            (
+                LogicalPosition::new(area.width - margin, line.y + line.height / 2.0),
+                "the right margin",
+            ),
+            (
+                LogicalPosition::new(
+                    line.x + line.width / 2.0,
+                    line.y + line.height + theme.get_tile_gap() / 2.0,
+                ),
+                "the gap between two lines",
+            ),
+        ] {
+            assert_tap_presses(
+                &window,
+                &touches,
+                pitches,
+                (position, None),
+                &format!("{at}: {what}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_drag_reports_each_move_and_its_release_in_tile_pitches_from_the_window_corner_at_every_profile()
+ {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (app, window, _) = scanned(&library, profile, &[]);
+        let tree = ElementTree::read(&window);
+        let touches = record_touches(&window);
+        let pitches = Pitches::of(&window, &tree);
+        let area = rows_area(&tree).rect;
+        let tile = places(&tree, &app)[0];
+        let heading = tree
+            .named("::row-heading")
+            .find(|node| node.visible)
+            .expect("the window draws a row heading");
+
+        for (start, place, what) in [
+            (middle(tile.rect), Some(&tile), "a tile"),
+            (middle(heading.rect), None, "a heading"),
+        ] {
+            let sideways = LogicalPosition::new(start.x + pitches.x / 2.0, start.y);
+            let down = LogicalPosition::new(sideways.x, start.y + pitches.y * 0.3);
+            let above_the_rows_area = LogicalPosition::new(down.x, area.y / 2.0);
+            let at = format!("a drag from {what} at {}", profile.name);
+
+            drag(&window, &[start, sideways, down, above_the_rows_area]);
+
+            assert_touches(
+                &take(&touches),
+                &[
+                    pitches.press(start, place),
+                    pitches.moved(sideways),
+                    pitches.moved(down),
+                    pitches.moved(above_the_rows_area),
+                    Touch::Release,
+                ],
+                &at,
+            );
+        }
+    }
+}
+
+#[test]
+fn the_rows_area_holds_a_touch_area_below_its_rows_and_one_over_each_rows_tiles_at_every_profile() {
+    let library = screens::test_library();
+    let shelves = shelves_with_room_and_a_message(&library);
+
+    for profile in PROFILES {
+        let (window, app) = screens::draw_roots(&library, &shelves, profile, &[]);
+        let tree = ElementTree::read(&window);
+        let area_index = tree
+            .nodes
+            .iter()
+            .position(|node| node.name.ends_with("::rows-area") && node.clips)
+            .expect("the window holds the rows area");
+        let area = tree.nodes[area_index].rect;
+        let at = format!("the shelves of two roots at {}", profile.name);
+
+        let touch_areas: Vec<&Node> = tree
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(index, node)| {
+                node.taps
+                    && tree
+                        .ancestors(node)
+                        .any(|ancestor| ancestor.name.ends_with("::rows-area"))
+                    && *index > area_index
+            })
+            .map(|(_, node)| node)
+            .collect();
+
+        assert_eq!(
+            touch_areas.len(),
+            2,
+            "{at}: one area below the rows, one over the row of tiles"
+        );
+        assert!(
+            near(touch_areas[0].rect.x, area.x)
+                && near(touch_areas[0].rect.y, area.y)
+                && near(touch_areas[0].rect.width, area.width)
+                && near(touch_areas[0].rect.height, area.height),
+            "{at}: the area below the rows covers {:?}, not the rows area at {area:?}",
+            touch_areas[0].rect
+        );
+        let tiles = places(&tree, &app);
+        let line = touch_areas[1].rect;
+        assert!(contains(area, line), "{at}: {line:?} lies outside {area:?}");
+        assert!(
+            near(line.x, area.x) && near(line.width, area.width),
+            "{at}: the area over the tiles spans {line:?}, not the rows area's width"
+        );
+        for tile in &tiles {
+            assert!(
+                contains(line, tile.rect),
+                "{at}: {line:?} misses a tile at {:?}",
+                tile.rect
+            );
+        }
+        assert!(
+            near(line.height, tiles[0].rect.height),
+            "{at}: the area over the tiles is {} high, a tile {}",
+            line.height,
+            tiles[0].rect.height
+        );
+    }
+}
+
+/// The middle of the first tile of the home screen at `profile`.
+fn first_tile_at(library: &TestLibrary, profile: &Profile) -> LogicalPosition {
+    let (window, app) = home_screen(library, profile);
+    middle(places(&ElementTree::read(&window), &app)[0].rect)
+}
+
+#[test]
+fn the_rows_take_no_touch_while_the_series_page_or_the_quit_dialog_covers_them_at_every_profile() {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let position = first_tile_at(&library, profile);
+        for state in [State::SeriesPage, State::Quit] {
+            let (window, _) = screens::draw(state, &library, profile);
+            let touches = record_touches(&window);
+
+            harness::tap(&window, position);
+
+            assert_touches(
+                &take(&touches),
+                &[],
+                &format!("the {} state at {}", state.name(), profile.name),
+            );
+        }
+    }
+}

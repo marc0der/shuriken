@@ -151,6 +151,10 @@ export component BrowseScreen inherits Rectangle {
     callback tiles-press(along: float, across: float);
     callback tiles-move(along: float, across: float);
     callback tiles-release();
+    // Positions are in tile pitches from the window's top left corner (crate::input::HomeGesture).
+    callback home-press(row: int, tile: int, film: bool, x: float, y: float);
+    callback home-move(x: float, y: float);
+    callback home-release();
     callback grid-press(row: float, column: float);
     callback grid-move(row: float, column: float);
     callback grid-release();
@@ -290,6 +294,16 @@ export component BrowseScreen inherits Rectangle {
         tile-height: root.tile-height;
         heading-block: root.home-metrics.heading;
         message-height: root.home-metrics.message;
+
+        home-press(row, tile, film, x, y) => {
+            root.home-press(row, tile, film, x, y);
+        }
+        home-move(x, y) => {
+            root.home-move(x, y);
+        }
+        home-release() => {
+            root.home-release();
+        }
     }
 
     selected := VerticalLayout {

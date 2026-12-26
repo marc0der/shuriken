@@ -4,6 +4,7 @@
 mod broken;
 mod browse;
 mod harness;
+mod home;
 mod layout;
 mod playback;
 mod progress;

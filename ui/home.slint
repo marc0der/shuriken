@@ -119,6 +119,36 @@ export component HomeTile inherits Rectangle {
     }
 }
 
+// A touch area that reports where the pointer is in the window, in tile pitches from the window's top left corner, so a
+// drag keeps its place while the page scrolls under it (crate::input::HomeGesture).
+component HomeTouch inherits TouchArea {
+    in property <length> pitch-x;
+    in property <length> pitch-y;
+
+    callback press(x: float, y: float);
+    callback drag(x: float, y: float);
+    callback release();
+
+    pure function window-x() -> float {
+        (root.absolute-position.x + root.mouse-x) / root.pitch-x
+    }
+
+    pure function window-y() -> float {
+        (root.absolute-position.y + root.mouse-y) / root.pitch-y
+    }
+
+    pointer-event(event) => {
+        if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+            root.press(root.window-x(), root.window-y());
+        } else if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+            root.release();
+        }
+    }
+    moved => {
+        root.drag(root.window-x(), root.window-y());
+    }
+}
+
 // The rows of the home screen (specs/026-home-screen.md, FR-2, FR-5), each with its heading and its tiles or its message,
 // scrolled together. Its caller sizes it as the rows area, which no heading, message or tile draws outside of, a scroll
 // included, and which starts half a `tile-gap` above the first row's heading so that a focused tile's scale fits in it.
@@ -132,8 +162,15 @@ export component HomeRows inherits Rectangle {
     in property <length> heading-block: 0px;
     in property <length> message-height: 0px;
 
+    // A press names the row and the tile under the pointer, and whether the tile is a film's, or -1 and -1 over no tile: a
+    // heading, a message, a gap between tiles or the room past a row's last tile (specs/026-home-screen.md, FR-11).
+    callback home-press(row: int, tile: int, film: bool, x: float, y: float);
+    callback home-move(x: float, y: float);
+    callback home-release();
+
     property <length> content-width: root.width - 2 * Theme.page-x;
     property <length> tile-pitch: root.tile-width + Theme.tile-gap;
+    property <length> line-pitch: root.tile-height + Theme.tile-gap;
     // Trails page-scroll while animating, so the rows slide to their new places.
     property <length> shown-page-scroll: root.page-scroll;
 
@@ -144,7 +181,27 @@ export component HomeRows inherits Rectangle {
         easing: ease-out;
     }
 
-    for row in root.rows: home-row := Rectangle {
+    // Under the rows, so a press that no tile takes still reaches the gesture, which drags the page with it.
+    rows-touch := HomeTouch {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        pitch-x: root.tile-pitch;
+        pitch-y: root.line-pitch;
+
+        press(x, y) => {
+            root.home-press(-1, -1, false, x, y);
+        }
+        drag(x, y) => {
+            root.home-move(x, y);
+        }
+        release() => {
+            root.home-release();
+        }
+    }
+
+    for row[row-index] in root.rows: home-row := Rectangle {
         // The lines of tiles the row draws, from its first line to its last shown one.
         property <int> line-count: row.wraps ? ceil((row.first + row.tiles.length) / Theme.tiles-per-row) : min(1, row.tiles.length);
         property <length> tiles-height: self.line-count > 0 ? self.line-count * root.tile-height + (self.line-count - 1) * Theme.tile-gap : 0px;
@@ -160,6 +217,17 @@ export component HomeRows inherits Rectangle {
         animate sideways-scroll {
             duration: Theme.focus-duration;
             easing: ease-out;
+        }
+
+        // The place among the row's shown tiles of the tile drawn at a point of the row's lines of tiles, as the row draws them
+        // now, sliding included, or -1 where none is drawn.
+        pure function tile-at(x: length, y: length) -> int {
+            let across = x - Theme.page-x + self.sideways-scroll;
+            let column = floor(across / root.tile-pitch);
+            let line = floor(y / root.line-pitch);
+            let drawn = across - column * root.tile-pitch < root.tile-width && y - line * root.line-pitch < root.tile-height && (!row.wraps || (column >= 0 && column < Theme.tiles-per-row));
+            let index = (row.wraps ? line * Theme.tiles-per-row + column : column) - row.first;
+            return drawn && index >= 0 && index < row.tiles.length ? index : -1;
         }
 
         row-heading := Text {
@@ -193,6 +261,27 @@ export component HomeRows inherits Rectangle {
             width: root.tile-width;
             height: root.tile-height;
             tile: tile;
+        }
+
+        // Over the tiles, so a press on one reaches the gesture with its place.
+        if row.tiles.length > 0: row-touch := HomeTouch {
+            x: 0px;
+            y: root.heading-block;
+            width: parent.width;
+            height: home-row.tiles-height;
+            pitch-x: root.tile-pitch;
+            pitch-y: root.line-pitch;
+
+            press(x, y) => {
+                let tile = home-row.tile-at(self.mouse-x, self.mouse-y);
+                root.home-press(tile >= 0 ? row-index : -1, tile, tile >= 0 && row.tiles[tile].film, x, y);
+            }
+            drag(x, y) => {
+                root.home-move(x, y);
+            }
+            release() => {
+                root.home-release();
+            }
         }
     }
 }

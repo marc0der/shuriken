@@ -34,7 +34,7 @@ fn shown_text<'a>(tree: &'a ElementTree, suffix: &'a str, text: &str, at: &str) 
 }
 
 /// The item that clips the home screen's rows.
-fn rows_area(tree: &ElementTree) -> &Node {
+pub(crate) fn rows_area(tree: &ElementTree) -> &Node {
     tree.named("::rows-area")
         .find(|node| node.clips)
         .expect("the window holds the rows area")
@@ -89,7 +89,7 @@ fn a_row_holds_its_heading_its_message_and_its_tiles_whole_at_every_profile() {
 
 /// `app` over the test library at `profile`, driven by `actions` after its scan, with the models
 /// the window shows, so that a test can sync the window again.
-fn scanned(
+pub(crate) fn scanned(
     library: &TestLibrary,
     profile: &Profile,
     actions: &[Action],
