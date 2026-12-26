@@ -20,6 +20,8 @@ const REMOTE_MAIN_REF: &str = "refs/remotes/origin/main";
 // Relative, so `git` runs in the repository and no path has to be turned into text.
 const CHECKOUT_FOLDER: &str = "target/ui-diff-base/checkout";
 const BASE_BUILD_FOLDER: &str = "target/ui-diff-base/target";
+/// The branch of the base checkout, which moves to each base.
+const CHECKOUT_BRANCH: &str = "ui-diff-base";
 const OUTPUT_FOLDER: &str = "target/ui-diff";
 const WORKING_TREE: &str = "the working tree";
 pub const RENDERS_VARIABLE: &str = "SHURIKEN_UI_RENDERS";
@@ -135,6 +137,8 @@ pub fn check_out(root: &Path, base: &str) -> Result<PathBuf, UiDiffError> {
     }
     share_objects(root, &folder).map_err(step_failed)?;
     // Without them, git skips a `.git` that is no repository and checks out the repository above.
+    // A branch of the clone's own, not a detached HEAD: tools that walk nested repositories, such
+    // as ralph, refuse a detached one that holds `specs/`.
     run_git(
         &folder,
         &[
@@ -142,7 +146,8 @@ pub fn check_out(root: &Path, base: &str) -> Result<PathBuf, UiDiffError> {
             "--work-tree=.",
             "checkout",
             "--force",
-            "--detach",
+            "-B",
+            CHECKOUT_BRANCH,
             base,
         ],
     )
@@ -532,11 +537,10 @@ mod tests {
         assert_eq!(fs::read_to_string(folder.join("a.txt")).unwrap(), "one");
         assert!(!folder.join("b.txt").exists());
         assert_eq!(git(&folder, &["rev-parse", "HEAD"]).trim(), first);
-        let detached = git_command(&folder)
-            .args(["symbolic-ref", "--quiet", "HEAD"])
-            .status()
-            .expect("git runs");
-        assert!(!detached.success(), "HEAD is on a branch");
+        assert_eq!(
+            git(&folder, &["symbolic-ref", "--short", "HEAD"]).trim(),
+            CHECKOUT_BRANCH
+        );
     }
 
     #[test]
