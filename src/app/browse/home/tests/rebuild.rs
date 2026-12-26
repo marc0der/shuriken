@@ -4,8 +4,6 @@
 use super::support::*;
 use super::*;
 
-const A_1: &str = "Anime/A/A - 01.mkv";
-
 /// `THREE_SHELVES` after progress on the series `A` and `B`, `B` more recent: Continue watching
 /// holds `B` then `A`, two tiles across, with `B` focused.
 fn a_and_b_in_continue_watching() -> App {
