@@ -2,7 +2,6 @@
 //! releases that reach them (`specs/026-home-screen.md`, FR-11).
 
 use std::cell::RefCell;
-use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -548,9 +547,10 @@ fn a_tap_on_a_part_that_the_rows_area_cuts_calls_nothing_at_every_profile() {
 /// The library's `TV Shows` folder and an empty `Cartoons` folder as the roots of an app: a row
 /// of two tiles, and a row that holds a message.
 fn shelves_with_room_and_a_message(library: &TestLibrary) -> [PathBuf; 2] {
-    let cartoons = library.home.path().join("Videos/Cartoons");
-    fs::create_dir_all(&cartoons).expect("an empty shelf folder is created");
-    [library.folder.join("TV Shows"), cartoons]
+    [
+        library.folder.join("TV Shows"),
+        screens::empty_shelf(library),
+    ]
 }
 
 #[test]

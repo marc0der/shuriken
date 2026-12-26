@@ -2,7 +2,6 @@
 //! FR-5), from the test library.
 
 use std::fs;
-use std::path::PathBuf;
 
 use shuriken::app::{Action, App, Screen};
 use shuriken::ui::{self, AppWindow, Theme};
@@ -43,9 +42,10 @@ pub(crate) fn rows_area(tree: &ElementTree) -> &Node {
 #[test]
 fn a_row_holds_its_heading_its_message_and_its_tiles_whole_at_every_profile() {
     let library = screens::test_library();
-    let cartoons = library.home.path().join("Videos/Cartoons");
-    fs::create_dir_all(&cartoons).expect("an empty shelf folder is created");
-    let shelves = [library.folder.join("TV Shows"), cartoons];
+    let shelves = [
+        library.folder.join("TV Shows"),
+        screens::empty_shelf(&library),
+    ];
 
     for profile in PROFILES {
         let windows = [
@@ -224,13 +224,7 @@ fn a_row_draws_only_while_it_lies_in_the_rows_area_at_every_profile() {
 #[test]
 fn an_empty_shelf_draws_its_message_below_its_heading_at_every_profile() {
     let library = screens::test_library();
-    let cartoons = library.home.path().join("Videos/Cartoons");
-    fs::create_dir_all(&cartoons).expect("an empty shelf folder is created");
-    let folders = [
-        library.folder.join("TV Shows"),
-        cartoons,
-        PathBuf::from("/nonexistent/SD Card"),
-    ];
+    let folders = screens::empty_shelves(&library);
 
     for profile in PROFILES {
         let (window, app) = screens::draw_roots(&library, &folders, profile, &[]);

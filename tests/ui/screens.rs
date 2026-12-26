@@ -1,6 +1,7 @@
 //! Shuriken's screens, built through the testable core and drawn at a display profile.
 
 use std::ffi::OsString;
+use std::fs;
 use std::iter;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -73,6 +74,28 @@ pub(crate) fn assert_in_the_shelf(library: &TestLibrary, video: &Video) {
 }
 
 pub(crate) const ATTACK_ON_TITAN: &str = "Attack on Titan";
+
+/// A root that does not exist, at a fixed absolute path so that its error reads the same on every
+/// run.
+pub(crate) const MISSING_SHELF: &str = "/nonexistent/SD Card";
+
+/// The empty `Videos/Cartoons` folder of the temporary home of `library`, made: a root that can be
+/// read and holds no video.
+pub(crate) fn empty_shelf(library: &TestLibrary) -> PathBuf {
+    let folder = library.home.path().join("Videos/Cartoons");
+    fs::create_dir_all(&folder).expect("an empty shelf folder is created");
+    folder
+}
+
+/// The roots of an app with empty shelves: the `TV Shows` folder of `library`, an empty folder
+/// and a missing one.
+pub(crate) fn empty_shelves(library: &TestLibrary) -> [PathBuf; 3] {
+    [
+        library.folder.join("TV Shows"),
+        empty_shelf(library),
+        PathBuf::from(MISSING_SHELF),
+    ]
+}
 
 /// A state of the home screen or the series page that Layer A draws from the test library
 /// (`specs/026-home-screen.md`, States).
