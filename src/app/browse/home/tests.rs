@@ -9,6 +9,7 @@ use crate::progress::{Entry, Store};
 use crate::shows::{Shelf, ShelfKind};
 
 mod startup;
+mod support;
 
 /// The files below `/media`, scanned, with `tiles` tiles across.
 fn scanned(files: &[&str], tiles: usize) -> App {
