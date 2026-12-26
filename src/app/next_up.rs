@@ -168,6 +168,20 @@ pub(super) fn shelf_label<'a>(
     }
 }
 
+/// The label of a series tile in Continue watching (`specs/026-home-screen.md, FR-26`): its next
+/// up's label, never `Watched`, also when every episode is watched; its short meta without a next
+/// up, as for a film series.
+#[must_use]
+pub(super) fn continue_label<'a>(
+    series: &Series,
+    entry_of: impl Fn(usize) -> Option<&'a Entry>,
+) -> TileLabel {
+    match next_up(series, entry_of) {
+        Some(next_up) => TileLabel::text(next_up_label(series, next_up)),
+        None => TileLabel::text(&series.short_meta),
+    }
+}
+
 /// `<n>` of a season named `Season <n>`, ignoring case.
 fn named_season_number(name: &str) -> Option<usize> {
     let (word, rest) = name.split_at_checked(SEASON_WORD.len())?;
@@ -888,6 +902,12 @@ mod tests {
         (label.text, label.check)
     }
 
+    fn continue_of(series: &Series, entries: &[(usize, Entry)]) -> (String, bool) {
+        let entries: HashMap<usize, Entry> = entries.iter().cloned().collect();
+        let label = continue_label(series, |video| entries.get(&video));
+        (label.text, label.check)
+    }
+
     fn label(text: &str) -> (String, bool) {
         (text.to_owned(), false)
     }
@@ -913,6 +933,7 @@ mod tests {
         let series = with_short_meta(two_seasons(), "2 seasons");
 
         assert_eq!(shelf_of(&series, &[]), label("2 seasons"));
+        assert_eq!(continue_of(&series, &[]), label("2 seasons"));
     }
 
     #[test]
@@ -921,7 +942,7 @@ mod tests {
         let series = with_short_meta(named, "3 episodes");
         let entries = [(0, watched(1)), (1, watched(2))];
 
-        assert_eq!(shelf_of(&series, &entries), label("S1, E3"));
+        assert_eq!(continue_of(&series, &entries), label("S1, E3"));
     }
 
     #[test]
@@ -929,14 +950,14 @@ mod tests {
         let series = named_series(&[("Season 1", &[Some(1), Some(2)])]);
         let entries = [(0, watched(1)), (1, unfinished(300, played_at(2)))];
 
-        assert_eq!(shelf_of(&series, &entries), label("S1, E2"));
+        assert_eq!(continue_of(&series, &entries), label("S1, E2"));
     }
 
     #[test]
     fn a_next_up_without_an_episode_number_shows_up_next() {
         let series = named_series(&[("Season 1", &[None, None])]);
 
-        assert_eq!(shelf_of(&series, &[(0, watched(1))]), label("Up next"));
+        assert_eq!(continue_of(&series, &[(0, watched(1))]), label("Up next"));
     }
 
     #[test]
@@ -961,7 +982,7 @@ mod tests {
             (1, unfinished(300, watched(3))),
         ];
 
-        assert_eq!(shelf_of(&series, &entries), label("S1, E2"));
+        assert_eq!(continue_of(&series, &entries), label("S1, E2"));
     }
 
     #[test]
@@ -977,6 +998,15 @@ mod tests {
     }
 
     #[test]
+    fn a_fully_watched_series_with_a_next_up_never_shows_watched_in_continue_watching() {
+        let series = named_series(&[("Season 1", &[Some(1), Some(2), Some(3)])]);
+        let entries = [(0, watched(3)), (1, watched(1)), (2, watched(2))];
+
+        assert_eq!(continue_of(&series, &entries), label("S1, E2"));
+        assert_eq!(shelf_of(&series, &entries), watched_label());
+    }
+
+    #[test]
     fn a_tile_in_a_season_not_named_season_n_of_several_shows_the_episode_alone() {
         let season = |name: &str, videos: [usize; 2]| Season {
             name: name.to_owned(),
@@ -988,14 +1018,14 @@ mod tests {
         ]);
         let entries = [(10, watched(1)), (11, watched(2)), (20, watched(3))];
 
-        assert_eq!(shelf_of(&series, &entries), label("E2"));
+        assert_eq!(continue_of(&series, &entries), label("E2"));
     }
 
     #[test]
     fn a_tile_of_a_one_season_series_shows_season_one() {
         let series = named_series(&[("Season 4", &[Some(1), Some(2)])]);
 
-        assert_eq!(shelf_of(&series, &[(0, watched(1))]), label("S1, E2"));
+        assert_eq!(continue_of(&series, &[(0, watched(1))]), label("S1, E2"));
     }
 
     #[test]
@@ -1024,18 +1054,18 @@ mod tests {
 
         for entries in progress_cases {
             assert_eq!(shelf_of(&three_films, &entries), label("3 films"));
+            assert_eq!(continue_of(&three_films, &entries), label("3 films"));
         }
-        assert_eq!(
-            shelf_of(&one_film, &[(7, timed(None, Some(4890), watched(1)))]),
-            label("1 film")
-        );
+        let watched_film = [(7, timed(None, Some(4890), watched(1)))];
+        assert_eq!(shelf_of(&one_film, &watched_film), label("1 film"));
+        assert_eq!(continue_of(&one_film, &watched_film), label("1 film"));
     }
 
     #[test]
     fn a_series_whose_last_episode_is_watched_wraps_to_the_first_episode_not_watched() {
         let series = named_series(&[("Season 1", &[Some(1), Some(2), Some(3)])]);
 
-        assert_eq!(shelf_of(&series, &[(2, watched(1))]), label("S1, E1"));
+        assert_eq!(continue_of(&series, &[(2, watched(1))]), label("S1, E1"));
     }
 
     #[test]
@@ -1065,11 +1095,11 @@ mod tests {
             label("1 episode")
         );
         assert_eq!(
-            shelf_of(&numbered, &[(0, unfinished_played.clone())]),
+            continue_of(&numbered, &[(0, unfinished_played.clone())]),
             label("S1, E1")
         );
         assert_eq!(
-            shelf_of(&unnumbered, &[(0, unfinished_played)]),
+            continue_of(&unnumbered, &[(0, unfinished_played)]),
             label("Up next")
         );
         assert_eq!(
@@ -1077,7 +1107,7 @@ mod tests {
             watched_label()
         );
         assert_eq!(
-            shelf_of(&unnumbered, &[(0, unfinished(1200, watched(1)))]),
+            continue_of(&unnumbered, &[(0, unfinished(1200, watched(1)))]),
             label("Up next")
         );
     }

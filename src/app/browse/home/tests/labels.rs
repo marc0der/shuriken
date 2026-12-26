@@ -43,3 +43,17 @@ fn a_mark_on_an_episode_changes_the_label_of_both_tiles_of_its_series_and_no_row
     );
     assert_eq!(items_of_each_row(&app), rows_before);
 }
+
+#[test]
+fn a_fully_watched_series_with_a_next_up_shows_it_and_not_watched_in_continue_watching() {
+    let watched = |stamp| Entry {
+        watched: true,
+        ..played_at(stamp)
+    };
+    let app = three_shelves_after(&[(E_2, watched(1)), (E_1, watched(5))]);
+
+    assert_eq!(
+        labels_named(&app, "E").first(),
+        Some(&(RowId::Continue, "S1, E2".to_owned(), false))
+    );
+}
