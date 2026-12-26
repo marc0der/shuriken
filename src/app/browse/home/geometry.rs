@@ -109,20 +109,42 @@ pub(super) fn page_scroll(rows: &[Row], focused: usize, metrics: Metrics, column
     )
 }
 
+/// A line of tiles of a row that has items.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TileLine {
+    /// The row's index among the rows.
+    pub row: usize,
+    /// The line's place in its row.
+    pub line: usize,
+    /// How far below the top of the page the row starts.
+    row_top: f32,
+}
+
+/// Every line of tiles of `rows` in page order, with `columns` tiles across a wrapping row. An
+/// empty row has none.
+fn tile_lines(
+    rows: &[Row],
+    metrics: Metrics,
+    columns: usize,
+) -> impl Iterator<Item = TileLine> + '_ {
+    row_tops(rows, metrics, columns)
+        .into_iter()
+        .enumerate()
+        .filter(|&(row, _)| !rows[row].items.is_empty())
+        .flat_map(move |(row, row_top)| {
+            (0..rows[row].line_count(columns)).map(move |line| TileLine { row, line, row_top })
+        })
+}
+
 /// Every place the page rests in: the scroll that `page_scroll` gives for each line of each row
 /// with items, in page order, each place once. An empty row has no line to rest on
 /// (`specs/026-home-screen.md, FR-11`).
 pub(super) fn stops(rows: &[Row], metrics: Metrics, columns: usize) -> Vec<f32> {
-    let tops = row_tops(rows, metrics, columns);
-    let mut stops: Vec<f32> = rows
-        .iter()
-        .zip(tops)
-        .enumerate()
-        .filter(|(_, (row, _))| !row.items.is_empty())
-        .flat_map(|(index, (row, top))| {
-            let after_empty_rows = only_empty_rows_above(rows, index);
-            (0..row.line_count(columns))
-                .map(move |line| scroll_to_line(row, top, line, after_empty_rows, metrics))
+    let mut stops: Vec<f32> = tile_lines(rows, metrics, columns)
+        .map(|at| {
+            let after_empty_rows = only_empty_rows_above(rows, at.row);
+            let row = &rows[at.row];
+            scroll_to_line(row, at.row_top, at.line, after_empty_rows, metrics)
         })
         .collect();
     stops.dedup();
