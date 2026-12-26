@@ -2809,6 +2809,12 @@ pub(super) mod tests {
         })
     }
 
+    /// The pills and the grid of `each_zone_of_b`, where `B`'s page shows.
+    fn each_page_zone_of_b() -> [App; 2] {
+        let [_, pills, grid] = each_zone_of_b();
+        [pills, grid]
+    }
+
     #[test]
     fn each_zone_of_b_fixture_focuses_each_zone_of_b() {
         let zones_with_their_place = [
@@ -2854,7 +2860,7 @@ pub(super) mod tests {
 
     #[test]
     fn tap_on_the_selected_pill_keeps_the_card() {
-        for mut app in each_zone_of_b().into_iter().skip(1) {
+        for mut app in each_page_zone_of_b() {
             let zone = app.zone();
 
             handle_all(&mut app, &[Action::TapSeason(1)]);
@@ -3913,7 +3919,7 @@ pub(super) mod tests {
 
     #[test]
     fn pills_list_the_seasons_and_mark_the_selected_one() {
-        for app in each_zone_of_b().into_iter().skip(1) {
+        for app in each_page_zone_of_b() {
             let pills = app.pills();
 
             assert_eq!(
