@@ -5,7 +5,8 @@ to-seasons Up
 back Escape
 to-long-season Page_Down Page_Down Right Return
 page-down Page_Down
-to-last-page Escape Page_Down Right
+to-films Escape Down
+to-last-page Up Page_Down Page_Down
 play Return Return
 pause space space
 pause-info y Down
@@ -14,4 +15,5 @@ resume space Escape
 stop Escape
 mark w
 unmark w
-ask-quit Escape Escape
+to-continue Escape Up
+ask-quit Escape

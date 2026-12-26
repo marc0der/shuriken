@@ -114,7 +114,7 @@ mod tests {
     }
 
     #[test]
-    fn repository_holds_seven_browse_then_five_playback_then_three_progress_steps_then_ask_quit() {
+    fn repository_holds_browse_playback_and_progress_steps_then_to_continue_and_ask_quit() {
         assert_eq!(
             repository().unwrap(),
             [
@@ -127,7 +127,8 @@ mod tests {
                     &["Page_Down", "Page_Down", "Right", "Return"]
                 ),
                 step("page-down", &["Page_Down"]),
-                step("to-last-page", &["Escape", "Page_Down", "Right"]),
+                step("to-films", &["Escape", "Down"]),
+                step("to-last-page", &["Up", "Page_Down", "Page_Down"]),
                 step("play", &["Return", "Return"]),
                 step("pause", &["space", "space"]),
                 step("pause-info", &["y", "Down"]),
@@ -136,7 +137,8 @@ mod tests {
                 step("stop", &["Escape"]),
                 step("mark", &["w"]),
                 step("unmark", &["w"]),
-                step("ask-quit", &["Escape", "Escape"]),
+                step("to-continue", &["Escape", "Up"]),
+                step("ask-quit", &["Escape"]),
             ]
         );
     }
