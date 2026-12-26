@@ -6,7 +6,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
+use shuriken::app::browse::home::RowId;
 use shuriken::app::{Action, App};
+use shuriken::progress::Store;
 use shuriken::ui::{self, AppWindow, Theme};
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition};
@@ -16,7 +18,8 @@ use crate::browse::home_screen;
 use crate::harness;
 use crate::layout::{contains, near};
 use crate::playback::centre;
-use crate::rows::{rows_area, scanned};
+use crate::progress::Seed;
+use crate::rows::{before_midway_and_settled, play_and_stop, row_parts, rows_area, scanned};
 use crate::screens::{self, State, TestLibrary};
 use crate::tree::{ElementTree, Node, Rect};
 
@@ -792,5 +795,195 @@ fn the_rows_take_no_touch_while_the_series_page_or_the_quit_dialog_covers_them_a
                 &format!("the {} state at {}", state.name(), profile.name),
             );
         }
+    }
+}
+
+/// Asserts that every home tile, row heading and row message of `tree` lies in the rows area,
+/// which clips what it holds, so that none draws outside it.
+///
+/// Returns how many of them that show the area cuts at an edge; `at` names the render.
+fn assert_clipped_by_the_rows_area(tree: &ElementTree, at: &str) -> usize {
+    assert!(
+        tree.named("::home-tile").next().is_some() && tree.named("::row-heading").next().is_some(),
+        "{at}: the window draws no row"
+    );
+    let area = rows_area(tree).rect;
+    let mut cut = 0;
+    for name in ["::home-tile", "::row-heading", "::row-message"] {
+        for part in tree.named(name) {
+            assert!(
+                tree.ancestors(part)
+                    .any(|ancestor| ancestor.clips && ancestor.name.ends_with("::rows-area")),
+                "{at}: the {name} at {:?} lies outside the clipping rows area",
+                part.rect
+            );
+            cut += usize::from(part.visible && !contains(area, part.rect));
+        }
+    }
+    cut
+}
+
+#[test]
+fn ut39_the_rows_area_holds_every_row_part_midway_through_down_at_every_profile() {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (mut app, window, models) = scanned(&library, profile, &[]);
+        let at = format!("midway through Down from home at {}", profile.name);
+
+        let tree = tree_midway_after(&window, &mut app, &models, |app| {
+            screens::press(app, &[Action::Down]);
+        });
+
+        let cut = assert_clipped_by_the_rows_area(&tree, &at);
+        assert!(cut > 0, "{at}: the rows area cuts no row part");
+    }
+}
+
+#[test]
+fn ut39_the_rows_area_holds_every_row_part_midway_through_a_page_down_at_every_profile() {
+    let library = screens::test_library();
+
+    for profile in PROFILES {
+        let (mut app, window, models) = scanned(&library, profile, &[]);
+        let at = format!(
+            "midway through Page Down in the Anime row at {}",
+            profile.name
+        );
+        let page_x = window.global::<Theme>().get_page_x();
+
+        let tree = tree_midway_after(&window, &mut app, &models, |app| {
+            screens::press(app, &[Action::PageDown]);
+        });
+
+        assert_clipped_by_the_rows_area(&tree, &at);
+        assert_eq!(app.home().rows[0].first, 1, "{at}");
+        let slid = places(&tree, &app)[0].rect.x;
+        let pitch = Pitches::of(&window, &tree).x;
+        assert!(
+            slid > page_x + 1.0 && slid < page_x + pitch - 1.0,
+            "{at}: the first tile lies at {slid} midway, not between {page_x} and {}",
+            page_x + pitch
+        );
+    }
+}
+
+/// The library's `Anime` folder, a missing `SD Card` and the `TV Shows` folder as the roots of an
+/// app: the second row holds a message, and the error banner shows.
+fn shelves_around_a_missing_one(library: &TestLibrary) -> [PathBuf; 3] {
+    [
+        library.anime.clone(),
+        PathBuf::from(screens::MISSING_SHELF),
+        library.folder.join("TV Shows"),
+    ]
+}
+
+#[test]
+fn ut39_the_rows_area_overlaps_neither_the_header_the_banner_nor_the_hint_bar_midway_at_every_profile()
+ {
+    let library = screens::test_library();
+    let roots = shelves_around_a_missing_one(&library);
+
+    for profile in PROFILES {
+        let (mut app, videos) = screens::app_over_roots(&library, &roots);
+        let (window, models) = screens::browse_with_models(&mut app, profile, |app| {
+            app.finish_scan(videos);
+        });
+        let at = format!(
+            "midway through Down past the SD Card row at {}",
+            profile.name
+        );
+
+        let tree = tree_midway_after(&window, &mut app, &models, |app| {
+            screens::press(app, &[Action::Down]);
+        });
+
+        assert!(
+            app.home().rows[2].tiles.iter().any(|tile| tile.focused),
+            "{at}: Down did not reach the TV Shows row"
+        );
+        assert!(
+            tree.named("::row-message").next().is_some(),
+            "{at}: the window draws no message"
+        );
+        let cut = assert_clipped_by_the_rows_area(&tree, &at);
+        assert!(cut > 0, "{at}: the rows area cuts no row part");
+        let area = rows_area(&tree).rect;
+        assert!(area.height > 0.0, "{at}: the rows area is {area:?}");
+        for name in ["::header", "::error-banner", "::hint-row"] {
+            let bar = tree
+                .named(name)
+                .find(|node| node.visible)
+                .unwrap_or_else(|| panic!("{at}: the window draws no {name}"));
+            assert!(
+                overlap(area, bar.rect).is_none(),
+                "{at}: the rows area at {area:?} overlaps the {name} at {:?}",
+                bar.rect
+            );
+        }
+    }
+}
+
+/// The series whose first episode a seed plays, oldest first.
+const CONTINUE_SERIES: [&str; 8] = [
+    "86 Eighty-Six",
+    "Attack on Titan",
+    "Blue Lock",
+    "Chainsaw Man",
+    "Cowboy Bebop",
+    "Demon Slayer",
+    "Dr. Stone",
+    "Haikyuu!!",
+];
+
+/// A store in which the first episode of each of `CONTINUE_SERIES` is watched, so that Continue
+/// watching holds the eight series, the last of the list first.
+fn eight_in_continue_watching(library: &TestLibrary) -> Store {
+    CONTINUE_SERIES
+        .into_iter()
+        .fold(Seed::new(&library.videos), |seed, series| {
+            seed.watched(&format!("{series} - S01E01"))
+        })
+        .store
+}
+
+#[test]
+fn ut39_a_return_from_the_eighth_continue_watching_tile_shows_every_tile_in_its_place_midway_at_every_profile()
+ {
+    let library = screens::test_library();
+    let store = eight_in_continue_watching(&library);
+
+    for profile in PROFILES {
+        let mut app = App::new(&library.folder, Some(library.home.path()));
+        let (window, models) = screens::browse_with_models(&mut app, profile, |app| {
+            app.set_progress(store.clone());
+            app.finish_scan(library.videos.clone());
+            screens::press(app, &[Action::Right; 7]);
+        });
+        let at = format!(
+            "the return from the eighth Continue watching tile at {}",
+            profile.name
+        );
+        let row = &app.home().rows[0];
+        assert_eq!(row.id, RowId::Continue, "{at}");
+        assert_eq!(app.selected_name(), CONTINUE_SERIES[0], "{at}");
+        assert_eq!(row.first + row.tiles.len(), 8, "{at}: the row's last page");
+        assert!(
+            row.first > 0 && row.tiles.last().is_some_and(|tile| tile.focused),
+            "{at}: the row did not scroll to its last tile"
+        );
+
+        let (_, midway, settled) =
+            before_midway_and_settled(&window, &mut app, &models, play_and_stop, row_parts);
+
+        let row = &app.home().rows[0];
+        assert_eq!(row.id, RowId::Continue, "{at}");
+        assert_eq!(app.selected_name(), CONTINUE_SERIES[0], "{at}");
+        assert!(
+            row.first == 0 && row.tiles[0].focused,
+            "{at}: the played series did not move to the row's first tile"
+        );
+        assert!(!settled.is_empty(), "{at}: no row shows");
+        assert_eq!(midway, settled, "{at}: a tile slides into its place");
     }
 }

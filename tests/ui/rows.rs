@@ -391,7 +391,7 @@ fn a_focused_tile_draws_its_shadow_over_the_tile_beside_it_at_every_profile() {
 /// What `read` finds in the element trees of `window` before `change` acts on `app` and
 /// `ui::sync` shows it, halfway through `Theme.focus-duration` after, and once every animation
 /// has finished.
-fn before_midway_and_settled<T>(
+pub(crate) fn before_midway_and_settled<T>(
     window: &AppWindow,
     app: &mut App,
     models: &ui::BrowseModels,
@@ -476,8 +476,8 @@ fn a_row_slides_its_tiles_sideways_over_the_focus_duration_at_every_profile() {
     }
 }
 
-/// Plays the focused film, stops it partway and so returns to the home screen.
-fn play_and_stop(app: &mut App) {
+/// Plays the video of the focused tile, stops it partway and so returns to the home screen.
+pub(crate) fn play_and_stop(app: &mut App) {
     screens::press(app, &[Action::Confirm]);
     let _ = app.playback_started();
     app.set_position(Some(3_000.0));
@@ -487,7 +487,7 @@ fn play_and_stop(app: &mut App) {
 }
 
 /// The place of every row heading and home tile in `tree`.
-fn row_parts(tree: &ElementTree) -> Vec<Rect> {
+pub(crate) fn row_parts(tree: &ElementTree) -> Vec<Rect> {
     ["::row-heading", "::home-tile"]
         .into_iter()
         .flat_map(|name| tree.named(name).map(|node| node.rect))

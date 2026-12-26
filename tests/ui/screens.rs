@@ -334,7 +334,7 @@ pub(crate) fn draw_roots(
 
 /// An app over `folders` as its roots, with the home folder of `library`, and the videos that a
 /// scan of them finds.
-fn app_over_roots(library: &TestLibrary, folders: &[PathBuf]) -> (App, Vec<Video>) {
+pub(crate) fn app_over_roots(library: &TestLibrary, folders: &[PathBuf]) -> (App, Vec<Video>) {
     let arguments = iter::once(OsString::from("shuriken"))
         .chain(folders.iter().map(|folder| folder.clone().into_os_string()));
     let roots = library::roots(arguments, |_| None).expect("a root can be read");
