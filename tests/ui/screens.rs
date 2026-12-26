@@ -16,6 +16,7 @@ use tempfile::TempDir;
 use xtask::profiles::Profile;
 
 use crate::harness;
+use crate::tree::ElementTree;
 
 /// The test library (`xtask/test-library.txt`), generated in `.cache/shuriken-demo` of a temporary
 /// home folder, where the demo library lives, which is removed when this is dropped.
@@ -301,6 +302,23 @@ pub(crate) fn series_index(app: &App, name: &str) -> usize {
 /// `Theme.focus-duration` of `window`.
 pub(crate) fn focus_duration(window: &AppWindow) -> Duration {
     Duration::from_millis(window.global::<Theme>().get_focus_duration().unsigned_abs())
+}
+
+/// The element tree of `window` once `elapsed` has passed after `change` acts on `app` and
+/// `ui::sync` shows it.
+pub(crate) fn tree_after(
+    window: &AppWindow,
+    app: &mut App,
+    models: &BrowseModels,
+    change: impl FnOnce(&mut App),
+    elapsed: Duration,
+) -> ElementTree {
+    // Reading the tree evaluates every animated property, so the change animates from it.
+    let _ = ElementTree::read(window);
+    change(app);
+    ui::sync(window, app, models);
+    harness::advance_animations(elapsed);
+    ElementTree::read(window)
 }
 
 /// `state` drawn from `library` at `profile`, and the `App` that drove it.

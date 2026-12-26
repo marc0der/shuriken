@@ -102,12 +102,7 @@ fn midway_and_settled(
     at: &str,
     change: impl FnOnce(&mut App),
 ) -> (ElementTree, ElementTree) {
-    // Reading the tree evaluates every animated property, so the change animates from it.
-    let _ = ElementTree::read(window);
-    change(app);
-    ui::sync(window, app, models);
-    harness::advance_animations(focus_duration(window) / 2);
-    let midway = ElementTree::read(window);
+    let midway = screens::tree_after(window, app, models, change, focus_duration(window) / 2);
     assert_cards_in_grid_area(&midway, &format!("{at}, midway"));
     harness::finish_animations();
     let settled = ElementTree::read(window);

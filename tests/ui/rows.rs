@@ -403,12 +403,14 @@ pub(crate) fn before_midway_and_settled<T>(
     change: impl FnOnce(&mut App),
     read: impl Fn(&ElementTree) -> T,
 ) -> (T, T, T) {
-    // Reading the tree evaluates every animated property, so the change animates from it.
     let before = read(&ElementTree::read(window));
-    change(app);
-    ui::sync(window, app, models);
-    harness::advance_animations(screens::focus_duration(window) / 2);
-    let midway = read(&ElementTree::read(window));
+    let midway = read(&screens::tree_after(
+        window,
+        app,
+        models,
+        change,
+        screens::focus_duration(window) / 2,
+    ));
     harness::finish_animations();
     let settled = read(&ElementTree::read(window));
     (before, midway, settled)

@@ -385,23 +385,6 @@ fn a_tap_on_a_tile_of_the_shelf_grid_presses_its_place_among_the_shown_tiles_at_
     }
 }
 
-/// The element tree of `window` once `elapsed` has passed after `change` acts on `app` and
-/// `ui::sync` shows it.
-fn tree_after(
-    window: &AppWindow,
-    app: &mut App,
-    models: &ui::BrowseModels,
-    change: impl FnOnce(&mut App),
-    elapsed: Duration,
-) -> ElementTree {
-    // Reading the tree evaluates every animated property, so the change animates from it.
-    let _ = ElementTree::read(window);
-    change(app);
-    ui::sync(window, app, models);
-    harness::advance_animations(elapsed);
-    ElementTree::read(window)
-}
-
 /// The element tree of `window` halfway through `Theme.focus-duration` after `change` acts on
 /// `app` and `ui::sync` shows it.
 fn tree_midway_after(
@@ -411,7 +394,7 @@ fn tree_midway_after(
     change: impl FnOnce(&mut App),
 ) -> ElementTree {
     let midway = screens::focus_duration(window) / 2;
-    tree_after(window, app, models, change, midway)
+    screens::tree_after(window, app, models, change, midway)
 }
 
 #[test]
@@ -469,7 +452,7 @@ fn a_tap_in_the_left_margin_as_a_row_starts_to_slide_presses_its_row_and_no_tile
             profile.name
         );
 
-        let tree = tree_after(
+        let tree = screens::tree_after(
             &window,
             &mut app,
             &models,
