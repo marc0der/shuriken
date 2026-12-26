@@ -29,7 +29,13 @@ struct Press {
     #[expect(dead_code, reason = "a drag measures its distance from here")]
     start: (f32, f32),
     at: Duration,
-    long_pressed: bool,
+    phase: Phase,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Phase {
+    Held,
+    LongPressed,
 }
 
 impl HomeGesture {
@@ -40,7 +46,7 @@ impl HomeGesture {
             target,
             start: (x, y),
             at,
-            long_pressed: false,
+            phase: Phase::Held,
         });
     }
 
@@ -50,10 +56,10 @@ impl HomeGesture {
     pub fn long_press(&mut self, now: Duration) -> Option<Action> {
         let press = self.press.as_mut()?;
         let target = press.target.filter(|target| target.film)?;
-        if press.long_pressed || now.saturating_sub(press.at) < LONG_PRESS {
+        if !matches!(press.phase, Phase::Held) || now.saturating_sub(press.at) < LONG_PRESS {
             return None;
         }
-        press.long_pressed = true;
+        press.phase = Phase::LongPressed;
         Some(Action::LongPressTile(target.row, target.tile))
     }
 
@@ -62,7 +68,7 @@ impl HomeGesture {
     #[must_use]
     pub fn release(&mut self) -> Option<Action> {
         let press = self.press.take()?;
-        if press.long_pressed {
+        if matches!(press.phase, Phase::LongPressed) {
             return None;
         }
         let target = press.target?;
