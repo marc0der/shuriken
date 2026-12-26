@@ -1,0 +1,45 @@
+//! The labels of the tiles of a series on the home screen
+//! (`specs/026-home-screen.md, FR-25` and `specs/026-home-screen.md, FR-26`).
+
+use super::support::*;
+use super::*;
+
+/// The `(row, meta, watched)` of every tile named `name` that `app.home()` hands.
+fn labels_named(app: &App, name: &str) -> Vec<(RowId, String, bool)> {
+    let rows = app.home().rows;
+    rows.into_iter()
+        .flat_map(|row| {
+            let id = row.id;
+            let named = row.tiles.into_iter().filter(|tile| tile.name == name);
+            named
+                .map(move |tile| (id, tile.meta, tile.watched))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+#[test]
+fn a_mark_on_an_episode_changes_the_label_of_both_tiles_of_its_series_and_no_row() {
+    let mut app = three_shelves_after(&[(B_1, played_at(5))]);
+    let rows_before = items_of_each_row(&app);
+    assert_eq!(
+        labels_named(&app, "B"),
+        [
+            (RowId::Continue, "S1, E1".to_owned(), false),
+            (RowId::Shelf(0), "S1, E1".to_owned(), false)
+        ]
+    );
+    press(&mut app, &[Action::Down, Action::Right, Action::Confirm]);
+    assert_eq!(app.card(), Some(0));
+
+    assert_eq!(app.handle(Action::ToggleWatched).len(), 2);
+
+    assert_eq!(
+        labels_named(&app, "B"),
+        [
+            (RowId::Continue, "S1, E2".to_owned(), false),
+            (RowId::Shelf(0), "S1, E2".to_owned(), false)
+        ]
+    );
+    assert_eq!(items_of_each_row(&app), rows_before);
+}

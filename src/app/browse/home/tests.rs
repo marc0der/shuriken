@@ -9,6 +9,7 @@ use crate::shows::{Shelf, ShelfKind};
 use crate::test_support::video;
 
 mod hints;
+mod labels;
 mod page_drag;
 mod page_drag_end;
 mod playback;

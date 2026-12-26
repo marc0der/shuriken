@@ -316,38 +316,3 @@ fn a_mark_on_a_film_tile_of_its_shelf_changes_its_twin_in_continue_watching_and_
     );
     assert_eq!(items_of_each_row(&app), rows_before);
 }
-
-#[test]
-fn a_mark_on_an_episode_changes_the_label_of_both_tiles_of_its_series_and_no_row() {
-    let mut app = three_shelves_after(&[(B_1, played_at(5))]);
-    let rows_before = items_of_each_row(&app);
-    let labels = |app: &App| -> Vec<(RowId, String)> {
-        let rows = app.home().rows;
-        let tiles = rows.into_iter().flat_map(|row| {
-            let id = row.id;
-            let named = row.tiles.into_iter().filter(|tile| tile.name == "B");
-            named.map(move |tile| (id, tile.meta)).collect::<Vec<_>>()
-        });
-        tiles.collect()
-    };
-    assert_eq!(
-        labels(&app),
-        [
-            (RowId::Continue, "S1, E1".to_owned()),
-            (RowId::Shelf(0), "S1, E1".to_owned())
-        ]
-    );
-    press(&mut app, &[Action::Down, Action::Right, Action::Confirm]);
-    assert_eq!(app.card(), Some(0));
-
-    assert_eq!(app.handle(Action::ToggleWatched).len(), 2);
-
-    assert_eq!(
-        labels(&app),
-        [
-            (RowId::Continue, "S1, E2".to_owned()),
-            (RowId::Shelf(0), "S1, E2".to_owned())
-        ]
-    );
-    assert_eq!(items_of_each_row(&app), rows_before);
-}
