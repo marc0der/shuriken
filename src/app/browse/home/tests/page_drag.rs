@@ -178,6 +178,40 @@ fn a_dragged_page_stays_where_the_drag_left_it_while_no_control_moves_the_focus(
     assert_eq!(app.selected_series(), Some(0));
 }
 
+/// The page scroll and the focused series after each of `controls`.
+fn scroll_and_series_after_each(app: &mut App, controls: &[Action]) -> Vec<(f32, Option<usize>)> {
+    controls
+        .iter()
+        .map(|&control| {
+            press(app, &[control]);
+            (scroll(app), app.selected_series())
+        })
+        .collect()
+}
+
+#[test]
+fn a_control_that_stops_at_a_row_end_leaves_a_dragged_page_where_it_is() {
+    let mut on_the_first_tile = three_placed_rows();
+    press(&mut on_the_first_tile, &[Action::ScrollPage(2)]);
+    let mut on_the_last_tile = three_placed_rows();
+    press(
+        &mut on_the_last_tile,
+        &[Action::PageDown, Action::ScrollPage(2)],
+    );
+    let mut on_the_first_line = three_lines_in_a_short_area();
+    press(&mut on_the_first_line, &[Action::ScrollPage(1)]);
+
+    let first_tile =
+        scroll_and_series_after_each(&mut on_the_first_tile, &[Action::Left, Action::PageUp]);
+    let last_tile =
+        scroll_and_series_after_each(&mut on_the_last_tile, &[Action::Right, Action::PageDown]);
+    let first_line = scroll_and_series_after_each(&mut on_the_first_line, &[Action::PageUp]);
+
+    assert_eq!(first_tile, [(226.0, Some(0)); 2]);
+    assert_eq!(last_tile, [(226.0, Some(2)); 2]);
+    assert_eq!(first_line, [(117.0, Some(0))]);
+}
+
 #[test]
 fn the_next_move_of_the_focus_by_a_control_scrolls_a_dragged_page_to_the_focused_line() {
     let cases: [(&[Action], Action, f32); 6] = [

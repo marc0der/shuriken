@@ -393,11 +393,17 @@ impl App {
 
     /// Moves the current tile one tile or one page, stopping on the first and last tiles. A page
     /// is `layout.tiles` tiles, or in a row that wraps the lines that `tile_a_page_away` moves.
+    ///
+    /// A move that stops where it starts moves no focus, so it leaves a dragged page where it is
+    /// (`specs/026-home-screen.md, FR-11`).
     pub(super) fn move_in_series_row(&mut self, action: Action) {
+        let Some(current) = self.browse.home.focused_row().map(|row| row.current) else {
+            return;
+        };
         let target = self
             .tile_a_page_away(action)
             .or_else(|| self.tile_along_the_row(action));
-        if let Some(target) = target {
+        if let Some(target) = target.filter(|&target| target != current) {
             self.change_series(target);
         }
     }
