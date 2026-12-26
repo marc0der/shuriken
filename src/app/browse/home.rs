@@ -75,6 +75,12 @@ impl Row {
             0
         }
     }
+
+    /// Scrolls the row, with `columns` tiles across, only as far as shows the current tile in
+    /// full with the last page full.
+    fn show_current(&mut self, columns: usize) {
+        self.first = scrolled_to(self.first, self.current, columns, self.items.len());
+    }
 }
 
 /// The rows of the home screen, the one that has the focus, the lengths that place them and how
@@ -402,9 +408,9 @@ impl App {
     }
 
     pub(super) fn scroll_series_row_to_selection(&mut self) {
-        let visible = self.layout.tiles;
+        let columns = self.layout.tiles;
         if let Some(row) = self.browse.home.focused_row_mut() {
-            row.first = scrolled_to(row.first, row.current, visible, row.items.len());
+            row.show_current(columns);
         }
     }
 }
