@@ -464,6 +464,9 @@ then Right that lands short of the mark' and '`Skip Intro` pressed during a repl
 | Left, Right, then Left from 5:00 | Right ends the first replay. The second Left starts a new one, its mark where Right landed (FR-20, FR-23). |
 | Up from 0:30 to a chapter at 1:30, mpv reports 1:30, then Left at 1:31.4 | The Up has landed: the mark is 1:31.4 (FR-20). |
 | Down, then Down again before mpv reports the first landing, at 11:40 in a chapter that starts at 11:14 | The first restarts that chapter; the second goes to the chapter before (FR-7). |
+| Down to a chapter at 1:30, then Left at once, and mpv reports 1:30 before it reports 1:20 | The 1:30 is where the Down lands. The Left is still under way, so the replay goes on, and ends when playback is back at 1:30 (FR-20). |
+| Right from 5:00, then Left at once, and mpv reports 5:10 before it reports 5:00 | The 5:10 is where the Right lands. The Left is still under way, so the replay goes on to its mark at 5:10 (FR-20). |
+| `Next Episode`, or the hint that leaves playback, pressed during a replay | The file stops, so the `off` line reads `reason=stop` and mpv is told nothing (FR-12). |
 | Left in the demo film at 1:45 | The film's English subtitles show from 1:35, cue `Arrival (2016) · 1:33` first, and go off at 1:45 (FR-24). |
 
 ### Changes to other documents
@@ -541,3 +544,20 @@ pixel hashes change with it, and no other state's. Run `cargo xtask ui-diff` bef
 - **The two mixed commits stay.** The first build's commits that move code out of a file over
   the size limit and add behaviour at once are left as they are: the code is the same either way
   (owner, 27 Dec 2026).
+- **Seeks land in the order asked.** mpv carries out the seeks it is asked for one after another.
+  So a seek counts as under way while a seek asked before it is under way, whatever position mpv
+  reports. The position a seek was asked from (FR-20) is where the seek before it lands, while
+  that seek is under way, and the position mpv last reported otherwise. One reported position can
+  land several seeks, the earliest first. Without this, the 1:30 that mpv reports after Down, then
+  Left, would count as the Left's landing and end the replay at once; and after Right, then Left,
+  from 5:00, the 5:00 that mpv still reports would count as the Left's landing, and the 5:10 that
+  follows would end the replay. Assumption: mpv never reports where a later seek lands before it
+  reports where an earlier one lands, unless it carries both out as one seek (plan, 27 Dec 2026).
+- **The pill reads the landing while a seek is under way.** FR-13's 'until mpv reports it' ends
+  when FR-20's 'under way' ends. A seek back past 0:00 lands at 0:00 (plan, 27 Dec 2026).
+- **`position` is what mpv last reported.** This holds for every `replay` line, also for the `on`
+  line of a replay whose mark is where a seek under way lands: its `mark` and `position` then
+  differ (plan, 27 Dec 2026).
+- **A hint that stops the file is a stop.** FR-23's `reason=seek` is for the hints that seek:
+  recap, intro and credits. `Next Episode` and the hint that leaves playback stop the file, for
+  which FR-12 already ends the replay with `reason=stop` (plan, 27 Dec 2026).
