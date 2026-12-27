@@ -23,6 +23,13 @@ use crate::{steel_thread, tool};
 /// buffers and frees one idle for 1 s; Gamescope keeps the texture it copied from a buffer when
 /// first shown, so a frame drawn into a reused buffer shows that buffer's first frame.
 pub(super) const BUFFER_EXPIRY_TIME: Duration = Duration::from_millis(1500);
+/// How long a step that presses an arrow waits after its keys in place of [`BUFFER_EXPIRY_TIME`]:
+/// the 1.5 s `PILL_TIME` of the seek pill an arrow shows (`src/app/pill.rs`), then
+/// [`BUFFER_EXPIRY_TIME`] after the frame that hides it, so that no redraw lands in a buffer that
+/// first held the pill (`specs/027-chapter-seeks.md`, Layer B).
+const PILL_WAIT: Duration = Duration::from_secs(3);
+/// The `xdotool` names of the arrow keys, each of which seeks during playback.
+const ARROW_KEYS: [&str; 4] = ["Left", "Right", "Up", "Down"];
 /// The `xdotool` name of the test redraw key, F12 (`src/input.rs`).
 const TEST_REDRAW_KEY: &str = "F12";
 const REDRAW_TIMEOUT: Duration = Duration::from_secs(10);
@@ -91,7 +98,7 @@ impl Session<'_> {
         let first_frames = report_line_count(&self.report, FIRST_FRAME_LABEL)?;
         self.press_keys(keys)?;
         let screenshot = self.gamescope.evidence.join(format!("{name}.png"));
-        let mut screen = self.shoot(&screenshot, first_frames)?;
+        let mut screen = self.shoot(&screenshot, first_wait(keys), first_frames)?;
         let mut retakes = 0;
         while let Some(error) = self.unsettled(&screenshot, &screen, retakes) {
             if retakes == STALE_RETAKES {
@@ -131,7 +138,8 @@ impl Session<'_> {
 
     /// Shoots the step `name`'s screenshot again into a path of its own, as Gamescope's log names
     /// each screenshot it saves by its path, then moves it to `screenshot`. Returns what its
-    /// pixels show.
+    /// pixels show. Its first wait is [`BUFFER_EXPIRY_TIME`], as any seek pill hid before the
+    /// step's first screenshot.
     fn retake(
         &mut self,
         name: &str,
@@ -143,7 +151,7 @@ impl Session<'_> {
             .gamescope
             .evidence
             .join(format!("{name}-retake-{retake}.png"));
-        let screen = self.shoot(&retaken, first_frames)?;
+        let screen = self.shoot(&retaken, BUFFER_EXPIRY_TIME, first_frames)?;
         fs::rename(&retaken, screenshot).map_err(|source| RunError::RetakeNotKept {
             retake: retaken,
             screenshot: screenshot.to_owned(),
@@ -152,15 +160,20 @@ impl Session<'_> {
         Ok(screen)
     }
 
-    /// Waits until Xwayland has freed its idle buffers and each playback has drawn its first video
-    /// frame. When the session report holds more `first_frame` lines than the `first_frames` it
-    /// held before the step's keys, waits for Xwayland again, as the frames that start playback
-    /// kept it from freeing them. Then has Shuriken redraw twice, so that Gamescope shows the
-    /// first redraw's frame, waits until it is on screen, and takes the screenshot `screenshot`,
-    /// which must have the profile's screen size (FR-15 as `specs/005-browse-screen.md` overrides
-    /// it). Returns what its pixels show.
-    fn shoot(&mut self, screenshot: &Path, first_frames: usize) -> Result<Screen, RunError> {
-        self.gamescope.settle(BUFFER_EXPIRY_TIME)?;
+    /// Waits `first_wait`, at least [`BUFFER_EXPIRY_TIME`], so that Xwayland frees its idle
+    /// buffers, then until each playback has drawn its first video frame. When the session report
+    /// holds more `first_frame` lines than the `first_frames` it held before the step's keys, waits
+    /// for Xwayland again, as the frames that start playback kept it from freeing them. Then has
+    /// Shuriken redraw twice, so that Gamescope shows the first redraw's frame, waits until it is
+    /// on screen, and takes the screenshot `screenshot`, which must have the profile's screen size
+    /// (FR-15 as `specs/005-browse-screen.md` overrides it). Returns what its pixels show.
+    fn shoot(
+        &mut self,
+        screenshot: &Path,
+        first_wait: Duration,
+        first_frames: usize,
+    ) -> Result<Screen, RunError> {
+        self.gamescope.settle(first_wait)?;
         if self.await_first_frames()? > first_frames {
             self.gamescope.settle(BUFFER_EXPIRY_TIME)?;
         }
@@ -254,6 +267,16 @@ impl Session<'_> {
     }
 }
 
+/// How long a step that presses `keys` waits after them before its redraws: [`PILL_WAIT`] when
+/// they hold an arrow, else [`BUFFER_EXPIRY_TIME`].
+fn first_wait(keys: &[String]) -> Duration {
+    if keys.iter().any(|key| ARROW_KEYS.contains(&key.as_str())) {
+        PILL_WAIT
+    } else {
+        BUFFER_EXPIRY_TIME
+    }
+}
+
 /// What the pixels of a screenshot show.
 #[derive(Debug)]
 struct Screen {
@@ -304,4 +327,28 @@ pub(super) fn require_screen_size(
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_step_that_presses_an_arrow_first_waits_out_the_seek_pill() {
+        for arrow in ARROW_KEYS {
+            assert_eq!(
+                first_wait(&["y", arrow].map(String::from)),
+                PILL_WAIT,
+                "{arrow}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_step_without_an_arrow_first_waits_for_xwaylands_buffers() {
+        assert_eq!(first_wait(&[]), BUFFER_EXPIRY_TIME);
+        assert_eq!(first_wait(&["Return".to_owned()]), BUFFER_EXPIRY_TIME);
+        let browse = ["Page_Down", "Escape", "space", "w"].map(String::from);
+        assert_eq!(first_wait(&browse), BUFFER_EXPIRY_TIME);
+    }
 }
