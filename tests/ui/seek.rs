@@ -6,12 +6,17 @@ use shuriken::app::{Action, App};
 use shuriken::segments::Chapter;
 use shuriken::tracks::TracksPlaying;
 use shuriken::ui::AppWindow;
-use xtask::profiles::{Profile, profile};
+use xtask::profiles::{PROFILES, Profile, profile};
 
+use crate::harness;
+use crate::layout::{FocusGrowth, assert_layout};
 use crate::playback::{
-    EPISODE_SECONDS, FRIEREN, draw_driven, japanese_tracks, picture_aspect, picture_margins,
+    EPISODE_SECONDS, FRIEREN, draw_driven, japanese_tracks, must_fit_of, picture_aspect,
+    picture_margins,
 };
+use crate::reference::assert_matches_reference;
 use crate::screens::{self, TestLibrary, press, select_series};
+use crate::tree::ElementTree;
 
 /// The chapters of the chapter states: a name and a start in seconds each.
 const CHAPTERS: [(&str, f64); 4] = [
@@ -258,4 +263,74 @@ fn seek_states_match_the_spec_table() {
             app.picture()
         );
     }
+}
+
+/// The texts of `state`, drawn from `app`, that must fit whole (`specs/027-chapter-seeks.md`, Fit
+/// rules): what `app` hands the playback overlays, the `Chapter` hint label among them, and the
+/// seek pill's text in every state but `chapter-pill-long`, whose name may elide.
+fn seek_must_fit(state: SeekState, app: &App) -> Vec<String> {
+    let mut texts = must_fit_of(app);
+    if state != SeekState::ChapterPillLong {
+        texts.extend(app.seek_pill().map(|pill| pill.text));
+    }
+    texts
+}
+
+/// Draws `state` at every profile, runs every layout check with the fit rules of
+/// `specs/027-chapter-seeks.md` and compares the render with its recorded pixel hash (UT-43).
+fn check_state(state: SeekState) {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        let (window, app) = draw(state, &library, profile);
+        let image = harness::snapshot(&window);
+        harness::assert_no_size_limits(&window, profile, state.name());
+        let tree = ElementTree::read(&window);
+
+        let texts = seek_must_fit(state, &app);
+        let must_fit: Vec<_> = texts.iter().map(String::as_str).collect();
+        assert_layout(
+            &tree,
+            profile,
+            state.name(),
+            &must_fit,
+            &[],
+            FocusGrowth::NO_SHADOW,
+        );
+        assert_matches_reference(&image, profile, state.name());
+    }
+}
+
+#[test]
+fn ut43_seek_pill() {
+    check_state(SeekState::SeekPill);
+}
+
+#[test]
+fn ut43_seek_pill_replay() {
+    check_state(SeekState::SeekPillReplay);
+}
+
+#[test]
+fn ut43_chapter_pill() {
+    check_state(SeekState::ChapterPill);
+}
+
+#[test]
+fn ut43_chapter_pill_long() {
+    check_state(SeekState::ChapterPillLong);
+}
+
+#[test]
+fn ut43_chapter_osd() {
+    check_state(SeekState::ChapterOsd);
+}
+
+#[test]
+fn ut43_seek_pill_paused() {
+    check_state(SeekState::SeekPillPaused);
+}
+
+#[test]
+fn ut43_seek_pill_scope() {
+    check_state(SeekState::SeekPillScope);
 }
