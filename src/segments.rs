@@ -8,13 +8,6 @@ use fancy_regex::{Regex, RegexBuilder};
 use crate::progress;
 use crate::tracks::TrackProps;
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the seek pill names these chapters from the next change on"
-    )
-)]
 pub(crate) mod chapters;
 
 /// A part of a file as mpv reports it.

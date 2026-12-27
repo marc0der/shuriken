@@ -9,21 +9,26 @@ use crate::{tracks, volume};
 /// How long the pill shows after the last press that showed it.
 pub(super) const PILL_TIME: Duration = Duration::from_millis(1500);
 
-/// What the pill shows: the volume after a volume press, or the step after a seek.
+/// What the pill shows: the volume after a volume press, the step after a seek, or where a
+/// chapter move lands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum PillKind {
     Volume,
     /// The seconds the seek moved, negative for a seek back.
     Step(i32),
+    /// The name of the chapter a chapter move lands on, or its time before the first chapter.
+    Name(String),
 }
 
 /// The seek pill of `specs/027-chapter-seeks.md`, FR-13, while it shows after a seek.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeekPill {
-    /// The step and the position, such as `−10 s · 12:34`.
+    /// The step and the position, such as `−10 s · 12:34`, or a chapter's name, such as
+    /// `Part B`.
     pub text: String,
-    /// `text` with each digit made a 4, Inter's widest figure, such as `−44 s · 44:44`: the
-    /// width the pill keeps while the position changes (`rules/design.md`, RULE-103).
+    /// For a step, `text` with each digit made a 4, Inter's widest figure, such as
+    /// `−44 s · 44:44`: the width the pill keeps while the position changes
+    /// (`rules/design.md`, RULE-103). Empty for a name, which never changes.
     pub room: String,
 }
 
@@ -57,12 +62,20 @@ impl App {
     }
 
     /// The seek pill while it shows: the seek's step and the latest position, as the scrubber
-    /// gives it.
+    /// gives it, or the name that a chapter move lands on.
     #[must_use]
     pub fn seek_pill(&self) -> Option<SeekPill> {
-        let PillKind::Step(seconds) = self.playback.as_ref()?.pill.as_ref()?.kind else {
-            return None;
-        };
+        match &self.playback.as_ref()?.pill.as_ref()?.kind {
+            PillKind::Volume => None,
+            PillKind::Step(seconds) => Some(self.step_pill(*seconds)),
+            PillKind::Name(name) => Some(SeekPill {
+                text: name.clone(),
+                room: String::new(),
+            }),
+        }
+    }
+
+    fn step_pill(&self, seconds: i32) -> SeekPill {
         let sign = if seconds < 0 {
             osd::REMAINING_SIGN
         } else {
@@ -75,7 +88,7 @@ impl App {
             .chars()
             .map(|glyph| if glyph.is_ascii_digit() { '4' } else { glyph })
             .collect();
-        Some(SeekPill { text, room })
+        SeekPill { text, room }
     }
 
     /// Whether a position shows: in the bottom panel's scrubber, or in a step pill.
