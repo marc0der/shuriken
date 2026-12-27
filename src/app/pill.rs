@@ -26,9 +26,10 @@ pub struct SeekPill {
     /// The step and the position, such as `−10 s · 12:34`, or a chapter's name, such as
     /// `Part B`.
     pub text: String,
-    /// For a step, `text` with each digit made a 4, Inter's widest figure, such as
-    /// `−44 s · 44:44`: the width the pill keeps while the position changes
-    /// (`rules/design.md`, RULE-103). Empty for a name, which never changes.
+    /// For a step, the step, then the widest position of the file's time format with each digit
+    /// a 4, Inter's widest figure, such as `−10 s · 44:44`: the width the pill keeps while the
+    /// position changes (`specs/027-chapter-seeks.md`, FR-21). Empty for a name, which never
+    /// changes.
     pub room: String,
     /// Whether the subtitles icon comes before `text`: for a step while a replay is on.
     pub subtitles: bool,
@@ -85,19 +86,19 @@ impl App {
         } else {
             '+'
         };
-        let step = seconds.unsigned_abs();
+        let step = format!(
+            "{sign}{} s{}",
+            seconds.unsigned_abs(),
+            tracks::PART_SEPARATOR
+        );
         let duration = self
             .playback
             .as_ref()
             .and_then(|playback| playback.duration);
         let position = osd::scrubber(self.counted_position(), duration).position;
-        let text = format!("{sign}{step} s{}{position}", tracks::PART_SEPARATOR);
-        let room = text
-            .chars()
-            .map(|glyph| if glyph.is_ascii_digit() { '4' } else { glyph })
-            .collect();
+        let room = format!("{step}{}", widest_position(&position));
         SeekPill {
-            text,
+            text: format!("{step}{position}"),
             room,
             subtitles: self.replay_is_on(),
         }
@@ -133,6 +134,16 @@ impl App {
         }
         self.volume = level;
         vec![Command::Volume(level)]
+    }
+}
+
+/// The widest position of the time format of `position` (`specs/006-playback-overlays.md`,
+/// FR-7), each digit a 4: `44:44` for `m:ss`, and for `h:mm:ss` as many hour digits as
+/// `position` holds, such as `4:44:44`.
+fn widest_position(position: &str) -> String {
+    match position.rsplitn(3, ':').nth(2) {
+        Some(hours) => format!("{}:44:44", "4".repeat(hours.chars().count())),
+        None => "44:44".to_owned(),
     }
 }
 
@@ -281,21 +292,30 @@ mod tests {
     }
 
     #[test]
-    fn the_room_of_the_seek_pill_makes_each_digit_a_4() {
+    fn the_room_of_the_seek_pill_holds_its_step_and_the_widest_position_of_its_format() {
         let mut near_the_start = playing_card(3, 0);
         near_the_start.set_duration(Some(1440.0));
         near_the_start.set_position(Some(15.0));
         let _ = near_the_start.handle(Action::Left);
+        let mut duration_unknown = playing_card(3, 0);
+        duration_unknown.set_position(Some(3_590.0));
+        let _ = duration_unknown.handle(Action::Right);
+        let mut past_ten_hours = playing_card(3, 0);
+        past_ten_hours.set_duration(Some(40_000.0));
+        past_ten_hours.set_position(Some(36_000.0));
+        let _ = past_ten_hours.handle(Action::Right);
         let rooms = [
             (
                 sought(Action::Left, 1440.0, Some(754.0)),
-                "\u{2212}44 s · 44:44",
+                "\u{2212}10 s · 44:44",
             ),
-            (near_the_start, "\u{2212}44 s · 4:44"),
+            (near_the_start, "\u{2212}10 s · 44:44"),
             (
                 sought(Action::Down, 3600.0, Some(754.0)),
-                "\u{2212}44 s · 4:44:44",
+                "\u{2212}60 s · 4:44:44",
             ),
+            (duration_unknown, "+10 s · 4:44:44"),
+            (past_ten_hours, "+10 s · 44:44:44"),
         ];
 
         for (app, room) in rooms {
