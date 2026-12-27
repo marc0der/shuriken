@@ -2802,6 +2802,47 @@ mod tests {
         }
     }
 
+    /// `rules/ui-testing.md`, RULE-008's least wait before the first redraw of a step that presses
+    /// an arrow, written out so that a shorter wait fails.
+    const RULE_008_PILL_WAIT: Duration = Duration::from_secs(3);
+
+    /// How long after its key the first redraw key of a single-step session that presses `keys`
+    /// came.
+    fn first_redraw_wait(keys: &[&str]) -> Duration {
+        let folders = StandInFolders::create();
+        write_frames(&folders, tv_720(), &[1]);
+        let tools = stand_in_tools(&folders, "9", 0);
+        let mut gamescope = folders.spawn("exec sleep 30");
+
+        session(&mut gamescope, &tools)
+            .take_steps(&[step("keys", keys)])
+            .unwrap();
+
+        let key = times(&folders, "key")[0];
+        let f12 = times(&folders, "f12")[0];
+        Duration::from_nanos(u64::try_from(f12.saturating_sub(key)).unwrap())
+    }
+
+    #[test]
+    fn a_step_that_presses_an_arrow_redraws_once_the_seek_pill_has_hidden() {
+        let wait = first_redraw_wait(&["Right"]);
+        assert!(
+            wait >= RULE_008_PILL_WAIT,
+            "the Right step's redraw key came {} ms after its key",
+            wait.as_millis()
+        );
+    }
+
+    #[test]
+    fn a_step_without_an_arrow_redraws_before_the_pill_wait() {
+        let wait = first_redraw_wait(&["Return"]);
+        assert!(
+            wait < RULE_008_PILL_WAIT,
+            "the Return step's redraw key came {} ms after its key",
+            wait.as_millis()
+        );
+    }
+
     #[test]
     fn a_steps_screenshot_is_taken_after_its_own_redraw() {
         let folders = StandInFolders::create();
