@@ -140,12 +140,10 @@ impl Shell {
             );
         }
         let osd_was_visible = self.app.osd_visible();
-        let volume_pill_was = self.app.volume_pill();
         let commands = self.app.tick(self.process_start.elapsed());
         self.apply(&commands);
         if self.app.osd_visible() != osd_was_visible
-            || self.app.volume_pill() != volume_pill_was
-            || moves_a_hint(&commands)
+            || commands.iter().any(Command::changes_overlays)
         {
             self.sync();
         }
@@ -416,6 +414,7 @@ impl Shell {
                 Command::Hint(line) => {
                     self.report.line("hint", &diag::hint_fields(line));
                 }
+                Command::Report(line) => self.report.line(line.label, &line.fields),
                 // A `Play` during a playback changes no screen, so `follow_playback` misses its stop.
                 Command::Play(..) => {
                     if self.playback_lines.stop() {
@@ -484,14 +483,6 @@ impl Shell {
 /// second would keep Xwayland from freeing its buffers (`rules/ui-testing.md`, RULE-008).
 fn info_rows_due(written_at: Option<Duration>, now: Duration, test_redraw: bool) -> bool {
     written_at.is_none_or(|at| !test_redraw && now.saturating_sub(at) >= INFO_REFRESH_INTERVAL)
-}
-
-/// Whether `commands` report a skip hint showing or going, or its edge moving a pixel, which
-/// `tick_app` writes to the UI at once.
-fn moves_a_hint(commands: &[Command]) -> bool {
-    commands
-        .iter()
-        .any(|command| matches!(command, Command::Hint(_) | Command::HintEdge))
 }
 
 fn probe_enabled(value: Option<&OsStr>) -> bool {
@@ -924,6 +915,7 @@ mod tests {
 
     use shuriken::app::{HintAction, HintKind, HintLine};
     use shuriken::segments::{Chapter, EndSource, Span, Summary};
+    use shuriken::shows::ReportLine;
     use slint::PhysicalSize;
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
     use slint::platform::{Platform, WindowAdapter, WindowEvent};
@@ -1435,6 +1427,26 @@ mod tests {
     }
 
     #[test]
+    fn a_report_command_writes_its_line() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        let line = ReportLine {
+            label: "replay",
+            fields: vec![("action", "on".to_owned()), ("mark", "300.00".to_owned())],
+        };
+
+        shell.apply(&[Command::Report(line)]);
+
+        let lines = report_lines(&shell.report, data.path());
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.ends_with("  replay: action=on mark=300.00")),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
     fn finish_scan_writes_the_library_lines_before_startup() {
         let data = tempfile::tempdir().expect("a temp folder");
         let mut shell = shell_without_a_window(data.path());
@@ -1536,22 +1548,6 @@ mod tests {
         let lines = report_lines(&shell.report, data.path());
         assert_eq!(stop_lines(&lines), 0, "{lines:?}");
         assert!(!shell.playback_lines.stop());
-    }
-
-    #[test]
-    fn only_hint_commands_move_a_hint() {
-        let hint = Command::Hint(HintLine {
-            kind: HintKind::Intro,
-            action: HintAction::Shown,
-            start: Duration::from_secs(60),
-            end: Duration::from_secs(150),
-            position: Duration::from_secs(60),
-        });
-
-        assert!(moves_a_hint(&[Command::SaveProgress, hint]));
-        assert!(moves_a_hint(&[Command::SaveProgress, Command::HintEdge]));
-        assert!(!moves_a_hint(&[Command::SaveProgress]));
-        assert!(!moves_a_hint(&[]));
     }
 
     /// Scans two episodes of one series into `shell` and starts a playback of the first.

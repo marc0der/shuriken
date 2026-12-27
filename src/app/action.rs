@@ -6,6 +6,7 @@ use std::time::Duration;
 use super::HintLine;
 use crate::progress::{Mark, Stopped};
 use crate::segments::Summary;
+use crate::shows::ReportLine;
 
 /// What the user asked for, independent of the gamepad, keyboard or touch that asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,5 +142,18 @@ pub enum Command {
     /// The edge of the skip hint moved a physical pixel or more: the shell syncs the UI
     /// (`specs/022-skip-countdown.md`, FR-6).
     HintEdge,
+    /// A line for the session report: the shell writes it as it is.
+    Report(ReportLine),
+    /// The volume pill's time ended and it hid: the shell syncs the UI.
+    PillGone,
     Quit,
+}
+
+impl Command {
+    /// Whether the command shows, moves or hides an overlay that the shell syncs to the UI at
+    /// once after a tick: a skip hint, its edge, or the pill.
+    #[must_use]
+    pub fn changes_overlays(&self) -> bool {
+        matches!(self, Self::Hint(_) | Self::HintEdge | Self::PillGone)
+    }
 }

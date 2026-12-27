@@ -913,6 +913,7 @@ mod tests {
     use crate::app::{HintAction, HintKind, HintLine};
     use crate::progress::{Mark, Stopped};
     use crate::segments::{EndSource, Summary};
+    use crate::shows::ReportLine;
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::ffi::OsStr;
@@ -1262,6 +1263,17 @@ mod tests {
     #[test]
     fn hint_edge_sends_nothing_to_mpv() {
         assert!(mpv_commands(&Command::HintEdge).is_empty());
+    }
+
+    #[test]
+    fn report_and_pill_gone_send_nothing_to_mpv() {
+        let line = ReportLine {
+            label: "replay",
+            fields: vec![("action", "on".to_owned())],
+        };
+
+        assert!(mpv_commands(&Command::Report(line)).is_empty());
+        assert!(mpv_commands(&Command::PillGone).is_empty());
     }
 
     #[test]

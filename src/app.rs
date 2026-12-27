@@ -676,6 +676,7 @@ mod tests {
     use super::*;
     use crate::app::browse::tests::focus;
     use crate::app::browse::{Hint, Zone};
+    use crate::shows::ReportLine;
     use crate::test_support::{app_over_a_row, browsing, playing_card, video};
 
     fn playing_name(app: &App) -> Option<&str> {
@@ -2876,6 +2877,49 @@ mod tests {
             assert_eq!(app.volume_pill(), None);
         }
         assert!(paused.paused_osd_visible());
+    }
+
+    #[test]
+    fn a_tick_gives_pill_gone_last_once_the_volume_pill_hides() {
+        let mut app = playing_card(3, 0);
+        tick_at(&mut app, 1_000);
+        let _ = app.handle(Action::VolumeDown);
+
+        assert!(
+            !app.tick(Duration::from_millis(2_499))
+                .contains(&Command::PillGone)
+        );
+        assert_eq!(
+            app.tick(Duration::from_millis(2_500)).last(),
+            Some(&Command::PillGone)
+        );
+        assert_eq!(app.volume_pill(), None);
+        assert!(
+            !app.tick(Duration::from_millis(2_600))
+                .contains(&Command::PillGone)
+        );
+    }
+
+    #[test]
+    fn only_hint_and_pill_commands_change_overlays() {
+        let hint = Command::Hint(HintLine {
+            kind: HintKind::Intro,
+            action: HintAction::Shown,
+            start: Duration::from_secs(60),
+            end: Duration::from_secs(150),
+            position: Duration::from_secs(60),
+        });
+        let report = Command::Report(ReportLine {
+            label: "replay",
+            fields: Vec::new(),
+        });
+
+        assert!(hint.changes_overlays());
+        assert!(Command::HintEdge.changes_overlays());
+        assert!(Command::PillGone.changes_overlays());
+        assert!(!report.changes_overlays());
+        assert!(!Command::SaveProgress.changes_overlays());
+        assert!(!Command::Volume(70).changes_overlays());
     }
 
     #[test]
