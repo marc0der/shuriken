@@ -779,9 +779,9 @@ fn main() -> ExitCode {
     });
 
     let keyed_shell = Rc::clone(&shell);
-    window.on_key(move |text| {
+    window.on_key(move |text, repeat| {
         let mut shell = keyed_shell.borrow_mut();
-        if let Some(action) = input::map_key(&text) {
+        if let Some(action) = input::map_key_press(&text, repeat, shell.app.screen()) {
             shell.dispatch(action, Source::Keyboard);
         } else if text.as_str() == input::TEST_REDRAW_KEY {
             shell.request_test_redraw();

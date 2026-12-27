@@ -156,7 +156,7 @@ export component AppWindow inherits Window {
         home: browse.home-metrics,
     };
 
-    callback key(string);
+    callback key(string, bool);
     callback layout-changed(BrowseLayout);
     callback subtitle-position-changed(int);
     callback overlay-sizes-changed(OverlaySizes);
@@ -201,7 +201,7 @@ export component AppWindow inherits Window {
     // First child, so it sits under every touch area and never takes their presses.
     keys := FocusScope {
         key-pressed(event) => {
-            root.key(event.text);
+            root.key(event.text, event.repeat);
             accept
         }
     }

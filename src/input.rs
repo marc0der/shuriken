@@ -53,6 +53,23 @@ pub fn map_key(text: &str) -> Option<Action> {
     }
 }
 
+/// Maps a Slint key event on `screen` to its action, as `map_key` does.
+///
+/// During playback, a `repeat` of a held arrow key acts on nothing
+/// (`specs/027-chapter-seeks.md`, FR-4).
+#[must_use]
+pub fn map_key_press(text: &str, repeat: bool, screen: Screen) -> Option<Action> {
+    let action = map_key(text)?;
+    let arrow = matches!(
+        action,
+        Action::Up | Action::Down | Action::Left | Action::Right
+    );
+    if repeat && arrow && screen == Screen::Playing {
+        return None;
+    }
+    Some(action)
+}
+
 /// A gamepad button with an action in the gamepad column of `rules/ui.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PadButton {
@@ -1004,6 +1021,65 @@ mod tests {
     }
 
     const SCREENS: [Screen; 2] = [Screen::Browse, Screen::Playing];
+
+    const ARROW_KEYS: [(&str, Action); 4] = [
+        ("\u{F700}", Action::Up),
+        ("\u{F701}", Action::Down),
+        ("\u{F702}", Action::Left),
+        ("\u{F703}", Action::Right),
+    ];
+
+    #[test]
+    fn map_key_press_ignores_a_repeated_arrow_during_playback() {
+        for (text, action) in ARROW_KEYS {
+            assert_eq!(
+                map_key_press(text, true, Screen::Playing),
+                None,
+                "{action:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn map_key_press_keeps_a_repeated_arrow_on_the_browse_screen() {
+        for (text, action) in ARROW_KEYS {
+            assert_eq!(map_key_press(text, true, Screen::Browse), Some(action));
+        }
+    }
+
+    #[test]
+    fn map_key_press_acts_on_the_first_press_of_an_arrow() {
+        for screen in SCREENS {
+            for (text, action) in ARROW_KEYS {
+                assert_eq!(
+                    map_key_press(text, false, screen),
+                    Some(action),
+                    "{screen:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn map_key_press_keeps_a_repeated_key_that_is_no_arrow() {
+        for screen in SCREENS {
+            assert_eq!(
+                map_key_press("=", true, screen),
+                Some(Action::VolumeUp),
+                "{screen:?}"
+            );
+            assert_eq!(
+                map_key_press("\u{F72D}", true, screen),
+                Some(Action::PageDown),
+                "{screen:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn map_key_press_maps_an_unmapped_key_to_no_action() {
+        assert_eq!(map_key_press("a", false, Screen::Playing), None);
+    }
 
     #[test]
     fn dpad_up_maps_to_up() {
