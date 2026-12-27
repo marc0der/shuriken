@@ -1,6 +1,7 @@
 //! What the bottom panel and the info panel show: the heading, the scrubber's times, the track
 //! chips and the hints (`specs/006-playback-overlays.md`).
 
+use super::App;
 use super::browse::Hint;
 use super::whole_seconds;
 use crate::shows::{Episode, LOOSE_SEASON, Season, Series};
@@ -85,6 +86,28 @@ pub fn with_a_label(row: &[Hint], label: &'static str) -> Vec<Hint> {
         a_hint.label = label;
     }
     hints
+}
+
+impl App {
+    /// The bottom panel's hints: the paused rows with the paused OSD, the playing rows with the
+    /// playing OSD, and none while the bottom panel is hidden. While a skip hint shows, the playing
+    /// rows' A hint reads its label (`specs/019-skip-hints.md`, FR-17).
+    #[must_use]
+    pub fn osd_hints(&self) -> Vec<Hint> {
+        let (hints, hints_with_info, skip_label) = if self.paused_osd_visible() {
+            (PAUSED_HINTS, PAUSED_HINTS_WITH_INFO, None)
+        } else if self.osd_visible() {
+            (PLAYING_HINTS, PLAYING_HINTS_WITH_INFO, self.skip_hint())
+        } else {
+            return Vec::new();
+        };
+        let row = if self.info_visible() {
+            hints_with_info
+        } else {
+            hints
+        };
+        skip_label.map_or_else(|| row.to_vec(), |label| with_a_label(row, label))
+    }
 }
 
 // The labels of the skip hint, `specs/019-skip-hints.md` FR-9.

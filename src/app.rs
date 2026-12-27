@@ -25,7 +25,7 @@ mod watch;
 pub use action::{Action, Command};
 pub use skip::{HintAction, HintKind, HintLine};
 
-use browse::{Browse, Hint, Layout, QuitChoice};
+use browse::{Browse, Layout, QuitChoice};
 use osd::{Chips, Heading, Scrubber};
 
 /// A second tap on the video within this time of the first is a double tap. A tap within it of one
@@ -335,30 +335,6 @@ impl App {
                 .playback
                 .as_ref()
                 .is_some_and(|playback| !playback.paused && playback.playing_osd)
-    }
-
-    /// The bottom panel's hints: the paused rows with the paused OSD, the playing rows with the
-    /// playing OSD, and none while the bottom panel is hidden. While a skip hint shows, the playing
-    /// rows' A hint reads its label (`specs/019-skip-hints.md`, FR-17).
-    #[must_use]
-    pub fn osd_hints(&self) -> Vec<Hint> {
-        let (hints, hints_with_info, skip_label) = if self.paused_osd_visible() {
-            (osd::PAUSED_HINTS, osd::PAUSED_HINTS_WITH_INFO, None)
-        } else if self.osd_visible() {
-            (
-                osd::PLAYING_HINTS,
-                osd::PLAYING_HINTS_WITH_INFO,
-                self.skip_hint(),
-            )
-        } else {
-            return Vec::new();
-        };
-        let row = if self.info_visible() {
-            hints_with_info
-        } else {
-            hints
-        };
-        skip_label.map_or_else(|| row.to_vec(), |label| osd::with_a_label(row, label))
     }
 
     /// The heading of the played episode; empty outside playback.
@@ -698,8 +674,8 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::browse::Zone;
     use crate::app::browse::tests::focus;
+    use crate::app::browse::{Hint, Zone};
     use crate::test_support::{app_over_a_row, video};
 
     /// One series, `Show`, with one season of `episodes` episodes, focused on its tile.
