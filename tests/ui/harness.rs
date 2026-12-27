@@ -102,6 +102,15 @@ pub(crate) fn assert_no_size_limits(
     }
 }
 
+/// `pixels`, a count or an index of an image's pixels, as a length in pixels.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "exact up to 2^24; past it rounds to the nearest f32"
+)]
+pub(crate) fn pixel_length(pixels: usize) -> f32 {
+    pixels as f32
+}
+
 /// Taps `component`'s window at `position`, in logical pixels: a left press, its release, and the
 /// pointer leaving the window.
 pub(crate) fn tap(component: &impl ComponentHandle, position: LogicalPosition) {

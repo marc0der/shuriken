@@ -452,10 +452,6 @@ fn a_long_chapter_name_elides_in_a_pill_half_the_frame_wide() {
 }
 
 #[test]
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "debt: a named helper that turns a count or index into f32 and says how it rounds"
-)]
 fn the_replays_seek_pill_holds_a_whole_subtitles_icon_before_its_text() {
     let library = screens::test_library();
     for_each_render(&library, &[SeekState::SeekPillReplay], |drawn| {
@@ -494,13 +490,14 @@ fn the_replays_seek_pill_holds_a_whole_subtitles_icon_before_its_text() {
         };
         let (columns, rows) = lit_bounds(&image, scale, before_text)
             .unwrap_or_else(|| panic!("{at}: nothing is drawn before the text"));
-        let drawn_span =
-            |bounds: &RangeInclusive<usize>| (*bounds.end() + 1 - *bounds.start()) as f32;
+        let drawn_span = |bounds: &RangeInclusive<usize>| {
+            harness::pixel_length(*bounds.end() + 1 - *bounds.start())
+        };
         assert!(
-            *columns.start() as f32 >= icon.x * scale - 1.0
-                && (*columns.end() + 1) as f32 <= right(icon) * scale + 1.0
-                && *rows.start() as f32 >= icon.y * scale - 1.0
-                && (*rows.end() + 1) as f32 <= bottom(icon) * scale + 1.0
+            harness::pixel_length(*columns.start()) >= icon.x * scale - 1.0
+                && harness::pixel_length(*columns.end() + 1) <= right(icon) * scale + 1.0
+                && harness::pixel_length(*rows.start()) >= icon.y * scale - 1.0
+                && harness::pixel_length(*rows.end() + 1) <= bottom(icon) * scale + 1.0
                 && drawn_span(&columns) >= icon.width * scale / 2.0
                 && drawn_span(&rows) >= icon.height * scale / 2.0,
             "{at}: the icon {icon:?} is drawn over pixel columns {columns:?} and rows {rows:?} \
