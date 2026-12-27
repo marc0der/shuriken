@@ -10,7 +10,7 @@ impl App {
         if let Some(playback) = self.playback.as_mut().filter(|playback| !playback.paused) {
             playback.playing_osd = true;
         }
-        self.show_pill(PillKind::Step);
+        self.show_pill(PillKind::Step(seconds));
         vec![Command::Seek(seconds)]
     }
 }

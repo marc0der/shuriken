@@ -17,7 +17,7 @@ mod folders;
 pub mod frame;
 mod next_up;
 pub mod osd;
-mod pill;
+pub mod pill;
 mod seek;
 mod skip;
 mod tick;
@@ -2874,6 +2874,14 @@ mod tests {
         assert!(paused.paused_osd_visible());
     }
 
+    /// Each arrow during playback, and the seconds its seek moves in a file without chapters.
+    const SEEK_STEPS: [(Action, i32); 4] = [
+        (Action::Left, -10),
+        (Action::Right, 10),
+        (Action::Up, 60),
+        (Action::Down, -60),
+    ];
+
     fn shown_pill(app: &App) -> Option<PillKind> {
         app.playback
             .as_ref()
@@ -2910,13 +2918,13 @@ mod tests {
 
     #[test]
     fn a_seek_replaces_the_volume_pill_and_a_volume_press_the_step_pill() {
-        for action in [Action::Left, Action::Right, Action::Up, Action::Down] {
+        for (action, step) in SEEK_STEPS {
             for mut app in [playing_card(3, 0), paused_with_info(false)] {
                 let _ = app.handle(Action::VolumeDown);
                 assert!(app.volume_pill().is_some(), "{action:?}");
 
                 let _ = app.handle(action);
-                assert_eq!(shown_pill(&app), Some(PillKind::Step), "{action:?}");
+                assert_eq!(shown_pill(&app), Some(PillKind::Step(step)), "{action:?}");
                 assert_eq!(app.volume_pill(), None, "{action:?}");
 
                 let _ = app.handle(Action::VolumeUp);
@@ -2928,7 +2936,7 @@ mod tests {
 
     #[test]
     fn a_seek_at_a_wake_shows_no_pill() {
-        for action in [Action::Left, Action::Right, Action::Up, Action::Down] {
+        for (action, step) in SEEK_STEPS {
             let mut app = idle_hidden(false);
 
             let commands = app.handle(action);
@@ -2941,7 +2949,7 @@ mod tests {
             assert_eq!(shown_pill(&app), None, "{action:?}");
 
             let _ = app.handle(action);
-            assert_eq!(shown_pill(&app), Some(PillKind::Step), "{action:?}");
+            assert_eq!(shown_pill(&app), Some(PillKind::Step(step)), "{action:?}");
         }
     }
 
