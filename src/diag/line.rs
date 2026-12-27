@@ -13,9 +13,10 @@ impl Report {
     }
 }
 
-/// Formats one report line: `HH:MM:SS UTC  <label>: key=value key=value ...`. A value is in
-/// double quotes when it holds a space or its key is in `quoted`, and a `"` inside it is written
-/// as `'`.
+/// Formats one report line: `HH:MM:SS UTC  <label>: key=value key=value ...`.
+///
+/// A value is in double quotes when it holds a space or its key is in `quoted`, and a `"` inside
+/// it is written as `'`.
 #[must_use]
 pub(super) fn format_line<K: AsRef<str>, V: AsRef<str>>(
     unix_secs: u64,
