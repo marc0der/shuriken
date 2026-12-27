@@ -375,6 +375,17 @@ mod tests {
         ]
     }
 
+    /// A cold open, an opening of 90 s and two parts, none over 900 s in an episode of 1440 s, so
+    /// Up and Down move by chapter.
+    fn opening_chapters_to_move_by() -> Vec<Chapter> {
+        vec![
+            chapter("Prologue", 0.0),
+            chapter("Opening", 60.0),
+            chapter("Part A", 150.0),
+            chapter("Part B", 700.0),
+        ]
+    }
+
     /// An ending of 140 s at the end of an episode of 1440 s: its hint reads `Next Episode` for an
     /// episode with a next one.
     fn ending_chapters() -> Vec<Chapter> {
@@ -1084,6 +1095,25 @@ mod tests {
                 ("◀ ▶", "10 s"),
                 ("▲ ▼", "60 s"),
                 ("Y", "Hide"),
+                ("B", "Hide"),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_up_down_hint_reads_chapter_beside_a_skip_label() {
+        let app = at(
+            with_the_playing_osd(episode_with(opening_chapters_to_move_by())),
+            100.0,
+        );
+
+        assert_eq!(
+            glyphs_and_labels(&app),
+            [
+                ("A", "Skip Intro"),
+                ("◀ ▶", "10 s"),
+                ("▲ ▼", "Chapter"),
+                ("Y", "Info"),
                 ("B", "Hide"),
             ]
         );
