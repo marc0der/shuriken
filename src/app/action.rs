@@ -144,7 +144,7 @@ pub enum Command {
     HintEdge,
     /// A line for the session report: the shell writes it as it is.
     Report(ReportLine),
-    /// The volume pill's time ended and it hid: the shell syncs the UI.
+    /// The pill's time ended and it hid: the shell syncs the UI.
     PillGone,
     Quit,
 }
