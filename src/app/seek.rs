@@ -14,6 +14,7 @@ use crate::segments::chapters::Chapters;
 use crate::shows::ReportLine;
 
 pub(super) use replay::{PlayedTracks, ReplayEnd};
+pub(super) use under_way::SeeksUnderWay;
 
 /// The step of Left and Right.
 const SEEK_STEP_SECONDS: i32 = 10;
@@ -37,8 +38,31 @@ struct ChapterMove {
 impl App {
     /// Seeks by `seconds` and shows the step pill, and leaves the OSD as it is.
     fn seek(&mut self, seconds: i32) -> Vec<Command> {
+        if let Some(from) = self.counted_position() {
+            self.ask_seek(from + f64::from(seconds));
+        }
         self.show_pill(PillKind::Step(seconds));
         vec![Command::Seek(seconds)]
+    }
+
+    /// The position a seek counts from: where the last seek under way lands, or else the latest
+    /// position mpv reported (`specs/027-chapter-seeks.md`, FR-6, FR-20).
+    fn counted_position(&self) -> Option<f64> {
+        let playback = self.playback.as_ref()?;
+        playback.seeks.landing().or(playback.position)
+    }
+
+    /// Adds a seek under way from the counted position to `landing` seconds, at least 0:00.
+    ///
+    /// Adds none while the counted position is unknown.
+    pub(super) fn ask_seek(&mut self, landing: f64) {
+        let now = self.now;
+        let Some(from) = self.counted_position() else {
+            return;
+        };
+        if let Some(playback) = &mut self.playback {
+            playback.seeks.ask(from, landing.max(0.0), now);
+        }
     }
 
     /// Left: starts a replay when one may start, then seeks 10 s back.
@@ -89,7 +113,7 @@ impl App {
         let next = chapters.next(position);
         let landing = next.or_else(|| chapters.at(position));
         self.show_landing(&chapters, landing, position);
-        commands.extend(chapter_move(
+        commands.extend(self.chapter_move(
             &chapters,
             &ChapterMove {
                 direction: "next",
@@ -117,7 +141,7 @@ impl App {
             .unwrap_or(0.0);
         let landing = previous.or_else(|| chapters.at(0.0));
         self.show_landing(&chapters, landing, start);
-        commands.extend(chapter_move(
+        commands.extend(self.chapter_move(
             &chapters,
             &ChapterMove {
                 direction: "previous",
@@ -143,17 +167,23 @@ impl App {
     }
 
     fn chapters_and_position(&self) -> Option<(Chapters, f64)> {
-        let position = self.playback.as_ref()?.position?;
+        let position = self.counted_position()?;
         Some((self.chapters()?, position))
     }
-}
 
-/// The seek of `chapter_move`, if any, then its `chapter` line.
-fn chapter_move(chapters: &Chapters, chapter_move: &ChapterMove) -> Vec<Command> {
-    let mut commands = seek_to(chapter_move.target);
-    let moved = !commands.is_empty();
-    commands.push(Command::Report(chapter_line(chapters, chapter_move, moved)));
-    commands
+    /// The seek of `chapter_move`, if any, which becomes a seek under way, then its `chapter`
+    /// line.
+    fn chapter_move(&mut self, chapters: &Chapters, chapter_move: &ChapterMove) -> Vec<Command> {
+        let mut commands = seek_to(chapter_move.target);
+        for command in &commands {
+            if let Command::SeekTo(target) = command {
+                self.ask_seek(target.as_secs_f64());
+            }
+        }
+        let moved = !commands.is_empty();
+        commands.push(Command::Report(chapter_line(chapters, chapter_move, moved)));
+        commands
+    }
 }
 
 /// The `chapter` line of `chapter_move` (`specs/027-chapter-seeks.md`, FR-18): `to` equals
@@ -261,6 +291,56 @@ mod tests {
             );
             assert!(!app.osd_visible(), "{action:?} from {position}");
         }
+    }
+
+    #[test]
+    fn a_second_down_counts_from_the_landing_of_the_first() {
+        let mut app = playing_at(four_chapters(), 700.0);
+
+        assert_eq!(seeks_of(&mut app, Action::Down), seek_to(674));
+        assert_eq!(seeks_of(&mut app, Action::Down), seek_to(90));
+    }
+
+    #[test]
+    fn up_counts_from_the_landing_of_a_right() {
+        let mut app = playing_at(four_chapters(), 80.0);
+
+        assert_eq!(app.handle(Action::Right), [Command::Seek(10)]);
+        assert_eq!(seeks_of(&mut app, Action::Up), seek_to(674));
+    }
+
+    #[test]
+    fn a_position_near_the_landing_lands_the_seek_and_counts_from_there() {
+        let mut app = playing_at(four_chapters(), 30.0);
+        assert_eq!(seeks_of(&mut app, Action::Up), seek_to(90));
+
+        app.set_position(Some(95.0));
+
+        assert_eq!(seeks_of(&mut app, Action::Down), seek_to(90));
+    }
+
+    #[test]
+    fn a_seek_counts_as_landed_2_s_after_its_press() {
+        let mut app = playing_at(four_chapters(), 700.0);
+        let _ = app.tick(Duration::from_secs(1));
+        assert_eq!(seeks_of(&mut app, Action::Down), seek_to(674));
+
+        let _ = app.tick(Duration::from_secs(3));
+
+        assert_eq!(seeks_of(&mut app, Action::Down), seek_to(674));
+    }
+
+    #[test]
+    fn a_left_past_0_counts_from_0() {
+        let mut app = playing_at(four_chapters(), 5.0);
+        let mut commands = app.handle(Action::Left);
+
+        commands.extend(app.handle(Action::Up));
+
+        assert_eq!(
+            report_lines("chapter", commands),
+            ["chapter: direction=next moved=yes index=2 title=\"Part A\" from=0.00 to=90.00"]
+        );
     }
 
     #[test]

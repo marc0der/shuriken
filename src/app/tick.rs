@@ -13,6 +13,7 @@ impl App {
     /// shown for `PILL_TIME`. The progress saves that
     /// `SAVE_INTERVAL` and the watched point call for come before that move, and the playback's
     /// `Command::SegmentsFound`, the one time its segments are worked out, comes between them.
+    /// A seek under way counts as landed 2 s after its press, whatever position mpv reports.
     /// A pressed skip hint shows again once the position lies outside its hint window. The
     /// subtitles also move above a skip hint that shows and back when it goes. The
     /// `Command::Hint` lines of a hint that shows or goes come next, then the
@@ -36,6 +37,7 @@ impl App {
                 .pill
                 .take_if(|pill| now.saturating_sub(pill.shown_at) >= PILL_TIME)
                 .is_some();
+            playback.seeks.expire(now);
         }
         self.release_pressed_hint();
         let mut commands: Vec<Command> = self.timed_save().into_iter().collect();

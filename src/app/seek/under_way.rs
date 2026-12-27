@@ -9,10 +9,6 @@ use std::time::Duration;
 const LANDING_WAIT: Duration = Duration::from_secs(2);
 
 /// One seek under way.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by tests until playback tracks its seeks")
-)]
 #[derive(Debug)]
 struct Seek {
     /// The position in seconds the seek was asked from.
@@ -32,17 +28,9 @@ impl Seek {
 
 /// The seeks under way, oldest first, as mpv carries them out in the order asked
 /// (`specs/027-chapter-seeks.md`, Addendum, Decisions, 'Seeks land in the order asked').
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by tests until playback tracks its seeks")
-)]
 #[derive(Debug, Default)]
 pub(in crate::app) struct SeeksUnderWay(VecDeque<Seek>);
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by tests until playback tracks its seeks")
-)]
 impl SeeksUnderWay {
     /// Adds a seek from `from` to `landing`, both in seconds, asked for at `now`.
     pub(in crate::app) fn ask(&mut self, from: f64, landing: f64, now: Duration) {

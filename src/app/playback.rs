@@ -58,6 +58,8 @@ pub(super) struct Playback {
     pub(super) playing_osd: bool,
     /// The pill at the overlay frame's top, while it shows.
     pub(super) pill: Option<Pill>,
+    /// The seeks Shuriken asked mpv for that have not landed yet.
+    pub(super) seeks: seek::SeeksUnderWay,
 }
 
 impl Playback {
@@ -86,16 +88,20 @@ impl Playback {
             idle_hidden: false,
             playing_osd: false,
             pill: None,
+            seeks: seek::SeeksUnderWay::default(),
         }
     }
 }
 
 impl App {
-    /// Takes the played file's `time-pos` in seconds, `None` while mpv has none. Does nothing
-    /// outside playback.
+    /// Takes the played file's `time-pos` in seconds, `None` while mpv has none, which a known
+    /// position may show as the landing of seeks under way. Does nothing outside playback.
     pub fn set_position(&mut self, position: Option<f64>) {
         if let Some(playback) = &mut self.playback {
             playback.position = position;
+            if let Some(position) = position {
+                playback.seeks.report(position);
+            }
         }
     }
 
