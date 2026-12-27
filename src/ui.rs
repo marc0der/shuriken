@@ -339,12 +339,27 @@ fn sync_home(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_home_key(slint_key(app.home_key()));
 }
 
+/// Writes the volume pill's level and the seek pill from `app` into `window`, with the place
+/// they share and the seek pill's widest width from `places`.
+fn sync_pills(window: &AppWindow, app: &App, places: &frame::Places) {
+    window.set_volume_centre(places.volume_centre);
+    window.set_volume_level(SharedString::from(app.volume_pill().unwrap_or_default()));
+    let (text, room, subtitles) = app
+        .seek_pill()
+        .map(|pill| (pill.text, pill.room, pill.subtitles))
+        .unwrap_or_default();
+    window.set_seek_pill_text(SharedString::from(text));
+    window.set_seek_pill_room(SharedString::from(room));
+    window.set_seek_pill_subtitles(subtitles);
+    window.set_pill_widest(places.pill_widest);
+}
+
 /// Writes the browse screen's header, message, home rows, their scroll and key, selected
 /// series, pills, cards, scroll positions, hints, position, error banner text and layout, the quit
 /// dialog and its focus, and the playback layer's visibility, the heading, track chips, scrubber
-/// and hints, the volume pill's level, the skip hint's label and time left, what `AppWindow`
-/// measures the overlays with, and where the overlays, the skip hint and the picture lie, from
-/// `app` into `window`, with the pills, cards and rows going into `models`.
+/// and hints, the volume pill's level, the seek pill, the skip hint's label and time left, what
+/// `AppWindow` measures the overlays with, and where the overlays, the skip hint and the picture
+/// lie, from `app` into `window`, with the pills, cards and rows going into `models`.
 #[expect(
     clippy::too_long_first_doc_paragraph,
     reason = "debt: cut the first paragraph to one sentence under 200 characters"
@@ -411,8 +426,7 @@ pub fn sync(window: &AppWindow, app: &App, models: &BrowseModels) {
     window.set_panel_left(places.panel_left);
     window.set_panel_right(places.panel_right);
     window.set_panel_bottom(places.panel_bottom);
-    window.set_volume_centre(places.volume_centre);
-    window.set_volume_level(SharedString::from(app.volume_pill().unwrap_or_default()));
+    sync_pills(window, app, &places);
     window.set_skip_hint(SharedString::from(app.skip_hint().unwrap_or_default()));
     window.set_skip_hint_time_left(app.hint_time_left().unwrap_or_default());
     let hint = app.hint_place();

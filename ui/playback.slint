@@ -189,6 +189,46 @@ export component VolumePill inherits Rectangle {
     }
 }
 
+// The seek pill: a seek's step and position, or a chapter's name, on an overlay pill at most
+// `widest` wide, the text elided past that, and the subtitles icon first while `subtitles` is
+// true. It takes no taps (specs/027-chapter-seeks.md, FR-13 to FR-15).
+export component SeekPill inherits Rectangle {
+    in property <string> text;
+    // Never shorter than `text`: the label keeps its width, so the pill keeps its edges while the
+    // position changes (rules/design.md, RULE-103).
+    in property <string> room;
+    in property <bool> subtitles;
+    in property <length> widest;
+
+    width: min(label.x + max(label.preferred-width, room-measure.preferred-width) + Theme.back-padding-x,
+        root.widest);
+    height: Theme.back-height;
+    background: Theme.overlay;
+    border-radius: self.height / 2;
+
+    // Never drawn; the label takes at least its width.
+    room-measure := PillText {
+        visible: false;
+        text: root.room;
+    }
+
+    if root.subtitles: subtitles-icon := SubtitlesIcon {
+        x: Theme.back-padding-x;
+        y: (parent.height - self.height) / 2;
+        width: Theme.chip-icon-size;
+        height: Theme.chip-icon-size;
+    }
+
+    label := PillText {
+        x: Theme.back-padding-x + (root.subtitles ? Theme.chip-icon-size + Theme.icon-gap : 0px);
+        width: parent.width - self.x - Theme.back-padding-x;
+        height: parent.height;
+        text: root.text;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+}
+
 // The paused glyph: a play icon on an overlay circle, which resumes when tapped
 // (specs/006-playback-overlays.md, FR-3).
 export component PausedGlyph inherits Rectangle {

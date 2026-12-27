@@ -2427,6 +2427,38 @@ fn the_volume_pill_draws_over_every_other_overlay() {
     }
 }
 
+#[test]
+fn a_seek_draws_the_seek_pill_in_place_of_the_volume_pill() {
+    let library = screens::test_library();
+    let legion_go_2 = profile("legion-go-2").unwrap();
+    let (window, app) = draw_then(OsdState::Volume, &library, legion_go_2, |app| {
+        press(app, &[Action::Left]);
+    });
+    let seek_pill = app.seek_pill().expect("the seek pill shows");
+    let tree = ElementTree::read(&window);
+    let at = "the volume state after a Left at legion-go-2";
+    let places = app.overlay_places();
+
+    assert!(
+        visible_named(&tree, "::volume-pill").is_empty(),
+        "{at}: the volume pill still shows"
+    );
+    let pill = only_visible(&tree, "::seek-pill", at);
+    assert!(
+        near(pill.rect.y, places.back_y) && near(centre(pill.rect).0, places.volume_centre),
+        "{at}: the seek pill is at {:?}, not with its top at {} and its centre at {}",
+        pill.rect,
+        places.back_y,
+        places.volume_centre
+    );
+    let texts: Vec<&str> = texts_within(&tree, pill).into_iter().map(text_of).collect();
+    assert_eq!(
+        texts,
+        [seek_pill.text.as_str()],
+        "{at}: the seek pill's texts"
+    );
+}
+
 /// The first and last columns of `image`, drawn at `scale`, inside `rect`, which is in logical
 /// pixels, that hold a pixel of text drawn on an overlay: one brighter than half white. The
 /// columns are in the image's pixels.
