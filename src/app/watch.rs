@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use super::next_up::{self, NextUp};
+use super::seek::ReplayEnd;
 use super::{App, Command, Playback, SAVE_INTERVAL, whole_seconds};
 use crate::progress::{self, Entry, Mark, Stopped, Store};
 
@@ -144,24 +145,27 @@ impl App {
         commands
     }
 
-    /// Applies the thresholds of FR-3 at the played position to the played entry, and asks for a
-    /// save and the stop's `progress` line. Does nothing before the first frame showed or once
-    /// the playback's stop is recorded, and leaves the playback in place for the caller to end.
+    /// Ends a replay that is on with its `off` line, then applies the thresholds of FR-3 at the
+    /// played position to the played entry, and asks for a save and the stop's `progress` line.
+    /// Records no stop before the first frame showed or once the playback's stop is recorded, and
+    /// leaves the playback in place for the caller to end.
     pub(super) fn record_stop(&mut self, ended: bool) -> Vec<Command> {
+        let mut commands = self.end_replay(ReplayEnd::Stop);
         if self
             .playback
             .as_ref()
             .is_some_and(|playback| playback.stop_recorded)
         {
-            return Vec::new();
+            return commands;
         }
         let Some(stopped) = self.apply_thresholds_at_position(ended) else {
-            return Vec::new();
+            return commands;
         };
         if let Some(playback) = &mut self.playback {
             playback.stop_recorded = true;
         }
-        vec![Command::SaveProgress, Command::ProgressStopped(stopped)]
+        commands.extend([Command::SaveProgress, Command::ProgressStopped(stopped)]);
+        commands
     }
 
     /// Saves the progress of a playback that goes on, as if it had stopped at its position
@@ -193,8 +197,9 @@ impl App {
     }
 
     /// The played file ended after the playback resumed at or past its end: the file was replaced
-    /// by a shorter one. Drops the saved position, asks for a save and plays the file again from
-    /// 0:00 in place of the playback. `None` for any other end.
+    /// by a shorter one. Ends a replay that is on with its `off` line, drops the saved position,
+    /// asks for a save and plays the file again from 0:00 in place of the playback. `None` for
+    /// any other end.
     pub(super) fn restart_after_resuming_past_the_end(&mut self) -> Option<Vec<Command>> {
         let playback = self
             .playback
@@ -203,7 +208,8 @@ impl App {
         let video = playback.video;
         let key = self.keys.get(video)?;
         Arc::make_mut(&mut self.progress).entry_mut(key).position = None;
-        let mut commands = vec![Command::SaveProgress];
+        let mut commands = self.end_replay(ReplayEnd::Stop);
+        commands.push(Command::SaveProgress);
         commands.extend(self.start_playback(video));
         Some(commands)
     }
