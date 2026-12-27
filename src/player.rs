@@ -161,7 +161,7 @@ enum TrackReply {
     /// mpv rejected a track selection, with the `PlayerError::Command` text.
     Rejected(String),
     /// The tracks the loaded file plays, with the load number of its `Describe`.
-    Playing(u64, TracksPlaying),
+    Playing(u64, Box<TracksPlaying>),
     /// The chapters of the loaded file, with the load number of its `Describe`.
     Chapters(u64, Vec<Chapter>),
     /// The loaded file has a video track that mpv does not play, with the load number of its
@@ -185,7 +185,7 @@ impl From<TrackReply> for PlayerEvent {
     fn from(reply: TrackReply) -> Self {
         match reply {
             TrackReply::Rejected(reason) => PlayerEvent::CommandFailed(reason),
-            TrackReply::Playing(_, playing) => PlayerEvent::Tracks(playing),
+            TrackReply::Playing(_, playing) => PlayerEvent::Tracks(*playing),
             TrackReply::Chapters(_, chapters) => PlayerEvent::Chapters(chapters),
             TrackReply::NoVideo(_, codec) => {
                 PlayerEvent::Failed(format!("the {codec} video cannot play"))
@@ -747,7 +747,7 @@ fn run_track_job(mpv: &impl TrackMpv, rule: &mut Rule, job: TrackJob) -> Vec<Tra
         TrackJob::Describe(load) => match tracks::lost_video(mpv) {
             Some(codec) => vec![TrackReply::NoVideo(load, codec)],
             None => vec![
-                TrackReply::Playing(load, tracks::read_playing(mpv, *rule)),
+                TrackReply::Playing(load, Box::new(tracks::read_playing(mpv, *rule))),
                 TrackReply::Chapters(load, segments::read_chapter_list(mpv)),
             ],
         },
@@ -2035,7 +2035,7 @@ mod tests {
         assert_eq!(
             run_track_job(&MpvTrackProps(player.mpv), &mut rule, TrackJob::Describe(3)),
             vec![
-                TrackReply::Playing(3, playing_japanese()),
+                TrackReply::Playing(3, Box::new(playing_japanese())),
                 TrackReply::Chapters(3, Vec::new()),
             ]
         );
@@ -2051,7 +2051,7 @@ mod tests {
         assert_eq!(
             replies,
             vec![
-                TrackReply::Playing(7, playing_japanese()),
+                TrackReply::Playing(7, Box::new(playing_japanese())),
                 TrackReply::Chapters(7, the_chapters()),
             ]
         );
@@ -2230,11 +2230,11 @@ mod tests {
             replies.recv_timeout(std::time::Duration::from_secs(10)),
             Ok(TrackReply::Playing(
                 5,
-                TracksPlaying {
+                Box::new(TracksPlaying {
                     rule: Rule::Japanese,
                     audio: None,
                     sub: None,
-                }
+                })
             ))
         );
     }
@@ -2256,7 +2256,7 @@ mod tests {
     }
 
     fn player_with_playing_reply() -> Player {
-        player_with_reply(|load| TrackReply::Playing(load, playing_japanese()))
+        player_with_reply(|load| TrackReply::Playing(load, Box::new(playing_japanese())))
     }
 
     fn polled_chapters_after(command: &Command) -> Vec<PlayerEvent> {
