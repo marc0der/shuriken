@@ -14,7 +14,7 @@ use xtask::steps::Step;
 
 use super::{
     Displays, FIRST_FRAME_LABEL, Gamescope, REDRAW_LABEL, REPORT_LINE_TIMEOUT, RunError,
-    TRACKS_LABEL, report_line_count, step_name,
+    TRACKS_LABEL, count_report_lines, read_report, report_line_count, step_name,
 };
 use crate::{steel_thread, tool};
 
@@ -23,13 +23,16 @@ use crate::{steel_thread, tool};
 /// buffers and frees one idle for 1 s; Gamescope keeps the texture it copied from a buffer when
 /// first shown, so a frame drawn into a reused buffer shows that buffer's first frame.
 pub(super) const BUFFER_EXPIRY_TIME: Duration = Duration::from_millis(1500);
-/// How long a step that presses an arrow waits after its keys in place of [`BUFFER_EXPIRY_TIME`]:
+/// How long a step that presses an arrow during playback waits after its keys in place of
+/// [`BUFFER_EXPIRY_TIME`]:
 /// the 1.5 s `PILL_TIME` of the seek pill an arrow shows (`src/app/pill.rs`), then
 /// [`BUFFER_EXPIRY_TIME`] after the frame that hides it, so that no redraw lands in a buffer that
 /// first held the pill (`specs/027-chapter-seeks.md`, Layer B).
 const PILL_WAIT: Duration = Duration::from_secs(3);
 /// The `xdotool` names of the arrow keys, each of which seeks during playback.
 const ARROW_KEYS: [&str; 4] = ["Left", "Right", "Up", "Down"];
+/// The line Shuriken writes when a playback stops (`src/main.rs`).
+const STOP_LABEL: &str = "stop";
 /// The `xdotool` name of the test redraw key, F12 (`src/input.rs`).
 const TEST_REDRAW_KEY: &str = "F12";
 const REDRAW_TIMEOUT: Duration = Duration::from_secs(10);
@@ -95,10 +98,16 @@ impl Session<'_> {
     /// While it is all black or has the pixels of an earlier step's screenshot, shoots it again,
     /// at most [`STALE_RETAKES`] times, then fails.
     fn take_step(&mut self, name: &str, keys: &[String]) -> Result<(), RunError> {
-        let first_frames = report_line_count(&self.report, FIRST_FRAME_LABEL)?;
+        let report = read_report(&self.report)?;
+        let first_frames = count_report_lines(&report, FIRST_FRAME_LABEL);
+        let wait = first_wait(
+            keys,
+            count_report_lines(&report, TRACKS_LABEL),
+            count_report_lines(&report, STOP_LABEL),
+        );
         self.press_keys(keys)?;
         let screenshot = self.gamescope.evidence.join(format!("{name}.png"));
-        let mut screen = self.shoot(&screenshot, first_wait(keys), first_frames)?;
+        let mut screen = self.shoot(&screenshot, wait, first_frames)?;
         let mut retakes = 0;
         while let Some(error) = self.unsettled(&screenshot, &screen, retakes) {
             if retakes == STALE_RETAKES {
@@ -268,9 +277,11 @@ impl Session<'_> {
 }
 
 /// How long a step that presses `keys` waits after them before its redraws: [`PILL_WAIT`] when
-/// they hold an arrow, else [`BUFFER_EXPIRY_TIME`].
-fn first_wait(keys: &[String]) -> Duration {
-    if keys.iter().any(|key| ARROW_KEYS.contains(&key.as_str())) {
+/// they hold an arrow and a clip plays, as the session report held more `tracks` lines than
+/// `stop` lines before them, else [`BUFFER_EXPIRY_TIME`], as an arrow in browse shows no pill.
+fn first_wait(keys: &[String], tracks_lines: usize, stop_lines: usize) -> Duration {
+    let playing = tracks_lines > stop_lines;
+    if playing && keys.iter().any(|key| ARROW_KEYS.contains(&key.as_str())) {
         PILL_WAIT
     } else {
         BUFFER_EXPIRY_TIME
@@ -334,21 +345,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_step_that_presses_an_arrow_first_waits_out_the_seek_pill() {
+    fn a_step_that_presses_an_arrow_during_playback_first_waits_out_the_seek_pill() {
         for arrow in ARROW_KEYS {
+            let keys = ["y", arrow].map(String::from);
+            assert_eq!(first_wait(&keys, 1, 0), PILL_WAIT, "{arrow}");
+            assert_eq!(first_wait(&keys, 3, 2), PILL_WAIT, "{arrow} after a stop");
+        }
+    }
+
+    #[test]
+    fn a_step_that_presses_an_arrow_in_browse_first_waits_for_xwaylands_buffers() {
+        for arrow in ARROW_KEYS {
+            let keys = [arrow.to_owned()];
+            assert_eq!(first_wait(&keys, 0, 0), BUFFER_EXPIRY_TIME, "{arrow}");
             assert_eq!(
-                first_wait(&["y", arrow].map(String::from)),
-                PILL_WAIT,
-                "{arrow}"
+                first_wait(&keys, 2, 2),
+                BUFFER_EXPIRY_TIME,
+                "{arrow} after a stop"
             );
         }
     }
 
     #[test]
     fn a_step_without_an_arrow_first_waits_for_xwaylands_buffers() {
-        assert_eq!(first_wait(&[]), BUFFER_EXPIRY_TIME);
-        assert_eq!(first_wait(&["Return".to_owned()]), BUFFER_EXPIRY_TIME);
         let browse = ["Page_Down", "Escape", "space", "w"].map(String::from);
-        assert_eq!(first_wait(&browse), BUFFER_EXPIRY_TIME);
+        for (tracks_lines, stop_lines) in [(0, 0), (1, 0)] {
+            assert_eq!(
+                first_wait(&[], tracks_lines, stop_lines),
+                BUFFER_EXPIRY_TIME
+            );
+            assert_eq!(
+                first_wait(&["Return".to_owned()], tracks_lines, stop_lines),
+                BUFFER_EXPIRY_TIME
+            );
+            assert_eq!(
+                first_wait(&browse, tracks_lines, stop_lines),
+                BUFFER_EXPIRY_TIME
+            );
+        }
     }
 }
