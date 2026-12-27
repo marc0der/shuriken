@@ -641,6 +641,12 @@ fn open_window(report: &Report) -> Result<AppWindow, slint::PlatformError> {
     AppWindow::new()
 }
 
+/// A window callback that dispatches `action` to `shell` as a touch.
+fn dispatch_touch(shell: &Rc<RefCell<Shell>>, action: Action) -> impl FnMut() + 'static {
+    let shell = Rc::clone(shell);
+    move || shell.borrow_mut().dispatch(action, Source::Touch)
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "debt: split startup, the window's callbacks and the event loop into functions of their own"
@@ -785,30 +791,10 @@ fn main() -> ExitCode {
     window.on_tap_paused_glyph(move || glyph_shell.borrow_mut().tap_paused_glyph());
     let hint_shell = Rc::clone(&shell);
     window.on_tap_skip_hint(move || hint_shell.borrow_mut().tap_skip_hint());
-    let panel_shell = Rc::clone(&shell);
-    window.on_tap_bottom_panel(move || {
-        panel_shell
-            .borrow_mut()
-            .dispatch(Action::TapBottomPanel, Source::Touch);
-    });
-    let cancel_quit_shell = Rc::clone(&shell);
-    window.on_tap_cancel_quit(move || {
-        cancel_quit_shell
-            .borrow_mut()
-            .dispatch(Action::TapCancelQuit, Source::Touch);
-    });
-    let quit_shell = Rc::clone(&shell);
-    window.on_tap_quit(move || {
-        quit_shell
-            .borrow_mut()
-            .dispatch(Action::TapQuit, Source::Touch);
-    });
-    let back_shell = Rc::clone(&shell);
-    window.on_back_clicked(move || {
-        back_shell
-            .borrow_mut()
-            .dispatch(Action::Back, Source::Touch);
-    });
+    window.on_tap_bottom_panel(dispatch_touch(&shell, Action::TapBottomPanel));
+    window.on_tap_cancel_quit(dispatch_touch(&shell, Action::TapCancelQuit));
+    window.on_tap_quit(dispatch_touch(&shell, Action::TapQuit));
+    window.on_back_clicked(dispatch_touch(&shell, Action::Back));
 
     let home_pressed_shell = Rc::clone(&shell);
     window.on_home_press(move |row, tile, film, x, y, line_pitch| {
@@ -857,12 +843,7 @@ fn main() -> ExitCode {
                 .dispatch(Action::TapSeason(index), Source::Touch);
         }
     });
-    let series_name_shell = Rc::clone(&shell);
-    window.on_tap_series_name(move || {
-        series_name_shell
-            .borrow_mut()
-            .dispatch(Action::TapSeriesName, Source::Touch);
-    });
+    window.on_tap_series_name(dispatch_touch(&shell, Action::TapSeriesName));
 
     let layout_shell = Rc::clone(&shell);
     window.on_layout_changed(move |layout| {
