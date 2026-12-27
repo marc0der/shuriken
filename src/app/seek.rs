@@ -47,7 +47,7 @@ impl App {
 
     /// The position a seek counts from: where the last seek under way lands, or else the latest
     /// position mpv reported (`specs/027-chapter-seeks.md`, FR-6, FR-20).
-    fn counted_position(&self) -> Option<f64> {
+    pub(super) fn counted_position(&self) -> Option<f64> {
         let playback = self.playback.as_ref()?;
         playback.seeks.landing().or(playback.position)
     }

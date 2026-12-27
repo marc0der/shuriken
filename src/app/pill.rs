@@ -63,8 +63,9 @@ impl App {
             .map(|_| format!("{} %", self.volume))
     }
 
-    /// The seek pill while it shows: the seek's step and the latest position, as the scrubber
-    /// gives it, or the name that a chapter move lands on.
+    /// The seek pill while it shows: the seek's step and the counted position, where the last
+    /// seek under way lands or else the latest from mpv, as the scrubber gives it, or the name
+    /// that a chapter move lands on.
     #[must_use]
     pub fn seek_pill(&self) -> Option<SeekPill> {
         match &self.playback.as_ref()?.pill.as_ref()?.kind {
@@ -85,7 +86,11 @@ impl App {
             '+'
         };
         let step = seconds.unsigned_abs();
-        let position = self.scrubber().position;
+        let duration = self
+            .playback
+            .as_ref()
+            .and_then(|playback| playback.duration);
+        let position = osd::scrubber(self.counted_position(), duration).position;
         let text = format!("{sign}{step} s{}{position}", tracks::PART_SEPARATOR);
         let room = text
             .chars()
@@ -192,33 +197,64 @@ mod tests {
 
     #[test]
     fn the_seek_pill_reads_0_00_while_the_position_is_unknown() {
-        let app = sought(Action::Right, 1440.0, None);
+        let mut app = playing_card(3, 0);
+        app.set_duration(Some(1440.0));
+
+        let _ = app.handle(Action::Right);
 
         assert_eq!(seek_pill_text(&app).as_deref(), Some("+10 s · 0:00"));
     }
 
     #[test]
     fn the_seek_pill_gives_hours_in_a_file_of_an_hour() {
-        let app = sought(Action::Down, 3600.0, Some(754.0));
+        let app = sought(Action::Down, 3600.0, Some(704.0));
 
         assert_eq!(
             seek_pill_text(&app).as_deref(),
-            Some("\u{2212}60 s · 0:12:34")
+            Some("\u{2212}60 s · 0:11:44")
         );
     }
 
     #[test]
     fn the_seek_pill_follows_the_latest_position() {
-        let mut app = sought(Action::Left, 1440.0, Some(764.0));
-        assert_eq!(
-            seek_pill_text(&app).as_deref(),
-            Some("\u{2212}10 s · 12:44")
-        );
-
-        app.set_position(Some(754.0));
+        let mut app = sought(Action::Left, 1440.0, Some(754.0));
         assert_eq!(
             seek_pill_text(&app).as_deref(),
             Some("\u{2212}10 s · 12:34")
+        );
+
+        app.set_position(Some(755.0));
+        assert_eq!(
+            seek_pill_text(&app).as_deref(),
+            Some("\u{2212}10 s · 12:35")
+        );
+    }
+
+    #[test]
+    fn the_step_pill_reads_the_landing_until_mpv_reports_it() {
+        let mut app = playing_card(3, 0);
+        app.set_duration(Some(1440.0));
+        app.set_chapters(chapters_of(&[
+            ("Prologue", 0.0),
+            ("Part A", 90.0),
+            ("Part B", 780.0),
+        ]));
+        assert!(app.has_chapters());
+        app.set_position(Some(700.0));
+        let _ = app.handle(Action::Down);
+
+        let _ = app.handle(Action::Left);
+        assert_eq!(
+            seek_pill_text(&app).as_deref(),
+            Some("\u{2212}10 s · 1:20"),
+            "before any report"
+        );
+
+        app.set_position(Some(82.0));
+        assert_eq!(
+            seek_pill_text(&app).as_deref(),
+            Some("\u{2212}10 s · 1:22"),
+            "after a report of 82 s"
         );
     }
 
@@ -246,12 +282,16 @@ mod tests {
 
     #[test]
     fn the_room_of_the_seek_pill_makes_each_digit_a_4() {
+        let mut near_the_start = playing_card(3, 0);
+        near_the_start.set_duration(Some(1440.0));
+        near_the_start.set_position(Some(15.0));
+        let _ = near_the_start.handle(Action::Left);
         let rooms = [
             (
                 sought(Action::Left, 1440.0, Some(754.0)),
                 "\u{2212}44 s · 44:44",
             ),
-            (sought(Action::Up, 1440.0, Some(5.0)), "+44 s · 4:44"),
+            (near_the_start, "\u{2212}44 s · 4:44"),
             (
                 sought(Action::Down, 3600.0, Some(754.0)),
                 "\u{2212}44 s · 4:44:44",
@@ -331,7 +371,7 @@ mod tests {
         let _ = app.handle(Action::Right);
 
         assert!(!app.replay_is_on(), "a Right to 290 s, short of the mark");
-        assert_eq!(seek_pill_text(&app).as_deref(), Some("+10 s · 5:00"));
+        assert_eq!(seek_pill_text(&app).as_deref(), Some("+10 s · 4:50"));
         assert!(!shows_subtitles_icon(&app));
     }
 
