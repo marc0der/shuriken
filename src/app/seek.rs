@@ -732,6 +732,27 @@ mod tests {
     }
 
     #[test]
+    fn the_chapter_line_writes_a_double_quote_in_a_title_as_an_apostrophe() {
+        let chapters = chapters_of(&[
+            ("Prologue", 0.0),
+            ("Say \"hi\"", 300.0),
+            ("Part C", 600.0),
+            ("Part D", 900.0),
+        ]);
+        let mut app = playing_at(chapters, 330.0);
+
+        let lines = report_lines("chapter", app.handle(Action::Down));
+
+        assert_eq!(
+            lines,
+            [
+                "chapter: direction=previous moved=yes index=2 title=\"Say 'hi'\" from=330.00 \
+                 to=300.00"
+            ]
+        );
+    }
+
+    #[test]
     fn the_chapter_line_reads_each_title_in_double_quotes_in_the_report() {
         let mut commands = Vec::new();
         for (action, position) in [(Action::Up, 30.0), (Action::Down, 1300.0)] {

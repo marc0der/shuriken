@@ -1824,6 +1824,24 @@ mod tests {
     }
 
     #[test]
+    fn entry_fields_reads_a_title_with_apostrophes_whole() {
+        let entry = " direction=previous moved=yes index=2 title=\"Say 'hi' now\" from=330.00 \
+                     to=300.00";
+
+        assert_eq!(
+            entry_fields(entry).collect::<Vec<_>>(),
+            [
+                "direction=previous",
+                "moved=yes",
+                "index=2",
+                "title=\"Say 'hi' now\"",
+                "from=330.00",
+                "to=300.00"
+            ]
+        );
+    }
+
+    #[test]
     fn a_report_line_matches_its_whole_label_only() {
         let report = "22:25:21 UTC  startups: files=1\n\
                       22:25:21 UTC  error: message=\"startup: failed\"\n\
