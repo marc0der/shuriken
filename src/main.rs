@@ -274,7 +274,7 @@ impl Shell {
             PlayerEvent::Tracks(playing) => {
                 self.report.line("tracks", &diag::tracks_fields(&playing));
                 self.app.set_tracks(playing);
-                self.sync_while_osd_visible();
+                self.sync_while_position_shows();
                 return;
             }
             PlayerEvent::Chapters(chapters) => {
@@ -283,12 +283,12 @@ impl Shell {
             }
             PlayerEvent::Position(position) => {
                 self.app.set_position(position);
-                self.sync_while_osd_visible();
+                self.sync_while_position_shows();
                 return;
             }
             PlayerEvent::Duration(duration) => {
                 self.app.set_duration(duration);
-                self.sync_while_osd_visible();
+                self.sync_while_position_shows();
                 return;
             }
             PlayerEvent::Picture(picture) => {
@@ -433,9 +433,9 @@ impl Shell {
         }
     }
 
-    /// Syncs only while the bottom panel shows, as `time-pos` changes every frame while playing.
-    fn sync_while_osd_visible(&mut self) {
-        if self.app.osd_visible() {
+    /// Syncs only while the UI shows a position, as `time-pos` changes every frame while playing.
+    fn sync_while_position_shows(&mut self) {
+        if self.app.shows_position() {
             self.sync();
         }
     }
@@ -1596,6 +1596,30 @@ mod tests {
         assert!(
             !shell.video.playing.get(),
             "a tick with the hint still shown"
+        );
+    }
+
+    #[test]
+    fn a_position_event_syncs_the_ui_while_a_step_pill_shows() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        play_the_first_of_two_episodes(&mut shell);
+        shell.on_player_event(PlayerEvent::Duration(Some(1_440.0)));
+
+        shell.video.playing.set(false);
+        shell.on_player_event(PlayerEvent::Position(Some(100.0)));
+        assert!(
+            !shell.video.playing.get(),
+            "a position with nothing showing it"
+        );
+
+        shell.dispatch(Action::Left, Source::Gamepad);
+        assert!(shell.app.seek_pill().is_some() && !shell.app.osd_visible());
+        shell.video.playing.set(false);
+        shell.on_player_event(PlayerEvent::Position(Some(90.0)));
+        assert!(
+            shell.video.playing.get(),
+            "a position while the step pill shows"
         );
     }
 

@@ -22,6 +22,9 @@ pub(super) enum PillKind {
 pub struct SeekPill {
     /// The step and the position, such as `−10 s · 12:34`.
     pub text: String,
+    /// `text` with each digit made a 4, Inter's widest figure, such as `−44 s · 44:44`: the
+    /// width the pill keeps while the position changes (`rules/design.md`, RULE-103).
+    pub room: String,
 }
 
 /// The pill that shows, and when the press that showed it came.
@@ -67,9 +70,23 @@ impl App {
         };
         let step = seconds.unsigned_abs();
         let position = self.scrubber().position;
-        Some(SeekPill {
-            text: format!("{sign}{step} s{}{position}", tracks::PART_SEPARATOR),
-        })
+        let text = format!("{sign}{step} s{}{position}", tracks::PART_SEPARATOR);
+        let room = text
+            .chars()
+            .map(|glyph| if glyph.is_ascii_digit() { '4' } else { glyph })
+            .collect();
+        Some(SeekPill { text, room })
+    }
+
+    /// Whether a position shows: in the bottom panel's scrubber, or in a step pill.
+    #[must_use]
+    pub fn shows_position(&self) -> bool {
+        self.osd_visible()
+            || self
+                .playback
+                .as_ref()
+                .and_then(|playback| playback.pill.as_ref())
+                .is_some_and(|pill| matches!(pill.kind, PillKind::Step(_)))
     }
 
     /// Shows the pill of `kind` from now, in place of any pill that shows.
@@ -184,6 +201,61 @@ mod tests {
         let _ = app.handle(Action::VolumeUp);
         assert_eq!(app.seek_pill(), None);
         assert!(app.volume_pill().is_some());
+    }
+
+    #[test]
+    fn the_room_of_the_seek_pill_makes_each_digit_a_4() {
+        let rooms = [
+            (
+                sought(Action::Left, 1440.0, Some(754.0)),
+                "\u{2212}44 s · 44:44",
+            ),
+            (sought(Action::Up, 1440.0, Some(5.0)), "+44 s · 4:44"),
+            (
+                sought(Action::Down, 3600.0, Some(754.0)),
+                "\u{2212}44 s · 4:44:44",
+            ),
+        ];
+
+        for (app, room) in rooms {
+            let pill = app.seek_pill().expect("a seek pill");
+            assert_eq!(pill.room, room, "the room of {}", pill.text);
+        }
+    }
+
+    #[test]
+    fn a_position_shows_while_a_step_pill_shows_and_not_after_it() {
+        let mut app = playing_card(3, 0);
+        let _ = app.tick(Duration::from_secs(1));
+        assert!(!app.shows_position(), "playing with no OSD and no pill");
+
+        let _ = app.handle(Action::Right);
+        assert!(!app.osd_visible());
+        assert!(app.shows_position(), "a step pill");
+
+        let _ = app.tick(Duration::from_millis(2_500));
+        assert!(!app.shows_position(), "after the step pill's time");
+    }
+
+    #[test]
+    fn a_volume_pill_shows_no_position() {
+        let mut app = playing_card(3, 0);
+        let _ = app.handle(Action::VolumeUp);
+
+        assert!(app.volume_pill().is_some());
+        assert!(!app.shows_position());
+    }
+
+    #[test]
+    fn a_position_shows_with_the_playing_and_the_paused_osd() {
+        let mut app = playing_card(3, 0);
+        let _ = app.handle(Action::Confirm);
+        assert!(app.osd_visible() && !app.paused_osd_visible());
+        assert!(app.shows_position(), "the playing OSD");
+
+        let _ = app.handle(Action::Confirm);
+        assert!(app.paused_osd_visible());
+        assert!(app.shows_position(), "the paused OSD");
     }
 
     #[test]
