@@ -596,7 +596,7 @@ pub fn tracks_fields(playing: &TracksPlaying) -> Vec<(&'static str, String)> {
     ]
 }
 
-fn playing_id(track: Option<&Track>) -> String {
+pub(crate) fn playing_id(track: Option<&Track>) -> String {
     track.map_or_else(|| NOT_PLAYING_ID.to_owned(), |track| track.id.to_string())
 }
 

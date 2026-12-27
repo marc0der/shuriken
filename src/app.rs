@@ -99,7 +99,7 @@ struct Playback {
     /// The latest `duration` mpv reported, in seconds; `None` while unknown.
     duration: Option<f64>,
     /// `None` until mpv reports the tracks the file plays.
-    tracks: Option<TracksPlaying>,
+    tracks: Option<seek::PlayedTracks>,
     /// The file's chapters; `None` until the first list is read, which stays.
     chapters: Option<Vec<Chapter>>,
     /// `None` until the chapters and a duration are known, which works them out once.
@@ -372,7 +372,7 @@ impl App {
     /// The tracks the played file plays; `None` until mpv reports them, and outside playback.
     #[must_use]
     pub fn tracks(&self) -> Option<&TracksPlaying> {
-        self.playback.as_ref()?.tracks.as_ref()
+        Some(&self.playback.as_ref()?.tracks.as_ref()?.playing)
     }
 
     /// Takes the played file's `time-pos` in seconds, `None` while mpv has none. Does nothing
@@ -394,7 +394,7 @@ impl App {
     /// Takes the tracks the played file plays. Does nothing outside playback.
     pub fn set_tracks(&mut self, tracks: TracksPlaying) {
         if let Some(playback) = &mut self.playback {
-            playback.tracks = Some(tracks);
+            playback.tracks = Some(tracks.into());
         }
     }
 
@@ -498,7 +498,7 @@ impl App {
             (Screen::Browse, _) => self.handle_browse(action),
             (Screen::Playing, Action::Up) => self.next_chapter(),
             (Screen::Playing, Action::Down) => self.previous_chapter(),
-            (Screen::Playing, Action::Left) => self.seek(-10),
+            (Screen::Playing, Action::Left) => self.seek_back(),
             (Screen::Playing, Action::Right) => self.seek(10),
             (Screen::Playing, Action::Confirm) => self.confirm_playback(),
             (Screen::Playing, Action::ToggleInfo) => {

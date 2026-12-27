@@ -6,6 +6,7 @@ use crate::app::{Action, App};
 use crate::library::{Roots, Video};
 use crate::progress::{Entry, Store};
 use crate::segments::Chapter;
+use crate::tracks::{Track, TrackKind};
 
 /// The video at `name` below the root `/media`.
 pub(crate) fn video(name: &str) -> Video {
@@ -21,6 +22,22 @@ pub(crate) fn chapters_of(titled_starts: &[(&str, f64)]) -> Vec<Chapter> {
             start,
         })
         .collect()
+}
+
+/// A track of `kind` that mpv numbers `id`, tagged `lang`, with no title, codec or flag.
+pub(crate) fn track(id: i64, kind: TrackKind, lang: Option<&str>) -> Track {
+    Track {
+        id,
+        kind,
+        lang: lang.map(str::to_owned),
+        title: None,
+        codec: None,
+        channels: None,
+        default: false,
+        forced: false,
+        external: false,
+        hearing_impaired: false,
+    }
 }
 
 /// One series, `Show`, with one season of `episodes` episodes, focused on its tile.
