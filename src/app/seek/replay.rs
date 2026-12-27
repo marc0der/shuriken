@@ -2,17 +2,10 @@
 //! turns on until playback is back where it was, and the `replay` line of each start and end
 //! (FR-17).
 
-use std::time::Duration;
-
-use super::SEEK_STEP_SECONDS;
 use crate::app::{App, Command};
 use crate::diag;
 use crate::shows::ReportLine;
 use crate::tracks::{Track, TracksPlaying};
-
-/// How long after its last seek a replay counts its seeks as landed, though no position near their
-/// landing showed it (`specs/027-chapter-seeks.md`, Decisions, 'A replay waits for its seek').
-const LANDING_WAIT: Duration = Duration::from_secs(2);
 
 /// The tracks a playback plays, and its replay while one is on.
 #[derive(Debug)]
@@ -38,13 +31,6 @@ struct Replay {
     mark: f64,
     /// The subtitle track that showed before the replay, which its end brings back.
     before: Option<Track>,
-    /// Where the replay's seeks under way land, in seconds; `None` once they have landed.
-    landing: Option<f64>,
-    /// The position in seconds that playback was at when the seeks under way began, which mpv
-    /// goes on reporting until they land.
-    sought_from: f64,
-    /// The time of the last seek of the replay, since the process started.
-    sought_at: Duration,
 }
 
 /// What ends a replay, the `reason` of its `off` line.
@@ -92,51 +78,13 @@ impl Replay {
             ],
         })
     }
-
-    /// Makes a seek to `target` at `now` the replay's seek under way.
-    ///
-    /// While no earlier seek is under way, the seek begins at `position`.
-    fn lands_at(&mut self, target: f64, position: Option<f64>, now: Duration) {
-        if self.landing.is_none()
-            && let Some(position) = position
-        {
-            self.sought_from = position;
-        }
-        self.landing = Some(target);
-        self.sought_at = now;
-    }
-
-    /// Counts the replay's seeks under way as landed at `now` when `position` lies nearer to
-    /// their landing than to where they began, or `LANDING_WAIT` has passed since the last.
-    fn watch_landing(&mut self, position: f64, now: Duration) {
-        let near_landing = self.landing.is_some_and(|landing| {
-            (position - landing).abs() < (position - self.sought_from).abs()
-        });
-        if near_landing || now.saturating_sub(self.sought_at) >= LANDING_WAIT {
-            self.landing = None;
-        }
-    }
-}
-
-/// Where a Left from `seconds` lands: one step back, at least 0:00.
-fn one_step_back(seconds: f64) -> f64 {
-    (seconds - f64::from(SEEK_STEP_SECONDS)).max(0.0)
 }
 
 impl PlayedTracks {
-    /// Starts a replay at `now` with its mark at `position`, unless one is on, full subtitles
-    /// show or the file has no English full subtitles.
-    ///
-    /// A replay that is on keeps its mark, and the Left becomes its seek under way, one step back
-    /// from where its seeks count from.
-    fn start_replay(&mut self, position: f64, now: Duration) -> Vec<Command> {
-        if let Some(from) = self.seeks_from(Some(position))
-            && let Some(replay) = &mut self.replay
-        {
-            replay.lands_at(one_step_back(from), Some(position), now);
-            return Vec::new();
-        }
-        if self.playing.shows_full_subtitles() {
+    /// Starts a replay with its mark at `position`, unless one is on, full subtitles show or the
+    /// file has no English full subtitles; a replay that is on keeps its mark.
+    fn start_replay(&mut self, position: f64) -> Vec<Command> {
+        if self.replay.is_some() || self.playing.shows_full_subtitles() {
             return Vec::new();
         }
         let Some(track) = self.playing.replay_track().cloned() else {
@@ -146,9 +94,6 @@ impl PlayedTracks {
         let replay = Replay {
             mark: position,
             before: self.playing.sub.replace(track),
-            landing: Some(one_step_back(position)),
-            sought_from: position,
-            sought_at: now,
         };
         let line = replay.line("on", "left", self.playing.sub.as_ref(), Some(position));
         self.replay = Some(replay);
@@ -171,21 +116,13 @@ impl PlayedTracks {
         }
     }
 
-    /// Where a seek of the replay that is on counts from: where its seeks under way land, or else
-    /// `position`.
-    fn seeks_from(&self, position: Option<f64>) -> Option<f64> {
-        self.replay.as_ref()?.landing.or(position)
-    }
-
-    /// Ends the replay that is on once its seeks have landed and playback is at or past its
-    /// mark; a `position` nearer to their landing than to where they began shows that they have
-    /// landed.
-    fn replay_tick(&mut self, position: f64, now: Duration) -> Vec<Command> {
-        let Some(replay) = &mut self.replay else {
-            return Vec::new();
-        };
-        replay.watch_landing(position, now);
-        if position >= replay.mark && replay.landing.is_none() {
+    /// Ends the replay that is on once playback at `position` is at or past its mark.
+    fn replay_tick(&mut self, position: f64) -> Vec<Command> {
+        if self
+            .replay
+            .as_ref()
+            .is_some_and(|replay| position >= replay.mark)
+        {
             self.end_replay(ReplayEnd::Mark, Some(position))
         } else {
             Vec::new()
@@ -204,26 +141,32 @@ impl App {
     }
 
     /// Ends the replay that is on when playback reaches its mark (`specs/027-chapter-seeks.md`,
-    /// FR-12), once its seeks have landed.
+    /// FR-12), while no seek is under way (FR-20).
     ///
     /// Gives the switch back to the track that showed before it, then its `off` line; nothing
-    /// while no replay is on or the position is unknown.
+    /// while no replay is on, a seek is under way or the position is unknown.
     pub(in crate::app) fn replay_tick(&mut self) -> Vec<Command> {
+        let seek_under_way = self
+            .playback
+            .as_ref()
+            .is_some_and(|playback| playback.seeks.landing().is_some());
+        if seek_under_way {
+            return Vec::new();
+        }
         self.with_position_and_tracks(PlayedTracks::replay_tick)
     }
 
-    /// Runs `act` on the playback's tracks with its latest position and the time of the last
-    /// tick; gives nothing until mpv has reported both the position and the tracks.
+    /// Runs `act` on the playback's tracks with its latest position; gives nothing until mpv has
+    /// reported both the position and the tracks.
     fn with_position_and_tracks(
         &mut self,
-        act: impl FnOnce(&mut PlayedTracks, f64, Duration) -> Vec<Command>,
+        act: impl FnOnce(&mut PlayedTracks, f64) -> Vec<Command>,
     ) -> Vec<Command> {
-        let now = self.now;
         let Some(playback) = &mut self.playback else {
             return Vec::new();
         };
         match (playback.position, &mut playback.tracks) {
-            (Some(position), Some(tracks)) => act(tracks, position, now),
+            (Some(position), Some(tracks)) => act(tracks, position),
             _ => Vec::new(),
         }
     }
