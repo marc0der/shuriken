@@ -17,6 +17,7 @@ mod folders;
 pub mod frame;
 mod next_up;
 pub mod osd;
+mod pill;
 mod skip;
 mod tick;
 mod watch;
@@ -44,9 +45,6 @@ const SAVE_INTERVAL: Duration = Duration::from_secs(10);
 
 /// How far one volume press moves the level, in percent.
 const VOLUME_STEP: u32 = 5;
-
-/// How long the volume pill shows after the last volume press.
-const VOLUME_PILL_TIME: Duration = Duration::from_millis(1500);
 
 /// The `sub-pos` that leaves subtitles in their usual place. mpv's `sub-pos` places them at a
 /// percentage of the window's height from its top.
@@ -213,17 +211,6 @@ impl App {
         }
     }
 
-    /// Takes the player's volume, as kept from the last run, capped at `volume::MAX_LEVEL`.
-    pub fn set_volume(&mut self, level: u32) {
-        self.volume = level.min(volume::MAX_LEVEL);
-    }
-
-    /// The player's volume, in percent.
-    #[must_use]
-    pub fn volume(&self) -> u32 {
-        self.volume
-    }
-
     /// Takes the width the skip hint is drawn at, times the window's scale factor: its width in
     /// physical pixels, which sets how far the position moves its edge before the UI redraws it.
     pub fn set_hint_pixels(&mut self, drawn_width: f32, scale_factor: f32) {
@@ -348,15 +335,6 @@ impl App {
                 .playback
                 .as_ref()
                 .is_some_and(|playback| !playback.paused && playback.playing_osd)
-    }
-
-    /// The volume pill's text, such as `70 %`, while it shows after a volume press.
-    #[must_use]
-    pub fn volume_pill(&self) -> Option<String> {
-        self.playback
-            .as_ref()
-            .and_then(|playback| playback.volume_shown_at)
-            .map(|_| format!("{} %", self.volume))
     }
 
     /// The bottom panel's hints: the paused rows with the paused OSD, the playing rows with the
@@ -623,19 +601,6 @@ impl App {
             playback.playing_osd = true;
             Vec::new()
         }
-    }
-
-    /// Shows the volume pill and sets the volume to `level`, telling the player only when it
-    /// changed.
-    fn change_volume(&mut self, level: u32) -> Vec<Command> {
-        if let Some(playback) = &mut self.playback {
-            playback.volume_shown_at = Some(self.now);
-        }
-        if level == self.volume {
-            return Vec::new();
-        }
-        self.volume = level;
-        vec![Command::Volume(level)]
     }
 
     /// Seeks by `seconds`, and shows the playing OSD while the video plays.

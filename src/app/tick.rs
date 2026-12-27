@@ -3,7 +3,8 @@
 
 use std::time::Duration;
 
-use super::{App, Command, IDLE_HIDE, OSD_TIMEOUT, VOLUME_PILL_TIME};
+use super::pill::VOLUME_PILL_TIME;
+use super::{App, Command, IDLE_HIDE, OSD_TIMEOUT};
 
 impl App {
     /// Takes the time since the process started and hides the paused OSD once it has shown for
