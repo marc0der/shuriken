@@ -1,9 +1,8 @@
 use std::time::Duration;
 
 use crate::app::{Action, App, Command, IDLE_HIDE};
-use crate::diag::{Report, lines_after_flush};
 use crate::shows::ReportLine;
-use crate::test_support::{chapters_of, playing_card, track};
+use crate::test_support::{chapters_of, playing_card, report_lines, track};
 use crate::tracks::{Rule, Track, TrackKind, TracksPlaying};
 
 fn sub(id: i64, lang: &str) -> Track {
@@ -473,23 +472,11 @@ fn an_up_without_a_replay_switches_no_track() {
 
 #[test]
 fn the_on_line_reads_every_key_in_the_report() {
-    let folder = tempfile::tempdir().expect("a temp folder");
-    let report = Report::create(Some(folder.path()));
     let mut app = playing_with(None, vec![sub(3, "eng")]);
     app.set_position(Some(4.256));
-    for command in app.handle(Action::Left) {
-        if let Command::Report(line) = command {
-            report.line(line.label, &line.fields);
-        }
-    }
 
-    let lines = lines_after_flush(&report, folder.path());
+    let replay_lines = report_lines("replay", app.handle(Action::Left));
 
-    let replay_lines: Vec<&str> = lines
-        .iter()
-        .filter_map(|line| line.split_once("  ").map(|(_, line)| line))
-        .filter(|line| line.starts_with("replay:"))
-        .collect();
     assert_eq!(
         replay_lines,
         ["replay: action=on reason=left sub=3 mark=4.26 position=4.26"]
@@ -498,25 +485,13 @@ fn the_on_line_reads_every_key_in_the_report() {
 
 #[test]
 fn the_off_line_reads_every_key_in_the_report_and_an_unknown_position() {
-    let folder = tempfile::tempdir().expect("a temp folder");
-    let report = Report::create(Some(folder.path()));
     let mut chapter = replaying(None, vec![sub(3, "eng")]);
     let mut stop = replaying(None, vec![sub(3, "eng")]);
     stop.set_position(None);
     let commands = [chapter.handle(Action::Down), stop.handle(Action::Back)];
-    for command in commands.into_iter().flatten() {
-        if let Command::Report(line) = command {
-            report.line(line.label, &line.fields);
-        }
-    }
 
-    let lines = lines_after_flush(&report, folder.path());
+    let replay_lines = report_lines("replay", commands.into_iter().flatten());
 
-    let replay_lines: Vec<&str> = lines
-        .iter()
-        .filter_map(|line| line.split_once("  ").map(|(_, line)| line))
-        .filter(|line| line.starts_with("replay:"))
-        .collect();
     assert_eq!(
         replay_lines,
         [
