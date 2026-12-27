@@ -69,6 +69,11 @@ fn landing(app: &App) -> Option<f64> {
         .landing
 }
 
+/// Where the last seek under way of the playback lands.
+fn seeks_landing(app: &App) -> Option<f64> {
+    app.playback.as_ref()?.seeks.landing()
+}
+
 fn replay_line(action: &str, reason: &str, sub: &str, mark: &str, position: &str) -> Command {
     Command::Report(ReportLine {
         label: "replay",
@@ -161,7 +166,7 @@ fn a_left_starts_a_replay_whatever_the_audio_language() {
 }
 
 #[test]
-fn a_second_left_during_a_replay_seeks_and_keeps_its_mark() {
+fn a_second_left_seeks_and_keeps_the_mark_of_the_replay() {
     let mut app = playing_with(None, vec![sub(3, "eng")]);
     let _ = app.handle(Action::Left);
     app.set_position(Some(295.0));
@@ -673,41 +678,64 @@ fn a_right_to_305_ends_the_replay_before_its_seek() {
     assert_eq!(mark(&app), None);
 }
 
-#[test]
-fn a_right_short_of_the_mark_keeps_the_replay_until_playback_reaches_it() {
-    let mut app = replaying(None, vec![sub(3, "eng")]);
-    assert_eq!(ticked(&mut app, 100, 285.0), []);
-
-    assert_eq!(app.handle(Action::Right), [Command::Seek(10)]);
-    assert_eq!(mark(&app), Some(300.0));
-    assert_eq!(landing(&app), Some(295.0));
-    assert_eq!(playing_sub(&app), Some(3));
-    assert_eq!(ticked(&mut app, 600, 295.0), []);
-    assert_eq!(landing(&app), None);
-    assert_eq!(
-        ticked(&mut app, 5_600, 300.0),
-        [Command::Subtitles(None), off_line("mark", "no", "300.00")]
+/// Asserts that `commands` switch the subtitles off, then give `off` as their one `replay` line,
+/// then `seek`.
+fn assert_ends_before_its_seek(commands: &[Command], off: &Command, seek: &Command) {
+    let at = |wanted: &Command| {
+        commands
+            .iter()
+            .position(|command| command == wanted)
+            .unwrap_or_else(|| panic!("{wanted:?} in {commands:?}"))
+    };
+    let switch = at(&Command::Subtitles(None));
+    assert!(
+        switch < at(off) && at(off) < at(seek),
+        "the switch, the off line, then the seek: {commands:?}"
     );
+    assert_eq!(replay_lines(commands), [off], "{commands:?}");
 }
 
 #[test]
-fn a_left_and_a_right_before_a_new_position_keep_the_replay_to_the_mark() {
+fn a_right_ends_the_replay_wherever_it_lands() {
+    for (from, landing) in [(280.0, 290.0), (290.0, 300.0), (300.0, 310.0)] {
+        let mut app = playing_with(None, vec![sub(3, "eng")]);
+        let _ = app.handle(Action::Left);
+        app.set_position(Some(290.0));
+        app.set_position(Some(from));
+
+        let commands = app.handle(Action::Right);
+
+        let position = format!("{from:.2}");
+        assert_ends_before_its_seek(
+            &commands,
+            &off_line("seek", "no", &position),
+            &Command::Seek(10),
+        );
+        assert_eq!(seeks_landing(&app), Some(landing), "from {from}");
+        assert_eq!(mark(&app), None, "landing at {landing}");
+        assert_eq!(playing_sub(&app), None, "landing at {landing}");
+    }
+}
+
+#[test]
+fn a_left_and_a_right_before_a_new_position_end_the_replay_at_the_right() {
     let mut app = replaying(None, vec![sub(3, "eng")]);
     assert_eq!(ticked(&mut app, 100, 290.0), []);
     assert_eq!(ticked(&mut app, 5_100, 295.0), []);
     assert_eq!(landing(&app), None);
 
     assert_eq!(app.handle(Action::Left), [Command::Seek(-10)]);
-    assert_eq!(app.handle(Action::Right), [Command::Seek(10)]);
-    assert_eq!(landing(&app), Some(295.0));
-
-    assert_eq!(ticked(&mut app, 5_200, 295.0), []);
-    assert_eq!(mark(&app), Some(300.0));
-    assert_eq!(playing_sub(&app), Some(3));
     assert_eq!(
-        ticked(&mut app, 10_200, 300.0),
-        [Command::Subtitles(None), off_line("mark", "no", "300.00")]
+        app.handle(Action::Right),
+        [
+            Command::Subtitles(None),
+            off_line("seek", "no", "295.00"),
+            Command::Seek(10),
+        ]
     );
+
+    assert_eq!(mark(&app), None);
+    assert_eq!(ticked(&mut app, 10_200, 300.0), []);
 }
 
 #[test]
@@ -731,17 +759,13 @@ fn a_left_just_before_the_mark_keeps_the_replay_while_mpv_reports_the_mark() {
 }
 
 #[test]
-fn a_right_while_the_lefts_seeks_are_under_way_counts_from_where_they_land() {
+fn a_right_while_the_lefts_seeks_are_under_way_ends_the_replay() {
     let mut app = playing_with(None, vec![sub(3, "eng")]);
     for _ in 0..3 {
         let _ = app.handle(Action::Left);
     }
     assert_eq!(landing(&app), Some(270.0));
 
-    assert_eq!(app.handle(Action::Right), [Command::Seek(10)]);
-    assert_eq!(landing(&app), Some(280.0));
-    assert_eq!(app.handle(Action::Right), [Command::Seek(10)]);
-    assert_eq!(landing(&app), Some(290.0));
     assert_eq!(
         app.handle(Action::Right),
         [
@@ -750,6 +774,7 @@ fn a_right_while_the_lefts_seeks_are_under_way_counts_from_where_they_land() {
             Command::Seek(10),
         ]
     );
+    assert_eq!(seeks_landing(&app), Some(280.0));
     assert_eq!(mark(&app), None);
 }
 
@@ -777,17 +802,17 @@ fn a_skip_past_the_mark_ends_the_replay_before_its_seek() {
 
     let commands = app.handle(Action::Confirm);
 
-    let skip = Command::SeekTo(Duration::from_secs(170));
-    let off = replay_line("off", "seek", "no", "160.00", "150.00");
-    let at = |wanted: &Command| commands.iter().position(|command| command == wanted);
-    assert_eq!(replay_lines(&commands), [&off], "{commands:?}");
+    assert_ends_before_its_seek(
+        &commands,
+        &replay_line("off", "seek", "no", "160.00", "150.00"),
+        &Command::SeekTo(Duration::from_secs(170)),
+    );
     assert_eq!(switches(&commands), [&Command::Subtitles(None)]);
-    assert!(at(&off) < at(&skip) && at(&skip).is_some(), "{commands:?}");
     assert_eq!(mark(&app), None);
 }
 
 #[test]
-fn a_skip_short_of_the_mark_keeps_the_replay_until_playback_reaches_it() {
+fn a_skip_short_of_the_mark_ends_the_replay_before_its_seek() {
     let mut app = playing_an_opening();
     app.set_position(Some(175.0));
     let _ = app.handle(Action::Left);
@@ -796,16 +821,13 @@ fn a_skip_short_of_the_mark_keeps_the_replay_until_playback_reaches_it() {
 
     let commands = app.handle(Action::Confirm);
 
-    assert!(commands.contains(&Command::SeekTo(Duration::from_secs(170))));
-    assert_eq!(replay_lines(&commands), Vec::<&Command>::new());
-    assert_eq!(switches(&commands), Vec::<&Command>::new());
-    assert_eq!(landing(&app), Some(170.0));
-    assert_eq!(ticked(&mut app, 1_500, 170.0), []);
-    assert_eq!(
-        ticked(&mut app, 6_500, 175.0),
-        [
-            Command::Subtitles(None),
-            replay_line("off", "mark", "no", "175.00", "175.00"),
-        ]
+    assert_ends_before_its_seek(
+        &commands,
+        &replay_line("off", "seek", "no", "175.00", "165.00"),
+        &Command::SeekTo(Duration::from_secs(170)),
     );
+    assert_eq!(switches(&commands), [&Command::Subtitles(None)]);
+    assert_eq!(mark(&app), None);
+    assert_eq!(playing_sub(&app), None);
+    assert_eq!(ticked(&mut app, 1_500, 175.0), []);
 }
