@@ -916,6 +916,7 @@ mod tests {
     use shuriken::app::{HintAction, HintKind, HintLine};
     use shuriken::segments::{Chapter, EndSource, Span, Summary};
     use shuriken::shows::ReportLine;
+    use shuriken::tracks::{Rule, Track, TrackKind, TracksPlaying};
     use slint::PhysicalSize;
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
     use slint::platform::{Platform, WindowAdapter, WindowEvent};
@@ -1621,6 +1622,51 @@ mod tests {
             shell.video.playing.get(),
             "a position while the step pill shows"
         );
+    }
+
+    #[test]
+    fn a_tick_that_ends_a_replay_syncs_the_ui() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        play_the_first_of_two_episodes(&mut shell);
+        shell.on_player_event(PlayerEvent::Duration(Some(1_440.0)));
+        let english = Track {
+            id: 3,
+            kind: TrackKind::Sub,
+            lang: Some("eng".to_owned()),
+            title: None,
+            codec: None,
+            channels: None,
+            default: false,
+            forced: false,
+            external: false,
+            hearing_impaired: false,
+        };
+        shell.on_player_event(PlayerEvent::Tracks(TracksPlaying {
+            rule: Rule::Defaults,
+            audio: None,
+            sub: None,
+            subs: vec![english.clone()],
+        }));
+        shell.on_player_event(PlayerEvent::Position(Some(300.0)));
+        shell.dispatch(Action::Left, Source::Gamepad);
+        assert_eq!(
+            shell.app.tracks().and_then(|tracks| tracks.sub.as_ref()),
+            Some(&english),
+            "the Left starts a replay"
+        );
+        shell.on_player_event(PlayerEvent::Position(Some(290.0)));
+        shell.tick_app();
+        shell.on_player_event(PlayerEvent::Position(Some(300.0)));
+
+        shell.video.playing.set(false);
+        shell.tick_app();
+        assert_eq!(
+            shell.app.tracks().and_then(|tracks| tracks.sub.as_ref()),
+            None,
+            "the tick at the mark ends the replay"
+        );
+        assert!(shell.video.playing.get(), "the tick that ends the replay");
     }
 
     #[test]
