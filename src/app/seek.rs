@@ -1,10 +1,11 @@
 //! The seeks of playback: the steps of Left and Right, and the chapter moves of Up and Down
-//! (`specs/027-chapter-seeks.md`, FR-6 to FR-8), and the pill that shows a step.
+//! (`specs/027-chapter-seeks.md`, FR-6 to FR-8), and the pill that shows a step or names where a
+//! chapter move lands.
 
 use std::time::Duration;
 
 use super::pill::PillKind;
-use super::{App, Command};
+use super::{App, Command, osd};
 use crate::segments::chapters::Chapters;
 
 /// The step of Up and Down in a file without chapters.
@@ -27,30 +28,44 @@ impl App {
         Chapters::of(playback.chapters.as_ref()?, duration)
     }
 
-    /// Up: seeks to the next chapter's start, or nowhere in the last chapter. Without chapters
-    /// or a position, seeks `CHAPTERLESS_STEP_SECONDS` forward.
+    /// Up: seeks to the next chapter's start and names it, or in the last chapter names that
+    /// chapter and does not seek. Without chapters or a position, seeks
+    /// `CHAPTERLESS_STEP_SECONDS` forward.
     pub(super) fn next_chapter(&mut self) -> Vec<Command> {
         let Some((chapters, position)) = self.chapters_and_position() else {
             return self.seek(CHAPTERLESS_STEP_SECONDS);
         };
-        seek_to(
-            chapters
-                .next(position)
-                .and_then(|index| chapters.start(index)),
-        )
+        let next = chapters.next(position);
+        self.show_landing(&chapters, next.or_else(|| chapters.at(position)), position);
+        seek_to(next.and_then(|index| chapters.start(index)))
     }
 
-    /// Down: seeks to the start of this chapter or the one before, or to 0:00 before the first.
-    /// Without chapters or a position, seeks `CHAPTERLESS_STEP_SECONDS` back.
+    /// Down: seeks to the start of this chapter or the one before, or to 0:00 before the first,
+    /// and names where it lands. Without chapters or a position, seeks
+    /// `CHAPTERLESS_STEP_SECONDS` back.
     pub(super) fn previous_chapter(&mut self) -> Vec<Command> {
         let Some((chapters, position)) = self.chapters_and_position() else {
             return self.seek(-CHAPTERLESS_STEP_SECONDS);
         };
-        let start = chapters
-            .previous(position)
+        let previous = chapters.previous(position);
+        let start = previous
             .and_then(|index| chapters.start(index))
             .unwrap_or(0.0);
+        self.show_landing(&chapters, previous.or_else(|| chapters.at(0.0)), start);
         seek_to(Some(start))
+    }
+
+    /// Shows the pill that names the chapter at `index`, or, with no chapter there, the time
+    /// `seconds` in the scrubber's format.
+    fn show_landing(&mut self, chapters: &Chapters, index: Option<usize>, seconds: f64) {
+        let duration = self
+            .playback
+            .as_ref()
+            .and_then(|playback| playback.duration);
+        let name = index
+            .and_then(|index| chapters.name(index))
+            .unwrap_or_else(|| osd::scrubber(Some(seconds), duration).position);
+        self.show_pill(PillKind::Name(name));
     }
 
     fn chapters_and_position(&self) -> Option<(Chapters, f64)> {
@@ -191,5 +206,105 @@ mod tests {
 
         assert_eq!(app.handle(Action::Up), seek_to(90));
         assert_eq!(app.handle(Action::Down), seek_to(0));
+    }
+
+    fn pill_text(app: &App) -> Option<String> {
+        app.seek_pill().map(|pill| pill.text)
+    }
+
+    #[test]
+    fn the_name_pill_names_the_chapter_each_move_lands_on() {
+        let cases = [
+            (Action::Up, 30.0, "Part A"),
+            (Action::Up, 89.5, "Part B"),
+            (Action::Down, 700.0, "Part B"),
+            (Action::Down, 676.0, "Part A"),
+            (Action::Down, 1.0, "Prologue"),
+        ];
+
+        for (action, position, name) in cases {
+            let mut app = playing_at(four_chapters(), position);
+            let _ = app.handle(action);
+
+            assert_eq!(
+                pill_text(&app).as_deref(),
+                Some(name),
+                "{action:?} from {position}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_name_pill_counts_a_chapter_whose_title_has_no_letter() {
+        let chapters = chapters_of(&[("Opening", 0.0), ("01", 300.0), ("", 600.0)]);
+        let mut app = playing_at(chapters, 30.0);
+
+        let _ = app.handle(Action::Up);
+        assert_eq!(pill_text(&app).as_deref(), Some("Chapter 2"));
+
+        app.set_position(Some(300.0));
+        let _ = app.handle(Action::Up);
+        assert_eq!(pill_text(&app).as_deref(), Some("Chapter 3"));
+    }
+
+    #[test]
+    fn the_name_pill_reads_the_time_0_for_down_before_the_first_chapter() {
+        let chapters = chapters_of(&[("Part A", 10.0), ("Part B", 700.0), ("Part C", 1300.0)]);
+        let mut app = playing_at(chapters, 5.0);
+
+        assert_eq!(app.handle(Action::Down), seek_to(0));
+        assert_eq!(pill_text(&app).as_deref(), Some("0:00"));
+    }
+
+    #[test]
+    fn the_name_pill_reads_the_time_0_with_hours_in_a_file_of_an_hour() {
+        let chapters = chapters_of(&[
+            ("Part A", 10.0),
+            ("Part B", 900.0),
+            ("Part C", 1800.0),
+            ("Part D", 2700.0),
+        ]);
+        let mut app = playing_at(chapters, 5.0);
+        app.set_duration(Some(3600.0));
+
+        assert_eq!(app.handle(Action::Down), seek_to(0));
+        assert_eq!(pill_text(&app).as_deref(), Some("0:00:00"));
+    }
+
+    #[test]
+    fn the_name_pill_names_the_last_chapter_when_up_does_not_seek() {
+        let mut app = playing_at(four_chapters(), 1300.0);
+
+        assert_eq!(app.handle(Action::Up), Vec::new());
+        assert_eq!(pill_text(&app).as_deref(), Some("Epilogue"));
+    }
+
+    #[test]
+    fn the_name_pill_keeps_its_name_while_the_seek_lands_and_shows_no_position() {
+        let mut app = playing_at(four_chapters(), 30.0);
+        let _ = app.handle(Action::Up);
+
+        for position in [31.0, 90.0, 95.0] {
+            app.set_position(Some(position));
+            let pill = app.seek_pill().expect("a name pill");
+            assert_eq!(pill.text, "Part A", "at {position}");
+            assert_eq!(pill.room, "", "at {position}");
+        }
+        assert!(!app.shows_position());
+    }
+
+    #[test]
+    fn a_volume_press_replaces_the_name_pill_and_it_goes_after_its_time() {
+        let mut app = playing_at(four_chapters(), 30.0);
+        let _ = app.handle(Action::Up);
+        let _ = app.handle(Action::VolumeUp);
+        assert_eq!(app.seek_pill(), None);
+
+        let _ = app.tick(Duration::from_secs(1));
+        let _ = app.handle(Action::Down);
+        assert_eq!(pill_text(&app).as_deref(), Some("Prologue"));
+        assert_eq!(app.volume_pill(), None);
+        let _ = app.tick(Duration::from_millis(2_500));
+        assert_eq!(app.seek_pill(), None);
     }
 }
