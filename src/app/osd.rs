@@ -8,7 +8,7 @@ use crate::shows::{Episode, LOOSE_SEASON, Season, Series};
 use crate::tracks::{self, Track, TracksPlaying};
 
 const SECONDS_PER_HOUR: u32 = 3600;
-const REMAINING_SIGN: char = '\u{2212}';
+pub(super) const REMAINING_SIGN: char = '\u{2212}';
 const UNDETERMINED_LANGUAGE: &str = "und";
 
 // The bottom panel's four rows of hints are one steady row, so each changing hint keeps room for

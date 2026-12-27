@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
-use super::{App, Command};
-use crate::volume;
+use super::{App, Command, osd};
+use crate::{tracks, volume};
 
 /// How long the pill shows after the last press that showed it.
 pub(super) const PILL_TIME: Duration = Duration::from_millis(1500);
@@ -13,7 +13,15 @@ pub(super) const PILL_TIME: Duration = Duration::from_millis(1500);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum PillKind {
     Volume,
-    Step,
+    /// The seconds the seek moved, negative for a seek back.
+    Step(i32),
+}
+
+/// The seek pill of `specs/027-chapter-seeks.md`, FR-13, while it shows after a seek.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeekPill {
+    /// The step and the position, such as `−10 s · 12:34`.
+    pub text: String,
 }
 
 /// The pill that shows, and when the press that showed it came.
@@ -45,6 +53,25 @@ impl App {
             .map(|_| format!("{} %", self.volume))
     }
 
+    /// The seek pill while it shows: the seek's step and the latest position, as the scrubber
+    /// gives it.
+    #[must_use]
+    pub fn seek_pill(&self) -> Option<SeekPill> {
+        let PillKind::Step(seconds) = self.playback.as_ref()?.pill.as_ref()?.kind else {
+            return None;
+        };
+        let sign = if seconds < 0 {
+            osd::REMAINING_SIGN
+        } else {
+            '+'
+        };
+        let step = seconds.unsigned_abs();
+        let position = self.scrubber().position;
+        Some(SeekPill {
+            text: format!("{sign}{step} s{}{position}", tracks::PART_SEPARATOR),
+        })
+    }
+
     /// Shows the pill of `kind` from now, in place of any pill that shows.
     pub(super) fn show_pill(&mut self, kind: PillKind) {
         if let Some(playback) = &mut self.playback {
@@ -64,5 +91,107 @@ impl App {
         }
         self.volume = level;
         vec![Command::Volume(level)]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use crate::app::{Action, App};
+    use crate::test_support::playing_card;
+
+    /// A playing file of `duration` seconds after `action` seeks and mpv reports `position`.
+    fn sought(action: Action, duration: f64, position: Option<f64>) -> App {
+        let mut app = playing_card(3, 0);
+        app.set_duration(Some(duration));
+        app.set_position(Some(764.0));
+        let _ = app.handle(action);
+        app.set_position(position);
+        app
+    }
+
+    fn seek_pill_text(app: &App) -> Option<String> {
+        app.seek_pill().map(|pill| pill.text)
+    }
+
+    #[test]
+    fn a_seek_back_gives_the_seek_pill_its_minus_step_and_position() {
+        let app = sought(Action::Left, 1440.0, Some(754.0));
+
+        assert_eq!(
+            seek_pill_text(&app).as_deref(),
+            Some("\u{2212}10 s · 12:34")
+        );
+    }
+
+    #[test]
+    fn a_seek_forward_gives_the_seek_pill_its_plus_step_and_position() {
+        let app = sought(Action::Up, 1440.0, Some(814.0));
+
+        assert_eq!(seek_pill_text(&app).as_deref(), Some("+60 s · 13:34"));
+    }
+
+    #[test]
+    fn the_seek_pill_reads_0_00_while_the_position_is_unknown() {
+        let app = sought(Action::Right, 1440.0, None);
+
+        assert_eq!(seek_pill_text(&app).as_deref(), Some("+10 s · 0:00"));
+    }
+
+    #[test]
+    fn the_seek_pill_gives_hours_in_a_file_of_an_hour() {
+        let app = sought(Action::Down, 3600.0, Some(754.0));
+
+        assert_eq!(
+            seek_pill_text(&app).as_deref(),
+            Some("\u{2212}60 s · 0:12:34")
+        );
+    }
+
+    #[test]
+    fn the_seek_pill_follows_the_latest_position() {
+        let mut app = sought(Action::Left, 1440.0, Some(764.0));
+        assert_eq!(
+            seek_pill_text(&app).as_deref(),
+            Some("\u{2212}10 s · 12:44")
+        );
+
+        app.set_position(Some(754.0));
+        assert_eq!(
+            seek_pill_text(&app).as_deref(),
+            Some("\u{2212}10 s · 12:34")
+        );
+    }
+
+    #[test]
+    fn the_seek_pill_goes_after_its_time() {
+        let mut app = playing_card(3, 0);
+        let _ = app.tick(Duration::from_secs(1));
+        let _ = app.handle(Action::Left);
+
+        let _ = app.tick(Duration::from_millis(2_499));
+        assert!(app.seek_pill().is_some());
+        let _ = app.tick(Duration::from_millis(2_500));
+        assert_eq!(app.seek_pill(), None);
+    }
+
+    #[test]
+    fn a_volume_press_hides_the_seek_pill() {
+        let mut app = sought(Action::Right, 1440.0, Some(774.0));
+        assert!(app.seek_pill().is_some());
+
+        let _ = app.handle(Action::VolumeUp);
+        assert_eq!(app.seek_pill(), None);
+        assert!(app.volume_pill().is_some());
+    }
+
+    #[test]
+    fn no_seek_pill_shows_before_a_seek_or_after_a_volume_press_alone() {
+        let mut app = playing_card(3, 0);
+        assert_eq!(app.seek_pill(), None);
+
+        let _ = app.handle(Action::VolumeDown);
+        assert_eq!(app.seek_pill(), None);
     }
 }
