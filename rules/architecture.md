@@ -26,7 +26,7 @@ How Shuriken's code is divided into modules, where application state lives, how 
   - `shows`: grouping videos into shelves, series, seasons, episodes and films, with their labels
   - `player`: mpv commands, properties and events
   - `tracks`: choosing the audio and subtitle tracks a file plays
-  - `segments`: finding a file's recap, intro and credits from its chapters
+  - `segments`: a file's chapters, the chapters Up and Down move between, and the recap, intro and credits found from them
   - `progress`: where each episode stopped and whether it counts as watched, kept in `progress.json`
   - `volume`: the player's volume level, kept in `player.json`
   - `video`: drawing mpv frames into the window
