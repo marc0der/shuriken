@@ -22,6 +22,8 @@ const SEEK_STEP_SECONDS: i32 = 10;
 const CHAPTERLESS_STEP_SECONDS: i32 = 60;
 /// The `index` and `title` of a `chapter` line at 0:00 before the first chapter.
 const NO_CHAPTER: &str = "none";
+/// The keys of a `chapter` line that name a chapter, so always in double quotes (FR-18).
+const QUOTED_TITLE: &[&str] = &["title"];
 
 /// One Up or Down in a file with chapters.
 #[derive(Debug)]
@@ -188,10 +190,10 @@ fn chapter_line(chapters: &Chapters, chapter_move: &ChapterMove, moved: bool) ->
         .target
         .filter(|_| moved)
         .unwrap_or(chapter_move.from);
-    let (index, title) = chapter_move
+    let (index, title, quoted) = chapter_move
         .landing
-        .and_then(|index| Some(((index + 1).to_string(), quoted(chapters.name(index)?))))
-        .unwrap_or_else(|| (NO_CHAPTER.to_owned(), NO_CHAPTER.to_owned()));
+        .and_then(|index| Some(((index + 1).to_string(), chapters.name(index)?, QUOTED_TITLE)))
+        .unwrap_or_else(|| (NO_CHAPTER.to_owned(), NO_CHAPTER.to_owned(), &[]));
     ReportLine {
         label: "chapter",
         fields: vec![
@@ -202,16 +204,7 @@ fn chapter_line(chapters: &Chapters, chapter_move: &ChapterMove, moved: bool) ->
             ("from", format!("{:.2}", chapter_move.from)),
             ("to", format!("{to:.2}")),
         ],
-    }
-}
-
-/// `name` in double quotes, unless `Report::line` quotes it for a space, as it does after
-/// turning a control character into one.
-fn quoted(name: String) -> String {
-    if name.chars().any(|c| c == ' ' || c.is_control()) {
-        name
-    } else {
-        format!("\"{name}\"")
+        quoted,
     }
 }
 
@@ -589,13 +582,14 @@ mod tests {
         assert_eq!(app.seek_pill(), None);
     }
 
-    fn chapter_line(fields: [(&'static str, &str); 6]) -> Command {
+    fn chapter_line(fields: [(&'static str, &str); 6], quoted: &'static [&'static str]) -> Command {
         Command::Report(ReportLine {
             label: "chapter",
             fields: fields
                 .into_iter()
                 .map(|(key, value)| (key, value.to_owned()))
                 .collect(),
+            quoted,
         })
     }
 
@@ -622,7 +616,7 @@ mod tests {
                     ("direction", "previous"),
                     ("moved", "yes"),
                     ("index", "4"),
-                    ("title", "\"Epilogue\""),
+                    ("title", "Epilogue"),
                     ("from", "1300.25"),
                     ("to", "1265.00"),
                 ],
@@ -635,7 +629,7 @@ mod tests {
                     ("direction", "previous"),
                     ("moved", "yes"),
                     ("index", "1"),
-                    ("title", "\"Prologue\""),
+                    ("title", "Prologue"),
                     ("from", "1.00"),
                     ("to", "0.00"),
                 ],
@@ -647,7 +641,7 @@ mod tests {
             let mut app = playing_at(four_chapters(), position);
 
             let mut expected = seek_to(target);
-            expected.push(chapter_line(fields));
+            expected.push(chapter_line(fields, &["title"]));
             assert_eq!(app.handle(action), expected, "{action:?} from {position}");
         }
     }
@@ -658,14 +652,17 @@ mod tests {
 
         assert_eq!(
             app.handle(Action::Up),
-            [chapter_line([
-                ("direction", "next"),
-                ("moved", "no"),
-                ("index", "4"),
-                ("title", "\"Epilogue\""),
-                ("from", "1300.00"),
-                ("to", "1300.00"),
-            ])]
+            [chapter_line(
+                [
+                    ("direction", "next"),
+                    ("moved", "no"),
+                    ("index", "4"),
+                    ("title", "Epilogue"),
+                    ("from", "1300.00"),
+                    ("to", "1300.00"),
+                ],
+                &["title"]
+            )]
         );
     }
 
@@ -675,14 +672,17 @@ mod tests {
         let mut app = playing_at(chapters, 5.0);
 
         let mut expected = seek_to(0);
-        expected.push(chapter_line([
-            ("direction", "previous"),
-            ("moved", "yes"),
-            ("index", "none"),
-            ("title", "none"),
-            ("from", "5.00"),
-            ("to", "0.00"),
-        ]));
+        expected.push(chapter_line(
+            [
+                ("direction", "previous"),
+                ("moved", "yes"),
+                ("index", "none"),
+                ("title", "none"),
+                ("from", "5.00"),
+                ("to", "0.00"),
+            ],
+            &[],
+        ));
         assert_eq!(app.handle(Action::Down), expected);
     }
 
@@ -693,14 +693,17 @@ mod tests {
 
         assert_eq!(
             app.handle(Action::Down),
-            [chapter_line([
-                ("direction", "previous"),
-                ("moved", "no"),
-                ("index", "1"),
-                ("title", "Part A"),
-                ("from", "300.00"),
-                ("to", "300.00"),
-            ])]
+            [chapter_line(
+                [
+                    ("direction", "previous"),
+                    ("moved", "no"),
+                    ("index", "1"),
+                    ("title", "Part A"),
+                    ("from", "300.00"),
+                    ("to", "300.00"),
+                ],
+                &["title"]
+            )]
         );
     }
 
@@ -712,20 +715,19 @@ mod tests {
             ("A\tB", 600.0),
             ("Part D", 900.0),
         ]);
-        let titles = [(30.0, "\"none\""), (330.0, "Chapter 2"), (630.0, "A\tB")];
+        let titles = [
+            (30.0, "1 title=\"none\" "),
+            (330.0, "2 title=\"Chapter 2\" "),
+            (630.0, "3 title=\"A B\" "),
+        ];
 
         for (position, title) in titles {
             let mut app = playing_at(chapters.clone(), position);
 
-            let commands = app.handle(Action::Down);
-            let Some(Command::Report(line)) = commands.last() else {
-                panic!("a chapter line after a Down from {position}: {commands:?}");
-            };
-            assert_eq!(
-                line.fields.get(3),
-                Some(&("title", title.to_owned())),
-                "from {position}"
-            );
+            let lines = report_lines("chapter", app.handle(Action::Down));
+
+            assert_eq!(lines.len(), 1, "from {position}");
+            assert!(lines[0].contains(&format!("index={title}")), "{lines:?}");
         }
     }
 

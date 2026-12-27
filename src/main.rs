@@ -318,7 +318,7 @@ impl Shell {
         self.list_ready_pending = Some(scan.videos.len());
         hand_over_scan(&mut self.app, progress, scan.videos);
         for line in self.app.library_lines() {
-            self.report.line(line.label, &line.fields);
+            self.report.report_line(&line);
         }
         self.sync();
     }
@@ -415,7 +415,7 @@ impl Shell {
                 Command::Hint(line) => {
                     self.report.line("hint", &diag::hint_fields(line));
                 }
-                Command::Report(line) => self.report.line(line.label, &line.fields),
+                Command::Report(line) => self.report.report_line(line),
                 // A `Play` during a playback changes no screen, so `follow_playback` misses its stop.
                 Command::Play(..) => {
                     if self.playback_lines.stop() {
@@ -1414,8 +1414,9 @@ mod tests {
         let data = tempfile::tempdir().expect("a temp folder");
         let mut shell = shell_without_a_window(data.path());
         let line = ReportLine {
-            label: "replay",
-            fields: vec![("action", "on".to_owned()), ("mark", "300.00".to_owned())],
+            label: "chapter",
+            fields: vec![("index", "4".to_owned()), ("title", "Epilogue".to_owned())],
+            quoted: &["title"],
         };
 
         shell.apply(&[Command::Report(line)]);
@@ -1424,7 +1425,7 @@ mod tests {
         assert!(
             lines
                 .iter()
-                .any(|line| line.ends_with("  replay: action=on mark=300.00")),
+                .any(|line| line.ends_with("  chapter: index=4 title=\"Epilogue\"")),
             "{lines:?}"
         );
     }

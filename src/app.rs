@@ -2876,6 +2876,7 @@ mod tests {
         let report = Command::Report(ReportLine {
             label: "replay",
             fields: Vec::new(),
+            quoted: &[],
         });
 
         assert!(hint.changes_overlays());

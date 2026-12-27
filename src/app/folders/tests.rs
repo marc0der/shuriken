@@ -375,6 +375,7 @@ fn report_line(label: &'static str, fields: &[(&'static str, &str)]) -> ReportLi
             .iter()
             .map(|&(key, value)| (key, value.to_owned()))
             .collect(),
+        quoted: &[],
     }
 }
 

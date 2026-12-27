@@ -37,11 +37,13 @@ impl ShelfKind {
     }
 }
 
-/// One line of the session report: its label and its fields, in order.
+/// One line of the session report: its label, its fields in order, and the keys whose values it
+/// always writes in double quotes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportLine {
     pub label: &'static str,
     pub fields: Vec<(&'static str, String)>,
+    pub quoted: &'static [&'static str],
 }
 
 /// Groups `videos` into shelves, and the shelves' items into the list of series.
@@ -112,6 +114,7 @@ impl Shows {
                 ("series", series.to_string()),
                 ("films", films.to_string()),
             ],
+            quoted: &[],
         };
         let shelves = self.shelves.iter().map(|shelf| ReportLine {
             label: "shelf",
@@ -120,6 +123,7 @@ impl Shows {
                 ("kind", shelf.kind.name().to_owned()),
                 ("items", shelf.items.len().to_string()),
             ],
+            quoted: &[],
         });
         iter::once(library).chain(shelves).collect()
     }

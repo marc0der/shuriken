@@ -135,13 +135,13 @@ impl Report {
 
     /// Writes `<label>: key=value ...` with the current time.
     pub fn line<K: AsRef<str>, V: AsRef<str>>(&self, label: &str, fields: &[(K, V)]) {
-        let line = format_line(now_unix_secs(), label, fields);
+        let line = format_line(now_unix_secs(), label, fields, &[]);
         let _ = self.sender.send(WriterMessage::Line(line));
     }
 
     /// Prints `Error: <text>` to stderr and writes an `error` line with key `message`.
     pub fn error(&self, text: &str) {
-        let line = format_line(now_unix_secs(), "error", &[("message", text)]);
+        let line = format_line(now_unix_secs(), "error", &[("message", text)], &[]);
         let message = WriterMessage::Error {
             text: text.to_owned(),
             line,
@@ -1265,7 +1265,7 @@ mod tests {
 
     #[test]
     fn playback_fields_round_each_measured_value() {
-        let line = format_line(0, "auto", &playback_fields(&measured_sample()));
+        let line = format_line(0, "auto", &playback_fields(&measured_sample()), &[]);
         assert_eq!(
             line,
             "00:00:00 UTC  auto: codec=hevc resolution=1920x1080 pixfmt=vaapi hwdec=vaapi \
@@ -1278,7 +1278,7 @@ mod tests {
 
     #[test]
     fn playback_fields_write_unknown_for_every_missing_value() {
-        let line = format_line(0, "stop", &playback_fields(&unmeasured_sample()));
+        let line = format_line(0, "stop", &playback_fields(&unmeasured_sample()), &[]);
         assert_eq!(
             line,
             "00:00:00 UTC  stop: codec=unknown resolution=unknown pixfmt=unknown \
@@ -1437,7 +1437,7 @@ mod tests {
     }
 
     fn line_after_the_time(label: &str, fields: &[(&str, String)]) -> String {
-        let line = format_line(0, label, fields);
+        let line = format_line(0, label, fields, &[]);
         line.split_once("  ").unwrap().1.to_owned()
     }
 

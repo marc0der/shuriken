@@ -74,7 +74,7 @@ pub(crate) fn report_lines(
     let report = Report::create(Some(folder.path()));
     for command in commands {
         if let Command::Report(line) = command {
-            report.line(line.label, &line.fields);
+            report.report_line(&line);
         }
     }
 
