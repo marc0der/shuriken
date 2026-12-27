@@ -12,7 +12,7 @@ use crate::tracks::TrackProps;
     not(test),
     expect(
         dead_code,
-        reason = "Up and Down move by these chapters from the next change on"
+        reason = "the seek pill names these chapters from the next change on"
     )
 )]
 pub(crate) mod chapters;
