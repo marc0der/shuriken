@@ -46,7 +46,8 @@ commands:
                              make <version> on <date> (YYYY-MM-DD) the metainfo's newest release
   demo-library [<folder>]    make the test library's files in <folder>, or in
                              ~/.cache/shuriken-demo, as short videos that play,
-                             and three full-length Gantz episodes with chapters
+                             three full-length Gantz episodes with chapters,
+                             and an English film whose subtitles do not show at first
   demo [<folder>]            build Shuriken and start it on the demo library in <folder>, or in
                              ~/.cache/shuriken-demo, with a data folder of its own
   hygiene                    check each source file's size against xtask/hygiene-baseline.txt,
@@ -668,14 +669,27 @@ mod tests {
         assert!(USAGE.contains("\n  demo-library "));
     }
 
-    #[test]
-    fn usage_names_the_demo_series_under_demo_library() {
-        let demo_library = USAGE
+    fn usage_of_demo_library() -> &'static str {
+        USAGE
             .split("\n  demo-library ")
             .nth(1)
             .and_then(|rest| rest.split("\n  demo ").next())
-            .unwrap();
-        assert!(demo_library.contains("and three full-length Gantz episodes with chapters"));
+            .unwrap()
+    }
+
+    #[test]
+    fn usage_names_the_demo_series_under_demo_library() {
+        assert!(
+            usage_of_demo_library().contains("three full-length Gantz episodes with chapters,")
+        );
+    }
+
+    #[test]
+    fn usage_names_the_demo_film_under_demo_library() {
+        assert!(
+            usage_of_demo_library()
+                .contains("and an English film whose subtitles do not show at first")
+        );
     }
 
     #[test]
