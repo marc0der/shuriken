@@ -531,7 +531,7 @@ fn playing_to_the_mark_ends_the_replay_and_brings_back_the_track() {
     let showing = forced(sub(2, "eng"));
     let mut app = replaying(Some(showing.clone()), vec![showing, sub(3, "eng")]);
 
-    assert_eq!(ticked(&mut app, 100, 295.0), []);
+    assert_eq!(ticked(&mut app, 100, 290.0), []);
     assert_eq!(landing(&app), None);
     assert_eq!(ticked(&mut app, 4_900, 299.99), []);
     assert_eq!(
@@ -617,8 +617,11 @@ fn three_quick_lefts_keep_the_mark_and_wait_for_the_last_seek() {
     assert_eq!(landing(&app), None);
     assert_eq!(ticked(&mut app, 1_500, 285.0), []);
     let _ = app.handle(Action::Left);
-    assert_eq!(landing(&app), None);
+    assert_eq!(landing(&app), Some(275.0));
+    assert_eq!(ticked(&mut app, 1_600, 285.0), []);
+    assert_eq!(landing(&app), Some(275.0));
     assert_eq!(ticked(&mut app, 2_000, 275.0), []);
+    assert_eq!(landing(&app), None);
     assert_eq!(
         ticked(&mut app, 27_000, 300.0),
         [Command::Subtitles(None), off_line("mark", "no", "300.00")]
@@ -660,7 +663,9 @@ fn a_tick_while_the_position_is_unknown_keeps_the_replay() {
 #[test]
 fn a_right_to_305_ends_the_replay_before_its_seek() {
     let mut app = replaying(None, vec![sub(3, "eng")]);
-    assert_eq!(ticked(&mut app, 100, 295.0), []);
+    assert_eq!(ticked(&mut app, 100, 290.0), []);
+    assert_eq!(ticked(&mut app, 5_100, 295.0), []);
+    assert_eq!(landing(&app), None);
 
     assert_eq!(
         app.handle(Action::Right),
@@ -681,11 +686,52 @@ fn a_right_short_of_the_mark_keeps_the_replay_until_playback_reaches_it() {
 
     assert_eq!(app.handle(Action::Right), [Command::Seek(10)]);
     assert_eq!(mark(&app), Some(300.0));
-    assert_eq!(landing(&app), None);
+    assert_eq!(landing(&app), Some(295.0));
     assert_eq!(playing_sub(&app), Some(3));
     assert_eq!(ticked(&mut app, 600, 295.0), []);
+    assert_eq!(landing(&app), None);
     assert_eq!(
         ticked(&mut app, 5_600, 300.0),
+        [Command::Subtitles(None), off_line("mark", "no", "300.00")]
+    );
+}
+
+#[test]
+fn a_left_and_a_right_before_a_new_position_keep_the_replay_to_the_mark() {
+    let mut app = replaying(None, vec![sub(3, "eng")]);
+    assert_eq!(ticked(&mut app, 100, 290.0), []);
+    assert_eq!(ticked(&mut app, 5_100, 295.0), []);
+    assert_eq!(landing(&app), None);
+
+    assert_eq!(app.handle(Action::Left), [Command::Seek(-10)]);
+    assert_eq!(app.handle(Action::Right), [Command::Seek(10)]);
+    assert_eq!(landing(&app), Some(295.0));
+
+    assert_eq!(ticked(&mut app, 5_200, 295.0), []);
+    assert_eq!(mark(&app), Some(300.0));
+    assert_eq!(playing_sub(&app), Some(3));
+    assert_eq!(
+        ticked(&mut app, 10_200, 300.0),
+        [Command::Subtitles(None), off_line("mark", "no", "300.00")]
+    );
+}
+
+#[test]
+fn a_left_just_before_the_mark_keeps_the_replay_while_mpv_reports_the_mark() {
+    let mut app = replaying(None, vec![sub(3, "eng")]);
+    assert_eq!(ticked(&mut app, 100, 290.0), []);
+    assert_eq!(ticked(&mut app, 10_000, 299.9), []);
+    assert_eq!(landing(&app), None);
+
+    assert_eq!(app.handle(Action::Left), [Command::Seek(-10)]);
+    assert_eq!(ticked(&mut app, 10_100, 300.0), []);
+    assert_eq!(mark(&app), Some(300.0));
+    assert_eq!(playing_sub(&app), Some(3));
+
+    assert_eq!(ticked(&mut app, 10_200, 290.0), []);
+    assert_eq!(landing(&app), None);
+    assert_eq!(
+        ticked(&mut app, 20_200, 300.0),
         [Command::Subtitles(None), off_line("mark", "no", "300.00")]
     );
 }
