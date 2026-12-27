@@ -3,7 +3,7 @@ id: "027"
 title: "Chapter Seeks and Replay Subtitles"
 status: draft
 created: 2026-12-25
-amends: ["001", "002", "006", "012", "017", "018"]
+amends: ["001", "002", "006", "012", "016", "017", "018"]
 ---
 
 # 027: Chapter Seeks and Replay Subtitles
@@ -51,6 +51,9 @@ This spec overrides:
   while playing: shown by A, a seek or a resume' and the decision 'B peels one layer': a seek
   no longer shows the panel, so the panel is shown by A or a resume alone (FR-1), and its
   automated acceptance criterion 'a seek while playing seeks and shows the OSD' (FR-1).
+- `specs/016-demo-library.md`: it amends FR-1, FR-4 and FR-5: the demo library also holds a
+  demo film with English audio and English subtitles that do not show at first (Addendum,
+  FR-24).
 - `specs/017-osd-timeout.md`: it amends its automated acceptance criterion: a seek no longer
   shows the OSD (FR-1).
 - `specs/018-steady-hints.md`: it amends Terms, 'Widest label of a slot': in the bottom panel
@@ -391,9 +394,9 @@ spec and the volume pill's look win.
 
 ## Addendum: after the first build
 
-Added on 27 Dec 2026, after the review of the first build. It settles three questions the first
-build left open and is not yet built. Where it disagrees with a section above, this addendum
-holds.
+Added on 27 Dec 2026, after the review of the first build. It settles the questions the first
+build left open, makes every seek but Left end a replay at once, and adds a demo film to try the
+replay on. It is not yet built. Where it disagrees with a section above, this addendum holds.
 
 ### What changes
 
@@ -406,9 +409,18 @@ holds.
   time format (FR-21).
 - **A double quote in a report value is written as `'`.** A chapter title such as `Say "hi"`
   ended its quoted value early, and the report's reader split the line wrongly (FR-22).
+- **Any seek but Left ends the replay at once.** Left is the only control that turns subtitles
+  on, and the only one that keeps them on. A Right, Up, Down or skip hint during a replay turns
+  them off before it seeks, wherever it lands; before, a Right or skip hint that landed short of
+  the mark kept them on (FR-23).
+- **A demo film to try the replay on.** Every file of the demo library has Japanese audio with
+  English subtitles showing, so Left never starts a replay there. The demo library gains an
+  English film whose subtitles do not show at first (FR-24).
 
-This addendum amends FR-10 and replaces the decision 'A steady pill'. It amends 001 FR-19, as
-the Summary lists.
+This addendum amends FR-10 and FR-12, and replaces the decisions 'A steady pill' and 'A seek
+past the mark ends the replay at the press'. It replaces the Errors and edge cases rows 'Left,
+then Right that lands short of the mark' and '`Skip Intro` pressed during a replay'. It amends
+001 FR-19 and 016 FR-1, FR-4 and FR-5, as the Summary lists.
 
 ### Functional requirements
 
@@ -417,6 +429,8 @@ the Summary lists.
 | FR-20 | Mark of a seek under way | Amends FR-10: when Left starts a replay while a seek Shuriken asked for is under way, by Left, Right, Up, Down or a skip hint, the mark is where that seek lands, not the position mpv last reported. With several seeks under way, it is where the last one lands. A seek is under way from its press until it has landed, as the decision 'A replay waits for its seek' says. The Left seeks 10 s back from the mark. |
 | FR-21 | Pill width | Replaces the decision 'A steady pill': while the seek pill shows a step and a position, it is as wide as that step with the widest position of the file's time format (006 FR-7): two digits of minutes in `m:ss`, and one digit of hours in `h:mm:ss`. So the pill keeps its width while it shows, across 10:00 and 1:00:00. A chapter name keeps the width of its text, as before. |
 | FR-22 | Quotes in the report | Amends 001 FR-19: a double quote inside a value of any report line is written as `'`, whether or not the value is quoted. A chapter titled `Say "hi"` reads `title="Say 'hi'"`. |
+| FR-23 | Every seek but Left ends it | Amends FR-12: a replay ends at once when Right, Up, Down or a skip hint acts during it, wherever its seek lands, also short of the mark and also when Up does not seek. The track that showed before the replay comes back before the seek is asked for, so the new position never shows the replay's subtitles. The `off` line reads `reason=chapter` for Up and Down, and `reason=seek` for Right and a skip hint. Left is the only control that starts a replay (FR-10) and the only seek that keeps one: a further Left keeps the replay and its first mark, so several Lefts keep the subtitles on until playback is back where the first Left was pressed. A replay also ends at its mark and when playback stops, as FR-12 says. |
+| FR-24 | Demo film | Amends 016 FR-1, FR-4 and FR-5: `cargo xtask demo-library` also builds `Films/Arrival (2016).mkv` in the demo library, a film of 5 minutes (016 FR-6) and of the size its encoding gives it. It is in the demo library only, not in the test library's list, so no UI test shows it. It has the picture of 016 FR-3 and the sound of 016 FR-4, but its audio track is tagged English. Its one subtitle track is tagged English and titled `Full Subtitles`, as 016 FR-5 says, but is not the default, so it does not show when the film starts (002). It holds one cue every 3 s, each for 3 s, reading the film's name without its extension, a middle dot and the cue's start in 006 FR-7's format: `Arrival (2016) · 1:42`. |
 
 ### Errors and edge cases
 
@@ -430,6 +444,12 @@ the Summary lists.
 | Duration unknown, a seek across 1:00:00 | The position's format changes from `m:ss` to `h:mm:ss` (006 FR-7), so the pill widens once. |
 | A file over ten hours | The pill widens for the extra hour digit. No such file is expected. |
 | A shelf name or track title holding `"` | Written with `'` in its report line, as a chapter title is (FR-22). |
+| Left at 5:00, then Right | The subtitles go off at once, and Right seeks to 5:00 without them (FR-23). |
+| Left at 5:00, then Down or Up | The subtitles go off at once, before the chapter move or the 60 s seek (FR-23). |
+| `Skip Intro` pressed during a replay | The subtitles go off at once, wherever the skip lands (FR-23). |
+| Left, Left from 5:00 | Subtitles show from 4:40 and go off at 5:00, the first mark (FR-23). |
+| Left, Right, then Left from 5:00 | Right ends the first replay. The second Left starts a new one, its mark where Right landed (FR-20, FR-23). |
+| Left in the demo film at 1:45 | The film's English subtitles show from 1:35, cue `Arrival (2016) · 1:33` first, and go off at 1:45 (FR-24). |
 
 ### Changes to other documents
 
@@ -441,6 +461,9 @@ Made in the same change as the implementation:
 - **`rules/diagnostics.md`, RULE-002:** add the sentence 'A value that holds a space is written in
   double quotes, and a double quote inside a value is written as `'`
   (`specs/027-chapter-seeks.md`, FR-22).'
+- **`AGENTS.md`, the paragraph on `cargo xtask demo-library`:** after the three full-length
+  episodes, add 'and a film in English whose English subtitles do not show at first, for trying
+  the replay subtitles of Left by hand (`specs/027-chapter-seeks.md`)'.
 
 ### UI tests
 
@@ -463,9 +486,33 @@ pixel hashes change with it, and no other state's. Run `cargo xtask ui-diff` bef
   such a line whole.
 - The four seek pill states pass UT-43 at every profile, and `cargo xtask ui-diff` shows each
   changed render differs only in the pill's width.
+- With a replay on from a Left at 300: a Right, an Up that seeks, an Up that does not seek, a
+  Down and a skip hint press each give the commands that bring back the track before the replay
+  ahead of the seek, and an `off` line with FR-23's reason. A Right that lands at 300 and one
+  that lands at 310 end it alike. Two Lefts from 300 keep the subtitles on until 300 (FR-23).
+- Tests of `demo-library`, with a stand-in `ffmpeg` and a temporary folder as in 016, check that
+  the demo film is built at its path with English audio, an English `Full Subtitles` track that is
+  not the default, and a cue every 3 s naming its start, and that a second run does not build it
+  again (FR-24).
+
+**On a device** (verified by the owner)
+
+- In the demo film, with `cargo xtask demo`: Left turns the English subtitles on from 10 s back,
+  showing the cue at the landing at once, and they go off where Left was pressed. Right, Up or
+  Down during the replay turns them off at once.
 
 ### Decisions
 
+- **Left alone turns subtitles on, and Left alone keeps them.** The replay answers one
+  question, 'what was said just now?'. Any other seek says the viewer has moved on, so the
+  subtitles go at once, not when playback reaches the mark (owner, 27 Dec 2026).
+- **Several Lefts run to the first mark.** As Apple TV's 'What did she say?' and tvOS's
+  subtitles on skipping back do, the subtitles last until playback is past where the viewer
+  was. A second Left means the line began earlier, not that the viewer wants less of it (owner,
+  27 Dec 2026).
+- **A demo film for the replay.** The owner tries the replay by hand in `cargo xtask demo`. A
+  cue every 3 s that names its time shows where the replay starts and ends at a glance. It stays
+  out of the test library, so no UI state or pixel hash changes (owner, 27 Dec 2026).
 - **The mark is where the viewer was going.** A Left right after a seek means the viewer missed
   what was said where that seek landed, not where they were before it. Taking the old position
   left the subtitles on for up to the length of a chapter (owner, 27 Dec 2026).
