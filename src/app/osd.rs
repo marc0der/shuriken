@@ -45,6 +45,8 @@ const SEEK_LONG: Hint = Hint {
     label: "60 s",
     rooms: &[],
 };
+/// The `▲ ▼` hint's label in a file with chapters (`specs/027-chapter-seeks.md`, FR-16).
+const CHAPTER: &str = "Chapter";
 const SHOW_INFO: Hint = Hint {
     glyph: "Y",
     label: "Info",
@@ -88,10 +90,20 @@ pub fn with_a_label(row: &[Hint], label: &'static str) -> Vec<Hint> {
     hints
 }
 
+/// A copy of `row` whose `▲ ▼` hint reads `Chapter`: the bottom panel's row in a file with
+/// chapters (`specs/027-chapter-seeks.md`, FR-16).
+fn with_chapter_label(mut row: Vec<Hint>) -> Vec<Hint> {
+    for hint in row.iter_mut().filter(|hint| **hint == SEEK_LONG) {
+        hint.label = CHAPTER;
+    }
+    row
+}
+
 impl App {
     /// The bottom panel's hints: the paused rows with the paused OSD, the playing rows with the
     /// playing OSD, and none while the bottom panel is hidden. While a skip hint shows, the playing
-    /// rows' A hint reads its label (`specs/019-skip-hints.md`, FR-17).
+    /// rows' A hint reads its label (`specs/019-skip-hints.md`, FR-17), and in a file with
+    /// chapters the `▲ ▼` hint reads `Chapter` (`specs/027-chapter-seeks.md`, FR-16).
     #[must_use]
     pub fn osd_hints(&self) -> Vec<Hint> {
         let (hints, hints_with_info, skip_label) = if self.paused_osd_visible() {
@@ -106,7 +118,12 @@ impl App {
         } else {
             hints
         };
-        skip_label.map_or_else(|| row.to_vec(), |label| with_a_label(row, label))
+        let hints = skip_label.map_or_else(|| row.to_vec(), |label| with_a_label(row, label));
+        if self.has_chapters() {
+            with_chapter_label(hints)
+        } else {
+            hints
+        }
     }
 }
 

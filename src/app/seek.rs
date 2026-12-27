@@ -43,6 +43,11 @@ impl App {
         Chapters::of(playback.chapters.as_ref()?, duration)
     }
 
+    /// Whether Up and Down move by chapter rather than by `CHAPTERLESS_STEP_SECONDS`.
+    pub(super) fn has_chapters(&self) -> bool {
+        self.chapters().is_some()
+    }
+
     /// Up: seeks to the next chapter's start and names it, or in the last chapter names that
     /// chapter and does not seek. Without chapters or a position, seeks
     /// `CHAPTERLESS_STEP_SECONDS` forward.
@@ -162,7 +167,8 @@ fn seek_to(seconds: Option<f64>) -> Vec<Command> {
 mod tests {
     use std::time::Duration;
 
-    use crate::app::{Action, App, Command};
+    use crate::app::browse::Hint;
+    use crate::app::{Action, App, Command, osd};
     use crate::diag::{Report, lines_after_flush};
     use crate::segments::Chapter;
     use crate::shows::ReportLine;
@@ -295,6 +301,82 @@ mod tests {
 
         assert_eq!(seeks_of(&mut app, Action::Up), seek_to(90));
         assert_eq!(seeks_of(&mut app, Action::Down), seek_to(0));
+    }
+
+    /// `row` with its `▲ ▼` hint reading `Chapter`.
+    fn labelled_chapter(row: &[Hint]) -> Vec<Hint> {
+        row.iter()
+            .map(|&hint| {
+                if hint.glyph == "▲ ▼" {
+                    Hint {
+                        label: "Chapter",
+                        ..hint
+                    }
+                } else {
+                    hint
+                }
+            })
+            .collect()
+    }
+
+    fn up_down_label(app: &App) -> Option<&'static str> {
+        app.osd_hints()
+            .into_iter()
+            .find(|hint| hint.glyph == "▲ ▼")
+            .map(|hint| hint.label)
+    }
+
+    #[test]
+    fn has_chapters_labels_the_up_down_hint_chapter_playing_and_paused() {
+        let mut app = playing_at(four_chapters(), 300.0);
+        assert!(app.has_chapters());
+
+        let _ = app.handle(Action::Confirm);
+        assert!(app.osd_visible() && !app.paused());
+        assert_eq!(app.osd_hints(), labelled_chapter(osd::PLAYING_HINTS));
+        let _ = app.handle(Action::ToggleInfo);
+        assert_eq!(
+            app.osd_hints(),
+            labelled_chapter(osd::PLAYING_HINTS_WITH_INFO)
+        );
+
+        let _ = app.handle(Action::Confirm);
+        assert!(app.paused());
+        assert_eq!(
+            app.osd_hints(),
+            labelled_chapter(osd::PAUSED_HINTS_WITH_INFO)
+        );
+        let _ = app.handle(Action::ToggleInfo);
+        assert_eq!(app.osd_hints(), labelled_chapter(osd::PAUSED_HINTS));
+    }
+
+    #[test]
+    fn has_chapters_is_false_without_chapters_and_the_hint_reads_60_s() {
+        for chapters in [chapters_of(&[("Film", 0.0)]), Vec::new()] {
+            let mut app = playing_at(chapters.clone(), 300.0);
+            assert!(!app.has_chapters(), "{chapters:?}");
+
+            let _ = app.handle(Action::Confirm);
+            assert_eq!(app.osd_hints(), osd::PLAYING_HINTS, "{chapters:?}");
+            let _ = app.handle(Action::Confirm);
+            assert!(app.paused());
+            assert_eq!(app.osd_hints(), osd::PAUSED_HINTS, "{chapters:?}");
+        }
+    }
+
+    #[test]
+    fn has_chapters_turns_the_hint_to_chapter_once_the_list_is_read() {
+        let mut app = playing_card(3, 0);
+        app.set_duration(Some(1440.0));
+        app.set_position(Some(300.0));
+        let _ = app.handle(Action::Confirm);
+        assert!(!app.has_chapters());
+        assert_eq!(up_down_label(&app), Some("60 s"));
+
+        app.set_chapters(four_chapters());
+
+        assert!(app.has_chapters());
+        assert_eq!(up_down_label(&app), Some("Chapter"));
     }
 
     fn pill_text(app: &App) -> Option<String> {
