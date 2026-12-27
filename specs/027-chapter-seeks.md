@@ -349,3 +349,41 @@ spec and the volume pill's look win.
 - **The hint says what the button does.** `▲ ▼ Chapter` in a file with chapters, `▲ ▼ 60 s`
   without, in one slot sized for the wider label, so nothing moves when the chapter list is read
   (owner, 25 Dec 2026).
+- **A replay waits for its seek.** mpv goes on reporting positions at or past the mark until the
+  Left's seek lands, so the replay watches for the mark only from the first position before it.
+  A seek that never gets before the mark, such as a Left at 0:00, counts as landed 2 s after the
+  Left. Assumption: a seek lands within 2 s (plan, 27 Dec 2026).
+- **A seek past the mark ends the replay at the press.** Where Right and a skip hint land is known
+  when they are pressed: 10 s on from the position, or from where the seeks still under way will
+  land, and the end of the hint's segment. A press that lands at or past the mark ends the replay
+  at once, with `reason=seek`; playing up to the mark gives `reason=mark`. Assumption: the moment
+  between the press and the landing does not matter (plan, 27 Dec 2026).
+- **`chapter` for every Up and Down.** Up and Down end a replay whenever they act: also when Up
+  does not seek, and in a file without chapters, where they seek 60 s. The `off` line then reads
+  `reason=chapter`, so each reason names one control (plan, 27 Dec 2026).
+- **The track before the seek.** The replay's track is chosen before the seek is asked for, so the
+  seek itself brings the cue at the place it lands. Assumption: a seek reads the subtitles around
+  its target for the track chosen at that moment (mpv 0.42) (plan, 27 Dec 2026).
+- **A stop changes no track.** When playback stops during a replay, the `off` line's `sub` is the
+  track that showed before the replay, and mpv is told nothing: the next file chooses its tracks
+  afresh (002) (plan, 27 Dec 2026).
+- **No replay before the tracks are known.** FR-10 is judged from the file's tracks, which arrive
+  a moment after the file loads (002, Decisions). A Left before that seeks with no replay, as a
+  Left before a position does (plan, 27 Dec 2026).
+- **Chapters need the file's length.** The last chapter runs to the end of the file (019, Terms),
+  so until mpv reports the duration the file has no chapters. Without a position, Up and Down
+  seek 60 s too: FR-6 and FR-7 count from the position. Such a press shows the step in its pill
+  and records no `chapter` line, as in a file without chapters (plan, 27 Dec 2026).
+- **The stretch before the first chapter counts.** A first chapter that starts more than 15
+  minutes in leaves a stretch as long as a chapter of that length, so the file has no chapters,
+  as 'Chapters on Up and Down' intends (plan, 27 Dec 2026).
+- **A title without a letter.** A title that holds no letter of any script reads `Chapter <n>`:
+  digits, spaces and punctuation, and a lone symbol such as `♪` (plan, 27 Dec 2026).
+- **No chapter, no name.** At 0:00 before the first chapter the `chapter` line reads
+  `index=none title=none`, the `none` without quotes, and the pill reads the position in 006
+  FR-7's format, `0:00:00` in a file of an hour or more. A chapter's name is in double quotes
+  also when it holds no space, so a chapter called `none` reads `title="none"`. When Up does not
+  seek, `to` equals `from` (plan, 27 Dec 2026).
+- **A steady pill.** While the pill shows a position, it is as wide as the widest position of
+  that form, so a changing digit does not move its edges (`rules/design.md`, RULE-103)
+  (plan, 27 Dec 2026).
