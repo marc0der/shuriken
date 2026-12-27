@@ -47,8 +47,9 @@ impl App {
     }
 
     /// Right: ends a replay that is on when the seek lands at or past its mark, then seeks 10 s
-    /// forward. The seek lands 10 s on from where the seeks under way land, or else from the
-    /// position.
+    /// forward.
+    ///
+    /// The seek lands 10 s on from where the seeks under way land, or else from the position.
     pub(super) fn seek_forward(&mut self) -> Vec<Command> {
         let mut commands = self
             .replay_seeks_from()
@@ -74,8 +75,9 @@ impl App {
     }
 
     /// Up: ends a replay that is on, then seeks to the next chapter's start and names it, or in
-    /// the last chapter names that chapter and does not seek. Without chapters or a position,
-    /// seeks `CHAPTERLESS_STEP_SECONDS` forward.
+    /// the last chapter names that chapter and does not seek.
+    ///
+    /// Without chapters or a position, seeks `CHAPTERLESS_STEP_SECONDS` forward.
     pub(super) fn next_chapter(&mut self) -> Vec<Command> {
         let mut commands = self.end_replay(ReplayEnd::Chapter);
         let Some((chapters, position)) = self.chapters_and_position() else {
@@ -98,8 +100,9 @@ impl App {
     }
 
     /// Down: ends a replay that is on, then seeks to the start of this chapter or the one before,
-    /// or to 0:00 before the first, and names where it lands. Without chapters or a position,
-    /// seeks `CHAPTERLESS_STEP_SECONDS` back.
+    /// or to 0:00 before the first, and names where it lands.
+    ///
+    /// Without chapters or a position, seeks `CHAPTERLESS_STEP_SECONDS` back.
     pub(super) fn previous_chapter(&mut self) -> Vec<Command> {
         let mut commands = self.end_replay(ReplayEnd::Chapter);
         let Some((chapters, position)) = self.chapters_and_position() else {
