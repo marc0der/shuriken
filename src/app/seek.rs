@@ -72,15 +72,10 @@ impl App {
         commands
     }
 
-    /// Right: ends a replay that is on when the seek lands at or past its mark, then seeks 10 s
-    /// forward.
-    ///
-    /// The seek lands 10 s on from where the seeks under way land, or else from the position.
+    /// Right: ends a replay that is on, wherever the seek lands, then seeks 10 s forward
+    /// (`specs/027-chapter-seeks.md`, FR-23).
     pub(super) fn seek_forward(&mut self) -> Vec<Command> {
-        let mut commands = self
-            .replay_seeks_from()
-            .map(|from| self.replay_seeks_to(from + f64::from(SEEK_STEP_SECONDS)))
-            .unwrap_or_default();
+        let mut commands = self.end_replay(ReplayEnd::Seek);
         commands.extend(self.seek(SEEK_STEP_SECONDS));
         commands
     }

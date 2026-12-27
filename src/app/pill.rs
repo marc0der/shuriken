@@ -323,16 +323,16 @@ mod tests {
     }
 
     #[test]
-    fn a_right_during_a_replay_keeps_the_subtitles_icon_in_its_step_pill() {
+    fn a_right_short_of_the_mark_drops_the_subtitles_icon_from_its_step_pill() {
         let mut app = playing_with_english_subtitles();
         let _ = app.handle(Action::Left);
         let _ = app.handle(Action::Left);
 
         let _ = app.handle(Action::Right);
 
-        assert!(app.replay_is_on(), "a Right to 290 s, short of the mark");
+        assert!(!app.replay_is_on(), "a Right to 290 s, short of the mark");
         assert_eq!(seek_pill_text(&app).as_deref(), Some("+10 s · 5:00"));
-        assert!(shows_subtitles_icon(&app));
+        assert!(!shows_subtitles_icon(&app));
     }
 
     #[test]
@@ -343,7 +343,7 @@ mod tests {
 
         let _ = app.handle(Action::Right);
 
-        assert!(!app.replay_is_on(), "a Right to the mark");
+        assert!(!app.replay_is_on(), "a Right to 300 s, the mark");
         assert!(!shows_subtitles_icon(&app));
     }
 
