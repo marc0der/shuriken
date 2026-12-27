@@ -14,7 +14,8 @@ impl Report {
 }
 
 /// Formats one report line: `HH:MM:SS UTC  <label>: key=value key=value ...`. A value is in
-/// double quotes when it holds a space or its key is in `quoted`.
+/// double quotes when it holds a space or its key is in `quoted`, and a `"` inside it is written
+/// as `'`.
 #[must_use]
 pub(super) fn format_line<K: AsRef<str>, V: AsRef<str>>(
     unix_secs: u64,
@@ -34,7 +35,11 @@ pub(super) fn format_line<K: AsRef<str>, V: AsRef<str>>(
         let value: String = value
             .as_ref()
             .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
+            .map(|c| match c {
+                '"' => '\'',
+                c if c.is_control() => ' ',
+                c => c,
+            })
             .collect();
         if value.contains(' ') || quoted.contains(&key) {
             line.push_str(&format!(" {key}=\"{value}\""));
@@ -82,5 +87,14 @@ mod tests {
             line,
             "00:00:00 UTC  chapter: index=4 title=\"Epilogue\" from=1.00"
         );
+    }
+
+    #[test]
+    fn a_double_quote_in_a_value_is_written_as_an_apostrophe() {
+        let bare = format_line(0, "shelf", &[("name", "A\"B")], &[]);
+        let quoted = format_line(0, "chapter", &[("title", "Say \"hi\"")], &["title"]);
+
+        assert_eq!(bare, "00:00:00 UTC  shelf: name=A'B");
+        assert_eq!(quoted, "00:00:00 UTC  chapter: title=\"Say 'hi'\"");
     }
 }
