@@ -1199,6 +1199,22 @@ mod tests {
     }
 
     #[test]
+    fn subtitles_set_sid_to_the_tracks_number() {
+        assert_eq!(
+            strings(mpv_commands(&Command::Subtitles(Some(3)))),
+            vec![vec!["set", "sid", "3"]]
+        );
+    }
+
+    #[test]
+    fn no_subtitles_set_sid_no() {
+        assert_eq!(
+            strings(mpv_commands(&Command::Subtitles(None))),
+            vec![vec!["set", "sid", "no"]]
+        );
+    }
+
+    #[test]
     fn volume_sets_mpvs_volume() {
         assert_eq!(
             strings(mpv_commands(&Command::Volume(70))),
