@@ -260,6 +260,7 @@ fn subtitles_chip(track: &Track) -> Option<String> {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use crate::test_support::track;
     use crate::tracks::{Rule, TrackKind};
 
     fn times(position: Option<f64>, duration: Option<f64>) -> (String, Option<String>) {
@@ -368,21 +369,6 @@ pub(super) mod tests {
         assert_eq!(scrubber(Some(30.0), Some(-1.0)).remaining, None);
     }
 
-    fn track(kind: TrackKind, lang: Option<&str>, title: Option<&str>) -> Track {
-        Track {
-            id: 1,
-            kind,
-            lang: lang.map(str::to_owned),
-            title: title.map(str::to_owned),
-            codec: None,
-            channels: None,
-            default: false,
-            forced: false,
-            external: false,
-            hearing_impaired: false,
-        }
-    }
-
     fn playing(audio: Option<Track>, sub: Option<Track>) -> TracksPlaying {
         TracksPlaying {
             rule: Rule::Defaults,
@@ -401,7 +387,7 @@ pub(super) mod tests {
         reason = "debt: return the `Track` unwrapped"
     )]
     fn audio(lang: Option<&str>) -> Option<Track> {
-        Some(track(TrackKind::Audio, lang, None))
+        Some(track(1, TrackKind::Audio, lang))
     }
 
     #[expect(
@@ -409,7 +395,10 @@ pub(super) mod tests {
         reason = "debt: return the `Track` unwrapped"
     )]
     fn sub(lang: Option<&str>, title: Option<&str>) -> Option<Track> {
-        Some(track(TrackKind::Sub, lang, title))
+        Some(Track {
+            title: title.map(str::to_owned),
+            ..track(1, TrackKind::Sub, lang)
+        })
     }
 
     /// 002's Japanese example: `jpn` FLAC 2.0 audio and `eng` subtitles titled `Full Subtitles`.
@@ -419,7 +408,7 @@ pub(super) mod tests {
             audio: Some(Track {
                 codec: Some("flac".to_owned()),
                 channels: Some(2),
-                ..track(TrackKind::Audio, Some("jpn"), None)
+                ..track(1, TrackKind::Audio, Some("jpn"))
             }),
             sub: sub(Some("eng"), Some("Full Subtitles")),
             subs: Vec::new(),

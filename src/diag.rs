@@ -840,6 +840,7 @@ mod tests {
     use super::*;
     use crate::app::{HintAction, HintKind};
     use crate::segments::EndSource;
+    use crate::test_support::track;
     use crate::tracks::{Rule, TrackKind};
     use std::sync::{Arc, Mutex};
 
@@ -1485,21 +1486,6 @@ mod tests {
         assert!(lines.stop());
     }
 
-    fn playing_track(id: i64, kind: TrackKind, lang: &str) -> Track {
-        Track {
-            id,
-            kind,
-            lang: Some(lang.to_owned()),
-            title: None,
-            codec: None,
-            channels: None,
-            default: false,
-            forced: false,
-            external: false,
-            hearing_impaired: false,
-        }
-    }
-
     fn line_after_the_time(label: &str, fields: &[(&str, String)]) -> String {
         let line = format_line(0, label, fields);
         line.split_once("  ").unwrap().1.to_owned()
@@ -1519,11 +1505,11 @@ mod tests {
             audio: Some(Track {
                 codec: Some("flac".to_owned()),
                 channels: Some(2),
-                ..playing_track(2, TrackKind::Audio, "jpn")
+                ..track(2, TrackKind::Audio, Some("jpn"))
             }),
             sub: Some(Track {
                 title: Some("Full Subtitles".to_owned()),
-                ..playing_track(3, TrackKind::Sub, "eng")
+                ..track(3, TrackKind::Sub, Some("eng"))
             }),
             subs: Vec::new(),
         }
@@ -1543,7 +1529,7 @@ mod tests {
         let playing = TracksPlaying {
             sub: Some(Track {
                 title: Some("Full\nSubtitles".to_owned()),
-                ..playing_track(3, TrackKind::Sub, "eng")
+                ..track(3, TrackKind::Sub, Some("eng"))
             }),
             ..japanese_example()
         };
@@ -1559,7 +1545,7 @@ mod tests {
             audio: Some(Track {
                 codec: Some("eac3".to_owned()),
                 channels: Some(6),
-                ..playing_track(1, TrackKind::Audio, "eng")
+                ..track(1, TrackKind::Audio, Some("eng"))
             }),
             sub: None,
             subs: Vec::new(),
@@ -1578,7 +1564,7 @@ mod tests {
             audio: None,
             sub: Some(Track {
                 external: true,
-                ..playing_track(1, TrackKind::Sub, "eng")
+                ..track(1, TrackKind::Sub, Some("eng"))
             }),
             subs: Vec::new(),
         };
@@ -1595,11 +1581,11 @@ mod tests {
             rule: Rule::Japanese,
             audio: Some(Track {
                 lang: None,
-                ..playing_track(4, TrackKind::Audio, "jpn")
+                ..track(4, TrackKind::Audio, Some("jpn"))
             }),
             sub: Some(Track {
                 lang: None,
-                ..playing_track(5, TrackKind::Sub, "eng")
+                ..track(5, TrackKind::Sub, Some("eng"))
             }),
             subs: Vec::new(),
         };
@@ -1850,9 +1836,9 @@ mod tests {
                 lang: None,
                 codec: Some("eac3".to_owned()),
                 channels: Some(6),
-                ..playing_track(1, TrackKind::Audio, "eng")
+                ..track(1, TrackKind::Audio, Some("eng"))
             }),
-            sub: Some(playing_track(2, TrackKind::Sub, "fre")),
+            sub: Some(track(2, TrackKind::Sub, Some("fre"))),
             subs: Vec::new(),
         };
         assert_eq!(info_value(&playing, "Audio"), "EAC3 · 5.1");
@@ -1860,11 +1846,11 @@ mod tests {
 
         let playing = TracksPlaying {
             rule: Rule::Defaults,
-            audio: Some(playing_track(1, TrackKind::Audio, "jpn")),
+            audio: Some(track(1, TrackKind::Audio, Some("jpn"))),
             sub: Some(Track {
                 lang: None,
                 title: Some("Full Subtitles".to_owned()),
-                ..playing_track(2, TrackKind::Sub, "eng")
+                ..track(2, TrackKind::Sub, Some("eng"))
             }),
             subs: Vec::new(),
         };
@@ -1878,11 +1864,11 @@ mod tests {
             rule: Rule::Defaults,
             audio: Some(Track {
                 lang: None,
-                ..playing_track(1, TrackKind::Audio, "eng")
+                ..track(1, TrackKind::Audio, Some("eng"))
             }),
             sub: Some(Track {
                 lang: None,
-                ..playing_track(2, TrackKind::Sub, "eng")
+                ..track(2, TrackKind::Sub, Some("eng"))
             }),
             subs: Vec::new(),
         };
