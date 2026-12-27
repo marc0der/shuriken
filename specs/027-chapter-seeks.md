@@ -51,7 +51,7 @@ This spec overrides:
   while playing: shown by A, a seek or a resume' and the decision 'B peels one layer': a seek
   no longer shows the panel, so the panel is shown by A or a resume alone (FR-1), and its
   automated acceptance criterion 'a seek while playing seeks and shows the OSD' (FR-1).
-- `specs/016-demo-library.md`: it amends FR-1, FR-4 and FR-5: the demo library also holds a
+- `specs/016-demo-library.md`: it amends FR-1, FR-4, FR-5, FR-6 (the film has the size its encoding gives it) and FR-7 (a run keeps the film when it is at its path, whatever its size, and makes it only when it is missing): the demo library also holds a
   demo film with English audio and English subtitles that do not show at first (Addendum,
   FR-24).
 - `specs/017-osd-timeout.md`: it amends its automated acceptance criterion: a seek no longer
@@ -118,8 +118,8 @@ This spec overrides:
 
 | ID | Area | Requirement |
 | --- | --- | --- |
-| FR-6 | Next | Amends 001 FR-9: in a file with chapters, Up seeks to the start of the first chapter that starts more than 1 s after the position. When there is none, Up does not seek. |
-| FR-7 | Previous | Amends 001 FR-9: in a file with chapters, Down seeks to the start of the last chapter that starts at least 3 s before the position. When there is none, it seeks to 0:00. So Down more than 3 s into a chapter restarts it, and Down within 3 s of its start goes to the chapter before. |
+| FR-6 | Next | Amends 001 FR-9: in a file with chapters, Up seeks to the start of the first chapter that starts more than 1 s after the position, which, while a seek Shuriken asked for is under way (FR-20), is where the last such seek lands. When there is none, Up does not seek. |
+| FR-7 | Previous | Amends 001 FR-9: in a file with chapters, Down seeks to the start of the last chapter that starts at least 3 s before the position, counted as in FR-6. When there is none, it seeks to 0:00. So Down more than 3 s into a chapter restarts it, and Down within 3 s of its start goes to the chapter before. |
 | FR-8 | No chapters | In a file without chapters, Up seeks 60 s forward and Down 60 s back, as before. |
 | FR-9 | No panel | Up and Down show no OSD, as Left and Right (FR-1, FR-2), and show the seek pill (FR-13). |
 
@@ -139,7 +139,7 @@ This spec overrides:
 | | | **Left, Right:** the step and the position, `−10 s · 12:34` or `+10 s · 12:44`. While a replay is on, the subtitles icon of 006 FR-24 comes first. |
 | | | **Up, Down with chapters:** the chapter name of the chapter the press seeks to (`Part B`), from the frame after the press, whatever position mpv reports while the seek lands. When Down seeks to 0:00 before the first chapter, the position alone (`0:00`). When Up does not seek (FR-6), the name of the chapter the position is in. |
 | | | **Up, Down without chapters:** the step and the position, `+60 s · 13:34` or `−60 s · 11:34`. |
-| | | The step uses the minus sign of 006 FR-7. The position is the latest from mpv, as 006 FR-8 gives it, and uses 006 FR-7's format. |
+| | | The step uses the minus sign of 006 FR-7. The position is where the seek lands until mpv reports it, then the latest from mpv, as 006 FR-8 gives it, and uses 006 FR-7's format. |
 | FR-14 | One place | Amends 012 FR-17: the seek pill and the volume pill share one place, and only one shows. A press that shows one replaces the other at once. |
 | FR-15 | Touch | The seek pill takes no taps: a tap on it acts as a tap on the video beneath. |
 
@@ -154,7 +154,7 @@ This spec overrides:
 | ID | Area | Requirement |
 | --- | --- | --- |
 | FR-17 | Replay | Each start and end of a replay records one `replay` line: `action` of `on` or `off`; `reason` of `left` for `on`, and of `mark`, `seek`, `chapter` or `stop` for `off`; `sub`, the subtitle track playing after the change, as mpv's track number or `no`; `mark` and `position`, each in seconds with two decimals. |
-| FR-18 | Chapter | Each Up or Down in a file with chapters records one `chapter` line: `direction` of `next` or `previous`; `moved` of `yes` or `no`; `index`, the chapter the press seeks to, as the pill names it (FR-13), number from 1, or `none` at 0:00 before the first chapter; `title`, the chapter the press seeks to, as the pill names it (FR-13), name in double quotes; `from` and `to`, each in seconds with two decimals. |
+| FR-18 | Chapter | Each Up or Down in a file with chapters records one `chapter` line: `direction` of `next` or `previous`; `moved` of `yes` or `no`; `index`, the chapter the press seeks to, as the pill names it (FR-13), number from 1, or `none` at 0:00 before the first chapter; `title`, the chapter the press seeks to, as the pill names it (FR-13), name in double quotes; `from`, the position counted as in FR-6, and `to`, each in seconds with two decimals. |
 | FR-19 | Keys | Every key is present on every line of its kind (`rules/diagnostics.md`, RULE-002). |
 
 ## Controls by screen
@@ -221,9 +221,10 @@ this one, unchanged except where this section changes them.
 
 ### Layer B
 
-No new step. The seek pill shows for 1.5 s, and each step waits longer than that before its
-screenshot (`rules/ui-testing.md`, RULE-008), so `pause-info` and `seek` still show what they
-show today. The test clip has no chapters, so the Down of `pause-info` still seeks 60 s back.
+No new step. The seek pill shows for 1.5 s, so a step that presses Left, Right, Up or Down
+during playback waits the pill out before its first redraw: 3 s, the pill's 1.5 s plus
+`BUFFER_EXPIRY_TIME` (`rules/ui-testing.md`, RULE-008). So `pause-info` and `seek` still show
+what they show today. The test clip has no chapters, so the Down of `pause-info` still seeks 60 s back.
 
 ### Fit rules
 
@@ -260,6 +261,13 @@ Made in the same change as the implementation:
   `replay` line (`action`, `reason`, `sub`, `mark`, `position`), and each chapter move one
   `chapter` line (`direction`, `moved`, `index`, `title`, `from`, `to`), with every key present on
   every line of its kind (`specs/027-chapter-seeks.md`, FR-17 to FR-19).'
+- **`rules/ui-testing.md`, RULE-008:** a step whose keys hold `Left`, `Right`, `Up` or `Down`
+  while the session report holds more `tracks` lines than `stop` lines first waits `PILL_WAIT`
+  (3 s) instead of `BUFFER_EXPIRY_TIME`.
+- **`rules/platform.md`, RULE-007:** after 'leave track selection to mpv, which honours the
+  file's default flags' add '; only a replay changes it during playback: Left sets the replay's
+  subtitle track, and its end sets back the track that showed before
+  (`specs/027-chapter-seeks.md`, FR-10 to FR-12, FR-23)'.
 
 For the owner, outside the change: a mockup of the seek pill in `docs/design/`. Until then, this
 spec and the volume pill's look win.
@@ -291,6 +299,11 @@ spec and the volume pill's look win.
 - During playback, a key event that repeats a held arrow key maps to no action, and a held D-pad
   gives one action; both are tested at the input layer, as 012 tests that Start maps to no
   action.
+- With the UI as the running app draws it: the subtitle chip and the Subtitles row show the
+  replay's track from the frame after Left, and drop it on the frame after the replay ends, also
+  when it ends at its mark while paused; a chapter list that arrives while the paused OSD shows
+  draws `▲ ▼ Chapter` with no press; a tap on the seek pill toggles the info panel as a tap on
+  the video does (FR-15); a wake press shows no pill (FR-5).
 
 **On a device** (verified by the owner)
 
@@ -404,8 +417,8 @@ replay on. It is not yet built. Where it disagrees with a section above, this ad
   Down, Up, Right or a skip hint, before mpv reports where that seek landed, took its mark at
   the position before that seek. Down from 11:40 to a chapter at 1:30, then Left at once, kept
   the subtitles on until 11:40. The mark is now where the seek under way lands (FR-20).
-- **The seek pill keeps one width for a file.** A seek across 10:00 or 1:00:00 changed the
-  pill's width while it showed. The pill now keeps room for the widest position of the file's
+- **The seek pill keeps one width for a file.** A seek across 10:00 changed the pill's width
+  while it showed. The pill now keeps room for the widest position of the file's
   time format (FR-21).
 - **A double quote in a report value is written as `'`.** A chapter title such as `Say "hi"`
   ended its quoted value early, and the report's reader split the line wrongly (FR-22).
@@ -420,17 +433,17 @@ replay on. It is not yet built. Where it disagrees with a section above, this ad
 This addendum amends FR-10 and FR-12, and replaces the decisions 'A steady pill' and 'A seek
 past the mark ends the replay at the press'. It replaces the Errors and edge cases rows 'Left,
 then Right that lands short of the mark' and '`Skip Intro` pressed during a replay'. It amends
-001 FR-19 and 016 FR-1, FR-4 and FR-5, as the Summary lists.
+001 FR-19 and 016 FR-1, FR-4, FR-5, FR-6 (the film has the size its encoding gives it) and FR-7 (a run keeps the film when it is at its path, whatever its size, and makes it only when it is missing), as the Summary lists.
 
 ### Functional requirements
 
 | ID | Area | Requirement |
 | --- | --- | --- |
-| FR-20 | Mark of a seek under way | Amends FR-10: when Left starts a replay while a seek Shuriken asked for is under way, by Left, Right, Up, Down or a skip hint, the mark is where that seek lands, not the position mpv last reported. With several seeks under way, it is where the last one lands. A seek is under way from its press until it has landed, as the decision 'A replay waits for its seek' says. The Left seeks 10 s back from the mark. |
-| FR-21 | Pill width | Replaces the decision 'A steady pill': while the seek pill shows a step and a position, it is as wide as that step with the widest position of the file's time format (006 FR-7): two digits of minutes in `m:ss`, and one digit of hours in `h:mm:ss`. So the pill keeps its width while it shows, across 10:00 and 1:00:00. A chapter name keeps the width of its text, as before. |
+| FR-20 | Mark of a seek under way | Amends FR-10: when Left starts a replay while a seek Shuriken asked for is under way, by Left, Right, Up, Down or a skip hint, the mark is where that seek lands, not the position mpv last reported. With several seeks under way, it is where the last one lands. A seek is under way from its press until mpv reports a position nearer to where the seek lands than to the position it was asked from, or until 2 s after its press, whichever comes first. This holds for every seek, forward or back. The Left seeks 10 s back from the mark. |
+| FR-21 | Pill width | Replaces the decision 'A steady pill': while the seek pill shows a step and a position, it is as wide as that step with the widest position of the file's time format (006 FR-7): two digits of minutes in `m:ss`, and one digit of hours in `h:mm:ss`. So the pill keeps its width while it shows, across 10:00. A chapter name keeps the width of its text, as before. |
 | FR-22 | Quotes in the report | Amends 001 FR-19: a double quote inside a value of any report line is written as `'`, whether or not the value is quoted. A chapter titled `Say "hi"` reads `title="Say 'hi'"`. |
 | FR-23 | Every seek but Left ends it | Amends FR-12: a replay ends at once when Right, Up, Down or a skip hint acts during it, wherever its seek lands, also short of the mark and also when Up does not seek. The track that showed before the replay comes back before the seek is asked for, so the new position never shows the replay's subtitles. The `off` line reads `reason=chapter` for Up and Down, and `reason=seek` for Right and a skip hint. Left is the only control that starts a replay (FR-10) and the only seek that keeps one: a further Left keeps the replay and its first mark, so several Lefts keep the subtitles on until playback is back where the first Left was pressed. A replay also ends at its mark and when playback stops, as FR-12 says. |
-| FR-24 | Demo film | Amends 016 FR-1, FR-4 and FR-5: `cargo xtask demo-library` also builds `Films/Arrival (2016).mkv` in the demo library, a film of 5 minutes (016 FR-6) and of the size its encoding gives it. It is in the demo library only, not in the test library's list, so no UI test shows it. It has the picture of 016 FR-3 and the sound of 016 FR-4, but its audio track is tagged English. Its one subtitle track is tagged English and titled `Full Subtitles`, as 016 FR-5 says, but is not the default, so it does not show when the film starts (002). It holds one cue every 3 s, each for 3 s, reading the film's name without its extension, a middle dot and the cue's start in 006 FR-7's format: `Arrival (2016) · 1:42`. |
+| FR-24 | Demo film | Amends 016 FR-1, FR-4, FR-5, FR-6 (the film has the size its encoding gives it) and FR-7 (a run keeps the film when it is at its path, whatever its size, and makes it only when it is missing): `cargo xtask demo-library` also builds `Films/Arrival (2016).mkv` in the demo library, a film of 5 minutes (016 FR-6) and of the size its encoding gives it. It is in the demo library only, not in the test library's list, so no UI test shows it. It has the picture of 016 FR-3 and the sound of 016 FR-4, but its audio track is tagged English. Its one subtitle track is tagged English and titled `Full Subtitles`, as 016 FR-5 says, but is not the default, so it does not show when the film starts (002). It holds one cue every 3 s, each for 3 s, reading the film's name without its extension, a middle dot and the cue's start in 006 FR-7's format: `Arrival (2016) · 1:42`. |
 
 ### Errors and edge cases
 
@@ -449,6 +462,8 @@ then Right that lands short of the mark' and '`Skip Intro` pressed during a repl
 | `Skip Intro` pressed during a replay | The subtitles go off at once, wherever the skip lands (FR-23). |
 | Left, Left from 5:00 | Subtitles show from 4:40 and go off at 5:00, the first mark (FR-23). |
 | Left, Right, then Left from 5:00 | Right ends the first replay. The second Left starts a new one, its mark where Right landed (FR-20, FR-23). |
+| Up from 0:30 to a chapter at 1:30, mpv reports 1:30, then Left at 1:31.4 | The Up has landed: the mark is 1:31.4 (FR-20). |
+| Down, then Down again before mpv reports the first landing, at 11:40 in a chapter that starts at 11:14 | The first restarts that chapter; the second goes to the chapter before (FR-7). |
 | Left in the demo film at 1:45 | The film's English subtitles show from 1:35, cue `Arrival (2016) · 1:33` first, and go off at 1:45 (FR-24). |
 
 ### Changes to other documents
