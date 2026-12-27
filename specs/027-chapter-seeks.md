@@ -1,7 +1,7 @@
 ---
 id: "027"
 title: "Chapter Seeks and Replay Subtitles"
-status: draft
+status: implemented
 created: 2026-12-25
 amends: ["001", "002", "006", "012", "016", "017", "018"]
 ---
