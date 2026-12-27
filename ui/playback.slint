@@ -141,8 +141,9 @@ export component SkipHint inherits Rectangle {
     }
 }
 
-// The volume pill's level, in body (specs/012-natural-controls.md, FR-17).
-component VolumeLevel inherits Text {
+// The text of the volume pill and of the seek pill, in body (specs/012-natural-controls.md, FR-17,
+// and specs/027-chapter-seeks.md, FR-13).
+component PillText inherits Text {
     color: Theme.text;
     font-size: Theme.body-size;
     font-weight: Theme.body-weight;
@@ -161,7 +162,7 @@ export component VolumePill inherits Rectangle {
 
     // Never drawn; the level takes its width, so the pill keeps its width at every level
     // (rules/design.md, RULE-103).
-    widest-level := VolumeLevel {
+    widest-level := PillText {
         visible: false;
         text: "100 %";
     }
@@ -180,7 +181,7 @@ export component VolumePill inherits Rectangle {
             }
         }
 
-        level-text := VolumeLevel {
+        level-text := PillText {
             width: widest-level.preferred-width;
             text: root.level;
             horizontal-alignment: center;
