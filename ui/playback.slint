@@ -194,8 +194,8 @@ export component VolumePill inherits Rectangle {
 // true. It takes no taps (specs/027-chapter-seeks.md, FR-13 to FR-15).
 export component SeekPill inherits Rectangle {
     in property <string> text;
-    // Never shorter than `text`: the label keeps its width, so the pill keeps its edges while the
-    // position changes (rules/design.md, RULE-103).
+    // The label is at least as wide as `room`, which is empty for a chapter name: a step pill keeps
+    // its edges while the position changes (rules/design.md, RULE-103).
     in property <string> room;
     in property <bool> subtitles;
     in property <length> widest;
