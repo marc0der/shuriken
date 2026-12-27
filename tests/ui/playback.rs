@@ -535,27 +535,25 @@ pub(crate) fn must_fit_of(app: &App) -> Vec<String> {
     texts
 }
 
+/// Runs every layout check on `window`, drawn at `profile` as the state `name`, with `must_fit`
+/// as the texts that must fit whole, and compares the render with its recorded pixel hash.
+pub(crate) fn check_drawn(window: &AppWindow, profile: &Profile, name: &str, must_fit: &[String]) {
+    let image = harness::snapshot(window);
+    harness::assert_no_size_limits(window, profile, name);
+    let tree = ElementTree::read(window);
+
+    let must_fit: Vec<_> = must_fit.iter().map(String::as_str).collect();
+    assert_layout(&tree, profile, name, &must_fit, &[], FocusGrowth::NO_SHADOW);
+    assert_matches_reference(&image, profile, name);
+}
+
 /// Draws `state` at every profile, runs every layout check with the fit rules of
 /// `specs/006-playback-overlays.md`, and compares the render with its recorded pixel hash (UT-6).
 fn check_state(state: OsdState) {
     let library = screens::test_library();
     for profile in PROFILES {
         let (window, app) = draw(state, &library, profile);
-        let image = harness::snapshot(&window);
-        harness::assert_no_size_limits(&window, profile, state.name());
-        let tree = ElementTree::read(&window);
-
-        let texts = must_fit_of(&app);
-        let must_fit: Vec<_> = texts.iter().map(String::as_str).collect();
-        assert_layout(
-            &tree,
-            profile,
-            state.name(),
-            &must_fit,
-            &[],
-            FocusGrowth::NO_SHADOW,
-        );
-        assert_matches_reference(&image, profile, state.name());
+        check_drawn(&window, profile, state.name(), &must_fit_of(&app));
     }
 }
 

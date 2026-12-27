@@ -16,14 +16,13 @@ use slint::{ComponentHandle, LogicalPosition, SharedString};
 use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
-use crate::layout::{FocusGrowth, TOLERANCE, assert_layout, near, same_rect};
+use crate::layout::{TOLERANCE, near, same_rect};
 use crate::playback::{
     self, EPISODE_SECONDS, FRIEREN, HintRow, LaidOutOverlays, OsdState, Taps, bottom, centre,
-    draw_driven, drawn_from_to, japanese_tracks, lit_bounds, must_fit_of, only_visible,
-    picture_aspect, picture_margins, right, taps_at, text_of, texts_within, visible_named,
-    visible_within,
+    check_drawn, draw_driven, drawn_from_to, japanese_tracks, lit_bounds, must_fit_of,
+    only_visible, picture_aspect, picture_margins, right, taps_at, text_of, texts_within,
+    visible_named, visible_within,
 };
-use crate::reference::assert_matches_reference;
 use crate::screens::{self, TestLibrary, press, select_series};
 use crate::tree::{ElementTree, Node, Rect};
 
@@ -291,21 +290,7 @@ fn check_state(state: SeekState) {
     let library = screens::test_library();
     for profile in PROFILES {
         let (window, app) = draw(state, &library, profile);
-        let image = harness::snapshot(&window);
-        harness::assert_no_size_limits(&window, profile, state.name());
-        let tree = ElementTree::read(&window);
-
-        let texts = seek_must_fit(state, &app);
-        let must_fit: Vec<_> = texts.iter().map(String::as_str).collect();
-        assert_layout(
-            &tree,
-            profile,
-            state.name(),
-            &must_fit,
-            &[],
-            FocusGrowth::NO_SHADOW,
-        );
-        assert_matches_reference(&image, profile, state.name());
+        check_drawn(&window, profile, state.name(), &seek_must_fit(state, &app));
     }
 }
 
