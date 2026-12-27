@@ -388,6 +388,7 @@ pub(super) mod tests {
             rule: Rule::Defaults,
             audio,
             sub,
+            subs: Vec::new(),
         }
     }
 
@@ -421,6 +422,7 @@ pub(super) mod tests {
                 ..track(TrackKind::Audio, Some("jpn"), None)
             }),
             sub: sub(Some("eng"), Some("Full Subtitles")),
+            subs: Vec::new(),
         }
     }
 

@@ -77,20 +77,59 @@ pub fn read_track_list(props: &impl TrackProps) -> Vec<Track> {
 
 /// The rule a file plays by and the tracks mpv actually plays, `None` for a kind that does not
 /// play.
+///
+/// `subs` holds every subtitle track of the file, in the file's order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TracksPlaying {
     pub rule: Rule,
     pub audio: Option<Track>,
     pub sub: Option<Track>,
+    pub subs: Vec<Track>,
 }
 
-/// Reads the playing tracks from `current-tracks`.
+impl TracksPlaying {
+    /// Whether the playing subtitle track is full subtitles (`specs/027-chapter-seeks.md`, Terms).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Left starts a replay by it from a later change on"
+        )
+    )]
+    pub(crate) fn shows_full_subtitles(&self) -> bool {
+        self.sub.as_ref().is_some_and(is_full_dialogue)
+    }
+
+    /// The track a replay shows (`specs/027-chapter-seeks.md`, FR-11), `None` when the file has no
+    /// English full subtitles.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Left starts a replay with it from a later change on"
+        )
+    )]
+    pub(crate) fn replay_track(&self) -> Option<&Track> {
+        let english_full_subs = self
+            .subs
+            .iter()
+            .filter(|track| is_english_sub(track) && is_full_dialogue(track));
+        narrow(english_full_subs.collect(), &REPLAY_SUB_STEPS)
+    }
+}
+
+/// Reads the playing tracks from `current-tracks`, and the file's subtitle tracks from
+/// `track-list`.
 #[must_use]
 pub fn read_playing(props: &impl TrackProps, rule: Rule) -> TracksPlaying {
     TracksPlaying {
         rule,
         audio: read_track(props, "current-tracks/audio"),
         sub: read_track(props, "current-tracks/sub"),
+        subs: read_track_list(props)
+            .into_iter()
+            .filter(|track| track.kind == TrackKind::Sub)
+            .collect(),
     }
 }
 
@@ -179,6 +218,10 @@ const AUDIO_STEPS: [Step; 5] = [
 
 /// The FR-5 steps, in order.
 const SUB_STEPS: [Step; 3] = [is_external, is_full_dialogue, is_plain];
+
+/// The steps of `specs/002-track-selection.md`, FR-5, that rank a replay's track among English
+/// full subtitles (`specs/027-chapter-seeks.md`, FR-11).
+const REPLAY_SUB_STEPS: [Step; 2] = [is_external, is_plain];
 
 #[must_use]
 pub fn choose(tracks: &[Track]) -> Choice {
@@ -490,8 +533,30 @@ mod tests {
             rule: Rule::Japanese,
             audio: Some(japanese_audio(2)),
             sub: Some(english_sub(3)),
+            subs: Vec::new(),
         };
         assert_eq!(read_playing(&props, Rule::Japanese), expected);
+    }
+
+    #[test]
+    fn read_playing_gives_every_subtitle_track_of_the_list_in_its_order() {
+        let props = props(vec![
+            ("track-list/count", Prop::Int(4)),
+            ("track-list/0/type", Prop::Text("sub")),
+            ("track-list/0/id", Prop::Int(2)),
+            ("track-list/0/lang", Prop::Text("eng")),
+            ("track-list/1/type", Prop::Text("audio")),
+            ("track-list/1/id", Prop::Int(1)),
+            ("track-list/2/type", Prop::Text("video")),
+            ("track-list/2/id", Prop::Int(1)),
+            ("track-list/3/type", Prop::Text("sub")),
+            ("track-list/3/id", Prop::Int(1)),
+            ("track-list/3/external", Prop::Flag(true)),
+        ]);
+        assert_eq!(
+            read_playing(&props, Rule::Defaults).subs,
+            vec![english_sub(2), external(track(1, TrackKind::Sub, None))]
+        );
     }
 
     #[test]
@@ -1058,6 +1123,93 @@ mod tests {
     fn worked_example_untagged_japanese_audio_plays_the_defaults() {
         let tracks = [track(1, TrackKind::Audio, None), english_sub(1)];
         assert_eq!(choose(&tracks), Choice::Defaults);
+    }
+
+    fn playing_sub(sub: Option<Track>, subs: Vec<Track>) -> TracksPlaying {
+        TracksPlaying {
+            rule: Rule::Defaults,
+            audio: Some(track(1, TrackKind::Audio, Some("eng"))),
+            sub,
+            subs,
+        }
+    }
+
+    fn replay_track_id(subs: Vec<Track>) -> Option<i64> {
+        playing_sub(None, subs).replay_track().map(|track| track.id)
+    }
+
+    #[test]
+    fn full_subtitles_show_when_the_playing_sub_is_full_dialogue() {
+        let shows = |sub: Option<Track>| playing_sub(sub, Vec::new()).shows_full_subtitles();
+        assert!(shows(Some(english_sub(1))));
+        assert!(shows(Some(track(1, TrackKind::Sub, Some("fre")))));
+        assert!(!shows(Some(forced(english_sub(1)))));
+        assert!(!shows(Some(titled("Signs & Songs", english_sub(1)))));
+        assert!(!shows(None));
+    }
+
+    #[test]
+    fn replay_track_prefers_an_external_file_to_a_plain_track() {
+        let subs = vec![
+            english_sub(1),
+            hearing_impaired(external(english_sub(2))),
+            external(english_sub(3)),
+        ];
+        assert_eq!(replay_track_id(subs), Some(3));
+    }
+
+    #[test]
+    fn replay_track_prefers_a_plain_track_to_sdh() {
+        let subs = vec![titled("English SDH", english_sub(1)), english_sub(2)];
+        assert_eq!(replay_track_id(subs), Some(2));
+    }
+
+    #[test]
+    fn replay_track_skips_the_plain_step_when_no_track_is_plain() {
+        let subs = vec![
+            titled("SDH", english_sub(1)),
+            hearing_impaired(english_sub(2)),
+        ];
+        assert_eq!(replay_track_id(subs), Some(1));
+    }
+
+    #[test]
+    fn replay_track_never_picks_a_forced_or_signs_track() {
+        let subs = vec![
+            forced(external(english_sub(1))),
+            titled("Signs", external(english_sub(2))),
+            english_sub(3),
+        ];
+        assert_eq!(replay_track_id(subs), Some(3));
+    }
+
+    #[test]
+    fn replay_track_is_none_when_the_english_tracks_are_forced_or_signs() {
+        let subs = vec![
+            forced(english_sub(1)),
+            titled("Signs & Songs", english_sub(2)),
+        ];
+        assert_eq!(replay_track_id(subs), None);
+    }
+
+    #[test]
+    fn replay_track_is_none_without_an_english_track() {
+        let subs = vec![
+            track(1, TrackKind::Sub, Some("fre")),
+            external(track(2, TrackKind::Sub, Some("und"))),
+            track(3, TrackKind::Sub, None),
+        ];
+        assert_eq!(replay_track_id(subs), None);
+        assert_eq!(replay_track_id(Vec::new()), None);
+    }
+
+    #[test]
+    fn replay_track_counts_an_untagged_external_file_as_english() {
+        let subs = vec![
+            track(1, TrackKind::Sub, Some("fre")),
+            titled("Episode 05.srt", external(track(2, TrackKind::Sub, None))),
+        ];
+        assert_eq!(replay_track_id(subs), Some(2));
     }
 
     #[test]

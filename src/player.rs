@@ -2234,6 +2234,18 @@ mod tests {
                     rule: Rule::Japanese,
                     audio: None,
                     sub: None,
+                    subs: vec![tracks::Track {
+                        id: 3,
+                        kind: tracks::TrackKind::Sub,
+                        lang: Some("eng".to_owned()),
+                        title: None,
+                        codec: None,
+                        channels: None,
+                        default: false,
+                        forced: false,
+                        external: false,
+                        hearing_impaired: false,
+                    }],
                 })
             ))
         );
@@ -2244,6 +2256,7 @@ mod tests {
             rule: Rule::Japanese,
             audio: None,
             sub: None,
+            subs: Vec::new(),
         }
     }
 
