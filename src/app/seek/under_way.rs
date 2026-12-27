@@ -33,7 +33,7 @@ pub(in crate::app) struct SeeksUnderWay(VecDeque<Seek>);
 
 impl SeeksUnderWay {
     /// Adds a seek from `from` to `landing`, both in seconds, asked for at `now`.
-    pub(in crate::app) fn ask(&mut self, from: f64, landing: f64, now: Duration) {
+    pub(super) fn ask(&mut self, from: f64, landing: f64, now: Duration) {
         self.0.push_back(Seek {
             from,
             landing,
@@ -43,7 +43,7 @@ impl SeeksUnderWay {
 
     /// Where the last seek under way lands, in seconds; `None` while no seek is under way.
     #[must_use]
-    pub(in crate::app) fn landing(&self) -> Option<f64> {
+    pub(super) fn landing(&self) -> Option<f64> {
         self.0.back().map(|seek| seek.landing)
     }
 
