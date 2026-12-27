@@ -2,6 +2,8 @@
 //! (`specs/027-chapter-seeks.md`, FR-6 to FR-8), the pill that shows a step or names where a
 //! chapter move lands, and the `chapter` report line of each chapter move (FR-18).
 
+mod replay;
+
 use std::time::Duration;
 
 use super::pill::PillKind;
@@ -9,6 +11,8 @@ use super::{App, Command, osd};
 use crate::diag::yes_no;
 use crate::segments::chapters::Chapters;
 use crate::shows::ReportLine;
+
+pub(super) use replay::PlayedTracks;
 
 /// The step of Up and Down in a file without chapters.
 const CHAPTERLESS_STEP_SECONDS: i32 = 60;
@@ -31,6 +35,13 @@ impl App {
     pub(super) fn seek(&mut self, seconds: i32) -> Vec<Command> {
         self.show_pill(PillKind::Step(seconds));
         vec![Command::Seek(seconds)]
+    }
+
+    /// Left: starts a replay when one may start, then seeks 10 s back.
+    pub(super) fn seek_back(&mut self) -> Vec<Command> {
+        let mut commands = self.start_replay();
+        commands.extend(self.seek(-10));
+        commands
     }
 
     /// The chapters that Up and Down move between, once the chapter list is read and the

@@ -89,26 +89,12 @@ pub struct TracksPlaying {
 
 impl TracksPlaying {
     /// Whether the playing subtitle track is full subtitles (`specs/027-chapter-seeks.md`, Terms).
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Left starts a replay by it from a later change on"
-        )
-    )]
     pub(crate) fn shows_full_subtitles(&self) -> bool {
         self.sub.as_ref().is_some_and(is_full_dialogue)
     }
 
     /// The track a replay shows (`specs/027-chapter-seeks.md`, FR-11), `None` when the file has no
     /// English full subtitles.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Left starts a replay with it from a later change on"
-        )
-    )]
     pub(crate) fn replay_track(&self) -> Option<&Track> {
         let english_full_subs = self
             .subs
