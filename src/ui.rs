@@ -5,6 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use slint::fontique_012::fontique::{Blob, Collection, CollectionOptions, GenericFamily};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -22,6 +23,7 @@ pub use generated::*;
 
 const INTER: &[u8] = include_bytes!("../ui/fonts/Inter-Regular.ttf");
 const NOTO_SANS_JP: &[u8] = include_bytes!("../ui/fonts/NotoSansJP-Regular.otf");
+const INFO_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Returns a font collection holding the bundled Inter and Noto Sans JP, which draw all text
 /// without a `font-family`, in that order. With `system_fonts`, the system's fonts follow them.
@@ -137,6 +139,15 @@ impl From<&(&str, String)> for InfoRow {
 pub fn show_info_rows(window: &AppWindow, rows: &[(&str, String)]) {
     let rows: Vec<InfoRow> = rows.iter().map(InfoRow::from).collect();
     window.set_info_rows(ModelRc::new(VecModel::from(rows)));
+}
+
+/// Whether the visible info panel's rows, last written at `written_at`, are due a write at `now`.
+///
+/// While the test redraw hook is on, only a panel that has just appeared is due: a write every
+/// second would keep Xwayland from freeing its buffers (`rules/ui-testing.md`, RULE-008).
+#[must_use]
+pub fn info_rows_due(written_at: Option<Duration>, now: Duration, test_redraw: bool) -> bool {
+    written_at.is_none_or(|at| !test_redraw && now.saturating_sub(at) >= INFO_REFRESH_INTERVAL)
 }
 
 /// The width the skip hint is drawn at in `window`, in logical pixels: `skip-hint-width` at

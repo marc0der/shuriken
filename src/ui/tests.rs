@@ -319,6 +319,32 @@ fn info_row_keeps_label_and_value() {
 }
 
 #[test]
+fn the_info_rows_are_due_when_the_panel_appears() {
+    let now = Duration::from_secs(5);
+    assert!(info_rows_due(None, now, false));
+    assert!(info_rows_due(None, now, true));
+}
+
+#[test]
+fn the_info_rows_are_due_every_second_while_the_panel_shows() {
+    let written_at = Some(Duration::from_secs(5));
+    assert!(!info_rows_due(
+        written_at,
+        Duration::from_millis(5_999),
+        false
+    ));
+    assert!(info_rows_due(written_at, Duration::from_secs(6), false));
+    assert!(info_rows_due(written_at, Duration::from_secs(60), false));
+}
+
+#[test]
+fn with_the_test_redraw_hook_on_the_info_rows_are_never_due_again_while_the_panel_shows() {
+    let written_at = Some(Duration::from_secs(5));
+    assert!(!info_rows_due(written_at, Duration::from_secs(6), true));
+    assert!(!info_rows_due(written_at, Duration::from_secs(60), true));
+}
+
+#[test]
 fn layout_keeps_each_measured_count_in_its_field() {
     assert_eq!(
         Layout::from(BrowseLayout {
