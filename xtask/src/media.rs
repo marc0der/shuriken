@@ -8,7 +8,7 @@ use std::ffi::OsString;
 /// The flags every `ffmpeg` run starts with: no keyboard, no banner, errors only, and overwrite.
 pub const FIRST_FLAGS: [&str; 5] = ["-nostdin", "-hide_banner", "-loglevel", "error", "-y"];
 
-const SECONDS_IN_MINUTE: u32 = 60;
+pub const SECONDS_IN_MINUTE: u32 = 60;
 const SECONDS_IN_HOUR: u32 = 3600;
 
 /// Each of `list` as an argument of a command.
