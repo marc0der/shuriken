@@ -12,7 +12,7 @@ use crate::diag::yes_no;
 use crate::segments::chapters::Chapters;
 use crate::shows::ReportLine;
 
-pub(super) use replay::PlayedTracks;
+pub(super) use replay::{PlayedTracks, ReplayEnd};
 
 /// The step of Up and Down in a file without chapters.
 const CHAPTERLESS_STEP_SECONDS: i32 = 60;
@@ -59,17 +59,19 @@ impl App {
         self.chapters().is_some()
     }
 
-    /// Up: seeks to the next chapter's start and names it, or in the last chapter names that
-    /// chapter and does not seek. Without chapters or a position, seeks
-    /// `CHAPTERLESS_STEP_SECONDS` forward.
+    /// Up: ends a replay that is on, then seeks to the next chapter's start and names it, or in
+    /// the last chapter names that chapter and does not seek. Without chapters or a position,
+    /// seeks `CHAPTERLESS_STEP_SECONDS` forward.
     pub(super) fn next_chapter(&mut self) -> Vec<Command> {
+        let mut commands = self.end_replay(ReplayEnd::Chapter);
         let Some((chapters, position)) = self.chapters_and_position() else {
-            return self.seek(CHAPTERLESS_STEP_SECONDS);
+            commands.extend(self.seek(CHAPTERLESS_STEP_SECONDS));
+            return commands;
         };
         let next = chapters.next(position);
         let landing = next.or_else(|| chapters.at(position));
         self.show_landing(&chapters, landing, position);
-        chapter_move(
+        commands.extend(chapter_move(
             &chapters,
             &ChapterMove {
                 direction: "next",
@@ -77,15 +79,18 @@ impl App {
                 from: position,
                 target: next.and_then(|index| chapters.start(index)),
             },
-        )
+        ));
+        commands
     }
 
-    /// Down: seeks to the start of this chapter or the one before, or to 0:00 before the first,
-    /// and names where it lands. Without chapters or a position, seeks
-    /// `CHAPTERLESS_STEP_SECONDS` back.
+    /// Down: ends a replay that is on, then seeks to the start of this chapter or the one before,
+    /// or to 0:00 before the first, and names where it lands. Without chapters or a position,
+    /// seeks `CHAPTERLESS_STEP_SECONDS` back.
     pub(super) fn previous_chapter(&mut self) -> Vec<Command> {
+        let mut commands = self.end_replay(ReplayEnd::Chapter);
         let Some((chapters, position)) = self.chapters_and_position() else {
-            return self.seek(-CHAPTERLESS_STEP_SECONDS);
+            commands.extend(self.seek(-CHAPTERLESS_STEP_SECONDS));
+            return commands;
         };
         let previous = chapters.previous(position);
         let start = previous
@@ -93,7 +98,7 @@ impl App {
             .unwrap_or(0.0);
         let landing = previous.or_else(|| chapters.at(0.0));
         self.show_landing(&chapters, landing, start);
-        chapter_move(
+        commands.extend(chapter_move(
             &chapters,
             &ChapterMove {
                 direction: "previous",
@@ -101,7 +106,8 @@ impl App {
                 from: position,
                 target: Some(start),
             },
-        )
+        ));
+        commands
     }
 
     /// Shows the pill that names the chapter at `index`, or, with no chapter there, the time

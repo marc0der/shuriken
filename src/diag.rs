@@ -817,7 +817,7 @@ fn known<T: std::fmt::Display>(value: Option<T>) -> String {
     value.map_or_else(|| UNKNOWN.to_owned(), |value| value.to_string())
 }
 
-fn decimals(value: Option<f64>, places: usize) -> String {
+pub(crate) fn decimals(value: Option<f64>, places: usize) -> String {
     with_unit(value, places, "")
 }
 
