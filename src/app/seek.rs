@@ -14,6 +14,8 @@ use crate::shows::ReportLine;
 
 pub(super) use replay::{PlayedTracks, ReplayEnd};
 
+/// The step of Left and Right.
+const SEEK_STEP_SECONDS: i32 = 10;
 /// The step of Up and Down in a file without chapters.
 const CHAPTERLESS_STEP_SECONDS: i32 = 60;
 /// The `index` and `title` of a `chapter` line at 0:00 before the first chapter.
@@ -40,7 +42,7 @@ impl App {
     /// Left: starts a replay when one may start, then seeks 10 s back.
     pub(super) fn seek_back(&mut self) -> Vec<Command> {
         let mut commands = self.start_replay();
-        commands.extend(self.seek(-10));
+        commands.extend(self.seek(-SEEK_STEP_SECONDS));
         commands
     }
 

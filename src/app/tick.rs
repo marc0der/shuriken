@@ -1,5 +1,5 @@
 //! The passing of time in the application state: the OSD and the pill hiding, the timed
-//! saves and the skip hints that the position moves.
+//! saves, the skip hints that the position moves and the end of a replay at its mark.
 
 use std::time::Duration;
 
@@ -16,8 +16,9 @@ impl App {
     /// A pressed skip hint shows again once the position lies outside its hint window. The
     /// subtitles also move above a skip hint that shows and back when it goes. The
     /// `Command::Hint` lines of a hint that shows or goes come next, then the
-    /// `Command::HintEdge` of a hint whose edge moved a physical pixel, and the
-    /// `Command::PillGone` of a pill that hid comes last.
+    /// `Command::HintEdge` of a hint whose edge moved a physical pixel, then the switch of track
+    /// and the `replay` line of a replay that reached its mark, and the `Command::PillGone` of a
+    /// pill that hid comes last.
     #[must_use]
     pub fn tick(&mut self, now: Duration) -> Vec<Command> {
         self.now = now;
@@ -44,6 +45,7 @@ impl App {
         let hint_moved = !hint_lines.is_empty();
         commands.extend(hint_lines);
         commands.extend(self.edge_move(hint_moved));
+        commands.extend(self.replay_tick());
         if pill_gone {
             commands.push(Command::PillGone);
         }
