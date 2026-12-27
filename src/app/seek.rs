@@ -4,12 +4,8 @@ use super::pill::PillKind;
 use super::{App, Command};
 
 impl App {
-    /// Seeks by `seconds` and shows the step pill, and shows the playing OSD while the video
-    /// plays.
+    /// Seeks by `seconds` and shows the step pill, and leaves the OSD as it is.
     pub(super) fn seek(&mut self, seconds: i32) -> Vec<Command> {
-        if let Some(playback) = self.playback.as_mut().filter(|playback| !playback.paused) {
-            playback.playing_osd = true;
-        }
         self.show_pill(PillKind::Step(seconds));
         vec![Command::Seek(seconds)]
     }

@@ -113,15 +113,14 @@ impl HintState {
         }
     }
 
-    /// Brings `app`, made for `library` and not yet scanned, into this state at `profile`. A
-    /// press of A would press the hint, so the playing OSD comes from a seek.
+    /// Brings `app`, made for `library` and not yet scanned, into this state at `profile`.
     fn drive(self, app: &mut App, library: &TestLibrary, profile: &Profile) {
-        play_at(app, library, self.position());
-        match self {
-            Self::SkipIntroOsd => press(app, &[Action::Right]),
-            Self::NextEpisodeInfo => press(app, &[Action::Right, Action::ToggleInfo]),
-            _ => {}
-        }
+        let before_start: &[Action] = match self {
+            Self::SkipIntroOsd => &[Action::Confirm],
+            Self::NextEpisodeInfo => &[Action::Confirm, Action::ToggleInfo],
+            _ => &[],
+        };
+        play_at(app, library, self.position(), before_start);
         if let Some(aspect) = self.aspect() {
             app.set_picture(Some(picture_margins(profile, aspect)));
         }
@@ -130,7 +129,10 @@ impl HintState {
 
 /// Brings `app`, made for `library` and not yet scanned, to the first episode of Frieren playing
 /// at `position`, with the chapters of `CHAPTERS`.
-fn play_at(app: &mut App, library: &TestLibrary, position: f64) {
+///
+/// It presses `before_start` before playback starts, while no hint shows, so an A there opens
+/// the playing OSD and presses no hint.
+fn play_at(app: &mut App, library: &TestLibrary, position: f64, before_start: &[Action]) {
     app.finish_scan(library.videos.clone());
     select_series(app, FRIEREN);
     press(app, &[Action::Confirm, Action::Confirm]);
@@ -138,6 +140,7 @@ fn play_at(app: &mut App, library: &TestLibrary, position: f64) {
     app.set_position(Some(POSITION_SECONDS));
     app.set_tracks(japanese_tracks());
     app.set_chapters(chapters());
+    press(app, before_start);
     let _ = app.playback_started();
     app.set_position(Some(position));
     let _ = app.tick(Duration::ZERO);
@@ -971,8 +974,7 @@ fn the_playing_osds_a_hint_fits_whole_under_each_skip_label() {
 
         for (position, label) in labels {
             let (window, app) = draw_driven(&library, profile, |app| {
-                play_at(app, &library, position);
-                press(app, &[Action::Right]);
+                play_at(app, &library, position, &[Action::Confirm]);
             });
             let tree = ElementTree::read(&window);
             let at = format!("the playing OSD at {position} s at {}", profile.name);
