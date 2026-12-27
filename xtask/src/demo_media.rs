@@ -1,10 +1,11 @@
-//! The media of the demo library: what its files hold, how `ffmpeg` encodes them, and the demo
-//! series.
+//! The media of the demo library: what its files hold, how `ffmpeg` encodes them, the demo
+//! series and the demo film.
 //!
 //! That is the lengths of its files, the fonts they attach, the subtitles each one carries, the
 //! `ffmpeg` arguments that encode them, the record of which files the build made
-//! (`specs/016-demo-library.md`, FR-2 to FR-7) and the demo series with its chapters and cues
-//! (`specs/022-skip-countdown.md`, FR-8 to FR-10).
+//! (`specs/016-demo-library.md`, FR-2 to FR-7), the demo series with its chapters and cues
+//! (`specs/022-skip-countdown.md`, FR-8 to FR-10) and the demo film with its English audio and
+//! cues (`specs/027-chapter-seeks.md`, FR-24).
 
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
@@ -13,7 +14,7 @@ use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use crate::media::{Cue, FIRST_FLAGS, cues_script, subtitles_script, words};
+use crate::media::{Cue, FIRST_FLAGS, SECONDS_IN_MINUTE, cues_script, subtitles_script, words};
 
 /// The font that draws the time played in each picture.
 pub const INTER_FILE: &str = "Inter-Regular.ttf";
@@ -36,6 +37,16 @@ pub const PARTIAL_FOLDER: &str = "partial";
 const FILMS_FOLDER: &str = "Films";
 const FILM_SECONDS: u32 = 300;
 const EPISODE_SECONDS: u32 = 180;
+/// The film the demo library holds besides the test library's list, of [`FILM_SECONDS`].
+pub const DEMO_FILM: &str = "Films/Arrival (2016).mkv";
+/// How long each cue of [`DEMO_FILM`] lasts, and how far apart the cues start.
+const FILM_CUE_SECONDS: u32 = 3;
+const JAPANESE: &str = "jpn";
+const ENGLISH: &str = "eng";
+/// The disposition that makes a track show when the file starts.
+const DEFAULT_DISPOSITION: &str = "default";
+/// The disposition that leaves a track off when the file starts.
+const NO_DISPOSITION: &str = "0";
 /// How long each episode of [`DEMO_SERIES`] lasts: 22:52.
 pub const SERIES_SECONDS: u32 = 1372;
 const PART_A_START: u32 = 90;
@@ -171,6 +182,35 @@ pub fn series_subtitles(episode: &SeriesEpisode) -> String {
     )
 }
 
+/// The ASS script of [`DEMO_FILM`]: a cue every [`FILM_CUE_SECONDS`] for [`FILM_SECONDS`], each
+/// reading the film's name without its extension, a middle dot and the cue's start as `m:ss`.
+#[must_use]
+pub fn film_subtitles() -> String {
+    let name = Path::new(DEMO_FILM)
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy();
+    let cues: Vec<Cue> = (0..FILM_SECONDS)
+        .step_by(FILM_CUE_SECONDS as usize)
+        .map(|start| Cue {
+            start,
+            end: start + FILM_CUE_SECONDS,
+            text: format!(
+                "{name} · {}:{:02}",
+                start / SECONDS_IN_MINUTE,
+                start % SECONDS_IN_MINUTE
+            ),
+        })
+        .collect();
+    cues_script(
+        PLAY_WIDTH,
+        PLAY_HEIGHT,
+        SUBTITLES_FONT,
+        SUBTITLES_FONT_SIZE,
+        &cues,
+    )
+}
+
 /// The `ffmpeg` metadata file, written to [`CHAPTERS_FILE`], that gives a demo series episode its
 /// chapters: each from its `start` to its `end`, in whole seconds, under its title.
 #[must_use]
@@ -227,44 +267,78 @@ pub fn master_arguments(seconds: u32) -> Vec<OsString> {
 )]
 #[must_use]
 pub fn mux_arguments(seconds: u32, output: &Path) -> Vec<OsString> {
-    mux_words(seconds, output, &[], &[])
+    mux_words(&Mux {
+        seconds,
+        output,
+        audio_language: JAPANESE,
+        subtitle_disposition: DEFAULT_DISPOSITION,
+        more_inputs: &[],
+        more_maps: &[],
+    })
 }
 
 /// The arguments of [`mux_arguments`] for [`SERIES_SECONDS`], with [`CHAPTERS_FILE`] as a third
 /// input, an `ffmpeg` metadata file, whose chapters the output takes.
 #[must_use]
 pub fn series_mux_arguments(output: &Path) -> Vec<OsString> {
-    mux_words(
-        SERIES_SECONDS,
+    mux_words(&Mux {
+        seconds: SERIES_SECONDS,
         output,
-        &["-f", "ffmetadata", "-i", CHAPTERS_FILE],
-        &["-map_chapters", "2"],
-    )
+        audio_language: JAPANESE,
+        subtitle_disposition: DEFAULT_DISPOSITION,
+        more_inputs: &["-f", "ffmetadata", "-i", CHAPTERS_FILE],
+        more_maps: &["-map_chapters", "2"],
+    })
 }
 
-/// The words of [`mux_arguments`], with `more_inputs` after its two inputs and `more_maps` after
-/// its three maps.
-fn mux_words(
+/// The arguments of [`mux_arguments`] for [`FILM_SECONDS`], with the audio tagged `eng` and the
+/// subtitles not the default, so they do not show when the film starts.
+#[must_use]
+pub fn film_mux_arguments(output: &Path) -> Vec<OsString> {
+    mux_words(&Mux {
+        seconds: FILM_SECONDS,
+        output,
+        audio_language: ENGLISH,
+        subtitle_disposition: NO_DISPOSITION,
+        more_inputs: &[],
+        more_maps: &[],
+    })
+}
+
+/// What one mux of a demo file reads, tags and writes.
+struct Mux<'a> {
+    /// The length of the [`master_file`] it reads.
     seconds: u32,
-    output: &Path,
-    more_inputs: &[&str],
-    more_maps: &[&str],
-) -> Vec<OsString> {
+    output: &'a Path,
+    audio_language: &'a str,
+    /// The `-disposition` of the subtitles.
+    subtitle_disposition: &'a str,
+    /// Inputs after the master and [`SUBTITLES_FILE`].
+    more_inputs: &'a [&'a str],
+    /// Maps after those of the picture, the sound and the subtitles.
+    more_maps: &'a [&'a str],
+}
+
+/// The words of [`mux_arguments`] for `mux`.
+fn mux_words(mux: &Mux) -> Vec<OsString> {
     [
         words(&FIRST_FLAGS),
-        vec!["-i".into(), master_file(seconds).into()],
+        vec!["-i".into(), master_file(mux.seconds).into()],
         words(&["-i", SUBTITLES_FILE]),
-        words(more_inputs),
+        words(mux.more_inputs),
         words(&["-attach", NOTO_SANS_JP_FILE]),
         words(&["-map", "0:v", "-map", "0:a", "-map", "1:s"]),
-        words(more_maps),
+        words(mux.more_maps),
         words(&["-c:v", "copy", "-c:a", "copy", "-c:s", "ass"]),
         words(&["-metadata:s:t:0", "mimetype=font/otf"]),
-        words(&["-metadata:s:a:0", "language=jpn"]),
-        words(&["-metadata:s:s:0", "language=eng"]),
+        vec![
+            "-metadata:s:a:0".into(),
+            format!("language={}", mux.audio_language).into(),
+        ],
+        words(&["-metadata:s:s:0", &format!("language={ENGLISH}")]),
         words(&["-metadata:s:s:0", "title=Full Subtitles"]),
-        words(&["-disposition:s:0", "default"]),
-        vec![output.into()],
+        words(&["-disposition:s:0", mux.subtitle_disposition]),
+        vec![mux.output.into()],
     ]
     .concat()
 }
@@ -729,6 +803,83 @@ mod tests {
             series_mux_arguments(Path::new("/library/Anime/Gantz/Gantz - S01E01.mkv")),
             expected.map(OsString::from)
         );
+    }
+
+    #[test]
+    fn film_subtitles_hold_a_cue_every_3_s_naming_its_start() {
+        let script = film_subtitles();
+        let cues: Vec<&str> = script
+            .lines()
+            .filter(|line| line.starts_with("Dialogue: "))
+            .collect();
+
+        assert_eq!(cues.len(), 100);
+        for (index, start, cue) in [
+            (0, "0:00:00.00,0:00:03.00", "0:00"),
+            (1, "0:00:03.00,0:00:06.00", "0:03"),
+            (31, "0:01:33.00,0:01:36.00", "1:33"),
+            (34, "0:01:42.00,0:01:45.00", "1:42"),
+            (99, "0:04:57.00,0:05:00.00", "4:57"),
+        ] {
+            assert_eq!(
+                cues[index],
+                format!("Dialogue: 0,{start},Default,,0,0,0,,Arrival (2016) · {cue}")
+            );
+        }
+        assert!(
+            script.contains("\nStyle: Default,Noto Sans JP,48,"),
+            "{script}"
+        );
+    }
+
+    #[test]
+    fn film_mux_arguments_tag_english_audio_and_no_default_subtitles() {
+        let expected = [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            "master-300.mkv",
+            "-i",
+            "subtitles.ass",
+            "-attach",
+            "NotoSansJP-Regular.otf",
+            "-map",
+            "0:v",
+            "-map",
+            "0:a",
+            "-map",
+            "1:s",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "copy",
+            "-c:s",
+            "ass",
+            "-metadata:s:t:0",
+            "mimetype=font/otf",
+            "-metadata:s:a:0",
+            "language=eng",
+            "-metadata:s:s:0",
+            "language=eng",
+            "-metadata:s:s:0",
+            "title=Full Subtitles",
+            "-disposition:s:0",
+            "0",
+            "/library/Films/Arrival (2016).mkv",
+        ];
+
+        assert_eq!(
+            film_mux_arguments(Path::new("/library/Films/Arrival (2016).mkv")),
+            expected.map(OsString::from)
+        );
+    }
+
+    #[test]
+    fn demo_film_is_a_film_of_the_films_folder() {
+        assert_eq!(seconds(Path::new(DEMO_FILM)), FILM_SECONDS);
     }
 
     fn touch(file: &Path) {
