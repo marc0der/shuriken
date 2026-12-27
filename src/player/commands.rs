@@ -50,6 +50,13 @@ pub(super) fn mpv_commands(command: &Command) -> Vec<Vec<OsString>> {
         ])],
         Command::Stop => vec![args(&["stop".as_ref()])],
         Command::SubtitlePosition(position) => vec![sub_pos(*position)],
+        Command::Subtitles(track) => vec![args(&[
+            "set".as_ref(),
+            "sid".as_ref(),
+            track
+                .map_or_else(|| "no".to_owned(), |id| id.to_string())
+                .as_ref(),
+        ])],
         Command::Volume(level) => vec![args(&[
             "set".as_ref(),
             "volume".as_ref(),

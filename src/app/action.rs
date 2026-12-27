@@ -126,6 +126,8 @@ pub enum Command {
     Stop,
     /// Places the subtitles mpv draws at the bottom of the picture at this `sub-pos`.
     SubtitlePosition(u32),
+    /// Shows mpv's subtitle track of this number, or no subtitles when `None`.
+    Subtitles(Option<i64>),
     /// Sets the player's volume to this level, in percent.
     Volume(u32),
     Snapshot,
