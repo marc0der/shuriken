@@ -563,6 +563,25 @@ fn the_replay_waits_for_its_seek_to_land_before_it_watches_for_the_mark() {
 }
 
 #[test]
+fn a_tick_gives_pill_gone_after_the_replay_line() {
+    let mut app = playing_with(None, vec![sub(3, "eng")]);
+    let _ = app.handle(Action::Left);
+    assert_eq!(ticked(&mut app, 100, 290.0), []);
+    assert!(
+        !app.tick(Duration::from_millis(1_499))
+            .contains(&Command::PillGone)
+    );
+
+    app.set_position(Some(300.0));
+    let commands = app.tick(Duration::from_millis(1_500));
+
+    assert!(
+        commands.ends_with(&[off_line("mark", "no", "300.00"), Command::PillGone]),
+        "{commands:?}"
+    );
+}
+
+#[test]
 fn a_seek_that_never_gets_before_the_mark_counts_as_landed_2_s_after_the_left() {
     let mut app = playing_with(None, vec![sub(3, "eng")]);
     assert_eq!(ticked(&mut app, 10_000, 0.0), []);
