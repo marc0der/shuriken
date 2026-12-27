@@ -343,6 +343,7 @@ pub fn film_mux_arguments(output: &Path) -> Vec<OsString> {
 }
 
 /// What one mux of a demo file reads, tags and writes.
+#[derive(Debug)]
 struct Mux<'a> {
     /// The length of the [`master_file`] it reads.
     seconds: u32,
