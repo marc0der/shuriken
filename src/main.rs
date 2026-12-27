@@ -1604,13 +1604,9 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_tick_that_ends_a_replay_syncs_the_ui() {
-        let data = tempfile::tempdir().expect("a temp folder");
-        let mut shell = shell_without_a_window(data.path());
-        play_the_first_of_two_episodes(&mut shell);
-        shell.on_player_event(PlayerEvent::Duration(Some(1_440.0)));
-        let english = Track {
+    /// mpv's English full subtitles track 3, which a replay shows.
+    fn english_subtitles() -> Track {
+        Track {
             id: 3,
             kind: TrackKind::Sub,
             lang: Some("eng".to_owned()),
@@ -1621,18 +1617,32 @@ mod tests {
             forced: false,
             external: false,
             hearing_impaired: false,
-        };
+        }
+    }
+
+    /// Plays the first of two episodes, 1440 s long, at 300 s, with `english_subtitles` its only
+    /// subtitle track and no subtitles showing.
+    fn play_at_300_s_without_subtitles(shell: &mut Shell) {
+        play_the_first_of_two_episodes(shell);
+        shell.on_player_event(PlayerEvent::Duration(Some(1_440.0)));
         shell.on_player_event(PlayerEvent::Tracks(TracksPlaying {
             rule: Rule::Defaults,
             audio: None,
             sub: None,
-            subs: vec![english.clone()],
+            subs: vec![english_subtitles()],
         }));
         shell.on_player_event(PlayerEvent::Position(Some(300.0)));
+    }
+
+    #[test]
+    fn a_tick_that_ends_a_replay_syncs_the_ui() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        play_at_300_s_without_subtitles(&mut shell);
         shell.dispatch(Action::Left, Source::Gamepad);
         assert_eq!(
             shell.app.tracks().and_then(|tracks| tracks.sub.as_ref()),
-            Some(&english),
+            Some(&english_subtitles()),
             "the Left starts a replay"
         );
         shell.on_player_event(PlayerEvent::Position(Some(290.0)));
