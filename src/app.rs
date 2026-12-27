@@ -2181,6 +2181,7 @@ mod tests {
             panel_left: 40.0,
             panel_right: 1240.0,
             panel_bottom: 760.0,
+            pill_widest: 600.0,
         }
     }
 

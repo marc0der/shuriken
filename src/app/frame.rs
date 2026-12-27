@@ -178,6 +178,9 @@ pub struct Places {
     pub panel_left: f32,
     pub panel_right: f32,
     pub panel_bottom: f32,
+    /// The widest the seek pill may be: half the frame's width (`specs/027-chapter-seeks.md`,
+    /// FR-13).
+    pub pill_widest: f32,
 }
 
 /// The overlays on the frame of `picture`, moved clear of the picture's edges as FR-21 requires.
@@ -197,6 +200,7 @@ pub fn places(picture: Rect, sizes: &Sizes) -> Places {
         panel_left: rect.left,
         panel_right: rect.right,
         panel_bottom: rect.bottom,
+        pill_widest: rect.width() / 2.0,
     };
     let inset = sizes.picture_inset;
     if window_top_bottom && picture.top > 0.0 {
@@ -673,6 +677,7 @@ pub(super) mod tests {
             panel_left: frame.left,
             panel_right: frame.right,
             panel_bottom: frame.bottom,
+            pill_widest: frame.width() / 2.0,
         }
     }
 
@@ -687,7 +692,8 @@ pub(super) mod tests {
                 && close(actual.info_top, expected.info_top)
                 && close(actual.panel_left, expected.panel_left)
                 && close(actual.panel_right, expected.panel_right)
-                && close(actual.panel_bottom, expected.panel_bottom),
+                && close(actual.panel_bottom, expected.panel_bottom)
+                && close(actual.pill_widest, expected.pill_widest),
             "{actual:?} is not {expected:?}"
         );
     }
@@ -1074,5 +1080,44 @@ pub(super) mod tests {
         let picture = picture(Some(off_centre), &sizes);
         assert_flags(&frame(picture, &sizes), false, true);
         assert_volume_centre(picture, &sizes, 640.0);
+    }
+
+    #[track_caller]
+    fn assert_pill_widest(picture: Rect, sizes: &Sizes, expected: f32) {
+        let widest = places(picture, sizes).pill_widest;
+        assert!(
+            (widest - expected).abs() <= EDGE_TOLERANCE,
+            "pill_widest {widest} is not {expected}"
+        );
+    }
+
+    #[test]
+    fn pill_widest_of_a_filling_picture_is_half_the_window_frame() {
+        for sizes in [sizes_1280_by_800(), sizes_of(1920.0, 1080.0)] {
+            let filling = centred(&sizes, sizes.window_width / sizes.window_height);
+            let picture = picture(Some(filling), &sizes);
+            let half_frame = (sizes.window_width - 2.0 * sizes.overlay_inset) / 2.0;
+            assert_pill_widest(picture, &sizes, half_frame);
+        }
+    }
+
+    #[test]
+    fn pill_widest_of_a_4_3_picture_is_half_the_frame_it_sets() {
+        let sizes = sizes_1280_by_800();
+        let picture = picture(Some(centred(&sizes, 4.0 / 3.0)), &sizes);
+        assert_rect(
+            frame(picture, &sizes).rect,
+            rect(127.0, 40.0, 1153.0, 760.0),
+        );
+        assert_pill_widest(picture, &sizes, 513.0);
+    }
+
+    #[test]
+    fn pill_widest_of_a_2_39_picture_is_half_the_window_frame() {
+        for (sizes, widest) in [(sizes_1280_by_800(), 600.0), (sizes_1280_by_720(), 604.0)] {
+            let picture = picture(Some(centred(&sizes, 2.39)), &sizes);
+            assert_flags(&frame(picture, &sizes), true, false);
+            assert_pill_widest(picture, &sizes, widest);
+        }
     }
 }
