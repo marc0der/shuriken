@@ -634,6 +634,26 @@ fn a_seek_that_never_gets_before_the_mark_counts_as_landed_2_s_after_the_left() 
 }
 
 #[test]
+fn a_left_2_s_after_a_left_at_0_00_marks_the_reported_position() {
+    let mut app = playing_with(None, vec![sub(3, "eng")]);
+    assert_eq!(ticked(&mut app, 10_000, 0.0), []);
+    let _ = app.handle(Action::Left);
+
+    let _ = app.tick(Duration::from_millis(12_000));
+    assert_eq!(landing(&app), None);
+
+    assert_eq!(
+        app.handle(Action::Left),
+        [
+            Command::Subtitles(Some(3)),
+            on_line("3", "0.00"),
+            Command::Seek(-10),
+        ]
+    );
+    assert_eq!(mark(&app), Some(0.0));
+}
+
+#[test]
 fn a_paused_replay_goes_on_and_ends_at_the_mark_after_the_resume() {
     let mut app = replaying(None, vec![sub(3, "eng")]);
     let _ = app.handle(Action::Confirm);
