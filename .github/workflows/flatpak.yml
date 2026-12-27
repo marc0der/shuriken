@@ -78,6 +78,54 @@ jobs:
             } >> "$GITHUB_OUTPUT"
           fi
 
+      # The build's appstreamcli compose downloads each screenshot to mirror it. On a failed
+      # download it leaves the screenshot out and still succeeds, so only the repository lint
+      # fails, with appstream-missing-screenshots. This check makes a host that does not answer
+      # fail as such, naming the URL (specs/028-screenshot-host.md, FR-2).
+      - name: Check the screenshot URLs
+        shell: python3 {0}
+        run: |
+          import re
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+
+          METAINFO = "flatpak/io.github.marc0der.Shuriken.metainfo.xml"
+          TRIES = 5
+          PAUSE = 5
+
+          with open(METAINFO, encoding="utf-8") as file:
+              urls = re.findall(r"<image[^>]*>\s*([^<\s]+)\s*</image>", file.read())
+          if not urls:
+              print(f"::error::{METAINFO} has no screenshot image (specs/009, FR-5)")
+              sys.exit(1)
+
+          failed = False
+          for url in urls:
+              last = ""
+              for attempt in range(1, TRIES + 1):
+                  try:
+                      with urllib.request.urlopen(url, timeout=30) as response:
+                          response.read()
+                          status = response.status
+                  except urllib.error.HTTPError as error:
+                      last = f"HTTP {error.code}"
+                  except Exception as error:  # A refused connection, a timeout or a DNS failure.
+                      last = str(error)
+                  else:
+                      if status == 200:
+                          print(f"{url} answers 200 (try {attempt}).")
+                          break
+                      last = f"HTTP {status}"
+                  print(f"{url}: {last} (try {attempt} of {TRIES})")
+                  if attempt < TRIES:
+                      time.sleep(PAUSE)
+              else:
+                  print(f"::error::The screenshot {url} did not answer 200 after {TRIES} tries: {last} (specs/028-screenshot-host.md, FR-2)")
+                  failed = True
+          sys.exit(1 if failed else 0)
+
       - name: Build the bundle
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:

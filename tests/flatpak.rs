@@ -288,6 +288,102 @@ fn first_release_version_skips_the_releases_element_and_later_releases() {
     assert_eq!(first_release_version(metainfo), Some("0.2.0"));
 }
 
+/// The text of every `image` element of the metainfo, trimmed, in order.
+fn screenshot_urls(metainfo: &str) -> Vec<&str> {
+    metainfo
+        .split("<image")
+        .skip(1)
+        .filter_map(|rest| {
+            let text = &rest[rest.find('>')? + 1..];
+            Some(text[..text.find("</image>")?].trim())
+        })
+        .collect()
+}
+
+#[test]
+fn screenshot_urls_reads_each_image_and_skips_the_images_element() {
+    let metainfo = r#"<screenshots>
+    <screenshot type="default">
+      <image>https://a/1.png</image>
+    </screenshot>
+    <screenshot>
+      <image type="source">
+        https://a/2.png
+      </image>
+    </screenshot>
+  </screenshots>"#;
+    assert_eq!(
+        screenshot_urls(metainfo),
+        ["https://a/1.png", "https://a/2.png"]
+    );
+}
+
+/// Whether `url` is a jsDelivr URL of a file of Shuriken's repository at a full commit hash
+/// (`specs/028-screenshot-host.md`, Terms).
+fn is_pinned_jsdelivr_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://cdn.jsdelivr.net/gh/marc0der/shuriken@") else {
+        return false;
+    };
+    let Some((commit, path)) = rest.split_once('/') else {
+        return false;
+    };
+    commit.len() == 40
+        && commit
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        && !path.is_empty()
+}
+
+#[test]
+fn is_pinned_jsdelivr_url_needs_the_repository_a_full_commit_and_a_path() {
+    let commit = "b2a74208e27216428162d87e06aea13743a994ee";
+    let pinned = format!("https://cdn.jsdelivr.net/gh/marc0der/shuriken@{commit}/a.png");
+    assert!(is_pinned_jsdelivr_url(&pinned));
+    for url in [
+        format!("https://raw.githubusercontent.com/marc0der/shuriken/{commit}/a.png"),
+        "https://cdn.jsdelivr.net/gh/marc0der/shuriken@main/a.png".to_owned(),
+        "https://cdn.jsdelivr.net/gh/marc0der/shuriken@b2a7420/a.png".to_owned(),
+        format!(
+            "https://cdn.jsdelivr.net/gh/marc0der/shuriken@{}/a.png",
+            commit.to_uppercase()
+        ),
+        format!("https://cdn.jsdelivr.net/gh/marc0der/shuriken@{commit}/"),
+        format!("https://cdn.jsdelivr.net/gh/other/shuriken@{commit}/a.png"),
+    ] {
+        assert!(!is_pinned_jsdelivr_url(&url), "{url}");
+    }
+}
+
+#[test]
+fn every_screenshot_is_a_jsdelivr_url_pinned_to_a_commit() {
+    let urls = screenshot_urls(METAINFO);
+    assert!(
+        !urls.is_empty(),
+        "the metainfo needs a screenshot (specs/009, FR-5)"
+    );
+    for url in urls {
+        assert!(is_pinned_jsdelivr_url(url), "{url}");
+    }
+}
+
+#[test]
+fn the_flatpak_workflow_checks_the_screenshot_urls_before_it_builds() {
+    let position = |name: &str| {
+        BUILD_WORKFLOW
+            .find(&format!("- name: {name}\n"))
+            .unwrap_or_else(|| panic!("no step {name}"))
+    };
+    assert!(position("Check the screenshot URLs") < position("Build the bundle"));
+    let check = BUILD_WORKFLOW
+        .split("- name: ")
+        .find(|step| step.starts_with("Check the screenshot URLs\n"))
+        .expect("the step that checks the screenshot URLs");
+    assert!(
+        check.contains("flatpak/io.github.marc0der.Shuriken.metainfo.xml"),
+        "{check}"
+    );
+}
+
 /// The `<name> <version>` of each package with a `source` in the lock text that has no matching
 /// entry in the crate list, by the check of `specs/009-flatpak-package.md`, Decisions, 'The crate list'.
 fn unlisted_crates(lock: &str, list: &str) -> Vec<String> {
