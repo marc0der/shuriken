@@ -1,15 +1,30 @@
 //! The seeks of playback: the steps of Left and Right, and the chapter moves of Up and Down
-//! (`specs/027-chapter-seeks.md`, FR-6 to FR-8), and the pill that shows a step or names where a
-//! chapter move lands.
+//! (`specs/027-chapter-seeks.md`, FR-6 to FR-8), the pill that shows a step or names where a
+//! chapter move lands, and the `chapter` report line of each chapter move (FR-18).
 
 use std::time::Duration;
 
 use super::pill::PillKind;
 use super::{App, Command, osd};
+use crate::diag::yes_no;
 use crate::segments::chapters::Chapters;
+use crate::shows::ReportLine;
 
 /// The step of Up and Down in a file without chapters.
 const CHAPTERLESS_STEP_SECONDS: i32 = 60;
+/// The `index` and `title` of a `chapter` line at 0:00 before the first chapter.
+const NO_CHAPTER: &str = "none";
+
+/// One Up or Down in a file with chapters.
+struct ChapterMove {
+    /// `next` for Up, `previous` for Down.
+    direction: &'static str,
+    /// The chapter the pill names.
+    landing: Option<usize>,
+    from: f64,
+    /// The time the move would seek to; `None` for an Up in the last chapter.
+    target: Option<f64>,
+}
 
 impl App {
     /// Seeks by `seconds` and shows the step pill, and leaves the OSD as it is.
@@ -36,8 +51,17 @@ impl App {
             return self.seek(CHAPTERLESS_STEP_SECONDS);
         };
         let next = chapters.next(position);
-        self.show_landing(&chapters, next.or_else(|| chapters.at(position)), position);
-        seek_to(next.and_then(|index| chapters.start(index)))
+        let landing = next.or_else(|| chapters.at(position));
+        self.show_landing(&chapters, landing, position);
+        chapter_move(
+            &chapters,
+            &ChapterMove {
+                direction: "next",
+                landing,
+                from: position,
+                target: next.and_then(|index| chapters.start(index)),
+            },
+        )
     }
 
     /// Down: seeks to the start of this chapter or the one before, or to 0:00 before the first,
@@ -51,8 +75,17 @@ impl App {
         let start = previous
             .and_then(|index| chapters.start(index))
             .unwrap_or(0.0);
-        self.show_landing(&chapters, previous.or_else(|| chapters.at(0.0)), start);
-        seek_to(Some(start))
+        let landing = previous.or_else(|| chapters.at(0.0));
+        self.show_landing(&chapters, landing, start);
+        chapter_move(
+            &chapters,
+            &ChapterMove {
+                direction: "previous",
+                landing,
+                from: position,
+                target: Some(start),
+            },
+        )
     }
 
     /// Shows the pill that names the chapter at `index`, or, with no chapter there, the time
@@ -74,6 +107,48 @@ impl App {
     }
 }
 
+/// The seek of `chapter_move`, if any, then its `chapter` line.
+fn chapter_move(chapters: &Chapters, chapter_move: &ChapterMove) -> Vec<Command> {
+    let mut commands = seek_to(chapter_move.target);
+    let moved = !commands.is_empty();
+    commands.push(Command::Report(chapter_line(chapters, chapter_move, moved)));
+    commands
+}
+
+/// The `chapter` line of `chapter_move` (`specs/027-chapter-seeks.md`, FR-18): `to` equals
+/// `from` when the move does not seek.
+fn chapter_line(chapters: &Chapters, chapter_move: &ChapterMove, moved: bool) -> ReportLine {
+    let to = chapter_move
+        .target
+        .filter(|_| moved)
+        .unwrap_or(chapter_move.from);
+    let (index, title) = chapter_move
+        .landing
+        .and_then(|index| Some(((index + 1).to_string(), quoted(chapters.name(index)?))))
+        .unwrap_or_else(|| (NO_CHAPTER.to_owned(), NO_CHAPTER.to_owned()));
+    ReportLine {
+        label: "chapter",
+        fields: vec![
+            ("direction", chapter_move.direction.to_owned()),
+            ("moved", yes_no(moved).to_owned()),
+            ("index", index),
+            ("title", title),
+            ("from", format!("{:.2}", chapter_move.from)),
+            ("to", format!("{to:.2}")),
+        ],
+    }
+}
+
+/// `name` in double quotes, unless `Report::line` quotes it for a space, as it does after
+/// turning a control character into one.
+fn quoted(name: String) -> String {
+    if name.chars().any(|c| c == ' ' || c.is_control()) {
+        name
+    } else {
+        format!("\"{name}\"")
+    }
+}
+
 /// An absolute seek to `seconds`, or none when there is no such time.
 fn seek_to(seconds: Option<f64>) -> Vec<Command> {
     seconds
@@ -88,7 +163,9 @@ mod tests {
     use std::time::Duration;
 
     use crate::app::{Action, App, Command};
+    use crate::diag::{Report, lines_after_flush};
     use crate::segments::Chapter;
+    use crate::shows::ReportLine;
     use crate::test_support::{chapters_of, playing_card};
 
     /// The four chapters of the spec's acceptance criteria.
@@ -114,6 +191,14 @@ mod tests {
         vec![Command::SeekTo(Duration::from_secs(seconds))]
     }
 
+    /// The commands of pressing `action`, without its report lines.
+    fn seeks_of(app: &mut App, action: Action) -> Vec<Command> {
+        app.handle(action)
+            .into_iter()
+            .filter(|command| !matches!(command, Command::Report(_)))
+            .collect()
+    }
+
     #[test]
     fn up_and_down_move_by_chapter_as_the_acceptance_list_says() {
         let cases = [
@@ -128,7 +213,11 @@ mod tests {
         for (action, position, expected) in cases {
             let mut app = playing_at(four_chapters(), position);
 
-            assert_eq!(app.handle(action), expected, "{action:?} from {position}");
+            assert_eq!(
+                seeks_of(&mut app, action),
+                expected,
+                "{action:?} from {position}"
+            );
             assert!(!app.osd_visible(), "{action:?} from {position}");
         }
     }
@@ -138,7 +227,7 @@ mod tests {
         let chapters = chapters_of(&[("Part A", 10.0), ("Part B", 700.0), ("Part C", 1300.0)]);
         let mut app = playing_at(chapters, 5.0);
 
-        assert_eq!(app.handle(Action::Down), seek_to(0));
+        assert_eq!(seeks_of(&mut app, Action::Down), seek_to(0));
     }
 
     #[test]
@@ -146,7 +235,7 @@ mod tests {
         let chapters = chapters_of(&[("Part A", -5.0), ("Part B", 600.0), ("Part C", 1200.0)]);
         let mut app = playing_at(chapters, 300.0);
 
-        assert_eq!(app.handle(Action::Down), Vec::new());
+        assert_eq!(seeks_of(&mut app, Action::Down), Vec::new());
     }
 
     #[test]
@@ -204,8 +293,8 @@ mod tests {
         let _ = app.handle(Action::Confirm);
         assert!(app.paused());
 
-        assert_eq!(app.handle(Action::Up), seek_to(90));
-        assert_eq!(app.handle(Action::Down), seek_to(0));
+        assert_eq!(seeks_of(&mut app, Action::Up), seek_to(90));
+        assert_eq!(seeks_of(&mut app, Action::Down), seek_to(0));
     }
 
     fn pill_text(app: &App) -> Option<String> {
@@ -252,7 +341,7 @@ mod tests {
         let chapters = chapters_of(&[("Part A", 10.0), ("Part B", 700.0), ("Part C", 1300.0)]);
         let mut app = playing_at(chapters, 5.0);
 
-        assert_eq!(app.handle(Action::Down), seek_to(0));
+        assert_eq!(seeks_of(&mut app, Action::Down), seek_to(0));
         assert_eq!(pill_text(&app).as_deref(), Some("0:00"));
     }
 
@@ -267,7 +356,7 @@ mod tests {
         let mut app = playing_at(chapters, 5.0);
         app.set_duration(Some(3600.0));
 
-        assert_eq!(app.handle(Action::Down), seek_to(0));
+        assert_eq!(seeks_of(&mut app, Action::Down), seek_to(0));
         assert_eq!(pill_text(&app).as_deref(), Some("0:00:00"));
     }
 
@@ -275,7 +364,7 @@ mod tests {
     fn the_name_pill_names_the_last_chapter_when_up_does_not_seek() {
         let mut app = playing_at(four_chapters(), 1300.0);
 
-        assert_eq!(app.handle(Action::Up), Vec::new());
+        assert_eq!(seeks_of(&mut app, Action::Up), Vec::new());
         assert_eq!(pill_text(&app).as_deref(), Some("Epilogue"));
     }
 
@@ -306,5 +395,175 @@ mod tests {
         assert_eq!(app.volume_pill(), None);
         let _ = app.tick(Duration::from_millis(2_500));
         assert_eq!(app.seek_pill(), None);
+    }
+
+    fn chapter_line(fields: [(&'static str, &str); 6]) -> Command {
+        Command::Report(ReportLine {
+            label: "chapter",
+            fields: fields
+                .into_iter()
+                .map(|(key, value)| (key, value.to_owned()))
+                .collect(),
+        })
+    }
+
+    #[test]
+    fn a_chapter_line_follows_each_seek_with_every_key_in_order() {
+        let cases = [
+            (
+                Action::Up,
+                30.0,
+                [
+                    ("direction", "next"),
+                    ("moved", "yes"),
+                    ("index", "2"),
+                    ("title", "Part A"),
+                    ("from", "30.00"),
+                    ("to", "90.00"),
+                ],
+                90,
+            ),
+            (
+                Action::Down,
+                1300.25,
+                [
+                    ("direction", "previous"),
+                    ("moved", "yes"),
+                    ("index", "4"),
+                    ("title", "\"Epilogue\""),
+                    ("from", "1300.25"),
+                    ("to", "1265.00"),
+                ],
+                1265,
+            ),
+            (
+                Action::Down,
+                1.0,
+                [
+                    ("direction", "previous"),
+                    ("moved", "yes"),
+                    ("index", "1"),
+                    ("title", "\"Prologue\""),
+                    ("from", "1.00"),
+                    ("to", "0.00"),
+                ],
+                0,
+            ),
+        ];
+
+        for (action, position, fields, target) in cases {
+            let mut app = playing_at(four_chapters(), position);
+
+            let mut expected = seek_to(target);
+            expected.push(chapter_line(fields));
+            assert_eq!(app.handle(action), expected, "{action:?} from {position}");
+        }
+    }
+
+    #[test]
+    fn the_chapter_line_of_an_up_that_does_not_seek_moves_nowhere() {
+        let mut app = playing_at(four_chapters(), 1300.0);
+
+        assert_eq!(
+            app.handle(Action::Up),
+            [chapter_line([
+                ("direction", "next"),
+                ("moved", "no"),
+                ("index", "4"),
+                ("title", "\"Epilogue\""),
+                ("from", "1300.00"),
+                ("to", "1300.00"),
+            ])]
+        );
+    }
+
+    #[test]
+    fn the_chapter_line_of_down_to_0_before_the_first_chapter_names_none() {
+        let chapters = chapters_of(&[("Part A", 10.0), ("Part B", 700.0), ("Part C", 1300.0)]);
+        let mut app = playing_at(chapters, 5.0);
+
+        let mut expected = seek_to(0);
+        expected.push(chapter_line([
+            ("direction", "previous"),
+            ("moved", "yes"),
+            ("index", "none"),
+            ("title", "none"),
+            ("from", "5.00"),
+            ("to", "0.00"),
+        ]));
+        assert_eq!(app.handle(Action::Down), expected);
+    }
+
+    #[test]
+    fn the_chapter_line_of_a_down_that_cannot_seek_moves_nowhere() {
+        let chapters = chapters_of(&[("Part A", -5.0), ("Part B", 600.0), ("Part C", 1200.0)]);
+        let mut app = playing_at(chapters, 300.0);
+
+        assert_eq!(
+            app.handle(Action::Down),
+            [chapter_line([
+                ("direction", "previous"),
+                ("moved", "no"),
+                ("index", "1"),
+                ("title", "Part A"),
+                ("from", "300.00"),
+                ("to", "300.00"),
+            ])]
+        );
+    }
+
+    #[test]
+    fn the_chapter_line_quotes_a_title_without_a_space_and_counts_a_title_without_a_letter() {
+        let chapters = chapters_of(&[
+            ("none", 0.0),
+            ("01", 300.0),
+            ("A\tB", 600.0),
+            ("Part D", 900.0),
+        ]);
+        let titles = [(30.0, "\"none\""), (330.0, "Chapter 2"), (630.0, "A\tB")];
+
+        for (position, title) in titles {
+            let mut app = playing_at(chapters.clone(), position);
+
+            let commands = app.handle(Action::Down);
+            let Some(Command::Report(line)) = commands.last() else {
+                panic!("a chapter line after a Down from {position}: {commands:?}");
+            };
+            assert_eq!(
+                line.fields.get(3),
+                Some(&("title", title.to_owned())),
+                "from {position}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_chapter_line_reads_each_title_in_double_quotes_in_the_report() {
+        let folder = tempfile::tempdir().expect("a temp folder");
+        let report = Report::create(Some(folder.path()));
+        for (action, position) in [(Action::Up, 30.0), (Action::Down, 1300.0)] {
+            let mut app = playing_at(four_chapters(), position);
+            for command in app.handle(action) {
+                if let Command::Report(line) = command {
+                    report.line(line.label, &line.fields);
+                }
+            }
+        }
+
+        let lines = lines_after_flush(&report, folder.path());
+
+        let chapter_lines: Vec<&str> = lines
+            .iter()
+            .filter_map(|line| line.split_once("  ").map(|(_, line)| line))
+            .filter(|line| line.starts_with("chapter:"))
+            .collect();
+        assert_eq!(
+            chapter_lines,
+            [
+                "chapter: direction=next moved=yes index=2 title=\"Part A\" from=30.00 to=90.00",
+                "chapter: direction=previous moved=yes index=4 title=\"Epilogue\" from=1300.00 \
+                 to=1265.00",
+            ]
+        );
     }
 }
