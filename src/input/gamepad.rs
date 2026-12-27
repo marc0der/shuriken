@@ -165,10 +165,14 @@ impl Pads {
                     self.report.line("gamepad", &self.roster.removed(id));
                 }
                 EventType::ButtonPressed(button, _) => {
-                    actions.extend(input_action(&mut self.roster, id, Some(button), screen));
+                    let acting = acting_button(false, button);
+                    actions.extend(input_action(&mut self.roster, id, acting, screen));
                 }
-                EventType::ButtonRepeated(..)
-                | EventType::ButtonReleased(..)
+                EventType::ButtonRepeated(button, _) => {
+                    let acting = acting_button(true, button);
+                    actions.extend(input_action(&mut self.roster, id, acting, screen));
+                }
+                EventType::ButtonReleased(..)
                 | EventType::ButtonChanged(..)
                 | EventType::AxisChanged(..) => {
                     actions.extend(input_action(&mut self.roster, id, None, screen));
@@ -354,6 +358,12 @@ fn input_action<Id: Copy + PartialEq>(
     pressed
         .and_then(pad_button)
         .map(|button| map_pad(button, screen))
+}
+
+/// The button that acts for a press of `button`: none when the press is the repeat of a held
+/// button, so each press acts once (027 FR-4).
+fn acting_button(repeated: bool, button: Button) -> Option<Button> {
+    (!repeated).then_some(button)
 }
 
 /// The name of a device, whether `ignore_list` names it, and its kind.
@@ -861,6 +871,46 @@ mod tests {
             input_action(&mut roster, 0, pressed, Screen::Playing),
             Some(Action::VolumeUp)
         );
+    }
+
+    #[test]
+    fn a_pressed_dpad_button_gives_its_action_during_playback() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad".to_owned(), false, DeviceKind::Gamepad);
+        for (button, action) in [
+            (Button::DPadUp, Action::Up),
+            (Button::DPadDown, Action::Down),
+            (Button::DPadLeft, Action::Left),
+            (Button::DPadRight, Action::Right),
+        ] {
+            let acting = acting_button(false, button);
+            assert_eq!(
+                input_action(&mut roster, 0, acting, Screen::Playing),
+                Some(action),
+                "{button:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_repeated_dpad_button_gives_no_action_during_playback() {
+        let mut roster = Roster::default();
+        let _ = roster.present(0, "Pad A".to_owned(), false, DeviceKind::Gamepad);
+        let _ = roster.connected(1, "Pad B".to_owned(), false, DeviceKind::Gamepad);
+        for button in [
+            Button::DPadUp,
+            Button::DPadDown,
+            Button::DPadLeft,
+            Button::DPadRight,
+        ] {
+            let acting = acting_button(true, button);
+            assert_eq!(
+                input_action(&mut roster, 0, acting, Screen::Playing),
+                None,
+                "{button:?}"
+            );
+        }
+        assert_eq!(roster.active(), Some(0));
     }
 
     #[test]
