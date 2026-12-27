@@ -2,13 +2,36 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::app::App;
+use crate::app::{Action, App};
 use crate::library::{Roots, Video};
 use crate::progress::{Entry, Store};
 
 /// The video at `name` below the root `/media`.
 pub(crate) fn video(name: &str) -> Video {
     Video::new(Path::new("/media"), Path::new("/media").join(name), 0)
+}
+
+/// One series, `Show`, with one season of `episodes` episodes, focused on its tile.
+pub(crate) fn browsing(episodes: usize) -> App {
+    let mut app = App::new(Path::new("/media"), None);
+    app.finish_scan(
+        (1..=episodes)
+            .map(|number| video(&format!("Show/Show - {number:02}.mkv")))
+            .collect(),
+    );
+    app
+}
+
+/// Plays card `card` of `browsing(episodes)`, reached by ending each card before it.
+pub(crate) fn playing_card(episodes: usize, card: usize) -> App {
+    let mut app = browsing(episodes);
+    let _ = app.handle(Action::Confirm);
+    let _ = app.handle(Action::Confirm);
+    for _ in 0..card {
+        let _ = app.playback_ended();
+        let _ = app.handle(Action::Confirm);
+    }
+    app
 }
 
 /// An app over `/media` and a second root that holds no video, so that the one shelf which holds
