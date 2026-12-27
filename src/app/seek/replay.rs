@@ -135,8 +135,9 @@ impl PlayedTracks {
 
 impl App {
     /// Starts a replay before a Left's seek when `specs/027-chapter-seeks.md`, FR-10 holds: the
-    /// switch to its subtitle track, then its `on` line. The mark is the counted position, so a
-    /// seek under way marks where it lands (FR-20).
+    /// switch to its subtitle track, then its `on` line.
+    ///
+    /// The mark is the counted position, so a seek under way marks where it lands (FR-20).
     ///
     /// Gives nothing before mpv reports a position or the file's tracks, and keeps a replay that
     /// is on with its mark.

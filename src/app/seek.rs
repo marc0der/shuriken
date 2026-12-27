@@ -22,7 +22,8 @@ const SEEK_STEP_SECONDS: i32 = 10;
 const CHAPTERLESS_STEP_SECONDS: i32 = 60;
 /// The `index` and `title` of a `chapter` line at 0:00 before the first chapter.
 const NO_CHAPTER: &str = "none";
-/// The keys of a `chapter` line that name a chapter, so always in double quotes (FR-18).
+/// The keys of a `chapter` line that name a chapter, so always in double quotes
+/// (`specs/027-chapter-seeks.md`, FR-18).
 const QUOTED_TITLE: &[&str] = &["title"];
 
 /// One Up or Down in a file with chapters.
