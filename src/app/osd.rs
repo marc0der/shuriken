@@ -13,7 +13,8 @@ const UNDETERMINED_LANGUAGE: &str = "und";
 
 // The bottom panel's four rows of hints are one steady row, so each changing hint keeps room for
 // every label of its slot (`specs/018-steady-hints.md`, FR-4), and A's slot also the four labels
-// of the skip hint (`specs/019-skip-hints.md`, FR-17).
+// of the skip hint (`specs/019-skip-hints.md`, FR-17), and ▲ ▼'s slot `Chapter`
+// (`specs/027-chapter-seeks.md`, FR-16).
 const A_LABELS: &[&str] = &[
     "Resume",
     "Pause",
@@ -24,6 +25,7 @@ const A_LABELS: &[&str] = &[
 ];
 const Y_LABELS: &[&str] = &["Info", "Hide"];
 const B_LABELS: &[&str] = &["Hide", "Back"];
+const UP_DOWN_LABELS: &[&str] = &["60 s", CHAPTER];
 
 const RESUME: Hint = Hint {
     glyph: "A",
@@ -43,7 +45,7 @@ const SEEK_SHORT: Hint = Hint {
 const SEEK_LONG: Hint = Hint {
     glyph: "▲ ▼",
     label: "60 s",
-    rooms: &[],
+    rooms: UP_DOWN_LABELS,
 };
 /// The `▲ ▼` hint's label in a file with chapters (`specs/027-chapter-seeks.md`, FR-16).
 const CHAPTER: &str = "Chapter";
@@ -505,6 +507,17 @@ pub(super) mod tests {
             PLAYING_HINTS_WITH_INFO,
         ];
         rows.extend(skipping.iter().map(Vec::as_slice));
+        let with_chapters: Vec<Vec<Hint>> = rows
+            .iter()
+            .map(|row| with_chapter_label(row.to_vec()))
+            .collect();
+        assert!(
+            with_chapters
+                .iter()
+                .all(|row| row.iter().any(|hint| hint.label == CHAPTER)),
+            "{with_chapters:?}"
+        );
+        rows.extend(with_chapters.iter().map(Vec::as_slice));
 
         crate::app::browse::assert_steady(&rows);
     }
@@ -547,7 +560,7 @@ pub(super) mod tests {
                 "Next Episode",
             ],
             vec![],
-            vec![],
+            vec!["60 s", "Chapter"],
             vec!["Info", "Hide"],
             vec!["Hide", "Back"],
         ];
