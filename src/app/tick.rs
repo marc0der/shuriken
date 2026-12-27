@@ -15,12 +15,14 @@ impl App {
     /// `Command::SegmentsFound`, the one time its segments are worked out, comes between them.
     /// A pressed skip hint shows again once the position lies outside its hint window. The
     /// subtitles also move above a skip hint that shows and back when it goes. The
-    /// `Command::Hint` lines of a hint that shows or goes come next to last, and the
-    /// `Command::HintEdge` of a hint whose edge moved a physical pixel comes last.
+    /// `Command::Hint` lines of a hint that shows or goes come next, then the
+    /// `Command::HintEdge` of a hint whose edge moved a physical pixel, and the
+    /// `Command::PillGone` of a volume pill that hid comes last.
     #[must_use]
     pub fn tick(&mut self, now: Duration) -> Vec<Command> {
         self.now = now;
         let osd_was_visible = self.osd_visible();
+        let mut pill_gone = false;
         if let Some(playback) = self.playback.as_mut() {
             let without_input = now.saturating_sub(playback.last_input);
             if playback.paused && without_input >= IDLE_HIDE {
@@ -29,12 +31,10 @@ impl App {
             if !playback.paused && without_input >= OSD_TIMEOUT {
                 playback.playing_osd = false;
             }
-            if playback
+            pill_gone = playback
                 .volume_shown_at
-                .is_some_and(|shown_at| now.saturating_sub(shown_at) >= VOLUME_PILL_TIME)
-            {
-                playback.volume_shown_at = None;
-            }
+                .take_if(|shown_at| now.saturating_sub(*shown_at) >= VOLUME_PILL_TIME)
+                .is_some();
         }
         self.release_pressed_hint();
         let mut commands: Vec<Command> = self.timed_save().into_iter().collect();
@@ -44,6 +44,9 @@ impl App {
         let hint_moved = !hint_lines.is_empty();
         commands.extend(hint_lines);
         commands.extend(self.edge_move(hint_moved));
+        if pill_gone {
+            commands.push(Command::PillGone);
+        }
         commands
     }
 }

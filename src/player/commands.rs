@@ -62,6 +62,8 @@ pub(super) fn mpv_commands(command: &Command) -> Vec<Vec<OsString>> {
         | Command::SegmentsFound(_)
         | Command::Hint(_)
         | Command::HintEdge
+        | Command::Report(_)
+        | Command::PillGone
         | Command::Quit => Vec::new(),
     }
 }
