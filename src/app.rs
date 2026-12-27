@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use crate::library::Video;
 use crate::progress::{self, Store};
-use crate::segments::{Chapter, Segments};
 use crate::shows::{self, EpisodeAt, Shows};
 use crate::tracks::TracksPlaying;
 use crate::volume;
@@ -18,6 +17,7 @@ pub mod frame;
 mod next_up;
 pub mod osd;
 pub mod pill;
+mod playback;
 mod seek;
 mod skip;
 mod tick;
@@ -28,7 +28,7 @@ pub use skip::{HintAction, HintKind, HintLine};
 
 use browse::{Browse, Layout, QuitChoice};
 use osd::{Chips, Heading, Scrubber};
-use pill::Pill;
+use playback::Playback;
 
 /// A second tap on the video within this time of the first is a double tap. A tap within it of one
 /// on the paused glyph, on the skip hint, or that opened or left a series page is ignored.
@@ -77,59 +77,6 @@ fn stop_and(recorded: Vec<Command>) -> Vec<Command> {
 pub enum Screen {
     Browse,
     Playing,
-}
-
-/// The state of the video being played, created fresh for every playback.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "debt: an enum of playback phases in place of the started, paused and OSD flags that must agree"
-)]
-#[derive(Debug)]
-struct Playback {
-    /// The index of the played video in the scanned videos.
-    video: usize,
-    paused: bool,
-    info_visible: bool,
-    /// The time of a tap on the video that a second tap can still turn into a double tap.
-    pending_tap: Option<Duration>,
-    /// The time of the last tap on the paused glyph, which mutes taps on the video just after it.
-    glyph_tap: Option<Duration>,
-    /// The latest `time-pos` mpv reported, in seconds; `None` while unknown.
-    position: Option<f64>,
-    /// The latest `duration` mpv reported, in seconds; `None` while unknown.
-    duration: Option<f64>,
-    /// `None` until mpv reports the tracks the file plays.
-    tracks: Option<seek::PlayedTracks>,
-    /// The file's chapters; `None` until the first list is read, which stays.
-    chapters: Option<Vec<Chapter>>,
-    /// `None` until the chapters and a duration are known, which works them out once.
-    segments: Option<Segments>,
-    /// The indexes into the segments of the hints that B dismissed, away until the file closes.
-    dismissed: Vec<usize>,
-    /// The index into the segments of the hint that a press skipped, away until the position
-    /// lies outside the segment's hint window.
-    pressed: Option<usize>,
-    /// The position the episode was saved at when this playback began; `None` when it had none.
-    resumed_from: Option<u32>,
-    /// Whether the file's first frame has shown.
-    started: bool,
-    /// Whether this playback has made its episode played and the series' last played.
-    counted_as_played: bool,
-    /// When the progress was last saved, or the first frame showed.
-    last_saved: Duration,
-    /// Whether a save has seen the position at or past the watched point.
-    watched_point_reached: bool,
-    /// Whether this playback's stop is recorded. Quit records it and keeps the playback until the
-    /// session ends, which must not record it again.
-    stop_recorded: bool,
-    /// When the last input during this playback, or the last pause or resume, came.
-    last_input: Duration,
-    /// Whether the paused OSD hid after `IDLE_HIDE` without input.
-    idle_hidden: bool,
-    /// Whether the bottom panel shows while the video plays, until `OSD_TIMEOUT` without input.
-    playing_osd: bool,
-    /// The pill at the overlay frame's top, while it shows.
-    pill: Option<Pill>,
 }
 
 /// The single owner of application state.
@@ -375,37 +322,6 @@ impl App {
         Some(&self.playback.as_ref()?.tracks.as_ref()?.playing)
     }
 
-    /// Takes the played file's `time-pos` in seconds, `None` while mpv has none. Does nothing
-    /// outside playback.
-    pub fn set_position(&mut self, position: Option<f64>) {
-        if let Some(playback) = &mut self.playback {
-            playback.position = position;
-        }
-    }
-
-    /// Takes the played file's `duration` in seconds, `None` while mpv has none. Does nothing
-    /// outside playback.
-    pub fn set_duration(&mut self, duration: Option<f64>) {
-        if let Some(playback) = &mut self.playback {
-            playback.duration = duration;
-        }
-    }
-
-    /// Takes the tracks the played file plays. Does nothing outside playback.
-    pub fn set_tracks(&mut self, tracks: TracksPlaying) {
-        if let Some(playback) = &mut self.playback {
-            playback.tracks = Some(tracks.into());
-        }
-    }
-
-    /// Takes the played file's chapters. The first list of a playback stays, and a list taken
-    /// outside playback is dropped.
-    pub fn set_chapters(&mut self, chapters: Vec<Chapter>) {
-        if let Some(playback) = &mut self.playback {
-            playback.chapters.get_or_insert(chapters);
-        }
-    }
-
     #[must_use]
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
@@ -537,30 +453,7 @@ impl App {
         let start = saved.and_then(progress::resume_start);
         let resumed_from = saved.and_then(|entry| entry.position);
         self.subtitles_at = USUAL_SUBTITLE_POSITION;
-        self.playback = Some(Playback {
-            video,
-            paused: false,
-            info_visible: false,
-            pending_tap: None,
-            glyph_tap: None,
-            position: None,
-            duration: None,
-            tracks: None,
-            chapters: None,
-            segments: None,
-            dismissed: Vec::new(),
-            pressed: None,
-            resumed_from,
-            started: false,
-            counted_as_played: false,
-            last_saved: self.now,
-            watched_point_reached: false,
-            stop_recorded: false,
-            last_input: self.now,
-            idle_hidden: false,
-            playing_osd: false,
-            pill: None,
-        });
+        self.playback = Some(Playback::new(video, resumed_from, self.now));
         vec![Command::Play(path, start)]
     }
 
