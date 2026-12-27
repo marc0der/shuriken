@@ -27,7 +27,6 @@ use shuriken::{library, platform, volume};
 
 const TICK_INTERVAL: Duration = Duration::from_millis(8);
 const WINDOW_REPORT_DELAY: Duration = Duration::from_millis(500);
-const INFO_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 const NO_INPUT: &str = "none";
 const PROBE_VARIABLE: &str = "SHURIKEN_PROBE";
 const TEST_REDRAW_VARIABLE: &str = "SHURIKEN_TEST_REDRAW";
@@ -458,7 +457,7 @@ impl Shell {
             return;
         }
         let now = self.process_start.elapsed();
-        if info_rows_due(self.info_refreshed_at, now, self.test_redraw.enabled) {
+        if ui::info_rows_due(self.info_refreshed_at, now, self.test_redraw.enabled) {
             self.write_info_rows();
         }
     }
@@ -477,13 +476,6 @@ impl Shell {
             ui::show_info_rows(&window, &rows);
         }
     }
-}
-
-/// Whether the visible info panel's rows, last written at `written_at`, are due a write at `now`.
-/// While the test redraw hook is on, only a panel that has just appeared is due: a write every
-/// second would keep Xwayland from freeing its buffers (`rules/ui-testing.md`, RULE-008).
-fn info_rows_due(written_at: Option<Duration>, now: Duration, test_redraw: bool) -> bool {
-    written_at.is_none_or(|at| !test_redraw && now.saturating_sub(at) >= INFO_REFRESH_INTERVAL)
 }
 
 fn probe_enabled(value: Option<&OsStr>) -> bool {
@@ -1013,32 +1005,6 @@ mod tests {
         let mut redraw = TestRedraw::new(false);
         assert!(!redraw.request());
         assert_eq!(redraw.finish_frame(), None);
-    }
-
-    #[test]
-    fn the_info_rows_are_due_when_the_panel_appears() {
-        let now = Duration::from_secs(5);
-        assert!(info_rows_due(None, now, false));
-        assert!(info_rows_due(None, now, true));
-    }
-
-    #[test]
-    fn the_info_rows_are_due_every_second_while_the_panel_shows() {
-        let written_at = Some(Duration::from_secs(5));
-        assert!(!info_rows_due(
-            written_at,
-            Duration::from_millis(5_999),
-            false
-        ));
-        assert!(info_rows_due(written_at, Duration::from_secs(6), false));
-        assert!(info_rows_due(written_at, Duration::from_secs(60), false));
-    }
-
-    #[test]
-    fn with_the_test_redraw_hook_on_the_info_rows_are_never_due_again_while_the_panel_shows() {
-        let written_at = Some(Duration::from_secs(5));
-        assert!(!info_rows_due(written_at, Duration::from_secs(6), true));
-        assert!(!info_rows_due(written_at, Duration::from_secs(60), true));
     }
 
     fn store_of_one_watched_episode() -> Store {
