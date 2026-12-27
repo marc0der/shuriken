@@ -1525,6 +1525,7 @@ mod tests {
                 title: Some("Full Subtitles".to_owned()),
                 ..playing_track(3, TrackKind::Sub, "eng")
             }),
+            subs: Vec::new(),
         }
     }
 
@@ -1561,6 +1562,7 @@ mod tests {
                 ..playing_track(1, TrackKind::Audio, "eng")
             }),
             sub: None,
+            subs: Vec::new(),
         };
         assert_eq!(
             tracks_line_after_the_time(&playing),
@@ -1578,6 +1580,7 @@ mod tests {
                 external: true,
                 ..playing_track(1, TrackKind::Sub, "eng")
             }),
+            subs: Vec::new(),
         };
         assert_eq!(
             tracks_line_after_the_time(&playing),
@@ -1598,6 +1601,7 @@ mod tests {
                 lang: None,
                 ..playing_track(5, TrackKind::Sub, "eng")
             }),
+            subs: Vec::new(),
         };
         assert_eq!(
             tracks_line_after_the_time(&playing),
@@ -1832,6 +1836,7 @@ mod tests {
             rule: Rule::Defaults,
             audio: None,
             sub: None,
+            subs: Vec::new(),
         };
         assert_eq!(info_value(&playing, "Audio"), "None");
         assert_eq!(info_value(&playing, "Subtitles"), "None");
@@ -1848,6 +1853,7 @@ mod tests {
                 ..playing_track(1, TrackKind::Audio, "eng")
             }),
             sub: Some(playing_track(2, TrackKind::Sub, "fre")),
+            subs: Vec::new(),
         };
         assert_eq!(info_value(&playing, "Audio"), "EAC3 · 5.1");
         assert_eq!(info_value(&playing, "Subtitles"), "fre");
@@ -1860,6 +1866,7 @@ mod tests {
                 title: Some("Full Subtitles".to_owned()),
                 ..playing_track(2, TrackKind::Sub, "eng")
             }),
+            subs: Vec::new(),
         };
         assert_eq!(info_value(&playing, "Audio"), "Japanese");
         assert_eq!(info_value(&playing, "Subtitles"), "Full Subtitles");
@@ -1877,6 +1884,7 @@ mod tests {
                 lang: None,
                 ..playing_track(2, TrackKind::Sub, "eng")
             }),
+            subs: Vec::new(),
         };
         assert_eq!(info_value(&playing, "Audio"), "unknown");
         assert_eq!(info_value(&playing, "Subtitles"), "unknown");

@@ -227,6 +227,7 @@ fn tracks_playing(rule: Rule, audio_language: &str, subtitle_title: &str) -> Tra
             ..track(TrackKind::Audio, audio_language, None)
         }),
         sub: Some(track(TrackKind::Sub, "eng", Some(subtitle_title))),
+        subs: Vec::new(),
     }
 }
 
