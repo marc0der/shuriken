@@ -14,8 +14,8 @@ use std::path::{self, Path, PathBuf};
 use std::process::Command;
 
 use xtask::demo_media::{
-    self, CHAPTERS_FILE, INTER_FILE, MADE_FILE, NOTO_SANS_JP_FILE, PARTIAL_FOLDER, SERIES_SECONDS,
-    STATE_FOLDER, SUBTITLES_FILE, SeriesEpisode,
+    self, CHAPTERS_FILE, INTER_FILE, MADE_FILE, NOTO_SANS_JP_FILE, PARTIAL_FOLDER, STATE_FOLDER,
+    SUBTITLES_FILE, Unlisted,
 };
 use xtask::library::{self, Entry, MalformedLine};
 use xtask::preflight::{self, PreflightError};
@@ -106,8 +106,8 @@ pub(crate) fn folder_named(
 }
 
 /// Makes each file of the test library's list below `folder` that is missing or of the wrong
-/// size, and each missing episode of the demo series, as [`build_with`] does, with the `ffmpeg`
-/// the `PATH` of this process finds.
+/// size, and each missing file of [`demo_media::UNLISTED`], as [`build_with`] does, with the
+/// `ffmpeg` the `PATH` of this process finds.
 ///
 /// # Errors
 ///
@@ -118,21 +118,21 @@ pub(crate) fn build(folder: &Path, on_made: impl FnMut(&Path)) -> Result<(), Dem
         &path,
         folder,
         &library::entries()?,
-        &demo_media::DEMO_SERIES,
+        &demo_media::UNLISTED,
         on_made,
     )
 }
 
 /// Makes the file of each of `entries` below `folder` that is missing or not of its entry's size,
-/// then each of `series` that has no file at its path, creating `folder` and its parents, and
+/// then each of `unlisted` that has no file at its path, creating `folder` and its parents, and
 /// calls `on_made` with the path of each file it makes once it is in place. It finds `ffmpeg` in
 /// `path`, a `PATH` value, and checks that `folder` holds no file the build did not make, before
 /// it writes anything. Each file of `entries` lasts [`demo_media::seconds`] of its path and has
-/// the size of its entry. An episode of `series` lasts [`SERIES_SECONDS`], has its chapters and
-/// keeps the size its encoding gives it. It removes the [`PARTIAL_FOLDER`] of `folder`, which an
-/// earlier run may have left, encodes there one master for each length it still needs, and
-/// removes it again after the last file. It moves a file to its path only when finished, after it
-/// records the file in the demo library's record of made files.
+/// the size of its entry. A file of `unlisted` lasts [`Unlisted::seconds`] and keeps the size its
+/// encoding gives it, and an episode has its chapters. It removes the [`PARTIAL_FOLDER`] of
+/// `folder`, which an earlier run may have left, encodes there one master for each length it still
+/// needs, and removes it again after the last file. It moves a file to its path only when
+/// finished, after it records the file in the demo library's record of made files.
 ///
 /// # Errors
 ///
@@ -145,7 +145,7 @@ pub(crate) fn build_with(
     path: &OsStr,
     folder: &Path,
     entries: &[Entry],
-    series: &[SeriesEpisode],
+    unlisted: &[Unlisted],
     mut on_made: impl FnMut(&Path),
 ) -> Result<(), DemoLibraryError> {
     let ffmpeg = locate_ffmpeg(path)?;
@@ -153,7 +153,7 @@ pub(crate) fn build_with(
     let partial = folder.join(STATE_FOLDER).join(PARTIAL_FOLDER);
     remove_partial(&partial)?;
     let missing = missing_entries(folder, entries)?;
-    let missing_episodes = missing_series(folder, series)?;
+    let missing_unlisted = missing_unlisted(folder, unlisted)?;
     fs::create_dir_all(&partial).map_err(DemoLibraryError::write(&partial))?;
     for (file, contents) in [(INTER_FILE, clip::INTER), (NOTO_SANS_JP_FILE, NOTO_SANS_JP)] {
         let file = partial.join(file);
@@ -163,9 +163,7 @@ pub(crate) fn build_with(
         .iter()
         .map(|(_, entry)| demo_media::seconds(&entry.path))
         .collect();
-    if !missing_episodes.is_empty() {
-        lengths.insert(SERIES_SECONDS);
-    }
+    lengths.extend(missing_unlisted.iter().map(|(_, file)| file.seconds()));
     for seconds in lengths {
         let master = partial.join(demo_media::master_file(seconds));
         run_ffmpeg(&ffmpeg, &partial, demo_media::master_arguments(seconds)).map_err(|source| {
@@ -179,8 +177,8 @@ pub(crate) fn build_with(
         let made = make_file(&ffmpeg, folder, &partial, index, entry)?;
         on_made(&made);
     }
-    for (index, episode) in missing_episodes {
-        let made = make_series_file(&ffmpeg, folder, &partial, index, episode)?;
+    for (index, file) in missing_unlisted {
+        let made = make_unlisted_file(&ffmpeg, folder, &partial, index, file)?;
         on_made(&made);
     }
     remove_partial(&partial)
@@ -232,22 +230,22 @@ fn missing_entries<'a>(
     Ok(missing)
 }
 
-/// The episodes of `series` with no file at their path below `folder`, each with its index in
-/// `series`, which names its file in the partial folder. A file of any size is in place.
-fn missing_series<'a>(
+/// The files of `unlisted` with no file at their path below `folder`, each with its index in
+/// `unlisted`, which names its file in the partial folder. A file of any size is in place.
+fn missing_unlisted<'a>(
     folder: &Path,
-    series: &'a [SeriesEpisode],
-) -> Result<Vec<(usize, &'a SeriesEpisode)>, DemoLibraryError> {
+    unlisted: &'a [Unlisted],
+) -> Result<Vec<(usize, &'a Unlisted)>, DemoLibraryError> {
     let mut missing = Vec::new();
-    for (index, episode) in series.iter().enumerate() {
-        let target = folder.join(episode.path);
+    for (index, file) in unlisted.iter().enumerate() {
+        let target = folder.join(file.path());
         let in_place = match fs::metadata(&target) {
             Ok(metadata) => metadata.is_file(),
             Err(error) if error.kind() == io::ErrorKind::NotFound => false,
             Err(error) => return Err(DemoLibraryError::read(&target)(error)),
         };
         if !in_place {
-            missing.push((index, episode));
+            missing.push((index, file));
         }
     }
     Ok(missing)
@@ -291,30 +289,36 @@ fn make_file(
     move_into_place(folder, &finished, &entry.path)
 }
 
-/// Makes the file of `episode` as `series-<index>.mkv` in `partial`, with its chapters and cues
-/// and no padding, then moves it to its path below `folder` and returns that path. The name keeps
-/// it from the `<index>.mkv` of an entry.
-fn make_series_file(
+/// Makes `file` in `partial` with no padding, then moves it to its path below `folder` and
+/// returns that path. An episode is `series-<index>.mkv` there, with its chapters and cues: the
+/// name keeps it from the `<index>.mkv` of an entry.
+fn make_unlisted_file(
     ffmpeg: &Path,
     folder: &Path,
     partial: &Path,
     index: usize,
-    episode: &SeriesEpisode,
+    file: &Unlisted,
 ) -> Result<PathBuf, DemoLibraryError> {
-    let target = folder.join(episode.path);
-    for (file, contents) in [
-        (SUBTITLES_FILE, demo_media::series_subtitles(episode)),
-        (CHAPTERS_FILE, demo_media::chapters_metadata(episode)),
-    ] {
-        fs::write(partial.join(file), contents).map_err(DemoLibraryError::write(&target))?;
+    let target = folder.join(file.path());
+    let (inputs, output, arguments) = match file {
+        Unlisted::Episode(episode) => {
+            let output = format!("series-{index}.mkv");
+            let arguments = demo_media::series_mux_arguments(Path::new(&output));
+            let inputs = vec![
+                (SUBTITLES_FILE, demo_media::series_subtitles(episode)),
+                (CHAPTERS_FILE, demo_media::chapters_metadata(episode)),
+            ];
+            (inputs, output, arguments)
+        }
+    };
+    for (input, contents) in inputs {
+        fs::write(partial.join(input), contents).map_err(DemoLibraryError::write(&target))?;
     }
-    let output = format!("series-{index}.mkv");
-    let arguments = demo_media::series_mux_arguments(Path::new(&output));
     run_ffmpeg(ffmpeg, partial, arguments).map_err(|source| DemoLibraryError::Encode {
         path: target.clone(),
         source,
     })?;
-    move_into_place(folder, &partial.join(output), Path::new(episode.path))
+    move_into_place(folder, &partial.join(output), file.path())
 }
 
 /// Records `path`, relative to `folder`, as made, then moves the `finished` file to it and
@@ -1128,7 +1132,7 @@ mod tests {
             stand_in.path(),
             library.path(),
             &[],
-            &demo_media::DEMO_SERIES,
+            &demo_media::DEMO_SERIES.map(Unlisted::Episode),
             |path| reported.push(path.to_owned()),
         )
         .unwrap();
@@ -1181,7 +1185,7 @@ mod tests {
             StandIn::new().path(),
             library.path(),
             &entries(),
-            &demo_media::DEMO_SERIES,
+            &demo_media::DEMO_SERIES.map(Unlisted::Episode),
             |_| {},
         )
         .unwrap();
@@ -1199,7 +1203,7 @@ mod tests {
             stand_in.path(),
             library.path(),
             &listed,
-            &demo_media::DEMO_SERIES,
+            &demo_media::DEMO_SERIES.map(Unlisted::Episode),
             |path| reported.push(path.to_owned()),
         )
         .unwrap();
@@ -1258,7 +1262,7 @@ mod tests {
             stand_in.path(),
             library.path(),
             &[],
-            &demo_media::DEMO_SERIES,
+            &demo_media::DEMO_SERIES.map(Unlisted::Episode),
             |_| {},
         )
         .unwrap();
@@ -1319,7 +1323,7 @@ mod tests {
                 stand_in.path(),
                 library.path(),
                 &entries(),
-                &demo_media::DEMO_SERIES,
+                &demo_media::DEMO_SERIES.map(Unlisted::Episode),
                 |path| reported.push(path.to_owned()),
             )
             .unwrap();
@@ -1348,7 +1352,7 @@ mod tests {
             stand_in.path(),
             library.path(),
             &[],
-            &demo_media::DEMO_SERIES,
+            &demo_media::DEMO_SERIES.map(Unlisted::Episode),
             |path| reported.push(path.to_owned()),
         )
         .unwrap_err();
@@ -1373,7 +1377,7 @@ mod tests {
             stand_in.path(),
             library.path(),
             &entries(),
-            &demo_media::DEMO_SERIES,
+            &demo_media::DEMO_SERIES.map(Unlisted::Episode),
             |_| reported += 1,
         )
         .unwrap();
@@ -1399,7 +1403,7 @@ mod tests {
                 stand_in.path(),
                 library.path(),
                 &entries(),
-                &demo_media::DEMO_SERIES,
+                &demo_media::DEMO_SERIES.map(Unlisted::Episode),
                 |_| reported += 1,
             )
             .unwrap_err();

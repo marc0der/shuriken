@@ -136,6 +136,38 @@ pub const DEMO_SERIES: [SeriesEpisode; 3] = [
     },
 ];
 
+/// A file the demo library holds besides the test library's list: it keeps the size its encoding
+/// gives it, and a rebuild makes it only when it is missing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unlisted {
+    Episode(SeriesEpisode),
+}
+
+/// Every file the demo library holds besides the test library's list.
+pub const UNLISTED: [Unlisted; 3] = [
+    Unlisted::Episode(DEMO_SERIES[0]),
+    Unlisted::Episode(DEMO_SERIES[1]),
+    Unlisted::Episode(DEMO_SERIES[2]),
+];
+
+impl Unlisted {
+    /// Its path below the demo library.
+    #[must_use]
+    pub fn path(&self) -> &'static Path {
+        match self {
+            Self::Episode(episode) => Path::new(episode.path),
+        }
+    }
+
+    /// How long it lasts.
+    #[must_use]
+    pub const fn seconds(&self) -> u32 {
+        match self {
+            Self::Episode(_) => SERIES_SECONDS,
+        }
+    }
+}
+
 impl SeriesEpisode {
     /// Its five chapters in order, each ending where the next starts and `Preview` at
     /// [`SERIES_SECONDS`]: the intro is `Opening`, the end `Ending` and `Preview`.
@@ -546,6 +578,17 @@ mod tests {
                 ("Anime/Gantz/Gantz - S01E03.mkv", 717),
             ]
         );
+    }
+
+    #[test]
+    fn unlisted_holds_every_episode_of_the_demo_series_at_its_path_and_length() {
+        for episode in DEMO_SERIES {
+            let unlisted = Unlisted::Episode(episode);
+
+            assert!(UNLISTED.contains(&unlisted), "{}", episode.path);
+            assert_eq!(unlisted.path(), Path::new(episode.path));
+            assert_eq!(unlisted.seconds(), SERIES_SECONDS);
+        }
     }
 
     #[test]
