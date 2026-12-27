@@ -8,6 +8,15 @@ use fancy_regex::{Regex, RegexBuilder};
 use crate::progress;
 use crate::tracks::TrackProps;
 
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "Up and Down move by these chapters from the next change on"
+    )
+)]
+pub(crate) mod chapters;
+
 /// A part of a file as mpv reports it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chapter {

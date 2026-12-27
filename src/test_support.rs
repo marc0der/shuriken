@@ -5,10 +5,22 @@ use std::path::{Path, PathBuf};
 use crate::app::{Action, App};
 use crate::library::{Roots, Video};
 use crate::progress::{Entry, Store};
+use crate::segments::Chapter;
 
 /// The video at `name` below the root `/media`.
 pub(crate) fn video(name: &str) -> Video {
     Video::new(Path::new("/media"), Path::new("/media").join(name), 0)
+}
+
+/// The chapters of `(title, start)` pairs, in the order given.
+pub(crate) fn chapters_of(titled_starts: &[(&str, f64)]) -> Vec<Chapter> {
+    titled_starts
+        .iter()
+        .map(|&(title, start)| Chapter {
+            title: title.to_owned(),
+            start,
+        })
+        .collect()
 }
 
 /// One series, `Show`, with one season of `episodes` episodes, focused on its tile.
