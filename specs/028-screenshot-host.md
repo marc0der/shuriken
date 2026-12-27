@@ -13,8 +13,9 @@ Dec 27, 2026 · @Marco Vermeulen
 ## Summary
 
 The Flatpak build fails now and then with `appstream-missing-screenshots`, although the
-screenshot exists and its URL answers. It failed twice on 27 Dec 2026: on the 0.4.0 release
-commit, which took three attempts, and on the merge of 027.
+screenshot exists and its URL answers. It failed three times on 27 Dec 2026: on the 0.4.0
+release commit, which took three attempts, on the merge of 027, and on the first commit of this
+change, which left the URL as it was.
 
 The cause is the download of the screenshot during the build. With
 `--mirror-screenshots-url` (009 FR-9), `appstreamcli compose` downloads each screenshot of the
