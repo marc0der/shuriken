@@ -59,18 +59,8 @@ fn mark(app: &App) -> Option<f64> {
     Some(replay.mark)
 }
 
-fn landing(app: &App) -> Option<f64> {
-    app.playback
-        .as_ref()?
-        .tracks
-        .as_ref()?
-        .replay
-        .as_ref()?
-        .landing
-}
-
 /// Where the last seek under way of the playback lands.
-fn seeks_landing(app: &App) -> Option<f64> {
+fn landing(app: &App) -> Option<f64> {
     app.playback.as_ref()?.seeks.landing()
 }
 
@@ -637,6 +627,10 @@ fn the_landing_of_a_left_stops_at_0_00() {
     assert_eq!(landing(&app), Some(0.0));
 
     assert_eq!(ticked(&mut app, 500, 0.0), []);
+    assert_eq!(landing(&app), Some(0.0));
+    assert_eq!(ticked(&mut app, 1_999, 0.0), []);
+    assert_eq!(landing(&app), Some(0.0));
+    assert_eq!(ticked(&mut app, 2_000, 0.0), []);
     assert_eq!(landing(&app), None);
     assert_eq!(
         ticked(&mut app, 4_500, 4.0),
@@ -697,7 +691,7 @@ fn assert_ends_before_its_seek(commands: &[Command], off: &Command, seek: &Comma
 
 #[test]
 fn a_right_ends_the_replay_wherever_it_lands() {
-    for (from, landing) in [(280.0, 290.0), (290.0, 300.0), (300.0, 310.0)] {
+    for (from, right_lands_at) in [(280.0, 290.0), (290.0, 300.0), (300.0, 310.0)] {
         let mut app = playing_with(None, vec![sub(3, "eng")]);
         let _ = app.handle(Action::Left);
         app.set_position(Some(290.0));
@@ -711,9 +705,9 @@ fn a_right_ends_the_replay_wherever_it_lands() {
             &off_line("seek", "no", &position),
             &Command::Seek(10),
         );
-        assert_eq!(seeks_landing(&app), Some(landing), "from {from}");
-        assert_eq!(mark(&app), None, "landing at {landing}");
-        assert_eq!(playing_sub(&app), None, "landing at {landing}");
+        assert_eq!(landing(&app), Some(right_lands_at), "from {from}");
+        assert_eq!(mark(&app), None, "landing at {right_lands_at}");
+        assert_eq!(playing_sub(&app), None, "landing at {right_lands_at}");
     }
 }
 
@@ -774,7 +768,7 @@ fn a_right_while_the_lefts_seeks_are_under_way_ends_the_replay() {
             Command::Seek(10),
         ]
     );
-    assert_eq!(seeks_landing(&app), Some(280.0));
+    assert_eq!(landing(&app), Some(280.0));
     assert_eq!(mark(&app), None);
 }
 
