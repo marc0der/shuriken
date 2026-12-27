@@ -18,6 +18,7 @@ pub mod frame;
 mod next_up;
 pub mod osd;
 mod pill;
+mod seek;
 mod skip;
 mod tick;
 mod watch;
@@ -27,6 +28,7 @@ pub use skip::{HintAction, HintKind, HintLine};
 
 use browse::{Browse, Layout, QuitChoice};
 use osd::{Chips, Heading, Scrubber};
+use pill::Pill;
 
 /// A second tap on the video within this time of the first is a double tap. A tap within it of one
 /// on the paused glyph, on the skip hint, or that opened or left a series page is ignored.
@@ -126,8 +128,8 @@ struct Playback {
     idle_hidden: bool,
     /// Whether the bottom panel shows while the video plays, until `OSD_TIMEOUT` without input.
     playing_osd: bool,
-    /// When the last volume press came, while the volume pill shows.
-    volume_shown_at: Option<Duration>,
+    /// The pill at the overlay frame's top, while it shows.
+    pill: Option<Pill>,
 }
 
 /// The single owner of application state.
@@ -557,7 +559,7 @@ impl App {
             last_input: self.now,
             idle_hidden: false,
             playing_osd: false,
-            volume_shown_at: None,
+            pill: None,
         });
         vec![Command::Play(path, start)]
     }
@@ -577,14 +579,6 @@ impl App {
             playback.playing_osd = true;
             Vec::new()
         }
-    }
-
-    /// Seeks by `seconds`, and shows the playing OSD while the video plays.
-    fn seek(&mut self, seconds: i32) -> Vec<Command> {
-        if let Some(playback) = self.playback.as_mut().filter(|playback| !playback.paused) {
-            playback.playing_osd = true;
-        }
-        vec![Command::Seek(seconds)]
     }
 
     /// Pauses with the paused OSD, or resumes with the playing OSD.
@@ -676,6 +670,7 @@ mod tests {
     use super::*;
     use crate::app::browse::tests::focus;
     use crate::app::browse::{Hint, Zone};
+    use crate::app::pill::PillKind;
     use crate::shows::ReportLine;
     use crate::test_support::{app_over_a_row, browsing, playing_card, video};
 
@@ -2879,25 +2874,75 @@ mod tests {
         assert!(paused.paused_osd_visible());
     }
 
-    #[test]
-    fn a_tick_gives_pill_gone_last_once_the_volume_pill_hides() {
-        let mut app = playing_card(3, 0);
-        tick_at(&mut app, 1_000);
-        let _ = app.handle(Action::VolumeDown);
+    fn shown_pill(app: &App) -> Option<PillKind> {
+        app.playback
+            .as_ref()
+            .and_then(|playback| playback.pill.as_ref())
+            .map(|pill| pill.kind.clone())
+    }
 
-        assert!(
-            !app.tick(Duration::from_millis(2_499))
-                .contains(&Command::PillGone)
-        );
-        assert_eq!(
-            app.tick(Duration::from_millis(2_500)).last(),
-            Some(&Command::PillGone)
-        );
-        assert_eq!(app.volume_pill(), None);
-        assert!(
-            !app.tick(Duration::from_millis(2_600))
-                .contains(&Command::PillGone)
-        );
+    #[test]
+    fn a_tick_gives_pill_gone_last_once_the_pill_hides() {
+        for action in [Action::VolumeDown, Action::Left] {
+            let mut app = playing_card(3, 0);
+            tick_at(&mut app, 1_000);
+            let _ = app.handle(action);
+
+            assert!(
+                !app.tick(Duration::from_millis(2_499))
+                    .contains(&Command::PillGone),
+                "{action:?}"
+            );
+            assert!(shown_pill(&app).is_some(), "{action:?}");
+            assert_eq!(
+                app.tick(Duration::from_millis(2_500)).last(),
+                Some(&Command::PillGone),
+                "{action:?}"
+            );
+            assert_eq!(shown_pill(&app), None, "{action:?}");
+            assert!(
+                !app.tick(Duration::from_millis(2_600))
+                    .contains(&Command::PillGone),
+                "{action:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_seek_replaces_the_volume_pill_and_a_volume_press_the_step_pill() {
+        for action in [Action::Left, Action::Right, Action::Up, Action::Down] {
+            for mut app in [playing_card(3, 0), paused_with_info(false)] {
+                let _ = app.handle(Action::VolumeDown);
+                assert!(app.volume_pill().is_some(), "{action:?}");
+
+                let _ = app.handle(action);
+                assert_eq!(shown_pill(&app), Some(PillKind::Step), "{action:?}");
+                assert_eq!(app.volume_pill(), None, "{action:?}");
+
+                let _ = app.handle(Action::VolumeUp);
+                assert_eq!(shown_pill(&app), Some(PillKind::Volume), "{action:?}");
+                assert_eq!(app.volume_pill().as_deref(), Some("100 %"), "{action:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_seek_at_a_wake_shows_no_pill() {
+        for action in [Action::Left, Action::Right, Action::Up, Action::Down] {
+            let mut app = idle_hidden(false);
+
+            let commands = app.handle(action);
+            assert!(
+                !commands
+                    .iter()
+                    .any(|command| matches!(command, Command::Seek(_))),
+                "{action:?}"
+            );
+            assert_eq!(shown_pill(&app), None, "{action:?}");
+
+            let _ = app.handle(action);
+            assert_eq!(shown_pill(&app), Some(PillKind::Step), "{action:?}");
+        }
     }
 
     #[test]

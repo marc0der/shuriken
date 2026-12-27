@@ -2425,7 +2425,10 @@ mod tests {
     fn lift_draws_subtitles_above_the_hint_alone_when_the_playing_osd_hides() {
         let mut app = with_the_playing_osd(opening_hint_in_a_window());
 
-        assert_eq!(tick_at(&mut app, 6), vec![Command::SubtitlePosition(89)]);
+        assert_eq!(
+            tick_at(&mut app, 6),
+            vec![Command::SubtitlePosition(89), Command::PillGone]
+        );
         assert!(!app.osd_visible());
     }
 
@@ -2453,7 +2456,10 @@ mod tests {
         );
         assert_eq!(
             tick_at(&mut app, 6),
-            vec![Command::SubtitlePosition(USUAL_SUBTITLE_POSITION)]
+            vec![
+                Command::SubtitlePosition(USUAL_SUBTITLE_POSITION),
+                Command::PillGone
+            ]
         );
     }
 
@@ -2482,7 +2488,10 @@ mod tests {
 
         assert_eq!(
             tick_at(&mut app, 6),
-            vec![Command::SubtitlePosition(USUAL_SUBTITLE_POSITION)]
+            vec![
+                Command::SubtitlePosition(USUAL_SUBTITLE_POSITION),
+                Command::PillGone
+            ]
         );
     }
 
