@@ -676,30 +676,7 @@ mod tests {
     use super::*;
     use crate::app::browse::tests::focus;
     use crate::app::browse::{Hint, Zone};
-    use crate::test_support::{app_over_a_row, video};
-
-    /// One series, `Show`, with one season of `episodes` episodes, focused on its tile.
-    pub(super) fn browsing(episodes: usize) -> App {
-        let mut app = App::new(Path::new("/media"), None);
-        app.finish_scan(
-            (1..=episodes)
-                .map(|number| video(&format!("Show/Show - {number:02}.mkv")))
-                .collect(),
-        );
-        app
-    }
-
-    /// Plays card `card` of `browsing(episodes)`, reached by ending each card before it.
-    pub(super) fn playing_card(episodes: usize, card: usize) -> App {
-        let mut app = browsing(episodes);
-        let _ = app.handle(Action::Confirm);
-        let _ = app.handle(Action::Confirm);
-        for _ in 0..card {
-            let _ = app.playback_ended();
-            let _ = app.handle(Action::Confirm);
-        }
-        app
-    }
+    use crate::test_support::{app_over_a_row, browsing, playing_card, video};
 
     fn playing_name(app: &App) -> Option<&str> {
         app.playing().map(|video| video.name.as_str())
