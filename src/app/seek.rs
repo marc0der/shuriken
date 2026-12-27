@@ -3,6 +3,7 @@
 //! chapter move lands, and the `chapter` report line of each chapter move (FR-18).
 
 mod replay;
+mod under_way;
 
 use std::time::Duration;
 
