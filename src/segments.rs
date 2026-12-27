@@ -254,8 +254,11 @@ impl Run {
     }
 }
 
-/// The runs of a file, in order of their start. A chapter of no kind is a run of its own.
-fn runs(chapters: &[Chapter], duration: f64) -> Vec<Run> {
+/// The chapters in order of their start, each with its end: the start of the next chapter, or
+/// the end of the file.
+///
+/// A chapter under `MIN_CHAPTER_SECONDS` is left out.
+fn lasting_chapters(chapters: &[Chapter], duration: f64) -> Vec<(&Chapter, f64)> {
     let mut sorted: Vec<&Chapter> = chapters.iter().collect();
     sorted.sort_by(|a, b| a.start.total_cmp(&b.start));
     let ends = sorted
@@ -263,12 +266,18 @@ fn runs(chapters: &[Chapter], duration: f64) -> Vec<Run> {
         .skip(1)
         .map(|chapter| chapter.start)
         .chain(std::iter::once(duration));
+    sorted
+        .iter()
+        .zip(ends)
+        .filter(|&(chapter, end)| end - chapter.start >= MIN_CHAPTER_SECONDS)
+        .map(|(&chapter, end)| (chapter, end))
+        .collect()
+}
 
+/// The runs of a file, in order of their start. A chapter of no kind is a run of its own.
+fn runs(chapters: &[Chapter], duration: f64) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
-    for (chapter, end) in sorted.iter().zip(ends) {
-        if end - chapter.start < MIN_CHAPTER_SECONDS {
-            continue;
-        }
+    for (chapter, end) in lasting_chapters(chapters, duration) {
         let kind = kind_of(&chapter.title);
         match runs.last_mut() {
             Some(run) if kind.is_some() && run.kind == kind => run.end = end,
