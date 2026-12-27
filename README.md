@@ -25,6 +25,7 @@ Shuriken makes the decisions so you don't have to.
 - **Groups your library.** Folders become shelves, series and seasons, and a shelf of single videos becomes films, so anime, TV series and films each get a row of their own. Episode numbers are read from file names, and film names are tidied, with their year.
 - **Plays smoothly.** In Steam Gaming Mode it plays fullscreen at the screen's native resolution, and on a desktop in a normal window, with hardware decoding that keeps the CPU and battery cool.
 - **Picks the right tracks.** It plays Japanese audio with full English subtitles whenever a file has both, and the file's default tracks otherwise.
+- **Shows what you missed.** Left goes back 10 s and, when no subtitles show, turns English subtitles on until you are back where you were. Up and Down move by chapter.
 - **Remembers where you were.** It saves your place in every episode and resumes it where you stopped. It marks an episode watched near its end and puts you on the next episode of each series.
 - **Picks up where you left off.** A Continue watching row puts the episode or film you are on first.
 - **Skips intros and credits.** A hint offers to skip a recap, an intro or the credits, or to play the next episode, and A presses it. It reads a file's chapter names, such as `Opening`, `OP`, `Previously On`, `Ending` and `End Credits`, and never guesses from unnamed chapters. The hint counts down what is left of the part it skips.
@@ -124,7 +125,8 @@ How to add Shuriken to Steam and run it in Gaming Mode is in
 | Play the selected episode or film | A | Tap an episode or a film | Enter or Space |
 | Pause or resume; while playing, the first press shows the controls | A | Double tap the video, or tap the paused glyph to resume | Enter or Space |
 | Skip an intro, recap or credits, or play the next episode, while a skip hint shows | A | Tap the hint | Enter or Space |
-| Seek 10 s / 60 s, showing the controls | Left, right / up, down | | Left, right / up, down |
+| Seek 10 s, with a pill; Left turns subtitles on for the replay | Left, right | | Left, right |
+| Next or previous chapter, or 60 s without chapters, with a pill | Up, down | | Up, down |
 | Volume down / up while playing | LB / RB | | - / = |
 | Show or hide the info panel | Y | Tap the video | y |
 | Write a snapshot to the report | View | | x |
