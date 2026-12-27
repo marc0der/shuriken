@@ -496,8 +496,8 @@ impl App {
             }
             (_, Action::Quit) => vec![Command::Quit],
             (Screen::Browse, _) => self.handle_browse(action),
-            (Screen::Playing, Action::Up) => self.seek(60),
-            (Screen::Playing, Action::Down) => self.seek(-60),
+            (Screen::Playing, Action::Up) => self.next_chapter(),
+            (Screen::Playing, Action::Down) => self.previous_chapter(),
             (Screen::Playing, Action::Left) => self.seek(-10),
             (Screen::Playing, Action::Right) => self.seek(10),
             (Screen::Playing, Action::Confirm) => self.confirm_playback(),
