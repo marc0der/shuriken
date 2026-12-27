@@ -97,7 +97,7 @@ struct Shell {
     last_input: String,
     sampled_at: Duration,
     playback_lines: diag::PlaybackLines,
-    /// When `info-rows` was last written; `None` while the info panel is hidden.
+    /// When `info-rows` was last written; `None` while the panel is hidden or the rows are due.
     info_refreshed_at: Option<Duration>,
     /// The file count of a finished scan whose first frame has not been drawn yet.
     list_ready_pending: Option<usize>,
@@ -415,6 +415,8 @@ impl Shell {
                     self.report.line("hint", &diag::hint_fields(line));
                 }
                 Command::Report(line) => self.report.report_line(line),
+                // The Subtitles row follows a replay at once (`specs/027-chapter-seeks.md`, FR-11).
+                Command::Subtitles(_) if !self.test_redraw.enabled => self.info_refreshed_at = None,
                 // A `Play` during a playback changes no screen, so `follow_playback` misses its stop.
                 Command::Play(..) => {
                     if self.playback_lines.stop() {
@@ -448,9 +450,10 @@ impl Shell {
         self.refresh_info_panel();
     }
 
-    /// Writes `info-rows` when the panel appears and then every second while it stays visible.
-    /// While the test redraw hook is on, it writes them only when the panel appears, and
-    /// `request_test_redraw` writes them on each test redraw.
+    /// Writes `info-rows` when the panel appears or `apply` clears `info_refreshed_at` for a
+    /// subtitle switch, then every second while the panel stays visible. While the test redraw
+    /// hook is on, it writes them only when the panel appears, and `request_test_redraw` writes
+    /// them on each test redraw.
     fn refresh_info_panel(&mut self) {
         if !self.app.info_visible() {
             self.info_refreshed_at = None;
@@ -1657,6 +1660,65 @@ mod tests {
             "the tick at the mark ends the replay"
         );
         assert!(shell.video.playing.get(), "the tick that ends the replay");
+    }
+
+    #[test]
+    fn a_replay_rewrites_the_info_rows_at_its_start_and_its_end() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        play_at_300_s_without_subtitles(&mut shell);
+        shell.dispatch(Action::ToggleInfo, Source::Gamepad);
+        assert!(shell.app.info_visible());
+
+        shell.info_refreshed_at = Some(Duration::MAX);
+        shell.dispatch(Action::Left, Source::Gamepad);
+        assert_eq!(
+            shell.app.tracks().and_then(|tracks| tracks.sub.as_ref()),
+            Some(&english_subtitles()),
+            "the Left starts a replay"
+        );
+        assert_ne!(
+            shell.info_refreshed_at,
+            Some(Duration::MAX),
+            "the Left rewrites the rows"
+        );
+
+        shell.on_player_event(PlayerEvent::Position(Some(290.0)));
+        shell.tick_app();
+        shell.dispatch(Action::Confirm, Source::Gamepad);
+        shell.dispatch(Action::Confirm, Source::Gamepad);
+        assert!(shell.app.paused());
+        shell.on_player_event(PlayerEvent::Position(Some(300.0)));
+        shell.info_refreshed_at = Some(Duration::MAX);
+        shell.tick_app();
+        assert_eq!(
+            shell.app.tracks().and_then(|tracks| tracks.sub.as_ref()),
+            None,
+            "the tick at the mark ends the replay while paused"
+        );
+        assert_ne!(
+            shell.info_refreshed_at,
+            Some(Duration::MAX),
+            "the tick at the mark rewrites the rows"
+        );
+    }
+
+    #[test]
+    fn with_the_test_redraw_hook_on_a_replay_leaves_the_info_rows_as_they_are() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        shell.test_redraw = TestRedraw::new(true);
+        play_at_300_s_without_subtitles(&mut shell);
+        shell.dispatch(Action::ToggleInfo, Source::Gamepad);
+
+        shell.info_refreshed_at = Some(Duration::MAX);
+        shell.dispatch(Action::Left, Source::Gamepad);
+        assert_eq!(
+            shell.app.tracks().and_then(|tracks| tracks.sub.as_ref()),
+            Some(&english_subtitles()),
+            "the Left starts a replay"
+        );
+        assert_eq!(shell.info_refreshed_at, Some(Duration::MAX));
     }
 
     #[test]
