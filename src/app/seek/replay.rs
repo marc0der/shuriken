@@ -27,7 +27,8 @@ impl From<TracksPlaying> for PlayedTracks {
 /// A replay that is on.
 #[derive(Debug)]
 struct Replay {
-    /// The position in seconds just before the Left that started the replay, where it ends.
+    /// Where the replay ends, in seconds: where the last seek under way lands at the Left that
+    /// started the replay, or else the position mpv reported just before it.
     mark: f64,
     /// The subtitle track that showed before the replay, which its end brings back.
     before: Option<Track>,
@@ -81,9 +82,10 @@ impl Replay {
 }
 
 impl PlayedTracks {
-    /// Starts a replay with its mark at `position`, unless one is on, full subtitles show or the
-    /// file has no English full subtitles; a replay that is on keeps its mark.
-    fn start_replay(&mut self, position: f64) -> Vec<Command> {
+    /// Starts a replay with its mark at `mark`, its `on` line at the reported `position`, unless
+    /// one is on, full subtitles show or the file has no English full subtitles; a replay that
+    /// is on keeps its mark.
+    fn start_replay(&mut self, mark: f64, position: f64) -> Vec<Command> {
         if self.replay.is_some() || self.playing.shows_full_subtitles() {
             return Vec::new();
         }
@@ -92,7 +94,7 @@ impl PlayedTracks {
         };
         let switch = Command::Subtitles(Some(track.id));
         let replay = Replay {
-            mark: position,
+            mark,
             before: self.playing.sub.replace(track),
         };
         let line = replay.line("on", "left", self.playing.sub.as_ref(), Some(position));
@@ -132,12 +134,16 @@ impl PlayedTracks {
 
 impl App {
     /// Starts a replay before a Left's seek when `specs/027-chapter-seeks.md`, FR-10 holds: the
-    /// switch to its subtitle track, then its `on` line.
+    /// switch to its subtitle track, then its `on` line. The mark is the counted position, so a
+    /// seek under way marks where it lands (FR-20).
     ///
     /// Gives nothing before mpv reports a position or the file's tracks, and keeps a replay that
     /// is on with its mark.
     pub(super) fn start_replay(&mut self) -> Vec<Command> {
-        self.with_position_and_tracks(PlayedTracks::start_replay)
+        let Some(mark) = self.counted_position() else {
+            return Vec::new();
+        };
+        self.with_position_and_tracks(|tracks, position| tracks.start_replay(mark, position))
     }
 
     /// Ends the replay that is on when playback reaches its mark (`specs/027-chapter-seeks.md`,
