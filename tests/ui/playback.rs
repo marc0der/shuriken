@@ -2386,7 +2386,7 @@ fn the_volume_pill_sits_on_the_frame_top_and_moves_no_overlay() {
 
 /// The indexes in `tree.nodes` of the one visible node whose name ends with `suffix` and of the
 /// last node below it; `at` names the render.
-fn drawn_from_to(tree: &ElementTree, suffix: &str, at: &str) -> (usize, usize) {
+pub(crate) fn drawn_from_to(tree: &ElementTree, suffix: &str, at: &str) -> (usize, usize) {
     drawn_span(tree, only_visible(tree, suffix, at))
 }
 

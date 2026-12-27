@@ -16,8 +16,9 @@ use crate::harness;
 use crate::layout::{FocusGrowth, TOLERANCE, assert_layout, near, same_rect};
 use crate::playback::{
     self, EPISODE_SECONDS, FRIEREN, HintRow, LaidOutOverlays, OsdState, Taps, bottom, centre,
-    draw_driven, japanese_tracks, lit_bounds, must_fit_of, only_visible, picture_aspect,
-    picture_margins, right, taps_at, text_of, texts_within, visible_named, visible_within,
+    draw_driven, drawn_from_to, japanese_tracks, lit_bounds, must_fit_of, only_visible,
+    picture_aspect, picture_margins, right, taps_at, text_of, texts_within, visible_named,
+    visible_within,
 };
 use crate::reference::assert_matches_reference;
 use crate::screens::{self, TestLibrary, press, select_series};
@@ -601,6 +602,34 @@ fn the_seek_pill_moves_no_overlay() {
             );
         }
     });
+}
+
+#[test]
+fn the_seek_pill_draws_over_every_other_overlay() {
+    let library = screens::test_library();
+    let legion_go_2 = profile("legion-go-2").unwrap();
+    let (window, app) = draw_driven(&library, legion_go_2, |app| {
+        SeekState::SeekPillPaused.drive(app, &library, legion_go_2);
+        press(app, &[Action::ToggleInfo]);
+    });
+    assert!(app.seek_pill().is_some(), "the seek pill shows");
+    assert!(app.info_visible(), "the info panel shows");
+    let tree = ElementTree::read(&window);
+    let at = "the seek-pill-paused state with the info panel at legion-go-2";
+
+    let (pill, _) = drawn_from_to(&tree, SEEK_PILL, at);
+    for overlay in [
+        "::info-panel",
+        "::bottom-panel",
+        "::back-button",
+        "::paused-glyph",
+    ] {
+        let (_, last) = drawn_from_to(&tree, overlay, at);
+        assert!(
+            pill > last,
+            "{at}: the seek pill, node {pill}, comes before the end of {overlay}, node {last}"
+        );
+    }
 }
 
 #[test]
