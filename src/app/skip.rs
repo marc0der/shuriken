@@ -274,6 +274,7 @@ impl App {
             HintKind::Recap | HintKind::Intro | HintKind::Credits => {
                 self.playback.as_mut()?.pressed = Some(index);
                 commands.extend(self.replay_seeks_to(line.end.as_secs_f64()));
+                self.ask_seek(line.end.as_secs_f64());
                 commands.push(Command::SeekTo(line.end));
             }
         }
@@ -1117,6 +1118,20 @@ mod tests {
                 ("B", "Hide"),
             ]
         );
+    }
+
+    #[test]
+    fn up_after_a_press_counts_from_the_end_of_the_skipped_segment() {
+        let mut app = at(episode_with(opening_chapters_to_move_by()), 100.0);
+        let _ = app.handle(Action::Confirm);
+
+        let seeks: Vec<Command> = app
+            .handle(Action::Up)
+            .into_iter()
+            .filter(|command| matches!(command, Command::SeekTo(_)))
+            .collect();
+
+        assert_eq!(seeks, [seek_to_seconds(700)]);
     }
 
     #[test]
