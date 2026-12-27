@@ -316,6 +316,7 @@ fn is_english_sub(track: &Track) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::track;
     use std::collections::HashMap;
 
     enum Prop {
@@ -659,21 +660,6 @@ mod tests {
             selection(&Choice::Defaults),
             [("aid", "auto".to_owned()), ("sid", "auto".to_owned())]
         );
-    }
-
-    fn track(id: i64, kind: TrackKind, lang: Option<&str>) -> Track {
-        Track {
-            id,
-            kind,
-            lang: lang.map(str::to_owned),
-            title: None,
-            codec: None,
-            channels: None,
-            default: false,
-            forced: false,
-            external: false,
-            hearing_impaired: false,
-        }
     }
 
     fn sub(lang: Option<&str>, external: bool) -> Track {
