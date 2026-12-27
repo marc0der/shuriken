@@ -34,7 +34,7 @@ struct ChapterMove {
 
 impl App {
     /// Seeks by `seconds` and shows the step pill, and leaves the OSD as it is.
-    pub(super) fn seek(&mut self, seconds: i32) -> Vec<Command> {
+    fn seek(&mut self, seconds: i32) -> Vec<Command> {
         self.show_pill(PillKind::Step(seconds));
         vec![Command::Seek(seconds)]
     }
@@ -61,7 +61,7 @@ impl App {
 
     /// The chapters that Up and Down move between, once the chapter list is read and the
     /// duration is above 0; `None` in a file without chapters.
-    pub(super) fn chapters(&self) -> Option<Chapters> {
+    fn chapters(&self) -> Option<Chapters> {
         let playback = self.playback.as_ref()?;
         let duration = playback
             .duration

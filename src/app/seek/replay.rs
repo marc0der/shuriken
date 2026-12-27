@@ -259,7 +259,7 @@ impl App {
     /// else the latest position.
     ///
     /// `None` while no replay is on or neither is known.
-    pub(in crate::app) fn replay_seeks_from(&self) -> Option<f64> {
+    pub(super) fn replay_seeks_from(&self) -> Option<f64> {
         let playback = self.playback.as_ref()?;
         playback.tracks.as_ref()?.seeks_from(playback.position)
     }
