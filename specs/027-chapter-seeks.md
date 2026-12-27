@@ -37,7 +37,8 @@ This spec overrides:
 
 - `specs/001-steel-thread.md`: it amends FR-9 ("seek 60 s back or forward" becomes a chapter
   move, or 60 s without chapters, FR-6 to FR-9) and the Up, Down row of its Controls by screen
-  table (Controls by screen).
+  table (Controls by screen). It amends FR-19: a double quote inside a report value is written
+  as `'` (Addendum, FR-22).
 - `specs/002-track-selection.md`: it amends FR-11: during a replay the Subtitles row shows the
   replay's track (FR-11), and it replaces the out-of-scope item 'Switching tracks during
   playback' for the replay alone (FR-10 to FR-12).
@@ -387,3 +388,94 @@ spec and the volume pill's look win.
 - **A steady pill.** While the pill shows a position, it is as wide as the widest position of
   that form, so a changing digit does not move its edges (`rules/design.md`, RULE-103)
   (plan, 27 Dec 2026).
+
+## Addendum: after the first build
+
+Added on 27 Dec 2026, after the review of the first build. It settles three questions the first
+build left open and is not yet built. Where it disagrees with a section above, this addendum
+holds.
+
+### What changes
+
+- **A Left during a seek marks where that seek lands.** A Left that starts a replay right after
+  Down, Up, Right or a skip hint, before mpv reports where that seek landed, took its mark at
+  the position before that seek. Down from 11:40 to a chapter at 1:30, then Left at once, kept
+  the subtitles on until 11:40. The mark is now where the seek under way lands (FR-20).
+- **The seek pill keeps one width for a file.** A seek across 10:00 or 1:00:00 changed the
+  pill's width while it showed. The pill now keeps room for the widest position of the file's
+  time format (FR-21).
+- **A double quote in a report value is written as `'`.** A chapter title such as `Say "hi"`
+  ended its quoted value early, and the report's reader split the line wrongly (FR-22).
+
+This addendum amends FR-10 and replaces the decision 'A steady pill'. It amends 001 FR-19, as
+the Summary lists.
+
+### Functional requirements
+
+| ID | Area | Requirement |
+| --- | --- | --- |
+| FR-20 | Mark of a seek under way | Amends FR-10: when Left starts a replay while a seek Shuriken asked for is under way, by Left, Right, Up, Down or a skip hint, the mark is where that seek lands, not the position mpv last reported. With several seeks under way, it is where the last one lands. A seek is under way from its press until it has landed, as the decision 'A replay waits for its seek' says. The Left seeks 10 s back from the mark. |
+| FR-21 | Pill width | Replaces the decision 'A steady pill': while the seek pill shows a step and a position, it is as wide as that step with the widest position of the file's time format (006 FR-7): two digits of minutes in `m:ss`, and one digit of hours in `h:mm:ss`. So the pill keeps its width while it shows, across 10:00 and 1:00:00. A chapter name keeps the width of its text, as before. |
+| FR-22 | Quotes in the report | Amends 001 FR-19: a double quote inside a value of any report line is written as `'`, whether or not the value is quoted. A chapter titled `Say "hi"` reads `title="Say 'hi'"`. |
+
+### Errors and edge cases
+
+| Case | Behaviour |
+| --- | --- |
+| Down from 11:40 to a chapter at 1:30, then Left before mpv reports 1:30 | The mark is 1:30 and Left seeks to 1:20. The replay ends at 1:30 (FR-20). |
+| Right from 5:00, then Left before mpv reports 5:10 | The mark is 5:10 and Left seeks to 5:00 (FR-20). |
+| A seek that never reports a landing, such as Left at 0:00 | It counts as landed 2 s after its press, as 'A replay waits for its seek' says. A Left after that marks the position mpv reports. |
+| Left from 10:05 to 9:55, the pill showing | The pill keeps its width (FR-21). |
+| A file under an hour, position 0:05 | The pill keeps room for two digits of minutes (FR-21). |
+| Duration unknown, a seek across 1:00:00 | The position's format changes from `m:ss` to `h:mm:ss` (006 FR-7), so the pill widens once. |
+| A file over ten hours | The pill widens for the extra hour digit. No such file is expected. |
+| A shelf name or track title holding `"` | Written with `'` in its report line, as a chapter title is (FR-22). |
+
+### Changes to other documents
+
+Made in the same change as the implementation:
+
+- **`rules/architecture.md`, RULE-001:** the line '`segments`: finding a file's recap, intro and
+  credits from its chapters' becomes '`segments`: a file's chapters, the chapters Up and Down move
+  between, and the recap, intro and credits found from them'.
+- **`rules/diagnostics.md`, RULE-002:** add the sentence 'A value that holds a space is written in
+  double quotes, and a double quote inside a value is written as `'`
+  (`specs/027-chapter-seeks.md`, FR-22).'
+
+### UI tests
+
+No state is added. The states `seek-pill`, `seek-pill-replay`, `seek-pill-paused` and
+`seek-pill-scope` show a position in `m:ss`, so their pills may widen to the room of FR-21. Their
+pixel hashes change with it, and no other state's. Run `cargo xtask ui-diff` before updating them.
+
+### Acceptance criteria
+
+**Automated** (the verification command of AGENTS.md)
+
+- Through `App::handle` and `App::tick`, with positions driven by the test: Down from 700 s to a
+  chapter at 90 s, then Left with no new position, starts a replay with its mark at 90 and seeks
+  to 80. Right from 300, then Left with no new position, marks 310. Left at 0 with no new
+  position for 2 s, then Left, marks the reported position (FR-20).
+- The seek pill is equally wide at 9:55 and 10:05, at 0:05 and 59:59 in a file under an hour, and
+  at 0:59:55 and 1:00:05 in a file of an hour or more (FR-21).
+- A `chapter` line for a chapter titled `Say "hi"` reads `title="Say 'hi'"`, and a value without a
+  space holding `"` is written with `'` (FR-22). The report's reader in xtask reads each field of
+  such a line whole.
+- The four seek pill states pass UT-43 at every profile, and `cargo xtask ui-diff` shows each
+  changed render differs only in the pill's width.
+
+### Decisions
+
+- **The mark is where the viewer was going.** A Left right after a seek means the viewer missed
+  what was said where that seek landed, not where they were before it. Taking the old position
+  left the subtitles on for up to the length of a chapter (owner, 27 Dec 2026).
+- **One width for a file.** A pill whose edges move once while it shows reads as a glitch. The
+  extra room for short positions is at most a digit (owner, 27 Dec 2026).
+- **`'` for `"`.** The report is read by people and by xtask. Escaping would make every reader
+  handle it; a `'` loses nothing a reader needs (owner, 27 Dec 2026).
+- **`segments` holds the chapters.** Skip hints and chapter moves both start from a file's
+  chapter list, which `segments` reads, so the moves stay there and the rule's line grows to
+  name them (owner, 27 Dec 2026).
+- **The two mixed commits stay.** The first build's commits that move code out of a file over
+  the size limit and add behaviour at once are left as they are: the code is the same either way
+  (owner, 27 Dec 2026).
