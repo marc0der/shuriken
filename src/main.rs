@@ -279,6 +279,7 @@ impl Shell {
             }
             PlayerEvent::Chapters(chapters) => {
                 self.app.set_chapters(chapters);
+                self.sync_while_position_shows();
                 return;
             }
             PlayerEvent::Position(position) => {
@@ -1602,6 +1603,37 @@ mod tests {
         assert!(
             shell.video.playing.get(),
             "a position while the step pill shows"
+        );
+    }
+
+    #[test]
+    fn the_chapter_list_syncs_the_ui_while_the_bottom_panel_shows() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        play_the_first_of_two_episodes(&mut shell);
+        shell.on_player_event(PlayerEvent::Duration(Some(1_440.0)));
+        shell.dispatch(Action::Confirm, Source::Gamepad);
+        shell.dispatch(Action::Confirm, Source::Gamepad);
+        assert!(shell.app.paused());
+        shell.video.playing.set(false);
+        shell.on_player_event(PlayerEvent::Chapters(chapters_of(&[
+            ("Prologue", 0.0),
+            ("Part A", 90.0),
+            ("Part B", 674.0),
+            ("Epilogue", 1_265.0),
+        ])));
+        assert!(
+            shell.video.playing.get(),
+            "a chapter list while the paused OSD shows"
+        );
+        assert!(
+            shell
+                .app
+                .osd_hints()
+                .iter()
+                .any(|hint| hint.label == "Chapter"),
+            "{:?}",
+            shell.app.osd_hints()
         );
     }
 
