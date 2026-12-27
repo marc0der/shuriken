@@ -2803,14 +2803,24 @@ mod tests {
     }
 
     /// `rules/ui-testing.md`, RULE-008's least wait before the first redraw of a step that presses
-    /// an arrow, written out so that a shorter wait fails.
+    /// an arrow during playback, written out so that a shorter wait fails.
     const RULE_008_PILL_WAIT: Duration = Duration::from_secs(3);
 
+    /// A session report whose clip has drawn its first video frame and still plays.
+    const PLAYING_REPORT: &str =
+        "00:00:01 UTC  tracks: rule=japanese\n00:00:02 UTC  first_frame: black=no\n";
+
+    /// A session report whose clip has drawn its first video frame and stopped.
+    const STOPPED_REPORT: &str = "00:00:01 UTC  tracks: rule=japanese\n\
+         00:00:02 UTC  first_frame: black=no\n\
+         00:00:09 UTC  stop: codec=h264\n";
+
     /// How long after its key the first redraw key of a single-step session that presses `keys`
-    /// came.
-    fn first_redraw_wait(keys: &[&str]) -> Duration {
+    /// came, with `report` as the session report before the step.
+    fn first_redraw_wait(report: &str, keys: &[&str]) -> Duration {
         let folders = StandInFolders::create();
         write_frames(&folders, tv_720(), &[1]);
+        fs::write(folders.session_report(), report).unwrap();
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
@@ -2824,8 +2834,8 @@ mod tests {
     }
 
     #[test]
-    fn a_step_that_presses_an_arrow_redraws_once_the_seek_pill_has_hidden() {
-        let wait = first_redraw_wait(&["Right"]);
+    fn a_step_that_presses_an_arrow_during_playback_redraws_once_the_seek_pill_has_hidden() {
+        let wait = first_redraw_wait(PLAYING_REPORT, &["Right"]);
         assert!(
             wait >= RULE_008_PILL_WAIT,
             "the Right step's redraw key came {} ms after its key",
@@ -2835,12 +2845,24 @@ mod tests {
 
     #[test]
     fn a_step_without_an_arrow_redraws_before_the_pill_wait() {
-        let wait = first_redraw_wait(&["Return"]);
+        let wait = first_redraw_wait(PLAYING_REPORT, &["space"]);
         assert!(
             wait < RULE_008_PILL_WAIT,
-            "the Return step's redraw key came {} ms after its key",
+            "the space step's redraw key came {} ms after its key",
             wait.as_millis()
         );
+    }
+
+    #[test]
+    fn a_step_that_presses_an_arrow_in_browse_redraws_before_the_pill_wait() {
+        for report in ["", STOPPED_REPORT] {
+            let wait = first_redraw_wait(report, &["Right"]);
+            assert!(
+                wait < RULE_008_PILL_WAIT,
+                "the Right step's redraw key came {} ms after its key, report {report:?}",
+                wait.as_millis()
+            );
+        }
     }
 
     #[test]
@@ -3041,11 +3063,7 @@ mod tests {
     fn a_step_after_a_playbacks_first_video_frame_waits_for_xwayland_once() {
         let folders = StandInFolders::create();
         write_frames(&folders, tv_720(), &[1]);
-        fs::write(
-            folders.session_report(),
-            "00:00:01 UTC  tracks: rule=japanese\n00:00:02 UTC  first_frame: black=no\n",
-        )
-        .unwrap();
+        fs::write(folders.session_report(), PLAYING_REPORT).unwrap();
         let tools = stand_in_tools(&folders, "9", 0);
         let mut gamescope = folders.spawn("exec sleep 30");
 
