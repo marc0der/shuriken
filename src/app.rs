@@ -499,7 +499,7 @@ impl App {
             (Screen::Playing, Action::Up) => self.next_chapter(),
             (Screen::Playing, Action::Down) => self.previous_chapter(),
             (Screen::Playing, Action::Left) => self.seek_back(),
-            (Screen::Playing, Action::Right) => self.seek(10),
+            (Screen::Playing, Action::Right) => self.seek_forward(),
             (Screen::Playing, Action::Confirm) => self.confirm_playback(),
             (Screen::Playing, Action::ToggleInfo) => {
                 if let Some(playback) = &mut self.playback {

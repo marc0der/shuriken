@@ -656,3 +656,116 @@ fn a_tick_while_the_position_is_unknown_keeps_the_replay() {
     assert_eq!(switches(&commands), Vec::<&Command>::new());
     assert_eq!(mark(&app), Some(300.0));
 }
+
+#[test]
+fn a_right_to_305_ends_the_replay_before_its_seek() {
+    let mut app = replaying(None, vec![sub(3, "eng")]);
+    assert_eq!(ticked(&mut app, 100, 295.0), []);
+
+    assert_eq!(
+        app.handle(Action::Right),
+        [
+            Command::Subtitles(None),
+            off_line("seek", "no", "295.00"),
+            Command::Seek(10),
+        ]
+    );
+    assert_eq!(playing_sub(&app), None);
+    assert_eq!(mark(&app), None);
+}
+
+#[test]
+fn a_right_short_of_the_mark_keeps_the_replay_until_playback_reaches_it() {
+    let mut app = replaying(None, vec![sub(3, "eng")]);
+    assert_eq!(ticked(&mut app, 100, 285.0), []);
+
+    assert_eq!(app.handle(Action::Right), [Command::Seek(10)]);
+    assert_eq!(mark(&app), Some(300.0));
+    assert_eq!(landing(&app), None);
+    assert_eq!(playing_sub(&app), Some(3));
+    assert_eq!(ticked(&mut app, 600, 295.0), []);
+    assert_eq!(
+        ticked(&mut app, 5_600, 300.0),
+        [Command::Subtitles(None), off_line("mark", "no", "300.00")]
+    );
+}
+
+#[test]
+fn a_right_while_the_lefts_seeks_are_under_way_counts_from_where_they_land() {
+    let mut app = playing_with(None, vec![sub(3, "eng")]);
+    for _ in 0..3 {
+        let _ = app.handle(Action::Left);
+    }
+    assert_eq!(landing(&app), Some(270.0));
+
+    assert_eq!(app.handle(Action::Right), [Command::Seek(10)]);
+    assert_eq!(landing(&app), Some(280.0));
+    assert_eq!(app.handle(Action::Right), [Command::Seek(10)]);
+    assert_eq!(landing(&app), Some(290.0));
+    assert_eq!(
+        app.handle(Action::Right),
+        [
+            Command::Subtitles(None),
+            off_line("seek", "no", "300.00"),
+            Command::Seek(10),
+        ]
+    );
+    assert_eq!(mark(&app), None);
+}
+
+/// `playing_with(None, [an English full track])` with an opening from 90 s to 170 s, its
+/// segments worked out and its first frame shown.
+fn playing_an_opening() -> App {
+    let mut app = playing_with(None, vec![sub(3, "eng")]);
+    app.set_chapters(chapters_of(&[
+        ("Prologue", 0.0),
+        ("Opening", 90.0),
+        ("Part A", 170.0),
+    ]));
+    let _ = app.tick(Duration::from_secs(1));
+    let _ = app.playback_started();
+    app
+}
+
+#[test]
+fn a_skip_past_the_mark_ends_the_replay_before_its_seek() {
+    let mut app = playing_an_opening();
+    app.set_position(Some(160.0));
+    let _ = app.handle(Action::Left);
+    assert_eq!(ticked(&mut app, 2_000, 150.0), []);
+    assert!(app.skip_hint().is_some());
+
+    let commands = app.handle(Action::Confirm);
+
+    let skip = Command::SeekTo(Duration::from_secs(170));
+    let off = replay_line("off", "seek", "no", "160.00", "150.00");
+    let at = |wanted: &Command| commands.iter().position(|command| command == wanted);
+    assert_eq!(replay_lines(&commands), [&off], "{commands:?}");
+    assert_eq!(switches(&commands), [&Command::Subtitles(None)]);
+    assert!(at(&off) < at(&skip) && at(&skip).is_some(), "{commands:?}");
+    assert_eq!(mark(&app), None);
+}
+
+#[test]
+fn a_skip_short_of_the_mark_keeps_the_replay_until_playback_reaches_it() {
+    let mut app = playing_an_opening();
+    app.set_position(Some(175.0));
+    let _ = app.handle(Action::Left);
+    app.set_position(Some(165.0));
+    assert!(app.skip_hint().is_some());
+
+    let commands = app.handle(Action::Confirm);
+
+    assert!(commands.contains(&Command::SeekTo(Duration::from_secs(170))));
+    assert_eq!(replay_lines(&commands), Vec::<&Command>::new());
+    assert_eq!(switches(&commands), Vec::<&Command>::new());
+    assert_eq!(landing(&app), Some(170.0));
+    assert_eq!(ticked(&mut app, 1_500, 170.0), []);
+    assert_eq!(
+        ticked(&mut app, 6_500, 175.0),
+        [
+            Command::Subtitles(None),
+            replay_line("off", "mark", "no", "175.00", "175.00"),
+        ]
+    );
+}

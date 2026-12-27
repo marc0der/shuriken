@@ -38,8 +38,8 @@ struct Replay {
     mark: f64,
     /// The subtitle track that showed before the replay, which its end brings back.
     before: Option<Track>,
-    /// Where the Lefts' seeks land, in seconds; `None` once a position before the mark showed
-    /// that they landed.
+    /// Where the replay's seeks under way land, in seconds; `None` once a position before the
+    /// mark showed that they landed.
     landing: Option<f64>,
     /// The time of the Left that started the replay, since the process started.
     began_at: Duration,
@@ -50,6 +50,8 @@ struct Replay {
 pub(in crate::app) enum ReplayEnd {
     /// Playback reached the mark.
     Mark,
+    /// A seek lands at or past the mark.
+    Seek,
     /// Up or Down acted.
     Chapter,
     /// Playback of the file stopped; mpv is told nothing, as the next file chooses its tracks.
@@ -60,6 +62,7 @@ impl ReplayEnd {
     fn reason(self) -> &'static str {
         match self {
             Self::Mark => "mark",
+            Self::Seek => "seek",
             Self::Chapter => "chapter",
             Self::Stop => "stop",
         }
@@ -88,7 +91,7 @@ impl Replay {
         })
     }
 
-    /// Whether the Lefts' seeks have landed: a position before the mark showed it, or
+    /// Whether the replay's seeks have landed: a position before the mark showed it, or
     /// `LANDING_WAIT` has passed since the start.
     fn landed(&self, now: Duration) -> bool {
         self.landing.is_none() || now.saturating_sub(self.began_at) >= LANDING_WAIT
@@ -145,6 +148,27 @@ impl PlayedTracks {
         }
     }
 
+    /// Where a seek of the replay that is on counts from: where its seeks under way land, or else
+    /// `position`.
+    fn seeks_from(&self, position: Option<f64>) -> Option<f64> {
+        self.replay.as_ref()?.landing.or(position)
+    }
+
+    /// Ends the replay that is on, at `position`, for a seek to `target` at or past its mark.
+    /// A seek short of the mark moves the landing of the seeks under way to `target`.
+    fn replay_seeks_to(&mut self, target: f64, position: Option<f64>) -> Vec<Command> {
+        let Some(replay) = &mut self.replay else {
+            return Vec::new();
+        };
+        if target >= replay.mark {
+            return self.end_replay(ReplayEnd::Seek, position);
+        }
+        if let Some(landing) = &mut replay.landing {
+            *landing = target;
+        }
+        Vec::new()
+    }
+
     /// Ends the replay that is on once its seeks have landed and playback is at or past its
     /// mark; a `position` before the mark shows that they have landed.
     fn replay_tick(&mut self, position: f64, now: Duration) -> Vec<Command> {
@@ -174,7 +198,7 @@ impl App {
     }
 
     /// Ends the replay that is on when playback reaches its mark (`specs/027-chapter-seeks.md`,
-    /// FR-12), once the seeks of its Lefts have landed.
+    /// FR-12), once its seeks have landed.
     ///
     /// Gives the switch back to the track that showed before it, then its `off` line; nothing
     /// while no replay is on or the position is unknown.
@@ -196,6 +220,27 @@ impl App {
             (Some(position), Some(tracks)) => act(tracks, position, now),
             _ => Vec::new(),
         }
+    }
+
+    /// Where a seek during the replay that is on counts from: where its seeks under way land, or
+    /// else the latest position. `None` while no replay is on or neither is known.
+    pub(in crate::app) fn replay_seeks_from(&self) -> Option<f64> {
+        let playback = self.playback.as_ref()?;
+        playback.tracks.as_ref()?.seeks_from(playback.position)
+    }
+
+    /// Ends the replay that is on when a seek to `target` seconds lands at or past its mark
+    /// (`specs/027-chapter-seeks.md`, FR-12): the switch back to the track that showed before it,
+    /// then its `off` line. A seek short of the mark keeps the replay, and gives nothing.
+    pub(in crate::app) fn replay_seeks_to(&mut self, target: f64) -> Vec<Command> {
+        let Some(playback) = &mut self.playback else {
+            return Vec::new();
+        };
+        let position = playback.position;
+        playback
+            .tracks
+            .as_mut()
+            .map_or_else(Vec::new, |tracks| tracks.replay_seeks_to(target, position))
     }
 
     /// Ends the replay that is on for `end` (`specs/027-chapter-seeks.md`, FR-12), at the latest

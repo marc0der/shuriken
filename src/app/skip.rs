@@ -262,7 +262,8 @@ impl App {
 
     /// Presses the hint that shows (FR-12), and gives its `Pressed` line first. A recap, an intro
     /// or inner credits hint seeks to the end of its segment and stays away until the position lies
-    /// outside the segment's hint window (FR-14). The end hint plays the next episode, or leaves
+    /// outside the segment's hint window (FR-14); its seek ends a replay whose mark it reaches
+    /// (`specs/027-chapter-seeks.md`, FR-12). The end hint plays the next episode, or leaves
     /// playback when there is none. `None` when no hint shows.
     pub(super) fn press_hint(&mut self) -> Option<Vec<Command>> {
         let index = self.showing_hint()?;
@@ -272,6 +273,7 @@ impl App {
             HintKind::Next | HintKind::Leave => commands.extend(self.press_end_hint()),
             HintKind::Recap | HintKind::Intro | HintKind::Credits => {
                 self.playback.as_mut()?.pressed = Some(index);
+                commands.extend(self.replay_seeks_to(line.end.as_secs_f64()));
                 commands.push(Command::SeekTo(line.end));
             }
         }
