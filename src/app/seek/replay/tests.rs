@@ -445,6 +445,8 @@ fn a_left_after_the_end_of_a_replay_starts_a_new_one() {
     let mut app = replaying(None, vec![sub(3, "eng")]);
     let _ = app.handle(Action::Up);
     app.set_position(Some(400.0));
+    let _ = app.tick(Duration::from_secs(2));
+    assert_eq!(landing(&app), None);
 
     assert_eq!(
         app.handle(Action::Left),
@@ -455,6 +457,67 @@ fn a_left_after_the_end_of_a_replay_starts_a_new_one() {
         ]
     );
     assert_eq!(mark(&app), Some(400.0));
+}
+
+/// `playing_with(None, [an English full track])` with chapters at 0, 90 and 780 s.
+fn playing_chapters() -> App {
+    let mut app = playing_with(None, vec![sub(3, "eng")]);
+    app.set_chapters(chapters_of(&[
+        ("Prologue", 0.0),
+        ("Part A", 90.0),
+        ("Part B", 780.0),
+    ]));
+    assert!(app.has_chapters());
+    app
+}
+
+#[test]
+fn a_left_marks_where_the_seek_under_way_lands() {
+    let mut down = playing_chapters();
+    down.set_position(Some(700.0));
+    let _ = down.handle(Action::Down);
+    assert_eq!(landing(&down), Some(90.0));
+
+    let commands = down.handle(Action::Left);
+
+    assert_eq!(
+        report_lines("replay", commands.iter().cloned()),
+        ["replay: action=on reason=left sub=3 mark=90.00 position=700.00"]
+    );
+    assert_eq!(commands.last(), Some(&Command::Seek(-10)));
+    assert_eq!(mark(&down), Some(90.0));
+    assert_eq!(landing(&down), Some(80.0));
+    assert_eq!(ticked(&mut down, 100, 90.0), []);
+    assert_eq!(mark(&down), Some(90.0));
+    assert_eq!(playing_sub(&down), Some(3));
+
+    let mut right = playing_with(None, vec![sub(3, "eng")]);
+    let _ = right.handle(Action::Right);
+    let _ = right.handle(Action::Left);
+    assert_eq!(mark(&right), Some(310.0));
+    assert_eq!(landing(&right), Some(300.0));
+}
+
+#[test]
+fn a_left_marks_the_reported_position_once_the_seek_landed() {
+    let mut reported = playing_chapters();
+    reported.set_position(Some(30.0));
+    let _ = reported.handle(Action::Up);
+    assert_eq!(landing(&reported), Some(90.0));
+    reported.set_position(Some(90.0));
+    reported.set_position(Some(91.4));
+    assert_eq!(landing(&reported), None);
+    let _ = reported.handle(Action::Left);
+    assert_eq!(mark(&reported), Some(91.4));
+
+    let mut expired = playing_with(None, vec![sub(3, "eng")]);
+    let _ = expired.handle(Action::Right);
+    assert_eq!(ticked(&mut expired, 1_999, 300.0), []);
+    assert_eq!(landing(&expired), Some(310.0));
+    assert_eq!(ticked(&mut expired, 2_000, 300.0), []);
+    assert_eq!(landing(&expired), None);
+    let _ = expired.handle(Action::Left);
+    assert_eq!(mark(&expired), Some(300.0));
 }
 
 #[test]
