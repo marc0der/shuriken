@@ -222,6 +222,14 @@ impl App {
         }
     }
 
+    /// Whether a replay is on.
+    pub(in crate::app) fn replay_is_on(&self) -> bool {
+        self.playback
+            .as_ref()
+            .and_then(|playback| playback.tracks.as_ref())
+            .is_some_and(|tracks| tracks.replay.is_some())
+    }
+
     /// Where a seek during the replay that is on counts from: where its seeks under way land, or
     /// else the latest position. `None` while no replay is on or neither is known.
     pub(in crate::app) fn replay_seeks_from(&self) -> Option<f64> {

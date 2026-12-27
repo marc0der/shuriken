@@ -30,6 +30,8 @@ pub struct SeekPill {
     /// `−44 s · 44:44`: the width the pill keeps while the position changes
     /// (`rules/design.md`, RULE-103). Empty for a name, which never changes.
     pub room: String,
+    /// Whether the subtitles icon comes before `text`: for a step while a replay is on.
+    pub subtitles: bool,
 }
 
 /// The pill that shows, and when the press that showed it came.
@@ -71,6 +73,7 @@ impl App {
             PillKind::Name(name) => Some(SeekPill {
                 text: name.clone(),
                 room: String::new(),
+                subtitles: false,
             }),
         }
     }
@@ -88,7 +91,11 @@ impl App {
             .chars()
             .map(|glyph| if glyph.is_ascii_digit() { '4' } else { glyph })
             .collect();
-        SeekPill { text, room }
+        SeekPill {
+            text,
+            room,
+            subtitles: self.replay_is_on(),
+        }
     }
 
     /// Whether a position shows: in the bottom panel's scrubber, or in a step pill.
@@ -129,7 +136,8 @@ mod tests {
     use std::time::Duration;
 
     use crate::app::{Action, App};
-    use crate::test_support::playing_card;
+    use crate::test_support::{chapters_of, playing_card, track};
+    use crate::tracks::{Rule, TrackKind, TracksPlaying};
 
     /// A playing file of `duration` seconds after `action` seeks and mpv reports `position`.
     fn sought(action: Action, duration: f64, position: Option<f64>) -> App {
@@ -143,6 +151,26 @@ mod tests {
 
     fn seek_pill_text(app: &App) -> Option<String> {
         app.seek_pill().map(|pill| pill.text)
+    }
+
+    fn shows_subtitles_icon(app: &App) -> bool {
+        app.seek_pill().expect("a seek pill").subtitles
+    }
+
+    /// A file of 24 minutes with chapters, at 300 s with no subtitles showing and an English
+    /// track that a Left turns on for a replay.
+    fn playing_with_english_subtitles() -> App {
+        let mut app = playing_card(3, 0);
+        app.set_duration(Some(1440.0));
+        app.set_chapters(chapters_of(&[("Part A", 0.0), ("Part B", 600.0)]));
+        app.set_position(Some(300.0));
+        app.set_tracks(TracksPlaying {
+            rule: Rule::Defaults,
+            audio: Some(track(1, TrackKind::Audio, Some("jpn"))),
+            sub: None,
+            subs: vec![track(3, TrackKind::Sub, Some("eng"))],
+        });
+        app
     }
 
     #[test]
@@ -269,6 +297,80 @@ mod tests {
         let _ = app.handle(Action::Confirm);
         assert!(app.paused_osd_visible());
         assert!(app.shows_position(), "the paused OSD");
+    }
+
+    #[test]
+    fn a_left_that_starts_a_replay_puts_the_subtitles_icon_in_its_step_pill() {
+        let mut app = playing_with_english_subtitles();
+
+        let _ = app.handle(Action::Left);
+
+        assert!(app.replay_is_on());
+        assert!(shows_subtitles_icon(&app));
+    }
+
+    #[test]
+    fn a_step_pill_without_a_replay_holds_no_subtitles_icon() {
+        for action in [Action::Left, Action::Right] {
+            let mut app = playing_card(3, 0);
+            app.set_position(Some(300.0));
+
+            let _ = app.handle(action);
+
+            assert!(!app.replay_is_on(), "{action:?}");
+            assert!(!shows_subtitles_icon(&app), "{action:?}");
+        }
+    }
+
+    #[test]
+    fn a_right_during_a_replay_keeps_the_subtitles_icon_in_its_step_pill() {
+        let mut app = playing_with_english_subtitles();
+        let _ = app.handle(Action::Left);
+        let _ = app.handle(Action::Left);
+
+        let _ = app.handle(Action::Right);
+
+        assert!(app.replay_is_on(), "a Right to 290 s, short of the mark");
+        assert_eq!(seek_pill_text(&app).as_deref(), Some("+10 s · 5:00"));
+        assert!(shows_subtitles_icon(&app));
+    }
+
+    #[test]
+    fn the_end_of_a_replay_takes_the_subtitles_icon_from_the_step_pill() {
+        let mut app = playing_with_english_subtitles();
+        let _ = app.handle(Action::Left);
+        assert!(shows_subtitles_icon(&app));
+
+        let _ = app.handle(Action::Right);
+
+        assert!(!app.replay_is_on(), "a Right to the mark");
+        assert!(!shows_subtitles_icon(&app));
+    }
+
+    #[test]
+    fn the_step_pill_drops_the_subtitles_icon_when_the_replay_ends_at_its_mark() {
+        let mut app = playing_with_english_subtitles();
+        let _ = app.handle(Action::Left);
+        app.set_position(Some(290.0));
+        let _ = app.tick(Duration::from_millis(500));
+        assert!(shows_subtitles_icon(&app));
+
+        app.set_position(Some(300.0));
+        let _ = app.tick(Duration::from_millis(1_000));
+
+        assert!(!app.replay_is_on());
+        assert!(!shows_subtitles_icon(&app));
+    }
+
+    #[test]
+    fn a_name_pill_holds_no_subtitles_icon() {
+        let mut app = playing_with_english_subtitles();
+        let _ = app.handle(Action::Left);
+
+        let _ = app.handle(Action::Up);
+
+        assert_eq!(seek_pill_text(&app).as_deref(), Some("Part B"));
+        assert!(!shows_subtitles_icon(&app));
     }
 
     #[test]
