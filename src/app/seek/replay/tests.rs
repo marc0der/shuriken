@@ -74,6 +74,7 @@ fn replay_line(action: &str, reason: &str, sub: &str, mark: &str, position: &str
             ("mark", mark.to_owned()),
             ("position", position.to_owned()),
         ],
+        quoted: &[],
     })
 }
 

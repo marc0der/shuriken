@@ -77,6 +77,7 @@ impl Replay {
                 ("mark", format!("{:.2}", self.mark)),
                 ("position", diag::decimals(position, 2)),
             ],
+            quoted: &[],
         })
     }
 }

@@ -1286,6 +1286,7 @@ mod tests {
         let line = ReportLine {
             label: "replay",
             fields: vec![("action", "on".to_owned())],
+            quoted: &[],
         };
 
         assert!(mpv_commands(&Command::Report(line)).is_empty());
