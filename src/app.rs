@@ -2908,7 +2908,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tick_gives_pill_gone_last_once_the_pill_hides() {
+    fn a_tick_gives_pill_gone_once_the_pill_hides() {
         for action in [Action::VolumeDown, Action::Left] {
             let mut app = playing_card(3, 0);
             tick_at(&mut app, 1_000);
