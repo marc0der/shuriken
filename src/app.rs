@@ -719,12 +719,6 @@ mod tests {
         vec![Command::Pause(false)]
     }
 
-    /// The commands of a seek while the video plays with no OSD and the subtitle lift at the
-    /// usual place: the seek, then the playing OSD's subtitle move.
-    fn seek_showing_the_osd(seconds: i32) -> Vec<Command> {
-        vec![Command::Seek(seconds), usual_subtitles()]
-    }
-
     /// Presses A twice while playing: the first shows the playing OSD, the second pauses.
     pub(super) fn press_pause(app: &mut App) -> Vec<Command> {
         let mut commands = app.handle(Action::Confirm);
@@ -1187,9 +1181,9 @@ mod tests {
     }
 
     #[test]
-    fn the_playing_osd_hints_show_after_a_seek_and_a_resume() {
+    fn the_playing_osd_hints_show_again_after_a_resume() {
         let mut app = playing_card(3, 0);
-        let _ = app.handle(Action::Right);
+        let _ = app.handle(Action::Confirm);
         assert_eq!(app.osd_hints(), osd::PLAYING_HINTS);
 
         let _ = app.handle(Action::Confirm);
@@ -1245,34 +1239,38 @@ mod tests {
     }
 
     #[test]
-    fn up_while_playing_seeks_60_forward() {
+    fn up_while_playing_seeks_60_forward_without_the_osd() {
         let mut app = playing_card(3, 1);
 
-        assert_eq!(app.handle(Action::Up), seek_showing_the_osd(60));
+        assert_eq!(app.handle(Action::Up), vec![Command::Seek(60)]);
+        assert!(!app.osd_visible());
         assert_eq!(app.screen(), Screen::Playing);
     }
 
     #[test]
-    fn down_while_playing_seeks_60_back() {
+    fn down_while_playing_seeks_60_back_without_the_osd() {
         let mut app = playing_card(3, 1);
 
-        assert_eq!(app.handle(Action::Down), seek_showing_the_osd(-60));
+        assert_eq!(app.handle(Action::Down), vec![Command::Seek(-60)]);
+        assert!(!app.osd_visible());
         assert_eq!(app.screen(), Screen::Playing);
     }
 
     #[test]
-    fn left_while_playing_seeks_10_back() {
+    fn left_while_playing_seeks_10_back_without_the_osd() {
         let mut app = playing_card(3, 1);
 
-        assert_eq!(app.handle(Action::Left), seek_showing_the_osd(-10));
+        assert_eq!(app.handle(Action::Left), vec![Command::Seek(-10)]);
+        assert!(!app.osd_visible());
         assert_eq!(app.screen(), Screen::Playing);
     }
 
     #[test]
-    fn right_while_playing_seeks_10_forward() {
+    fn right_while_playing_seeks_10_forward_without_the_osd() {
         let mut app = playing_card(3, 1);
 
-        assert_eq!(app.handle(Action::Right), seek_showing_the_osd(10));
+        assert_eq!(app.handle(Action::Right), vec![Command::Seek(10)]);
+        assert!(!app.osd_visible());
         assert_eq!(app.screen(), Screen::Playing);
     }
 
@@ -1735,41 +1733,60 @@ mod tests {
     }
 
     #[test]
-    fn playing_osd_shows_on_a_seek_and_hides_5_s_after_it() {
-        for (action, seconds) in [
-            (Action::Left, -10),
-            (Action::Right, 10),
-            (Action::Up, 60),
-            (Action::Down, -60),
-        ] {
+    fn a_seek_while_playing_without_the_osd_shows_none_and_leaves_the_subtitles() {
+        for (action, seconds) in SEEK_STEPS {
             let mut app = playing_card(3, 0);
             let _ = app.set_subtitle_lift(83);
             tick_at(&mut app, 1_000);
 
             assert_eq!(
                 app.handle(action),
-                vec![Command::Seek(seconds), Command::SubtitlePosition(83)],
+                vec![Command::Seek(seconds)],
+                "{action:?}"
+            );
+            assert!(!app.osd_visible(), "{action:?}");
+            assert!(!app.paused(), "{action:?}");
+            assert_eq!(app.osd_hints(), &[], "{action:?}");
+        }
+    }
+
+    #[test]
+    fn a_seek_keeps_the_playing_osd_and_starts_its_5_s_again() {
+        for (action, seconds) in SEEK_STEPS {
+            let mut app = showing_the_playing_osd();
+            tick_at(&mut app, 3_000);
+
+            assert_eq!(
+                app.handle(action),
+                vec![Command::Seek(seconds)],
                 "{action:?}"
             );
             assert!(app.osd_visible(), "{action:?}");
-            assert!(!app.paused_osd_visible(), "{action:?}");
             assert!(!app.paused(), "{action:?}");
 
-            tick_at(&mut app, 5_999);
+            tick_at(&mut app, 7_999);
             assert!(app.osd_visible(), "{action:?}");
 
-            tick_at(&mut app, 6_000);
+            tick_at(&mut app, 8_000);
             assert!(!app.osd_visible(), "{action:?}");
         }
     }
 
     #[test]
-    fn playing_osd_seeks_on_a_seek_while_it_shows() {
-        let mut app = showing_the_playing_osd();
+    fn a_seek_while_paused_keeps_the_paused_osd() {
+        for (action, seconds) in SEEK_STEPS {
+            let mut app = playing_card(3, 0);
+            let _ = press_pause(&mut app);
 
-        assert_eq!(app.handle(Action::Right), vec![Command::Seek(10)]);
-        assert!(app.osd_visible());
-        assert!(!app.paused());
+            assert_eq!(
+                app.handle(action),
+                vec![Command::Seek(seconds)],
+                "{action:?}"
+            );
+            assert!(app.paused(), "{action:?}");
+            assert!(app.paused_osd_visible(), "{action:?}");
+            assert_eq!(app.osd_hints(), osd::PAUSED_HINTS, "{action:?}");
+        }
     }
 
     #[test]
@@ -1850,8 +1867,8 @@ mod tests {
         assert_eq!(app.tick(Duration::from_secs(5)), vec![usual_subtitles()]);
 
         assert_eq!(
-            app.handle(Action::Left),
-            vec![Command::Seek(-10), Command::SubtitlePosition(70)]
+            app.handle(Action::Confirm),
+            vec![Command::SubtitlePosition(70)]
         );
         assert_eq!(app.handle(Action::Back), vec![usual_subtitles()]);
     }

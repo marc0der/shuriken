@@ -995,9 +995,10 @@ mod tests {
         assert_eq!(app.skip_hint(), None);
     }
 
-    /// `app` with the playing OSD showing, as a seek shows it.
+    /// `app` with the playing OSD opened by an A, which presses no hint while none shows.
     fn with_the_playing_osd(mut app: App) -> App {
-        let _ = app.handle(Action::Right);
+        assert_eq!(app.skip_hint(), None);
+        let _ = app.handle(Action::Confirm);
         assert!(app.osd_visible());
         assert!(!app.paused());
         app
@@ -1016,14 +1017,20 @@ mod tests {
 
     #[test]
     fn a_hint_reads_skip_recap_while_the_recap_hint_shows() {
-        let app = with_the_playing_osd(at(episode_with(recap_and_intro_chapters()), 10.0));
+        let app = at(
+            with_the_playing_osd(episode_with(recap_and_intro_chapters())),
+            10.0,
+        );
 
         assert_eq!(a_label_of(&app), "Skip Recap");
     }
 
     #[test]
     fn a_hint_reads_skip_intro_while_the_intro_hint_shows() {
-        let app = with_the_playing_osd(at(episode_with(opening_chapters()), 100.0));
+        let app = at(
+            with_the_playing_osd(episode_with(opening_chapters())),
+            100.0,
+        );
 
         assert_eq!(a_label_of(&app), "Skip Intro");
     }
@@ -1035,21 +1042,27 @@ mod tests {
             chapter("Credits", 600.0),
             chapter("Part B", 660.0),
         ];
-        let app = with_the_playing_osd(at(episode_with(chapters), 600.0));
+        let app = at(with_the_playing_osd(episode_with(chapters)), 600.0);
 
         assert_eq!(a_label_of(&app), "Skip Credits");
     }
 
     #[test]
     fn a_hint_reads_next_episode_while_the_end_hint_shows() {
-        let app = with_the_playing_osd(at(episode_with(ending_chapters()), 1_350.0));
+        let app = at(
+            with_the_playing_osd(episode_with(ending_chapters())),
+            1_350.0,
+        );
 
         assert_eq!(a_label_of(&app), "Next Episode");
     }
 
     #[test]
     fn a_hint_keeps_the_other_hints_of_the_row_and_the_info_label() {
-        let mut app = with_the_playing_osd(at(episode_with(opening_chapters()), 100.0));
+        let mut app = at(
+            with_the_playing_osd(episode_with(opening_chapters())),
+            100.0,
+        );
         assert_eq!(
             glyphs_and_labels(&app),
             [
@@ -1076,7 +1089,7 @@ mod tests {
 
     #[test]
     fn a_hint_reads_pause_while_no_hint_shows() {
-        let app = with_the_playing_osd(at(episode_with(opening_chapters()), 50.0));
+        let app = at(with_the_playing_osd(episode_with(opening_chapters())), 50.0);
 
         assert_eq!(app.osd_hints(), osd::PLAYING_HINTS);
     }
@@ -1093,7 +1106,10 @@ mod tests {
 
     #[test]
     fn a_hint_reads_pause_again_when_the_position_leaves_the_segment() {
-        let mut app = with_the_playing_osd(at(episode_with(opening_chapters()), 100.0));
+        let mut app = at(
+            with_the_playing_osd(episode_with(opening_chapters())),
+            100.0,
+        );
         assert_eq!(a_label_of(&app), osd::SKIP_INTRO);
 
         app.set_position(Some(170.0));
@@ -1103,7 +1119,10 @@ mod tests {
 
     #[test]
     fn a_hint_reads_pause_again_after_a_press_while_the_osd_stays() {
-        let mut app = with_the_playing_osd(at(episode_with(opening_chapters()), 100.0));
+        let mut app = at(
+            with_the_playing_osd(episode_with(opening_chapters())),
+            100.0,
+        );
 
         let _ = app.handle(Action::Confirm);
 
@@ -1113,7 +1132,10 @@ mod tests {
 
     #[test]
     fn a_hint_reads_pause_again_after_a_dismissal_while_the_osd_stays() {
-        let mut app = with_the_playing_osd(at(episode_with(opening_chapters()), 100.0));
+        let mut app = at(
+            with_the_playing_osd(episode_with(opening_chapters())),
+            100.0,
+        );
 
         let _ = app.handle(Action::Back);
 
@@ -1238,9 +1260,10 @@ mod tests {
 
     #[test]
     fn press_with_the_playing_osd_keeps_it_and_does_not_pause() {
-        let mut app = at(episode_with(opening_chapters()), 100.0);
-        let _ = app.handle(Action::Right);
-        assert!(app.osd_visible());
+        let mut app = at(
+            with_the_playing_osd(episode_with(opening_chapters())),
+            100.0,
+        );
 
         let commands = app.handle(Action::Confirm);
 
@@ -1251,16 +1274,15 @@ mod tests {
 
     #[test]
     fn press_starts_the_playing_osds_five_seconds_again() {
-        let mut app = at(episode_with(opening_chapters()), 100.0);
-        let _ = app.handle(Action::Right);
+        let mut app = at(
+            with_the_playing_osd(episode_with(opening_chapters())),
+            100.0,
+        );
         let _ = tick_at(&mut app, 4);
         let _ = app.handle(Action::Confirm);
 
         let _ = tick_at(&mut app, 6);
-        assert!(
-            app.osd_visible(),
-            "5 s after the Right, 2 s after the press"
-        );
+        assert!(app.osd_visible(), "6 s after the A, 2 s after the press");
         let _ = tick_at(&mut app, 8);
         assert!(app.osd_visible(), "4 s after the press");
         let _ = tick_at(&mut app, 9);
@@ -1371,9 +1393,10 @@ mod tests {
 
     #[test]
     fn dismiss_takes_three_back_presses_with_the_playing_osd() {
-        let mut app = at(episode_with(opening_chapters()), 100.0);
-        let _ = app.handle(Action::Right);
-        assert!(app.osd_visible());
+        let mut app = at(
+            with_the_playing_osd(episode_with(opening_chapters())),
+            100.0,
+        );
         assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO));
 
         assert_eq!(
@@ -1530,10 +1553,11 @@ mod tests {
     #[test]
     fn tap_leaves_the_playing_osd_as_it_was_and_does_not_pause() {
         for with_osd in [false, true] {
-            let mut app = at(episode_with(opening_chapters()), 100.0);
+            let mut app = episode_with(opening_chapters());
             if with_osd {
-                let _ = app.handle(Action::Right);
+                app = with_the_playing_osd(app);
             }
+            let mut app = at(app, 100.0);
 
             let commands = hint_tap_at(&mut app, 1_000);
 
@@ -1781,9 +1805,11 @@ mod tests {
 
     #[test]
     fn next_starts_with_the_info_panel_and_the_osd_hidden() {
-        let mut app = at(episode_with(ending_chapters()), 1_350.0);
+        let mut app = at(
+            with_the_playing_osd(episode_with(ending_chapters())),
+            1_350.0,
+        );
         let _ = app.handle(Action::ToggleInfo);
-        let _ = app.handle(Action::Right);
         assert!(app.info_visible() && app.osd_visible());
 
         let commands = app.handle(Action::Confirm);
@@ -2402,96 +2428,100 @@ mod tests {
         );
     }
 
-    /// An episode in a 1280×800 window with its picture the window, at 100 s in the opening, so
-    /// that its hint shows. The bottom panel's lift at that size is 69.
-    fn opening_hint_in_a_window() -> App {
-        let mut app = at(episode_with(opening_chapters()), 100.0);
-        app.set_overlay_sizes(frame::tests::sizes_1280_by_800());
-        let _ = app.set_subtitle_lift(69);
-        app
-    }
-
     #[test]
     fn lift_draws_subtitles_above_the_hint_when_the_playing_osd_shows() {
-        let mut app = opening_hint_in_a_window();
-
+        let mut app = before_the_opening_in_a_window();
         assert_eq!(
-            app.handle(Action::Right),
-            vec![Command::Seek(10), Command::SubtitlePosition(61)]
+            app.handle(Action::Confirm),
+            vec![Command::SubtitlePosition(69)]
         );
-    }
-
-    #[test]
-    fn lift_draws_subtitles_above_the_hint_alone_when_the_playing_osd_hides() {
-        let mut app = with_the_playing_osd(opening_hint_in_a_window());
 
         assert_eq!(
-            tick_at(&mut app, 6),
-            vec![Command::SubtitlePosition(89), Command::PillGone]
-        );
-        assert!(!app.osd_visible());
-    }
-
-    #[test]
-    fn lift_draws_subtitles_above_the_higher_of_the_panel_and_the_hint() {
-        let mut app = opening_hint_in_a_window();
-        let _ = app.set_subtitle_lift(50);
-
-        assert_eq!(
-            app.handle(Action::Right),
-            vec![Command::Seek(10), Command::SubtitlePosition(50)]
-        );
-    }
-
-    #[test]
-    fn lift_follows_the_bottom_panel_alone_while_no_hint_shows() {
-        let mut app = at(episode_with(opening_chapters()), 50.0);
-        app.set_overlay_sizes(frame::tests::sizes_1280_by_800());
-        let _ = app.set_subtitle_lift(69);
-
-        assert_eq!(app.skip_hint(), None);
-        assert_eq!(
-            app.handle(Action::Right),
-            vec![Command::Seek(10), Command::SubtitlePosition(69)]
-        );
-        assert_eq!(
-            tick_at(&mut app, 6),
+            moved_to(&mut app, 100.0, 2),
             vec![
-                Command::SubtitlePosition(USUAL_SUBTITLE_POSITION),
-                Command::PillGone
+                Command::SaveProgress,
+                Command::SubtitlePosition(61),
+                opening_line(HintAction::Shown, 100.0)
             ]
         );
     }
 
     #[test]
-    fn lift_ignores_the_hint_while_the_window_has_no_height() {
-        let mut app = at(episode_with(opening_chapters()), 100.0);
-        let _ = app.set_subtitle_lift(69);
+    fn lift_draws_subtitles_above_the_hint_alone_when_the_playing_osd_hides() {
+        let mut app = showing_the_opening_under_the_playing_osd();
 
-        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO));
+        assert_eq!(tick_at(&mut app, 6), vec![Command::SubtitlePosition(89)]);
+        assert!(!app.osd_visible());
+    }
+
+    #[test]
+    fn lift_draws_subtitles_above_the_higher_of_the_panel_and_the_hint() {
+        let mut app = before_the_opening_in_a_window();
+        let _ = app.set_subtitle_lift(50);
         assert_eq!(
-            app.handle(Action::Right),
-            vec![Command::Seek(10), Command::SubtitlePosition(69)]
+            app.handle(Action::Confirm),
+            vec![Command::SubtitlePosition(50)]
+        );
+
+        assert_eq!(
+            moved_to(&mut app, 100.0, 2),
+            vec![
+                Command::SaveProgress,
+                opening_line(HintAction::Shown, 100.0)
+            ]
         );
     }
 
     #[test]
+    fn lift_follows_the_bottom_panel_alone_while_no_hint_shows() {
+        let mut app = before_the_opening_in_a_window();
+
+        assert_eq!(app.skip_hint(), None);
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![Command::SubtitlePosition(69)]
+        );
+        assert_eq!(
+            tick_at(&mut app, 6),
+            vec![Command::SubtitlePosition(USUAL_SUBTITLE_POSITION)]
+        );
+    }
+
+    #[test]
+    fn lift_ignores_the_hint_while_the_window_has_no_height() {
+        let mut app = at(episode_with(opening_chapters()), 50.0);
+        let _ = app.set_subtitle_lift(69);
+        assert_eq!(
+            app.handle(Action::Confirm),
+            vec![Command::SubtitlePosition(69)]
+        );
+
+        assert_eq!(
+            moved_to(&mut app, 100.0, 2),
+            vec![
+                Command::SaveProgress,
+                opening_line(HintAction::Shown, 100.0)
+            ]
+        );
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO));
+    }
+
+    #[test]
     fn lift_never_exceeds_the_usual_position() {
-        let mut app = at(episode_with(opening_chapters()), 100.0);
+        let mut app = at(episode_with(opening_chapters()), 50.0);
         app.set_overlay_sizes(frame::Sizes {
             overlay_inset: -100.0,
             picture_inset: -100.0,
             ..frame::tests::sizes_1280_by_800()
         });
         let _ = app.set_subtitle_lift(69);
-        let _ = app.handle(Action::Right);
+        let _ = app.handle(Action::Confirm);
+        let _ = moved_to(&mut app, 100.0, 2);
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO));
 
         assert_eq!(
             tick_at(&mut app, 6),
-            vec![
-                Command::SubtitlePosition(USUAL_SUBTITLE_POSITION),
-                Command::PillGone
-            ]
+            vec![Command::SubtitlePosition(USUAL_SUBTITLE_POSITION)]
         );
     }
 
@@ -2507,6 +2537,15 @@ mod tests {
     /// `before_the_opening_in_a_window`, with the opening's hint shown by the tick at 2 s.
     fn showing_the_opening_in_a_window() -> App {
         let mut app = before_the_opening_in_a_window();
+        let _ = moved_to(&mut app, 100.0, 2);
+        assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO));
+        app
+    }
+
+    /// `before_the_opening_in_a_window` with the playing OSD opened by an A at 1 s, and the
+    /// opening's hint shown by the tick at 2 s.
+    fn showing_the_opening_under_the_playing_osd() -> App {
+        let mut app = with_the_playing_osd(before_the_opening_in_a_window());
         let _ = moved_to(&mut app, 100.0, 2);
         assert_eq!(app.skip_hint(), Some(osd::SKIP_INTRO));
         app
@@ -2554,11 +2593,7 @@ mod tests {
 
     #[test]
     fn subtitles_fall_to_the_bottom_panel_when_the_hint_goes_under_the_playing_osd() {
-        let mut app = showing_the_opening_in_a_window();
-        assert_eq!(
-            app.handle(Action::Right),
-            vec![Command::Seek(10), Command::SubtitlePosition(61)]
-        );
+        let mut app = showing_the_opening_under_the_playing_osd();
 
         assert_eq!(
             moved_to(&mut app, 167.0, 3),
@@ -2610,8 +2645,7 @@ mod tests {
 
     #[test]
     fn subtitles_ignore_a_new_panel_lift_while_the_hint_sits_higher() {
-        let mut app = showing_the_opening_in_a_window();
-        let _ = app.handle(Action::Right);
+        let mut app = showing_the_opening_under_the_playing_osd();
 
         assert_eq!(app.set_subtitle_lift(70), Vec::new());
         assert_eq!(
