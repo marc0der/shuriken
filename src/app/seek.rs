@@ -200,10 +200,9 @@ mod tests {
 
     use crate::app::browse::Hint;
     use crate::app::{Action, App, Command, osd};
-    use crate::diag::{Report, lines_after_flush};
     use crate::segments::Chapter;
     use crate::shows::ReportLine;
-    use crate::test_support::{chapters_of, playing_card};
+    use crate::test_support::{chapters_of, playing_card, report_lines};
 
     /// The four chapters of the spec's acceptance criteria.
     fn four_chapters() -> Vec<Chapter> {
@@ -652,24 +651,14 @@ mod tests {
 
     #[test]
     fn the_chapter_line_reads_each_title_in_double_quotes_in_the_report() {
-        let folder = tempfile::tempdir().expect("a temp folder");
-        let report = Report::create(Some(folder.path()));
+        let mut commands = Vec::new();
         for (action, position) in [(Action::Up, 30.0), (Action::Down, 1300.0)] {
             let mut app = playing_at(four_chapters(), position);
-            for command in app.handle(action) {
-                if let Command::Report(line) = command {
-                    report.line(line.label, &line.fields);
-                }
-            }
+            commands.extend(app.handle(action));
         }
 
-        let lines = lines_after_flush(&report, folder.path());
+        let chapter_lines = report_lines("chapter", commands);
 
-        let chapter_lines: Vec<&str> = lines
-            .iter()
-            .filter_map(|line| line.split_once("  ").map(|(_, line)| line))
-            .filter(|line| line.starts_with("chapter:"))
-            .collect();
         assert_eq!(
             chapter_lines,
             [

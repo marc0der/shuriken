@@ -2,7 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::app::{Action, App};
+use crate::app::{Action, App, Command};
+use crate::diag::{Report, lines_after_flush};
 use crate::library::{Roots, Video};
 use crate::progress::{Entry, Store};
 use crate::segments::Chapter;
@@ -61,6 +62,28 @@ pub(crate) fn playing_card(episodes: usize, card: usize) -> App {
         let _ = app.handle(Action::Confirm);
     }
     app
+}
+
+/// The lines labelled `label`, without their time stamps, that a session report writes for the
+/// report lines among `commands`.
+pub(crate) fn report_lines(
+    label: &str,
+    commands: impl IntoIterator<Item = Command>,
+) -> Vec<String> {
+    let folder = tempfile::tempdir().expect("a temp folder");
+    let report = Report::create(Some(folder.path()));
+    for command in commands {
+        if let Command::Report(line) = command {
+            report.line(line.label, &line.fields);
+        }
+    }
+
+    let labelled = format!("{label}:");
+    lines_after_flush(&report, folder.path())
+        .into_iter()
+        .filter_map(|line| line.split_once("  ").map(|(_, line)| line.to_owned()))
+        .filter(|line| line.starts_with(&labelled))
+        .collect()
 }
 
 /// An app over `/media` and a second root that holds no video, so that the one shelf which holds
