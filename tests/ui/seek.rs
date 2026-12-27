@@ -217,12 +217,12 @@ fn seek_states_match_the_spec_table() {
     let spec_table = [
         (
             "seek-pill",
-            playing(pill("−10 s · 0:05", "−44 s · 4:44", false)),
+            playing(pill("−10 s · 0:05", "−10 s · 44:44", false)),
             window,
         ),
         (
             "seek-pill-replay",
-            playing(pill("−10 s · 0:05", "−44 s · 4:44", true)),
+            playing(pill("−10 s · 0:05", "−10 s · 44:44", true)),
             window,
         ),
         ("chapter-pill", playing(name_pill(LANDING_CHAPTER)), window),
@@ -246,13 +246,13 @@ fn seek_states_match_the_spec_table() {
                 osd_visible: true,
                 paused: true,
                 up_down_label: Some("60 s"),
-                ..playing(pill("+10 s · 0:15", "+44 s · 4:44", false))
+                ..playing(pill("+10 s · 0:15", "+10 s · 44:44", false))
             },
             window,
         ),
         (
             "seek-pill-scope",
-            playing(pill("−10 s · 0:05", "−44 s · 4:44", false)),
+            playing(pill("−10 s · 0:05", "−10 s · 44:44", false)),
             2.39,
         ),
     ];
@@ -449,6 +449,52 @@ fn a_long_chapter_name_elides_in_a_pill_half_the_frame_wide() {
             pill.rect
         );
     });
+}
+
+/// The pairs of positions of `specs/027-chapter-seeks.md`, FR-21, at which the step pill is
+/// equally wide: a file's duration, and each position with the text the pill then reads.
+const STEADY_PAIRS: [(f64, [(f64, &str); 2]); 3] = [
+    (
+        EPISODE_SECONDS,
+        [(595.0, "−10 s · 9:55"), (605.0, "−10 s · 10:05")],
+    ),
+    (3_599.5, [(5.0, "−10 s · 0:05"), (3_599.0, "−10 s · 59:59")]),
+    (
+        7_200.0,
+        [(3_595.0, "−10 s · 0:59:55"), (3_605.0, "−10 s · 1:00:05")],
+    ),
+];
+
+#[test]
+fn the_step_pill_keeps_its_width_across_positions() {
+    let library = screens::test_library();
+    for profile in PROFILES {
+        for (duration, positions) in STEADY_PAIRS {
+            let [first, second] = positions.map(|(position, text)| {
+                let (window, app) = draw_driven(&library, profile, |app| {
+                    SeekState::SeekPill.drive(app, &library, profile);
+                    app.set_duration(Some(duration));
+                    app.set_position(Some(position));
+                });
+                let at = format!("the seek pill at {position} s at {}", profile.name);
+                assert_eq!(
+                    app.seek_pill().map(|pill| pill.text).as_deref(),
+                    Some(text),
+                    "{at}"
+                );
+                let tree = ElementTree::read(&window);
+                (only_visible(&tree, SEEK_PILL, &at).rect.width, at)
+            });
+            assert!(
+                near(first.0, second.0),
+                "{} is {} wide, but {} is {} wide",
+                first.1,
+                first.0,
+                second.1,
+                second.0
+            );
+        }
+    }
 }
 
 #[test]
