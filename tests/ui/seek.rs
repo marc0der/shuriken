@@ -1,7 +1,9 @@
 //! The seek pill of `specs/027-chapter-seeks.md`, drawn through the testable core over the video
 //! stand-in.
 
+use std::cell::RefCell;
 use std::ops::RangeInclusive;
+use std::rc::Rc;
 use std::time::Duration;
 
 use shuriken::app::pill::SeekPill;
@@ -9,7 +11,8 @@ use shuriken::app::{Action, App};
 use shuriken::segments::Chapter;
 use shuriken::tracks::TracksPlaying;
 use shuriken::ui::{AppWindow, Theme};
-use slint::{ComponentHandle, LogicalPosition};
+use slint::platform::{Key, WindowEvent};
+use slint::{ComponentHandle, LogicalPosition, SharedString};
 use xtask::profiles::{PROFILES, Profile, profile};
 
 use crate::harness;
@@ -648,4 +651,32 @@ fn a_tap_on_the_seek_pill_reaches_the_video() {
             drawn.at
         );
     });
+}
+
+#[test]
+fn a_repeated_key_press_tells_the_key_callback() {
+    let library = screens::test_library();
+    let (window, _) = draw(
+        SeekState::SeekPill,
+        &library,
+        profile("legion-go-2").unwrap(),
+    );
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let recorded = Rc::clone(&calls);
+    window.on_key(move |text, repeat| recorded.borrow_mut().push((text, repeat)));
+
+    let left = SharedString::from(Key::LeftArrow);
+    for event in [
+        WindowEvent::KeyPressed { text: left.clone() },
+        WindowEvent::KeyPressRepeated { text: left.clone() },
+    ] {
+        window.window().dispatch_event(event);
+    }
+
+    assert_eq!(
+        *calls.borrow(),
+        [(left.clone(), false), (left, true)],
+        "the key callback's calls for a press of Left and its repeat in the seek-pill state at \
+         legion-go-2"
+    );
 }
