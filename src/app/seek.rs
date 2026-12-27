@@ -22,6 +22,7 @@ const CHAPTERLESS_STEP_SECONDS: i32 = 60;
 const NO_CHAPTER: &str = "none";
 
 /// One Up or Down in a file with chapters.
+#[derive(Debug)]
 struct ChapterMove {
     /// `next` for Up, `previous` for Down.
     direction: &'static str,
