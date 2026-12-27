@@ -2972,7 +2972,7 @@ mod tests {
     }
 
     #[test]
-    fn only_hint_and_pill_commands_change_overlays() {
+    fn only_hint_pill_and_subtitle_track_commands_change_overlays() {
         let hint = Command::Hint(HintLine {
             kind: HintKind::Intro,
             action: HintAction::Shown,
@@ -2988,6 +2988,9 @@ mod tests {
         assert!(hint.changes_overlays());
         assert!(Command::HintEdge.changes_overlays());
         assert!(Command::PillGone.changes_overlays());
+        assert!(Command::Subtitles(Some(3)).changes_overlays());
+        assert!(Command::Subtitles(None).changes_overlays());
+        assert!(!Command::SubtitlePosition(100).changes_overlays());
         assert!(!report.changes_overlays());
         assert!(!Command::SaveProgress.changes_overlays());
         assert!(!Command::Volume(70).changes_overlays());

@@ -152,10 +152,13 @@ pub enum Command {
 }
 
 impl Command {
-    /// Whether the command shows, moves or hides an overlay that the shell syncs to the UI at
-    /// once after a tick: a skip hint, its edge, or the pill.
+    /// Whether the command changes an overlay that the shell syncs to the UI at once after a
+    /// tick: a skip hint, its edge, the pill, or the track that the subtitle chip names.
     #[must_use]
     pub fn changes_overlays(&self) -> bool {
-        matches!(self, Self::Hint(_) | Self::HintEdge | Self::PillGone)
+        matches!(
+            self,
+            Self::Hint(_) | Self::HintEdge | Self::PillGone | Self::Subtitles(_)
+        )
     }
 }
