@@ -3,7 +3,8 @@
 //! listed one, and a rerun that makes only the files still missing or of the wrong size
 //! (`specs/016-demo-library.md`, FR-1, FR-2, FR-6 and FR-7). The demo series' episodes are made
 //! full-length and unpadded, with their chapters, and only when missing
-//! (`specs/022-skip-countdown.md`, FR-8 to FR-11).
+//! (`specs/022-skip-countdown.md`, FR-8 to FR-11), and so is the demo film, with its English audio
+//! (`specs/027-chapter-seeks.md`, FR-24).
 
 use std::collections::BTreeSet;
 use std::env;
@@ -129,17 +130,17 @@ pub(crate) fn build(folder: &Path, on_made: impl FnMut(&Path)) -> Result<(), Dem
 /// `path`, a `PATH` value, and checks that `folder` holds no file the build did not make, before
 /// it writes anything. Each file of `entries` lasts [`demo_media::seconds`] of its path and has
 /// the size of its entry. A file of `unlisted` lasts [`Unlisted::seconds`] and keeps the size its
-/// encoding gives it, and an episode has its chapters. It removes the [`PARTIAL_FOLDER`] of
-/// `folder`, which an earlier run may have left, encodes there one master for each length it still
-/// needs, and removes it again after the last file. It moves a file to its path only when
-/// finished, after it records the file in the demo library's record of made files.
+/// encoding gives it: an episode has its chapters, a film English audio. It removes the
+/// [`PARTIAL_FOLDER`] of `folder`, which an earlier run may have left, encodes there one master for
+/// each length it still needs, and removes it again after the last file. It moves a file to its
+/// path only when finished, after it records the file in the demo library's record of made files.
 ///
 /// # Errors
 ///
 /// Returns [`DemoLibraryError::MissingTool`] when `path` holds no `ffmpeg`,
 /// [`DemoLibraryError::Foreign`] when `folder` holds a file that is not in the record of made
 /// files, then the first error of reading, writing, encoding or padding, naming the file it was
-/// making: the path of an entry's or an episode's file, else the shared file or folder in the
+/// making: the path of an entry's file or an unlisted one, else the shared file or folder in the
 /// [`PARTIAL_FOLDER`].
 pub(crate) fn build_with(
     path: &OsStr,
@@ -290,8 +291,8 @@ fn make_file(
 }
 
 /// Makes `file` in `partial` with no padding, then moves it to its path below `folder` and
-/// returns that path. An episode is `series-<index>.mkv` there, with its chapters and cues: the
-/// name keeps it from the `<index>.mkv` of an entry.
+/// returns that path. An episode is `series-<index>.mkv` there, with its chapters and cues, and a
+/// film `film-<index>.mkv`, with its cues: the name keeps it from the `<index>.mkv` of an entry.
 fn make_unlisted_file(
     ffmpeg: &Path,
     folder: &Path,
@@ -308,6 +309,12 @@ fn make_unlisted_file(
                 (SUBTITLES_FILE, demo_media::series_subtitles(episode)),
                 (CHAPTERS_FILE, demo_media::chapters_metadata(episode)),
             ];
+            (inputs, output, arguments)
+        }
+        Unlisted::Film(_) => {
+            let output = format!("film-{index}.mkv");
+            let arguments = demo_media::film_mux_arguments(Path::new(&output));
+            let inputs = vec![(SUBTITLES_FILE, demo_media::film_subtitles())];
             (inputs, output, arguments)
         }
     };
@@ -1425,5 +1432,89 @@ mod tests {
             );
             assert!(!library.path().join(FILM).exists(), "{stranger}");
         }
+    }
+
+    const DEMO_FILM: [Unlisted; 1] = [Unlisted::Film(demo_media::DEMO_FILM)];
+
+    #[test]
+    fn the_demo_film_is_made_at_its_path_unpadded() {
+        let stand_in = StandIn::new();
+        let library = TempDir::new().unwrap();
+        let mut reported = Vec::new();
+
+        build_with(stand_in.path(), library.path(), &[], &DEMO_FILM, |path| {
+            reported.push(path.to_owned())
+        })
+        .unwrap();
+
+        let film = library.path().join("Films/Arrival (2016).mkv");
+        assert_eq!(reported, std::slice::from_ref(&film));
+        assert_eq!(fs::read(&film).unwrap(), STAND_IN_OUTPUT);
+        assert_eq!(stand_in.outputs(), ["master-300.mkv", "film-0.mkv"]);
+        assert_eq!(stand_in.muxes(), [mux("master-300.mkv", "film-0.mkv")]);
+        let mux_line = &stand_in.lines_starting("arguments ")[1];
+        for words in [
+            " -metadata:s:a:0 language=eng ",
+            " -metadata:s:s:0 language=eng -metadata:s:s:0 title=Full Subtitles ",
+            " -disposition:s:0 0 ",
+        ] {
+            assert!(mux_line.contains(words), "{words}: {mux_line}");
+        }
+        assert!(!mux_line.contains("-map_chapters"), "{mux_line}");
+        let cues = stand_in.lines_starting("Dialogue: ");
+        assert_eq!(cues.len(), 100);
+        assert_eq!(
+            cues[34],
+            "Dialogue: 0,0:01:42.00,0:01:45.00,Default,,0,0,0,,Arrival (2016) · 1:42"
+        );
+        assert_eq!(
+            demo_media::made(library.path()).unwrap(),
+            HashSet::from([PathBuf::from(demo_media::DEMO_FILM)])
+        );
+        assert!(!partial(library.path()).exists());
+    }
+
+    #[test]
+    fn a_rebuild_keeps_the_demo_film_resized_and_runs_no_ffmpeg() {
+        for resized_to in [100, 9000] {
+            let library = TempDir::new().unwrap();
+            build_with(
+                StandIn::new().path(),
+                library.path(),
+                &entries(),
+                &DEMO_FILM,
+                |_| {},
+            )
+            .unwrap();
+            let film = library.path().join(demo_media::DEMO_FILM);
+            resize(&film, resized_to);
+            let stand_in = StandIn::new();
+            let mut reported = 0;
+
+            build_with(
+                stand_in.path(),
+                library.path(),
+                &entries(),
+                &DEMO_FILM,
+                |_| reported += 1,
+            )
+            .unwrap();
+
+            assert_eq!(stand_in.log(), "", "{resized_to}");
+            assert_eq!(reported, 0, "{resized_to}");
+            assert_eq!(fs::metadata(&film).unwrap().len(), resized_to);
+        }
+    }
+
+    #[test]
+    fn the_demo_film_is_not_in_the_test_library_list() {
+        let listed = library::entries().unwrap();
+
+        assert!(!listed.is_empty());
+        assert!(
+            listed
+                .iter()
+                .all(|entry| entry.path != Path::new(demo_media::DEMO_FILM))
+        );
     }
 }

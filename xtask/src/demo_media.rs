@@ -141,13 +141,16 @@ pub const DEMO_SERIES: [SeriesEpisode; 3] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unlisted {
     Episode(SeriesEpisode),
+    /// A film at this path below the demo library, of [`FILM_SECONDS`].
+    Film(&'static str),
 }
 
 /// Every file the demo library holds besides the test library's list.
-pub const UNLISTED: [Unlisted; 3] = [
+pub const UNLISTED: [Unlisted; 4] = [
     Unlisted::Episode(DEMO_SERIES[0]),
     Unlisted::Episode(DEMO_SERIES[1]),
     Unlisted::Episode(DEMO_SERIES[2]),
+    Unlisted::Film(DEMO_FILM),
 ];
 
 impl Unlisted {
@@ -156,6 +159,7 @@ impl Unlisted {
     pub fn path(&self) -> &'static Path {
         match self {
             Self::Episode(episode) => Path::new(episode.path),
+            Self::Film(path) => Path::new(*path),
         }
     }
 
@@ -164,6 +168,7 @@ impl Unlisted {
     pub const fn seconds(&self) -> u32 {
         match self {
             Self::Episode(_) => SERIES_SECONDS,
+            Self::Film(_) => FILM_SECONDS,
         }
     }
 }
@@ -589,6 +594,15 @@ mod tests {
             assert_eq!(unlisted.path(), Path::new(episode.path));
             assert_eq!(unlisted.seconds(), SERIES_SECONDS);
         }
+    }
+
+    #[test]
+    fn unlisted_holds_the_demo_film_at_its_path_and_length() {
+        let film = Unlisted::Film(DEMO_FILM);
+
+        assert!(UNLISTED.contains(&film));
+        assert_eq!(film.path(), Path::new("Films/Arrival (2016).mkv"));
+        assert_eq!(film.seconds(), FILM_SECONDS);
     }
 
     #[test]
