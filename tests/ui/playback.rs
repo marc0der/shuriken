@@ -800,7 +800,7 @@ fn square_window_margins(top: i64, bottom: i64, left: i64, right: i64) -> frame:
 /// The overlays of the frame as `tree` lays them out for the overlays `app` shows. The Back button
 /// and the bottom panel are laid out while hidden; the info panel exists only while it shows.
 #[derive(Debug)]
-struct LaidOutOverlays {
+pub(crate) struct LaidOutOverlays {
     back: Rect,
     bottom_panel: Rect,
     info_panel: Option<Rect>,
@@ -808,7 +808,7 @@ struct LaidOutOverlays {
 
 impl LaidOutOverlays {
     /// `at` names the render.
-    fn read(tree: &ElementTree, app: &App, at: &str) -> Self {
+    pub(crate) fn read(tree: &ElementTree, app: &App, at: &str) -> Self {
         let only_laid_out = |suffix| {
             let nodes: Vec<_> = tree.named(suffix).collect();
             assert_eq!(nodes.len(), 1, "{at} lays out one {suffix}: {nodes:#?}");
@@ -825,7 +825,7 @@ impl LaidOutOverlays {
     }
 
     /// Every overlay of the frame, with the name a failure message gives it.
-    fn all(&self) -> Vec<(&'static str, Rect)> {
+    pub(crate) fn all(&self) -> Vec<(&'static str, Rect)> {
         let mut overlays = vec![
             ("the Back button", self.back),
             ("the bottom panel", self.bottom_panel),
@@ -1480,7 +1480,11 @@ fn the_bottom_panel_elides_the_heading_and_caps_each_chip_at_a_third_of_its_widt
 }
 
 /// The visible nodes of `tree` inside `container` whose name ends with `suffix`.
-fn visible_within<'a>(tree: &'a ElementTree, container: &Node, suffix: &'a str) -> Vec<&'a Node> {
+pub(crate) fn visible_within<'a>(
+    tree: &'a ElementTree,
+    container: &Node,
+    suffix: &'a str,
+) -> Vec<&'a Node> {
     tree.named(suffix)
         .filter(|node| node.visible)
         .filter(|node| {
@@ -1702,7 +1706,7 @@ const PLAYING_HINT_TEXTS_WITH_INFO: [&str; 10] = [
 ];
 
 /// The visible texts drawn inside `container`, in the order of the tree.
-fn texts_within<'a>(tree: &'a ElementTree, container: &Node) -> Vec<&'a Node> {
+pub(crate) fn texts_within<'a>(tree: &'a ElementTree, container: &Node) -> Vec<&'a Node> {
     tree.nodes
         .iter()
         .filter(|node| node.visible && node.text.is_some())
@@ -1713,7 +1717,7 @@ fn texts_within<'a>(tree: &'a ElementTree, container: &Node) -> Vec<&'a Node> {
         .collect()
 }
 
-fn text_of(node: &Node) -> &str {
+pub(crate) fn text_of(node: &Node) -> &str {
     node.text.as_deref().unwrap_or_default()
 }
 
@@ -2476,7 +2480,7 @@ fn lit_columns(image: &reference::Image, scale: f32, rect: Rect) -> (usize, usiz
 /// The columns and rows of `image`, drawn at `scale`, inside `rect`, which is in logical pixels,
 /// that span the pixels of an icon drawn on an overlay: those brighter than half white. They are
 /// in the image's pixels; `None` when no pixel is that bright.
-fn lit_bounds(
+pub(crate) fn lit_bounds(
     image: &reference::Image,
     scale: f32,
     rect: Rect,
