@@ -2,7 +2,7 @@ import { Theme } from "theme.slint";
 import { BrowseScreen, CardData, HomeMetrics, PillData } from "browse.slint";
 import { RowData, TileData } from "home.slint";
 import { HintBar, HintData } from "hints.slint";
-import { BackButton, BottomPanel, Heading, InfoPanel, InfoRow, InfoRowLine, PausedGlyph, SkipHint, VolumePill } from "playback.slint";
+import { BackButton, BottomPanel, Heading, InfoPanel, InfoRow, InfoRowLine, PausedGlyph, SeekPill, SkipHint, VolumePill } from "playback.slint";
 import { QuitDialog } from "quit.slint";
 
 export { Theme, RowData, TileData, PillData, CardData, HintData, HomeMetrics, InfoRow }
@@ -109,6 +109,13 @@ export component AppWindow inherits Window {
     // frame's left and right, which the pill is centred on (specs/012-natural-controls.md, FR-17).
     in property <string> volume-level;
     in property <length> volume-centre;
+    // The seek pill's text, empty while the pill does not show, the text its label is at least as
+    // wide as, whether the subtitles icon comes first, and the most the pill may be wide, half the
+    // overlay frame's width (specs/027-chapter-seeks.md, FR-13).
+    in property <string> seek-pill-text;
+    in property <string> seek-pill-room;
+    in property <bool> seek-pill-subtitles;
+    in property <length> pill-widest;
     // The skip hint's label, empty while no hint shows, its time left, 0 then too, and the right and
     // bottom edges the core puts it by (specs/019-skip-hints.md, FR-9 and FR-10, and
     // specs/022-skip-countdown.md, FR-5).
@@ -336,8 +343,8 @@ export component AppWindow inherits Window {
         hints: root.playing-hints-with-info;
     }
 
-    // After the bottom panel and before the info panel, so the info panel and the volume pill draw
-    // over it where they meet; declared after the video's touch area, so a tap on it never reaches
+    // After the bottom panel and before the info panel, so the info panel and the pills draw over
+    // it where they meet; declared after the video's touch area, so a tap on it never reaches
     // the video.
     if root.playing && root.skip-hint != "": hint-pill := SkipHint {
         x: root.hint-right - self.width;
@@ -380,10 +387,20 @@ export component AppWindow inherits Window {
         }
     }
 
-    // Declared last, so it draws over every other overlay. Its top is the Back button's.
+    // The volume pill and the seek pill share one place, the Back button's top, and only one shows
+    // (specs/027-chapter-seeks.md, FR-14). Declared last, so they draw over every other overlay.
     if root.playing && root.volume-level != "": volume-pill := VolumePill {
         x: root.volume-centre - self.width / 2;
         y: root.back-y;
         level: root.volume-level;
+    }
+
+    if root.playing && root.seek-pill-text != "": seek-pill := SeekPill {
+        x: root.volume-centre - self.width / 2;
+        y: root.back-y;
+        text: root.seek-pill-text;
+        room: root.seek-pill-room;
+        subtitles: root.seek-pill-subtitles;
+        widest: root.pill-widest;
     }
 }
