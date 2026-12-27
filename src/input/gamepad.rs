@@ -361,7 +361,7 @@ fn input_action<Id: Copy + PartialEq>(
 }
 
 /// The button that acts for a press of `button`: none when the press is the repeat of a held
-/// button, so each press acts once (027 FR-4).
+/// button, so each press acts once (`specs/027-chapter-seeks.md`, FR-4).
 fn acting_button(repeated: bool, button: Button) -> Option<Button> {
     (!repeated).then_some(button)
 }

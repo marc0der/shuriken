@@ -178,6 +178,7 @@ impl PlayedTracks {
     }
 
     /// Ends the replay that is on, at `position`, for a seek to `target` at or past its mark.
+    ///
     /// A seek short of the mark at `now` becomes the replay's seek under way.
     fn replay_seeks_to(
         &mut self,
@@ -255,7 +256,9 @@ impl App {
     }
 
     /// Where a seek during the replay that is on counts from: where its seeks under way land, or
-    /// else the latest position. `None` while no replay is on or neither is known.
+    /// else the latest position.
+    ///
+    /// `None` while no replay is on or neither is known.
     pub(in crate::app) fn replay_seeks_from(&self) -> Option<f64> {
         let playback = self.playback.as_ref()?;
         playback.tracks.as_ref()?.seeks_from(playback.position)
@@ -263,7 +266,9 @@ impl App {
 
     /// Ends the replay that is on when a seek to `target` seconds lands at or past its mark
     /// (`specs/027-chapter-seeks.md`, FR-12): the switch back to the track that showed before it,
-    /// then its `off` line. A seek short of the mark keeps the replay, and gives nothing.
+    /// then its `off` line.
+    ///
+    /// A seek short of the mark keeps the replay, and gives nothing.
     pub(in crate::app) fn replay_seeks_to(&mut self, target: f64) -> Vec<Command> {
         let now = self.now;
         let Some(playback) = &mut self.playback else {
@@ -276,7 +281,9 @@ impl App {
     }
 
     /// Ends the replay that is on for `end` (`specs/027-chapter-seeks.md`, FR-12), at the latest
-    /// position. Gives nothing while no replay is on.
+    /// position.
+    ///
+    /// Gives nothing while no replay is on.
     pub(in crate::app) fn end_replay(&mut self, end: ReplayEnd) -> Vec<Command> {
         let Some(playback) = &mut self.playback else {
             return Vec::new();
