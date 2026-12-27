@@ -11,6 +11,7 @@ mod progress;
 mod reference;
 mod rows;
 mod screens;
+mod seek;
 mod skip;
 mod steady;
 mod tree;
