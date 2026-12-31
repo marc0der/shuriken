@@ -1,7 +1,7 @@
 ---
 id: "028"
 title: "Screenshot Host"
-status: draft
+status: implemented
 created: 2026-12-27
 amends: ["009"]
 ---
