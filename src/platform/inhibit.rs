@@ -2,10 +2,13 @@
 
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use thiserror::Error;
 
 use crate::diag::Report;
+
+const FINISH_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The service that granted a hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,6 +128,7 @@ impl<S: Services> Holder<S> {
 enum Request {
     Hold,
     Release,
+    Finish(mpsc::Sender<()>),
 }
 
 /// Follows whether a video plays and asks for the hold on a thread of its own, so that a slow
@@ -149,6 +153,11 @@ impl Inhibitor {
                     match request {
                         Request::Hold => holder.hold(),
                         Request::Release => holder.release(),
+                        Request::Finish(done) => {
+                            holder.release();
+                            let _ = done.send(());
+                            break;
+                        }
                     }
                 }
             });
@@ -173,6 +182,19 @@ impl Inhibitor {
             Request::Release
         };
         let _ = self.requests.send(request);
+    }
+
+    /// Releases the hold and stops the thread, waiting up to 1 s for the release.
+    pub fn finish(&mut self) {
+        self.finish_within(FINISH_TIMEOUT);
+    }
+
+    fn finish_within(&mut self, limit: Duration) {
+        self.wanted = false;
+        let (done, finished) = mpsc::channel();
+        if self.requests.send(Request::Finish(done)).is_ok() {
+            let _ = finished.recv_timeout(limit);
+        }
     }
 
     #[must_use]
