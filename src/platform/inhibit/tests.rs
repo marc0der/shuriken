@@ -69,3 +69,32 @@ fn the_screensaver_service_is_asked_first() {
         "{inhibit:?}"
     );
 }
+
+#[test]
+fn the_portal_is_asked_after_a_refusal() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    let fake = Fake {
+        grants: vec![Via::Portal],
+        ..Fake::default()
+    };
+    let mut holder = Holder::new(fake, report.clone());
+
+    holder.hold();
+
+    assert_eq!(
+        holder.services.calls,
+        [("hold", Via::Screensaver), ("hold", Via::Portal)]
+    );
+    assert_eq!(holder.held, Some(Via::Portal));
+    let lines = crate::diag::lines_after_flush(&report, folder.path());
+    let inhibit: Vec<_> = lines
+        .iter()
+        .filter(|line| line.contains("inhibit:"))
+        .collect();
+    assert_eq!(inhibit.len(), 1, "{lines:?}");
+    assert!(
+        inhibit[0].ends_with("inhibit: action=held via=portal"),
+        "{inhibit:?}"
+    );
+}
