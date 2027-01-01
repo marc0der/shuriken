@@ -16,6 +16,7 @@ finish-args:
   - --socket=wayland
   - --socket=pulseaudio
   - --share=ipc
+  - --talk-name=org.freedesktop.ScreenSaver
   - --require-version=1.16.0
 cleanup:
   - /include
