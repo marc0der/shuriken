@@ -102,6 +102,17 @@ impl<S: Services> Holder<S> {
             .error(&format!("inhibit: {}", refusals.join("; ")));
     }
 
+    pub fn release(&mut self) {
+        let Some(via) = self.held.take() else {
+            return;
+        };
+        let outcome = self.services.release(via);
+        self.record(Event::Released(via));
+        if let Err(error) = outcome {
+            self.report.error(&format!("inhibit: release: {error}"));
+        }
+    }
+
     fn record(&self, event: Event) {
         self.report.line("inhibit", &event.fields());
     }

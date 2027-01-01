@@ -24,6 +24,7 @@ fn event_fields_hold_both_keys() {
 struct Fake {
     grants: Vec<Via>,
     calls: Vec<(&'static str, Via)>,
+    release_fails: bool,
 }
 
 impl Services for Fake {
@@ -40,7 +41,11 @@ impl Services for Fake {
 
     fn release(&mut self, via: Via) -> Result<(), ServiceError> {
         self.calls.push(("release", via));
-        Ok(())
+        if self.release_fails {
+            Err(ServiceError::Call(zbus::Error::Failure("gone".to_owned())))
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -142,4 +147,102 @@ fn a_second_hold_asks_no_service() {
         .filter(|line| line.contains("inhibit:"))
         .count();
     assert_eq!(held, 1, "{lines:?}");
+}
+
+fn inhibit_lines(report: &Report, folder: &std::path::Path) -> Vec<String> {
+    crate::diag::lines_after_flush(report, folder)
+        .into_iter()
+        .filter(|line| line.contains("inhibit:"))
+        .collect()
+}
+
+#[test]
+fn a_release_goes_to_the_service_that_holds() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    let fake = Fake {
+        grants: vec![Via::Portal],
+        ..Fake::default()
+    };
+    let mut holder = Holder::new(fake, report.clone());
+    holder.hold();
+
+    holder.release();
+
+    assert_eq!(
+        holder.services.calls,
+        [
+            ("hold", Via::Screensaver),
+            ("hold", Via::Portal),
+            ("release", Via::Portal)
+        ]
+    );
+    assert_eq!(holder.held, None);
+    let lines = inhibit_lines(&report, folder.path());
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(
+        lines[1].ends_with("inhibit: action=released via=portal"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn a_failed_release_is_recorded_once() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    let fake = Fake {
+        grants: vec![Via::Screensaver],
+        release_fails: true,
+        ..Fake::default()
+    };
+    let mut holder = Holder::new(fake, report.clone());
+    holder.hold();
+
+    holder.release();
+    holder.release();
+
+    assert_eq!(
+        holder.services.calls,
+        [("hold", Via::Screensaver), ("release", Via::Screensaver)]
+    );
+    let all = crate::diag::lines_after_flush(&report, folder.path());
+    assert_eq!(
+        all.iter()
+            .filter(|line| line.ends_with("inhibit: action=released via=screensaver"))
+            .count(),
+        1,
+        "{all:?}"
+    );
+    assert_eq!(
+        all.iter()
+            .filter(|line| line.ends_with(r#"error: message="inhibit: release: gone""#))
+            .count(),
+        1,
+        "{all:?}"
+    );
+}
+
+#[test]
+fn each_hold_asks_the_screensaver_service_again() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    let fake = Fake {
+        grants: vec![Via::Screensaver, Via::Portal],
+        ..Fake::default()
+    };
+    let mut holder = Holder::new(fake, report);
+    holder.hold();
+    holder.release();
+
+    holder.hold();
+
+    assert_eq!(
+        holder.services.calls,
+        [
+            ("hold", Via::Screensaver),
+            ("release", Via::Screensaver),
+            ("hold", Via::Screensaver)
+        ]
+    );
+    assert_eq!(holder.held, Some(Via::Screensaver));
 }
