@@ -13,6 +13,8 @@ use slint::winit_030::winit::raw_window_handle::{HasDisplayHandle, RawDisplayHan
 
 use crate::diag::yes_no;
 
+pub mod inhibit;
+
 /// What `switch_to_gamescope_wayland` found and did, for the session report.
 #[expect(
     clippy::struct_excessive_bools,
