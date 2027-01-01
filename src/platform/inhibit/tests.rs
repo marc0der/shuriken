@@ -466,3 +466,11 @@ fn a_missing_session_bus_fails_the_hold() {
         "{lines:?}"
     );
 }
+
+#[test]
+fn only_a_non_empty_value_switches_holds_off() {
+    assert!(!switched_off(None));
+    assert!(!switched_off(Some(OsStr::new(""))));
+    assert!(switched_off(Some(OsStr::new("1"))));
+    assert!(switched_off(Some(OsStr::new("0"))));
+}
