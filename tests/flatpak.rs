@@ -65,6 +65,8 @@ fn the_manifest_gives_exactly_the_permissions_of_fr_3() {
         "--socket=wayland",
         "--socket=pulseaudio",
         "--share=ipc",
+        // specs/029-screen-awake.md, FR-9
+        "--talk-name=org.freedesktop.ScreenSaver",
         "--require-version=1.16.0",
     ];
     expected.sort_unstable();
