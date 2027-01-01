@@ -31,6 +31,11 @@ const MARK_UNWATCHED: &str = "mark=unwatched";
 /// until a playback of the episode counts as played, or until a mark makes it last played
 /// (`specs/007-watch-progress.md`, Played and FR-16).
 const LAST_PLAYED_KEY: &str = "\"last_played\"";
+/// The line Shuriken writes for each hold, release and failure of the screen-awake request
+/// (`specs/029-screen-awake.md`, FR-10).
+const INHIBIT_LABEL: &str = "inhibit";
+/// The fields of the `inhibit:` line of a run with `SHURIKEN_NO_INHIBIT` set (FR-8).
+const INHIBIT_OFF: [&str; 2] = ["action=off", "via=none"];
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum CheckFailure {
@@ -68,6 +73,8 @@ pub(crate) enum CheckFailure {
         "the session report has no `progress:` line with `mark=unwatched` after `mark=watched`"
     )]
     NoMarkUnwatchedLine,
+    #[error("the session report has no `inhibit: action=off via=none` line")]
+    NoInhibitOffLine,
     #[error("cannot read the progress file {}: {source}", file.display())]
     UnreadableProgress { file: PathBuf, source: io::Error },
     #[error("the progress file {} has no entry with a `last_played` stamp", file.display())]
@@ -101,6 +108,7 @@ pub(crate) fn check(profile: &Profile, steps: &[Step], evidence: &Path) -> Vec<C
             failures.extend(window_failures(&text, profile));
             failures.extend(tracks_failures(&text));
             failures.extend(progress_line_failures(&text));
+            failures.extend(inhibit_failures(&text));
         }
         Err(source) => failures.push(CheckFailure::UnreadableReport { report, source }),
     }
@@ -259,6 +267,20 @@ fn progress_line_failures(report: &str) -> Vec<CheckFailure> {
         }
     }
     failures
+}
+
+/// A failure unless some `inhibit:` line of `report` holds [`INHIBIT_OFF`]: Layer B runs with
+/// `SHURIKEN_NO_INHIBIT` set, so its first file's start writes that line.
+fn inhibit_failures(report: &str) -> Vec<CheckFailure> {
+    let off = run::report_entries(report, INHIBIT_LABEL).any(|entry| {
+        let fields: Vec<&str> = run::entry_fields(entry).collect();
+        INHIBIT_OFF.iter().all(|field| fields.contains(field))
+    });
+    if off {
+        Vec::new()
+    } else {
+        vec![CheckFailure::NoInhibitOffLine]
+    }
 }
 
 /// The failure of the `progress.json` at `file`, if it cannot be read or holds no last-played
@@ -601,6 +623,8 @@ pub(crate) mod tests {
         );
     }
 
+    const INHIBIT_OFF_LINE: &str = "22:32:11 UTC  inhibit: action=off via=none\n";
+
     const PROGRESS_LOAD_LINE: &str = "22:32:09 UTC  progress: entries=0 load_ms=0 status=missing\n";
     const PROGRESS_STOP_LINE: &str =
         "22:32:40 UTC  progress: watched=no unfinished=yes position=10 duration=90\n";
@@ -924,7 +948,7 @@ pub(crate) mod tests {
         fs::write(
             folder.path().join(SESSION_REPORT),
             format!(
-                "{}{CLIP_TRACKS_LINE}{}",
+                "{}{CLIP_TRACKS_LINE}{}{INHIBIT_OFF_LINE}",
                 window_line(default_profile()),
                 progress_lines()
             ),
@@ -1071,7 +1095,7 @@ pub(crate) mod tests {
             format!(
                 "22:32:10 UTC  window: screen={size} after={size} fit=yes \
                  {WINDOW_KEYS_AFTER_SCALE}\n\
-                 {CLIP_TRACKS_LINE}{}",
+                 {CLIP_TRACKS_LINE}{}{INHIBIT_OFF_LINE}",
                 progress_lines()
             ),
         )
@@ -1112,7 +1136,11 @@ pub(crate) mod tests {
         let folder = evidence(&four_steps(), &[1, 2, 3, 4]);
         fs::write(
             folder.path().join(SESSION_REPORT),
-            format!("{}{}", window_line(default_profile()), progress_lines()),
+            format!(
+                "{}{}{INHIBIT_OFF_LINE}",
+                window_line(default_profile()),
+                progress_lines()
+            ),
         )
         .unwrap();
 
@@ -1137,6 +1165,44 @@ pub(crate) mod tests {
                 "the session report has no `progress:` line with `mark=unwatched` after \
                  `mark=watched`"
             ]
+        );
+    }
+
+    #[test]
+    fn a_report_with_the_inhibit_off_line_passes() {
+        assert!(inhibit_failures(INHIBIT_OFF_LINE).is_empty());
+    }
+
+    #[test]
+    fn a_report_without_an_inhibit_off_line_fails() {
+        let held = "22:32:11 UTC  inhibit: action=held via=screensaver\n";
+
+        for report in ["", progress_lines().as_str(), held] {
+            let failures = inhibit_failures(report);
+
+            assert!(
+                matches!(failures.as_slice(), [CheckFailure::NoInhibitOffLine]),
+                "{report}: {failures:?}"
+            );
+        }
+        assert_eq!(
+            CheckFailure::NoInhibitOffLine.to_string(),
+            "the session report has no `inhibit: action=off via=none` line"
+        );
+    }
+
+    #[test]
+    fn evidence_without_any_inhibit_line_fails_the_check() {
+        let folder = evidence(&four_steps(), &[1, 2, 3, 4]);
+        let report = folder.path().join(SESSION_REPORT);
+        let without_inhibit = fs::read_to_string(&report)
+            .unwrap()
+            .replace(INHIBIT_OFF_LINE, "");
+        fs::write(&report, without_inhibit).unwrap();
+
+        assert_eq!(
+            failure_texts(folder.path()),
+            ["the session report has no `inhibit: action=off via=none` line"]
         );
     }
 
