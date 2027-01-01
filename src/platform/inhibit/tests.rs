@@ -290,3 +290,62 @@ fn a_hold_is_asked_once_while_playing() {
         [("hold", Via::Screensaver), ("release", Via::Screensaver)]
     );
 }
+
+#[test]
+fn finish_releases_the_hold() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    let fake = Fake {
+        grants: vec![Via::Screensaver],
+        ..Fake::default()
+    };
+    let mut inhibitor = Inhibitor::with(&report, fake);
+
+    inhibitor.follow(true);
+    inhibitor.finish();
+
+    assert!(!inhibitor.wanted());
+    let lines = inhibit_lines(&report, folder.path());
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(
+        lines[0].ends_with("inhibit: action=held via=screensaver"),
+        "{lines:?}"
+    );
+    assert!(
+        lines[1].ends_with("inhibit: action=released via=screensaver"),
+        "{lines:?}"
+    );
+}
+
+/// A service whose hold answers only once `answer` receives a message.
+#[derive(Debug)]
+struct Late {
+    answer: mpsc::Receiver<()>,
+}
+
+impl Services for Late {
+    fn hold(&mut self, _via: Via) -> Result<(), ServiceError> {
+        let _ = self.answer.recv();
+        Ok(())
+    }
+
+    fn release(&mut self, _via: Via) -> Result<(), ServiceError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn finish_returns_while_a_service_never_answers() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    let (answer, waiting) = mpsc::channel();
+    let mut inhibitor = Inhibitor::with(&report, Late { answer: waiting });
+    inhibitor.follow(true);
+
+    inhibitor.finish_within(Duration::ZERO);
+
+    assert!(!inhibitor.wanted());
+    let lines = inhibit_lines(&report, folder.path());
+    assert!(lines.is_empty(), "{lines:?}");
+    answer.send(()).expect("the service is waiting");
+}
