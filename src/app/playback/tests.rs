@@ -1,5 +1,7 @@
-use crate::app::Action;
-use crate::test_support::{browsing, playing_card};
+use std::time::Duration;
+
+use crate::app::{Action, Command};
+use crate::test_support::{browsing, chapters_of, playing_card};
 
 #[test]
 fn a_started_playback_wants_the_screen_awake() {
@@ -40,4 +42,25 @@ fn leaving_a_playback_lets_the_screen_go() {
     let mut failed = playing_card(3, 0);
     let _ = failed.playback_failed("no such file");
     assert!(!failed.wants_screen_awake());
+}
+
+#[test]
+fn the_next_episode_hint_keeps_the_screen_awake() {
+    let mut app = playing_card(3, 0);
+    app.set_chapters(chapters_of(&[("Part A", 0.0), ("Ending", 1_300.0)]));
+    app.set_duration(Some(1_440.0));
+    let _ = app.tick(Duration::from_secs(1));
+    app.set_position(Some(1_350.0));
+    let _ = app.playback_started();
+    assert!(app.wants_screen_awake());
+
+    let commands = app.handle(Action::Confirm);
+
+    assert!(
+        commands
+            .iter()
+            .any(|command| matches!(command, Command::Play(..))),
+        "{commands:?}"
+    );
+    assert!(app.wants_screen_awake());
 }
