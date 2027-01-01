@@ -407,3 +407,21 @@ fn a_release_asked_during_a_late_hold_follows_the_grant() {
         "{lines:?}"
     );
 }
+
+#[test]
+fn an_inhibitor_that_is_off_records_each_start() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    let mut inhibitor = Inhibitor::off(report.clone());
+
+    inhibitor.follow(true);
+    inhibitor.follow(false);
+    inhibitor.follow(true);
+    inhibitor.finish();
+
+    let lines = inhibit_lines(&report, folder.path());
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    for line in &lines {
+        assert!(line.ends_with("inhibit: action=off via=none"), "{lines:?}");
+    }
+}
