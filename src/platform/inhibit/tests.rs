@@ -18,3 +18,54 @@ fn event_fields_hold_both_keys() {
         );
     }
 }
+
+/// A stand-in for the services: records each call and grants only the services in `grants`.
+#[derive(Debug, Default)]
+struct Fake {
+    grants: Vec<Via>,
+    calls: Vec<(&'static str, Via)>,
+}
+
+impl Services for Fake {
+    fn hold(&mut self, via: Via) -> Result<(), ServiceError> {
+        self.calls.push(("hold", via));
+        if self.grants.contains(&via) {
+            Ok(())
+        } else {
+            Err(ServiceError::Call(zbus::Error::Failure(
+                "refused".to_owned(),
+            )))
+        }
+    }
+
+    fn release(&mut self, via: Via) -> Result<(), ServiceError> {
+        self.calls.push(("release", via));
+        Ok(())
+    }
+}
+
+#[test]
+fn the_screensaver_service_is_asked_first() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    let fake = Fake {
+        grants: vec![Via::Screensaver, Via::Portal],
+        ..Fake::default()
+    };
+    let mut holder = Holder::new(fake, report.clone());
+
+    holder.hold();
+
+    assert_eq!(holder.services.calls, [("hold", Via::Screensaver)]);
+    assert_eq!(holder.held, Some(Via::Screensaver));
+    let lines = crate::diag::lines_after_flush(&report, folder.path());
+    let inhibit: Vec<_> = lines
+        .iter()
+        .filter(|line| line.contains("inhibit:"))
+        .collect();
+    assert_eq!(inhibit.len(), 1, "{lines:?}");
+    assert!(
+        inhibit[0].ends_with("inhibit: action=held via=screensaver"),
+        "{inhibit:?}"
+    );
+}

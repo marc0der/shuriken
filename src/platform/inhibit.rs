@@ -1,5 +1,9 @@
 //! Keeping the screen awake while a video plays (`specs/029-screen-awake.md`).
 
+use thiserror::Error;
+
+use crate::diag::Report;
+
 /// The service that granted a hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Via {
@@ -37,6 +41,56 @@ impl Event {
             Self::Off => ("off", "none"),
         };
         [("action", action), ("via", via)]
+    }
+}
+
+/// Why a service did not grant or release a hold.
+#[derive(Debug, Error)]
+pub enum ServiceError {
+    #[error("session bus: {0}")]
+    Bus(zbus::Error),
+    #[error("{0}")]
+    Call(zbus::Error),
+    #[error("no hold to release")]
+    NotHeld,
+}
+
+/// The two services that can hold the screen awake.
+pub trait Services {
+    /// Asks the service `via` for a hold.
+    fn hold(&mut self, via: Via) -> Result<(), ServiceError>;
+
+    /// Gives back the hold that the service `via` granted.
+    fn release(&mut self, via: Via) -> Result<(), ServiceError>;
+}
+
+/// Takes holds from the services and records each one in the session report.
+#[derive(Debug)]
+pub struct Holder<S> {
+    services: S,
+    held: Option<Via>,
+    report: Report,
+}
+
+impl<S: Services> Holder<S> {
+    #[must_use]
+    pub fn new(services: S, report: Report) -> Self {
+        Self {
+            services,
+            held: None,
+            report,
+        }
+    }
+
+    pub fn hold(&mut self) {
+        if self.services.hold(Via::Screensaver).is_ok() {
+            self.held = Some(Via::Screensaver);
+            self.record(Event::Held(Via::Screensaver));
+        }
+    }
+
+    fn record(&self, event: Event) {
+        self.report.line("inhibit", &event.fields());
     }
 }
 
