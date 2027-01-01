@@ -273,7 +273,7 @@ enum Link {
 }
 
 impl Inhibitor {
-    /// Follows the session bus, or records `off` when `SHURIKEN_NO_INHIBIT` is set.
+    /// Starts the worker over the session bus, or records `off` when `SHURIKEN_NO_INHIBIT` is set.
     #[must_use]
     pub fn start(report: Report) -> Self {
         Self::from_switch(report, env::var_os("SHURIKEN_NO_INHIBIT").as_deref())
