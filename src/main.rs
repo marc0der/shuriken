@@ -20,7 +20,7 @@ use shuriken::input::{self, Gestures, Source, TouchStrip};
 use shuriken::library::{Scan, Video};
 use shuriken::platform::Fit;
 use shuriken::player::{Player, PlayerEvent};
-use shuriken::progress::{self, LoadStatus, Loaded, Mark, Saver, Stopped, Store};
+use shuriken::progress::{self, Loaded, Mark, Saver, Stopped, Store};
 use shuriken::ui::{self, AppWindow};
 use shuriken::video::{self, VideoState};
 use shuriken::{library, platform, volume};
@@ -534,31 +534,6 @@ fn hand_over_scan(app: &mut App, progress: Store, videos: Vec<Video>) {
     app.finish_scan(videos);
 }
 
-/// Reads the progress store from `data_dir`. Without a data folder, it is empty and `Missing`.
-fn load_progress(data_dir: Option<&Path>) -> Loaded {
-    data_dir.map_or_else(
-        || Loaded {
-            store: Store::default(),
-            status: LoadStatus::Missing,
-            millis: 0,
-            errors: Vec::new(),
-        },
-        progress::load_store,
-    )
-}
-
-/// Reads the kept volume from `data_dir`. Without a data folder, it is `MAX_LEVEL` and `Missing`.
-fn load_volume(data_dir: Option<&Path>) -> volume::Loaded {
-    data_dir.map_or_else(
-        || volume::Loaded {
-            level: volume::MAX_LEVEL,
-            status: LoadStatus::Missing,
-            errors: Vec::new(),
-        },
-        volume::load,
-    )
-}
-
 /// Writes the load's errors and its `progress` line, and gives its store.
 fn report_progress_load(loaded: Loaded, report: &Report) -> Store {
     for error in &loaded.errors {
@@ -582,7 +557,10 @@ fn spawn_scan(
     thread::Builder::new()
         .name("scan".to_owned())
         .spawn(move || {
-            let progress = report_progress_load(load_progress(data_dir.as_deref()), &report);
+            let progress = report_progress_load(
+                progress::load_store_or_missing(data_dir.as_deref()),
+                &report,
+            );
             let scan = library::scan_roots(&roots);
             // The receiver is gone only when the UI has already exited.
             let _ = sender.send(Scanned { progress, scan });
@@ -686,7 +664,7 @@ fn main() -> ExitCode {
         }
     };
     report.line("player", &player.report_fields());
-    let kept_volume = load_volume(data_dir.as_deref());
+    let kept_volume = volume::load_or_missing(data_dir.as_deref());
     for error in &kept_volume.errors {
         report.error(&error.to_string());
     }
@@ -891,6 +869,7 @@ mod tests {
     use std::fs;
 
     use shuriken::app::{HintAction, HintKind, HintLine};
+    use shuriken::progress::LoadStatus;
     use shuriken::segments::{Chapter, EndSource, Span, Summary};
     use shuriken::shows::ReportLine;
     use shuriken::tracks::{Rule, Track, TrackKind, TracksPlaying};
@@ -1014,47 +993,6 @@ mod tests {
         let mut store = Store::default();
         store.entry_mut("Paprika (2006).mkv").watched = true;
         store
-    }
-
-    #[test]
-    fn without_a_data_folder_the_progress_store_is_empty_and_missing() {
-        let loaded = load_progress(None);
-
-        assert!(loaded.store.is_empty());
-        assert_eq!(loaded.status, LoadStatus::Missing);
-        assert!(loaded.errors.is_empty());
-    }
-
-    #[test]
-    fn the_progress_store_is_read_from_the_data_folder() {
-        let folder = tempfile::tempdir().expect("a temp folder");
-        progress::write_store(folder.path(), &store_of_one_watched_episode())
-            .expect("the store writes");
-
-        let loaded = load_progress(Some(folder.path()));
-
-        assert_eq!(loaded.store, store_of_one_watched_episode());
-        assert_eq!(loaded.status, LoadStatus::Ok);
-    }
-
-    #[test]
-    fn without_a_data_folder_the_volume_is_the_loudest_and_missing() {
-        let loaded = load_volume(None);
-
-        assert_eq!(loaded.level, volume::MAX_LEVEL);
-        assert_eq!(loaded.status, LoadStatus::Missing);
-        assert!(loaded.errors.is_empty());
-    }
-
-    #[test]
-    fn the_volume_is_read_from_the_data_folder() {
-        let folder = tempfile::tempdir().expect("a temp folder");
-        volume::write(folder.path(), 35).expect("the volume writes");
-
-        let loaded = load_volume(Some(folder.path()));
-
-        assert_eq!(loaded.level, 35);
-        assert_eq!(loaded.status, LoadStatus::Ok);
     }
 
     /// Flushes `report` and gives every line of the session report in `folder`.
