@@ -80,6 +80,9 @@ const PROFILE_RERUNS: usize = 2;
 const REPORT_LINE_TIMEOUT: Duration = Duration::from_secs(30);
 /// The variable that turns on Shuriken's test redraw key (`src/main.rs`).
 const TEST_REDRAW_VARIABLE: &str = "SHURIKEN_TEST_REDRAW";
+/// The variable that stops Shuriken holding the screen awake, so a run never holds the
+/// developer's desktop (`specs/029-screen-awake.md`, FR-8).
+const NO_INHIBIT_VARIABLE: &str = "SHURIKEN_NO_INHIBIT";
 /// The variable that gives Shuriken mpv's null audio output, which plays the clip's audio in real
 /// time where the run has no audio server (`src/player.rs`).
 const TEST_NULL_AUDIO_VARIABLE: &str = "SHURIKEN_TEST_NULL_AUDIO";
@@ -702,6 +705,7 @@ fn gamescope_command(
         .env("XDG_DATA_HOME", folders.data())
         .env("SHURIKEN_X11", "1")
         .env(TEST_REDRAW_VARIABLE, "1")
+        .env(NO_INHIBIT_VARIABLE, "1")
         .env(PROBE_VARIABLE, "1")
         .env(TEST_NULL_AUDIO_VARIABLE, "1")
         .env("LIBGL_ALWAYS_SOFTWARE", "1")
@@ -1599,6 +1603,7 @@ mod tests {
             ("XDG_DATA_HOME", data.as_str()),
             ("SHURIKEN_X11", "1"),
             ("SHURIKEN_TEST_REDRAW", "1"),
+            ("SHURIKEN_NO_INHIBIT", "1"),
             ("SHURIKEN_PROBE", "1"),
             ("SHURIKEN_TEST_NULL_AUDIO", "1"),
             ("LIBGL_ALWAYS_SOFTWARE", "1"),
