@@ -19,6 +19,7 @@ use shuriken::input::home::{PressPoint, Touched};
 use shuriken::input::{self, Gestures, Source, TouchStrip};
 use shuriken::library::{Scan, Video};
 use shuriken::platform::Fit;
+use shuriken::platform::inhibit::Inhibitor;
 use shuriken::player::{Player, PlayerEvent};
 use shuriken::progress::{self, Loaded, Mark, Saver, Stopped, Store};
 use shuriken::ui::{self, AppWindow};
@@ -89,6 +90,8 @@ struct Shell {
     /// Writes the volume level; `None` without a data folder or when its thread did not start.
     volume_saver: Option<volume::Saver>,
     pads: Pads,
+    /// Holds the screen awake while a video plays.
+    awake: Inhibitor,
     gestures: Gestures,
     video: Rc<VideoState>,
     window_fit: WindowFit,
@@ -146,6 +149,7 @@ impl Shell {
         {
             self.sync();
         }
+        self.awake.follow(self.app.wants_screen_awake());
     }
 
     fn write_due_auto_line(&mut self) {
@@ -195,7 +199,8 @@ impl Shell {
     }
 
     /// Records the progress stop and writes the `stop` line of playback the closed window cut
-    /// short, then flushes the progress and volume savers and the report.
+    /// short, then flushes the progress and volume savers, releases the screen hold and flushes the
+    /// report.
     fn finish_session(&mut self) {
         let commands = self.app.end_session();
         self.apply(&commands);
@@ -206,6 +211,7 @@ impl Shell {
         if let Some(volume_saver) = &self.volume_saver {
             volume_saver.flush();
         }
+        self.awake.finish();
         self.report.flush();
     }
 
@@ -712,6 +718,7 @@ fn main() -> ExitCode {
     let volume_saver = spawn_volume_saver(data_dir.as_deref(), &report);
 
     let pads = Pads::new(report.clone());
+    let awake = Inhibitor::start(report.clone());
     let browse_models = ui::BrowseModels::default();
     browse_models.show_in(&window);
     let mut app = App::with_roots(&roots, env::var_os("HOME").map(PathBuf::from).as_deref());
@@ -729,6 +736,7 @@ fn main() -> ExitCode {
         saver,
         volume_saver,
         pads,
+        awake,
         gestures: Gestures::default(),
         video: video_state,
         window_fit: WindowFit::Pending,
@@ -1218,6 +1226,7 @@ mod tests {
         Shell {
             app: App::new(Path::new("/media"), None),
             pads: Pads::new(report.clone()),
+            awake: Inhibitor::off(report.clone()),
             player,
             window: slint::Weak::default(),
             browse_models: ui::BrowseModels::default(),
@@ -1451,6 +1460,49 @@ mod tests {
         );
         shell.dispatch(Action::Confirm, Source::Gamepad);
         shell.dispatch(Action::Confirm, Source::Gamepad);
+    }
+
+    fn off_lines(lines: &[String]) -> usize {
+        lines
+            .iter()
+            .filter(|line| line.ends_with("inhibit: action=off via=none"))
+            .count()
+    }
+
+    #[test]
+    fn the_inhibitor_follows_a_start_a_pause_and_a_resume() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        assert!(!shell.awake.wanted());
+
+        play_the_first_of_two_episodes(&mut shell);
+        shell.tick_app();
+        assert!(shell.awake.wanted());
+
+        shell.dispatch(Action::Confirm, Source::Gamepad);
+        shell.dispatch(Action::Confirm, Source::Gamepad);
+        shell.tick_app();
+        assert!(!shell.awake.wanted());
+
+        shell.dispatch(Action::Confirm, Source::Gamepad);
+        shell.tick_app();
+        assert!(shell.awake.wanted());
+
+        let lines = report_lines(&shell.report, data.path());
+        assert_eq!(off_lines(&lines), 2, "{lines:?}");
+    }
+
+    #[test]
+    fn finish_session_finishes_the_inhibitor() {
+        let data = tempfile::tempdir().expect("a temp folder");
+        let mut shell = shell_without_a_window(data.path());
+        play_the_first_of_two_episodes(&mut shell);
+        shell.tick_app();
+        assert!(shell.awake.wanted());
+
+        shell.finish_session();
+
+        assert!(!shell.awake.wanted());
     }
 
     fn chapters_of(titled_starts: &[(&str, f64)]) -> Vec<Chapter> {
