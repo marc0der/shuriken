@@ -83,13 +83,23 @@ impl<S: Services> Holder<S> {
     }
 
     pub fn hold(&mut self) {
+        if self.held.is_some() {
+            return;
+        }
+        let mut refusals = Vec::new();
         for via in [Via::Screensaver, Via::Portal] {
-            if self.services.hold(via).is_ok() {
-                self.held = Some(via);
-                self.record(Event::Held(via));
-                return;
+            match self.services.hold(via) {
+                Ok(()) => {
+                    self.held = Some(via);
+                    self.record(Event::Held(via));
+                    return;
+                }
+                Err(error) => refusals.push(format!("{}: {error}", via.as_str())),
             }
         }
+        self.record(Event::Failed);
+        self.report
+            .error(&format!("inhibit: {}", refusals.join("; ")));
     }
 
     fn record(&self, event: Event) {

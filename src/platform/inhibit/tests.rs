@@ -98,3 +98,48 @@ fn the_portal_is_asked_after_a_refusal() {
         "{inhibit:?}"
     );
 }
+
+#[test]
+fn a_hold_that_neither_grants_is_failed() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    let mut holder = Holder::new(Fake::default(), report.clone());
+
+    holder.hold();
+
+    assert_eq!(holder.held, None);
+    let lines = crate::diag::lines_after_flush(&report, folder.path());
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.ends_with("inhibit: action=failed via=none")),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|line| line
+            .ends_with(r#"error: message="inhibit: screensaver: refused; portal: refused""#)),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn a_second_hold_asks_no_service() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    let fake = Fake {
+        grants: vec![Via::Screensaver],
+        ..Fake::default()
+    };
+    let mut holder = Holder::new(fake, report.clone());
+    holder.hold();
+
+    holder.hold();
+
+    assert_eq!(holder.services.calls, [("hold", Via::Screensaver)]);
+    let lines = crate::diag::lines_after_flush(&report, folder.path());
+    let held = lines
+        .iter()
+        .filter(|line| line.contains("inhibit:"))
+        .count();
+    assert_eq!(held, 1, "{lines:?}");
+}
