@@ -92,7 +92,7 @@ It needs no other spec implemented first.
 | ID | Area | Requirement |
 | --- | --- | --- |
 | FR-10 | Report: inhibit | Each hold, release and failure records one `inhibit` line with two keys, both present on every line: `action` of `held`, `released`, `failed` or `off`, and `via` of `screensaver`, `portal` or `none`. `held` names the service that granted the hold and `released` the one that held it. `failed` (neither service granted it) and `off` (FR-8, written where a hold would have been asked for) say `via=none`. |
-| FR-11 | Errors | When neither service grants a hold, Shuriken writes `Error: inhibit: <reason>` to stderr and the report, where the reason holds what each service it asked answered, and plays on (`rules/diagnostics.md`, RULE-005). A release that fails writes `Error: inhibit: release: <reason>` and is not tried again. Neither ever stops playback or shows anything on screen. |
+| FR-11 | Errors | When neither service grants a hold, Shuriken writes `Error: inhibit: <reason>` to stderr and the report, where the reason holds what each service it asked answered, and plays on (`rules/diagnostics.md`, RULE-005). A release that fails writes `Error: inhibit: release: <reason>` and is not tried again; it still records its `action=released` line (Decisions, 'A failed release'). Neither ever stops playback or shows anything on screen. |
 
 In Gaming Mode on the Legion Go 2, a file played for a while, paused and resumed, then left with B,
 gives
@@ -117,9 +117,12 @@ gives
 | The device suspends with the power button while a video plays | It suspends. Playback keeps its state as today, and Shuriken keeps its hold; whether the system honours it after the device wakes is the system's own (Decisions, 'After suspend'). |
 | Shuriken crashes or is killed while holding | The service drops the hold when Shuriken's process ends (Decisions, 'A crash releases'). |
 | Quit while holding | Shuriken releases the hold before it exits, and quitting never waits more than 1 s for the release. |
+| The window is closed while a video plays | As quit: Shuriken releases the hold before it exits, within the same 1 s. |
 | `SHURIKEN_NO_INHIBIT` set | No hold is ever asked for; `action=off via=none` where one would have been (FR-8, FR-10). |
 | Layer B (`cargo xtask ui-check`, `cargo xtask ui-evidence`) | It runs Shuriken with `SHURIKEN_NO_INHIBIT=1`, so a test run never holds the developer's own desktop awake. |
 | A release asked for before its hold is granted, such as a pause at once after the start | The hold is released as soon as it is granted (FR-4), and the report records both, in order. |
+| A service never answers a request for a hold | Shuriken waits for the answer without a time limit: it records nothing, and later holds and releases wait behind that request. Playback and input go on, and quit still exits within 1 s (FR-4; Decisions, 'No time limit on an answer'). |
+| The desktop portal answers with a request, and its backend then fails to inhibit | Shuriken records `held via=portal`, and the screen still dims (Decisions, 'What counts as granted'). |
 | A desktop whose screen locker provides the screensaver service but ignores its holds | Shuriken records `held`, and the screen still dims. The report cannot tell; only the screen can (`rules/testing.md`, RULE-005). |
 
 ## Non-functional requirements
@@ -152,6 +155,9 @@ Made in the same change as the implementation:
 - **`rules/testing.md`, RULE-005:** 'Gamescope or desktop compositor behaviour, or frame timing'
   becomes 'Gamescope or desktop compositor behaviour, whether the screen stays awake, or frame
   timing'.
+- **`rules/architecture.md`, RULE-001:** '`platform`: Gamescope detection, display connection,
+  window sizing' becomes '`platform`: Gamescope detection, display connection, window sizing,
+  keeping the screen awake'.
 - **`docs/legion-go-2.md`, section 4:** after the `window:` bullet, add '`inhibit:` says
   `action=held via=screensaver` when a video starts, and `action=released` on pause and on leaving
   it. While a video plays, the screen does not dim.'
@@ -228,6 +234,33 @@ Flatpak:
   permission names that one service and nothing else, and is common among Flathub's video
   players. The desktop portal is reachable without a permission, which is why it is the fallback,
   not the only path.
+- **What counts as granted.** Decided while planning, 1 Jan 2027. The screensaver service grants
+  a hold when it answers the request with a cookie, and the portal when it answers with a request
+  handle. An error answer does not grant, and neither does a service that is not there. Shuriken
+  does not wait for the response the portal sends on that request afterwards. Assumption: a portal
+  that cannot inhibit answers the request itself with an error, as it does when no backend provides
+  its inhibit service. A portal whose backend fails after the handle is given is recorded as
+  `held`, as a screen locker that ignores its holds is. Rejected: waiting for the portal's
+  response, which adds a second wait and a time limit to every portal hold, for a fault the screen
+  shows anyway.
+- **The standard path.** Decided while planning, 1 Jan 2027. Shuriken asks the screensaver service
+  at the object path the freedesktop idle inhibition specification names,
+  `/org/freedesktop/ScreenSaver`. Assumption: Steam in Gaming Mode answers there, as KDE Plasma,
+  GNOME and hypridle do. If the device check shows that Steam does not answer there, a later spec
+  adds the older path `/ScreenSaver`.
+- **A failed release.** Decided while planning, 1 Jan 2027. A release that fails still records
+  `action=released via=<service>`, beside its error line (FR-11). The line says that Shuriken let
+  go of the hold and no longer counts it as its own, so each `held` line keeps its `released`
+  line; the error line says that the service did not confirm it. Rejected: no `inhibit` line,
+  which leaves a `held` line that nothing closes, and `action=failed`, which FR-10 keeps for a
+  hold that neither service granted.
+- **No time limit on an answer.** Decided while planning, 1 Jan 2027. Shuriken waits for a
+  service's answer to a request for a hold as long as it takes, off the thread that draws and
+  takes input (FR-4). A service that answered after a time limit would have granted a hold that
+  Shuriken no longer knows and cannot release, which FR-4 forbids. The cost is that a service
+  which never answers blocks every later hold of the session; the screen then dims as it did
+  before this spec. Only quit is limited, to 1 s, and the system drops the hold when the process
+  ends ('A crash releases').
 - **No retry within a hold.** A hold that fails is not asked for again until playing next begins
   (FR-7). The services are there before Shuriken starts, or they are not there at all; retrying on
   a timer would add noise to the report for no gain.
