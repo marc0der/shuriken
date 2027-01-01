@@ -124,6 +124,70 @@ impl<S: Services> Holder<S> {
     }
 }
 
+const SCREENSAVER: &str = "org.freedesktop.ScreenSaver";
+const SCREENSAVER_PATH: &str = "/org/freedesktop/ScreenSaver";
+const APPLICATION_NAME: &str = "Shuriken";
+const REASON: &str = "Playing video";
+
+/// The user's session bus, opened on first use and kept, with the hold each service granted on it.
+#[derive(Debug, Default)]
+pub struct SessionBus {
+    /// The bus address to open instead of the environment's session bus.
+    address: Option<String>,
+    connection: Option<zbus::blocking::Connection>,
+    cookie: Option<u32>,
+}
+
+impl SessionBus {
+    fn connection(&mut self) -> Result<&zbus::blocking::Connection, ServiceError> {
+        let connection = match self.connection.take() {
+            Some(open) => open,
+            None => match &self.address {
+                Some(address) => zbus::blocking::connection::Builder::address(address.as_str())
+                    .and_then(zbus::blocking::connection::Builder::build),
+                None => zbus::blocking::Connection::session(),
+            }
+            .map_err(ServiceError::Bus)?,
+        };
+        Ok(self.connection.insert(connection))
+    }
+
+    /// Asks the screensaver service for a hold and keeps the cookie it answers with.
+    pub fn hold_screensaver(&mut self) -> Result<(), ServiceError> {
+        let reply = self
+            .connection()?
+            .call_method(
+                Some(SCREENSAVER),
+                SCREENSAVER_PATH,
+                Some(SCREENSAVER),
+                "Inhibit",
+                &(APPLICATION_NAME, REASON),
+            )
+            .map_err(ServiceError::Call)?;
+        let cookie = reply
+            .body()
+            .deserialize::<u32>()
+            .map_err(ServiceError::Call)?;
+        self.cookie = Some(cookie);
+        Ok(())
+    }
+
+    /// Gives the screensaver service back the cookie of its hold.
+    pub fn release_screensaver(&mut self) -> Result<(), ServiceError> {
+        let cookie = self.cookie.take().ok_or(ServiceError::NotHeld)?;
+        self.connection()?
+            .call_method(
+                Some(SCREENSAVER),
+                SCREENSAVER_PATH,
+                Some(SCREENSAVER),
+                "UnInhibit",
+                &cookie,
+            )
+            .map_err(ServiceError::Call)?;
+        Ok(())
+    }
+}
+
 #[derive(Debug)]
 enum Request {
     Hold,
