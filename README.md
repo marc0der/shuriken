@@ -24,6 +24,7 @@ Shuriken makes the decisions so you don't have to.
 - **Finds your library.** It scans a media folder and its subfolders for MKV, MP4, WebM and other common video files.
 - **Groups your library.** Folders become shelves, series and seasons, and a shelf of single videos becomes films, so anime, TV series and films each get a row of their own. Episode numbers are read from file names, and film names are tidied, with their year.
 - **Plays smoothly.** In Steam Gaming Mode it plays fullscreen at the screen's native resolution, and on a desktop in a normal window, with hardware decoding that keeps the CPU and battery cool.
+- **Keeps the screen on.** While a video plays, the screen does not dim or sleep, in Gaming Mode and on a desktop. Paused, it dims as usual.
 - **Picks the right tracks.** It plays Japanese audio with full English subtitles whenever a file has both, and the file's default tracks otherwise.
 - **Shows what you missed.** Left goes back 10 s and, when no subtitles show, turns English subtitles on until you are back where you were. Up and Down move by chapter.
 - **Remembers where you were.** It saves your place in every episode and resumes it where you stopped. It marks an episode watched near its end and puts you on the next episode of each series.
