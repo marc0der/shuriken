@@ -425,3 +425,15 @@ fn an_inhibitor_that_is_off_records_each_start() {
         assert!(line.ends_with("inhibit: action=off via=none"), "{lines:?}");
     }
 }
+
+#[test]
+fn a_missing_session_bus_refuses_the_hold() {
+    let mut bus = SessionBus {
+        address: Some("unix:path=/nonexistent/shuriken-bus".to_owned()),
+        ..SessionBus::default()
+    };
+
+    let refusal = bus.hold_screensaver();
+
+    assert!(matches!(refusal, Err(ServiceError::Bus(_))), "{refusal:?}");
+}
