@@ -94,6 +94,14 @@ impl Playback {
 }
 
 impl App {
+    /// Whether a video is playing, and so the screen is to stay awake: a file is open and not
+    /// paused.
+    pub fn wants_screen_awake(&self) -> bool {
+        self.playback
+            .as_ref()
+            .is_some_and(|playback| !playback.paused)
+    }
+
     /// Takes the played file's `time-pos` in seconds, `None` while mpv has none, which a known
     /// position may show as the landing of seeks under way. Does nothing outside playback.
     pub fn set_position(&mut self, position: Option<f64>) {
@@ -128,3 +136,6 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
