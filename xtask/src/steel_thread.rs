@@ -1,9 +1,11 @@
 //! The Layer B steel-thread checks `cargo xtask ui-check` runs on a profile's evidence: no two
 //! steps left the same screen, Shuriken drew at the profile's size and scale
 //! (`specs/005-browse-screen.md`, UT-5), it played the clip's Japanese audio and English
-//! subtitles (`specs/006-playback-overlays.md`, Acceptance criteria), and it reported the clip's
-//! stop and both marks and saved the clip's last-played stamp (`specs/007-watch-progress.md`,
-//! UT-14). The run itself fails a profile whose stop is not partway at 10 s (`crate::run`).
+//! subtitles (`specs/006-playback-overlays.md`, Acceptance criteria), it reported the clip's stop
+//! and both marks and saved the clip's last-played stamp (`specs/007-watch-progress.md`,
+//! UT-14), and its session report has `inhibit: action=off via=none` once the first file plays
+//! (`specs/029-screen-awake.md`, Acceptance criteria). The run itself fails a profile whose stop
+//! is not partway at 10 s (`crate::run`).
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
