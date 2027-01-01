@@ -48,6 +48,9 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
 slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "unstable-fontique-012", "unstable-winit-030"] }
 thiserror = "2.0.21"
+# rules/rust.md, RULE-106: asks the screensaver service and the desktop portal to keep the screen awake (specs/029-screen-awake.md, FR-5); the standard library has no D-Bus client.
+# Slint already locks it, and without default features it brings no async runtime of its own (rules/rust.md, RULE-101).
+zbus = { version = "5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 
 [dev-dependencies]
 # rules/rust.md, RULE-106: generates and shrinks file names for the episode-number parser (rules/testing.md, RULE-201).
