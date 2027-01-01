@@ -74,6 +74,19 @@ pub fn load(folder: &Path) -> Loaded {
     }
 }
 
+/// Reads the kept volume from `data_dir`. Without a data folder, it is `MAX_LEVEL` and `Missing`.
+#[must_use]
+pub fn load_or_missing(data_dir: Option<&Path>) -> Loaded {
+    data_dir.map_or_else(
+        || Loaded {
+            level: MAX_LEVEL,
+            status: LoadStatus::Missing,
+            errors: Vec::new(),
+        },
+        load,
+    )
+}
+
 fn clamp_level(volume: i64) -> u32 {
     u32::try_from(volume.clamp(0, i64::from(MAX_LEVEL))).unwrap_or(MAX_LEVEL)
 }
@@ -104,6 +117,26 @@ pub fn spawn_saver(folder: PathBuf, report: Report) -> io::Result<Saver> {
 mod tests {
     use super::*;
     use crate::diag;
+
+    #[test]
+    fn without_a_data_folder_the_volume_is_the_loudest_and_missing() {
+        let loaded = load_or_missing(None);
+
+        assert_eq!(loaded.level, MAX_LEVEL);
+        assert_eq!(loaded.status, LoadStatus::Missing);
+        assert!(loaded.errors.is_empty());
+    }
+
+    #[test]
+    fn the_volume_is_read_from_the_data_folder() {
+        let folder = tempfile::tempdir().expect("a temp folder");
+        write(folder.path(), 35).expect("the volume writes");
+
+        let loaded = load_or_missing(Some(folder.path()));
+
+        assert_eq!(loaded.level, 35);
+        assert_eq!(loaded.status, LoadStatus::Ok);
+    }
 
     fn names_in(folder: &Path) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(folder)

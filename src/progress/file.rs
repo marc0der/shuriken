@@ -115,6 +115,20 @@ pub fn load_store(folder: &Path) -> Loaded {
     }
 }
 
+/// Reads the progress store from `data_dir`. Without a data folder, it is empty and `Missing`.
+#[must_use]
+pub fn load_store_or_missing(data_dir: Option<&Path>) -> Loaded {
+    data_dir.map_or_else(
+        || Loaded {
+            store: Store::default(),
+            status: LoadStatus::Missing,
+            millis: 0,
+            errors: Vec::new(),
+        },
+        load_store,
+    )
+}
+
 /// Writes `store` to `progress.json` in `folder`, creating the folder. The old file stays whole
 /// until the new one is on disk, so a crash mid-write loses nothing.
 pub fn write_store(folder: &Path, store: &Store) -> Result<(), ProgressError> {
@@ -249,6 +263,26 @@ mod tests {
         };
         store.entry_mut("Paprika (2006).mkv").watched = true;
         store
+    }
+
+    #[test]
+    fn without_a_data_folder_the_progress_store_is_empty_and_missing() {
+        let loaded = load_store_or_missing(None);
+
+        assert!(loaded.store.is_empty());
+        assert_eq!(loaded.status, LoadStatus::Missing);
+        assert!(loaded.errors.is_empty());
+    }
+
+    #[test]
+    fn the_progress_store_is_read_from_the_data_folder() {
+        let folder = tempfile::tempdir().expect("a temp folder");
+        write_store(folder.path(), &store_of_two()).expect("the store writes");
+
+        let loaded = load_store_or_missing(Some(folder.path()));
+
+        assert_eq!(loaded.store, store_of_two());
+        assert_eq!(loaded.status, LoadStatus::Ok);
     }
 
     fn names_in(folder: &Path) -> Vec<String> {
