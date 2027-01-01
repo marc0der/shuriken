@@ -349,3 +349,61 @@ fn finish_returns_while_a_service_never_answers() {
     assert!(lines.is_empty(), "{lines:?}");
     answer.send(()).expect("the service is waiting");
 }
+
+/// A service whose hold reports its entry on `entered`, then waits on `gate`, and which reports
+/// each release on `releases`.
+#[derive(Debug)]
+struct Gated {
+    entered: mpsc::Sender<()>,
+    gate: mpsc::Receiver<()>,
+    releases: mpsc::Sender<Via>,
+}
+
+impl Services for Gated {
+    fn hold(&mut self, _via: Via) -> Result<(), ServiceError> {
+        let _ = self.entered.send(());
+        let _ = self.gate.recv();
+        Ok(())
+    }
+
+    fn release(&mut self, via: Via) -> Result<(), ServiceError> {
+        let _ = self.releases.send(via);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_release_asked_during_a_late_hold_follows_the_grant() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    let (entered, entry) = mpsc::channel();
+    let (open, gate) = mpsc::channel();
+    let (releases, released) = mpsc::channel();
+    let mut inhibitor = Inhibitor::with(
+        &report,
+        Gated {
+            entered,
+            gate,
+            releases,
+        },
+    );
+    inhibitor.follow(true);
+    entry.recv().expect("the hold is being asked for");
+
+    inhibitor.follow(false);
+
+    assert_eq!(released.try_recv(), Err(mpsc::TryRecvError::Empty));
+    open.send(()).expect("the service is waiting");
+    inhibitor.finish_within(Duration::from_secs(60));
+    assert_eq!(released.try_iter().collect::<Vec<_>>(), [Via::Screensaver]);
+    let lines = inhibit_lines(&report, folder.path());
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(
+        lines[0].ends_with("inhibit: action=held via=screensaver"),
+        "{lines:?}"
+    );
+    assert!(
+        lines[1].ends_with("inhibit: action=released via=screensaver"),
+        "{lines:?}"
+    );
+}
