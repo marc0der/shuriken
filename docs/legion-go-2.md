@@ -192,6 +192,8 @@ Check these lines against `rules/platform.md`, Quality Gates, and the NFR target
 - `display:` says `type=x11 native_passed=yes`.
 - `window:` has `after` equal to `screen`, `min_size=none max_size=none`, and
   `app_id=io.github.marc0der.Shuriken`.
+- `inhibit:` says `action=held via=screensaver` when a video starts, and `action=released` on pause
+  and on leaving it. While a video plays, the screen does not dim.
 - `auto:` and `stop:` lines say `hwdec=vaapi`, with the dropped-frame, CPU and render values
   within their targets.
 - `gamepads:` says `discovery=dev-input`, the `Steam Virtual Gamepad` lines say `kind=gamepad`,
