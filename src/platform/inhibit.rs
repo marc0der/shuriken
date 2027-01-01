@@ -1,6 +1,8 @@
 //! Keeping the screen awake while a video plays (`specs/029-screen-awake.md`).
 
 use std::collections::HashMap;
+use std::env;
+use std::ffi::OsStr;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -13,14 +15,14 @@ const FINISH_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The service that granted a hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Via {
+enum Via {
     Screensaver,
     Portal,
 }
 
 impl Via {
     #[must_use]
-    pub fn as_str(self) -> &'static str {
+    fn as_str(self) -> &'static str {
         match self {
             Self::Screensaver => "screensaver",
             Self::Portal => "portal",
@@ -30,7 +32,7 @@ impl Via {
 
 /// What one `inhibit` report line records (`specs/029-screen-awake.md`, FR-10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Event {
+enum Event {
     Held(Via),
     Released(Via),
     Failed,
@@ -40,7 +42,7 @@ pub enum Event {
 impl Event {
     /// The `inhibit` report line's fields: `action`, then `via`.
     #[must_use]
-    pub fn fields(self) -> [(&'static str, &'static str); 2] {
+    fn fields(self) -> [(&'static str, &'static str); 2] {
         let (action, via) = match self {
             Self::Held(via) => ("held", via.as_str()),
             Self::Released(via) => ("released", via.as_str()),
@@ -53,7 +55,7 @@ impl Event {
 
 /// Why a service did not grant or release a hold.
 #[derive(Debug, Error)]
-pub enum ServiceError {
+enum ServiceError {
     #[error("session bus: {0}")]
     Bus(zbus::Error),
     #[error("{0}")]
@@ -63,7 +65,7 @@ pub enum ServiceError {
 }
 
 /// The two services that can hold the screen awake.
-pub trait Services {
+trait Services {
     /// Asks the service `via` for a hold.
     fn hold(&mut self, via: Via) -> Result<(), ServiceError>;
 
@@ -73,7 +75,7 @@ pub trait Services {
 
 /// Takes holds from the services and records each one in the session report.
 #[derive(Debug)]
-pub struct Holder<S> {
+struct Holder<S> {
     services: S,
     held: Option<Via>,
     report: Report,
@@ -81,7 +83,7 @@ pub struct Holder<S> {
 
 impl<S: Services> Holder<S> {
     #[must_use]
-    pub fn new(services: S, report: Report) -> Self {
+    fn new(services: S, report: Report) -> Self {
         Self {
             services,
             held: None,
@@ -89,7 +91,7 @@ impl<S: Services> Holder<S> {
         }
     }
 
-    pub fn hold(&mut self) {
+    fn hold(&mut self) {
         if self.held.is_some() {
             return;
         }
@@ -109,7 +111,7 @@ impl<S: Services> Holder<S> {
             .error(&format!("inhibit: {}", refusals.join("; ")));
     }
 
-    pub fn release(&mut self) {
+    fn release(&mut self) {
         let Some(via) = self.held.take() else {
             return;
         };
@@ -137,7 +139,7 @@ const INHIBIT_IDLE: u32 = 8;
 
 /// The user's session bus, opened on first use and kept, with the hold each service granted on it.
 #[derive(Debug, Default)]
-pub struct SessionBus {
+struct SessionBus {
     /// The bus address to open instead of the environment's session bus.
     address: Option<String>,
     connection: Option<zbus::blocking::Connection>,
@@ -160,7 +162,7 @@ impl SessionBus {
     }
 
     /// Asks the screensaver service for a hold and keeps the cookie it answers with.
-    pub fn hold_screensaver(&mut self) -> Result<(), ServiceError> {
+    fn hold_screensaver(&mut self) -> Result<(), ServiceError> {
         let reply = self
             .connection()?
             .call_method(
@@ -180,7 +182,7 @@ impl SessionBus {
     }
 
     /// Gives the screensaver service back the cookie of its hold.
-    pub fn release_screensaver(&mut self) -> Result<(), ServiceError> {
+    fn release_screensaver(&mut self) -> Result<(), ServiceError> {
         let cookie = self.cookie.take().ok_or(ServiceError::NotHeld)?;
         self.connection()?
             .call_method(
@@ -197,7 +199,7 @@ impl SessionBus {
 
 impl SessionBus {
     /// Asks the desktop portal to inhibit idleness and keeps the request it answers with.
-    pub fn hold_portal(&mut self) -> Result<(), ServiceError> {
+    fn hold_portal(&mut self) -> Result<(), ServiceError> {
         let options = HashMap::from([("reason", zbus::zvariant::Value::from(REASON))]);
         let reply = self
             .connection()?
@@ -218,7 +220,7 @@ impl SessionBus {
     }
 
     /// Closes the portal request of the hold.
-    pub fn release_portal(&mut self) -> Result<(), ServiceError> {
+    fn release_portal(&mut self) -> Result<(), ServiceError> {
         let request = self.request.take().ok_or(ServiceError::NotHeld)?;
         self.connection()?
             .call_method(
@@ -271,9 +273,19 @@ enum Link {
 }
 
 impl Inhibitor {
+    /// Follows the session bus, or records `off` when `SHURIKEN_NO_INHIBIT` is set.
+    #[must_use]
+    pub fn start(report: Report) -> Self {
+        if switched_off(env::var_os("SHURIKEN_NO_INHIBIT").as_deref()) {
+            Self::off(report)
+        } else {
+            Self::with(&report, SessionBus::default())
+        }
+    }
+
     /// Starts the thread `inhibit`, which runs each request on one `Holder` over `services`.
     #[must_use]
-    pub fn with(report: &Report, services: impl Services + Send + 'static) -> Self {
+    fn with(report: &Report, services: impl Services + Send + 'static) -> Self {
         let (requests, received) = mpsc::channel();
         let worker_report = report.clone();
         let started = thread::Builder::new()
@@ -353,6 +365,11 @@ impl Inhibitor {
     pub fn wanted(&self) -> bool {
         self.wanted
     }
+}
+
+/// An empty value counts as unset, as for `SHURIKEN_X11` (`specs/029-screen-awake.md`, FR-8).
+fn switched_off(shuriken_no_inhibit: Option<&OsStr>) -> bool {
+    super::is_set(shuriken_no_inhibit)
 }
 
 #[cfg(test)]
