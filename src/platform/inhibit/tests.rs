@@ -247,6 +247,33 @@ fn each_hold_asks_the_screensaver_service_again() {
     assert_eq!(holder.held, Some(Via::Screensaver));
 }
 
+#[test]
+fn each_hold_asks_both_services_again() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    let fake = Fake {
+        grants: vec![Via::Portal],
+        ..Fake::default()
+    };
+    let mut holder = Holder::new(fake, report);
+
+    holder.hold();
+    holder.release();
+    holder.hold();
+
+    assert_eq!(
+        holder.services.calls,
+        [
+            ("hold", Via::Screensaver),
+            ("hold", Via::Portal),
+            ("release", Via::Portal),
+            ("hold", Via::Screensaver),
+            ("hold", Via::Portal)
+        ]
+    );
+    assert_eq!(holder.held, Some(Via::Portal));
+}
+
 /// A `Fake` that the worker thread and the test both see, and that sends each call on `calls`.
 #[derive(Debug)]
 struct Shared {
@@ -289,6 +316,27 @@ fn a_hold_is_asked_once_while_playing() {
         calls,
         [("hold", Via::Screensaver), ("release", Via::Screensaver)]
     );
+}
+
+#[test]
+fn a_refused_hold_is_asked_once_while_playing() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    let (calls, received) = mpsc::channel();
+    let mut inhibitor = Inhibitor::with(
+        &report,
+        Shared {
+            fake: Fake::default(),
+            calls,
+        },
+    );
+
+    inhibitor.follow(true);
+    inhibitor.follow(true);
+    drop(inhibitor);
+
+    let calls: Vec<_> = received.iter().collect();
+    assert_eq!(calls, [("hold", Via::Screensaver), ("hold", Via::Portal)]);
 }
 
 #[test]
@@ -424,6 +472,23 @@ fn an_inhibitor_that_is_off_records_each_start() {
     for line in &lines {
         assert!(line.ends_with("inhibit: action=off via=none"), "{lines:?}");
     }
+}
+
+#[test]
+fn an_off_inhibitor_records_one_line_per_start() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    let mut inhibitor = Inhibitor::off(report.clone());
+
+    inhibitor.follow(true);
+    inhibitor.follow(true);
+
+    let lines = inhibit_lines(&report, folder.path());
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].ends_with("inhibit: action=off via=none"),
+        "{lines:?}"
+    );
 }
 
 #[test]
