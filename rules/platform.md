@@ -34,14 +34,15 @@ How Shuriken integrates with mpv, Slint, OpenGL, gamepads and Gamescope. Every r
 ### Should Have (Important)
 
 - *RULE-101:* Read gamepads directly with gilrs. Keep a keyboard mapping too, so Steam Input keyboard layouts and desktop use still work.
-- *RULE-102:* Record every platform decision in the session report: Gamescope detected, Wayland switch, display type, native display passed, swap interval turned off, screen and window size, the window's size limits, whether it is fullscreen, its app ID, decoding mode.
+- *RULE-102:* Record every platform decision in the session report: Gamescope detected, Wayland switch, display type, native display passed, swap interval turned off, screen and window size, the window's size limits, whether it is fullscreen, its app ID, whether the screen is kept awake and through which service, decoding mode.
 - *RULE-103:* Every new platform workaround gets an environment variable that turns it off for comparison (as `SHURIKEN_X11` does), and a report line saying whether it was applied.
 - *RULE-104:* Draw the video only while playing; while browsing, skip the mpv render entirely.
 - *RULE-105:* Leave the discovery to gilrs; never set `GILRS_DISABLE_UDEV` from Shuriken. A launch inside a rootless container sets it in its launch script. *Why:* udev's notifications do not reach a rootless container, so a pad that is reconnected or replaced is never seen; on the host udev works, and in a Flatpak gilrs already watches `/dev/input`.
 - *RULE-106:* Build libmpv in the Flatpak against the runtime's FFmpeg, with codecs-extra for H.264 and HEVC; never ship an FFmpeg in the package. *Why:* it keeps the package to a few small modules and lets the runtime's security updates reach the codecs; the cost is that the package needs a runtime at least as new as the one it was built on.
-- *RULE-107:* The Flatpak's permissions are those of `specs/009-flatpak-package.md`, FR-3; a new one needs its reason recorded in a spec. `tests/flatpak.rs` pins them.
+- *RULE-107:* The Flatpak's permissions are those of `specs/009-flatpak-package.md`, FR-3, with `--talk-name=org.freedesktop.ScreenSaver` (`specs/029-screen-awake.md`, FR-9); a new one needs its reason recorded in a spec. `tests/flatpak.rs` pins them.
 - *RULE-108:* Give the window the app ID `io.github.marc0der.Shuriken` before it is created, in and out of the Flatpak. *Why:* without it, a compositor cannot match the window to its desktop entry and icon, and window rules cannot name it.
 - *RULE-109:* On a desktop compositor, never ask for fullscreen and never size the window to its monitor: ask once for two thirds of the monitor's size, and leave fullscreen to the compositor's own key (`specs/023-desktop-window.md`, FR-3 to FR-5). *Why:* outside Gaming Mode, Shuriken is a window among others, and opening fullscreen there is jarring.
+- *RULE-110:* While a video plays, and only then, keep the screen awake through the freedesktop screensaver service, or the desktop portal when that does not grant it (`specs/029-screen-awake.md`, FR-1 to FR-7). `SHURIKEN_NO_INHIBIT` turns it off. *Why:* Steam dims and sleeps the device after its idle time even while a film plays, and mpv's own screensaver handling does not reach Shuriken's window.
 
 ### Could Have (Preferred)
 
@@ -99,7 +100,7 @@ app.on_action(|_| { let files = scan_videos(&dir); /* ... */ });
 
 - *Automated checks:* `rg -n "BLOCK_FOR_TARGET_TIME|ADVANCED_CONTROL" src/video*` finds both settings.
 - *Code review focus:* blocking calls on the UI thread; render-context parameters; environment handling before window creation.
-- *Testing requirements:* on a real device, the session report must show, during 1080p playback: `hwdec=vaapi` (not `vaapi-copy`) where supported, 0 dropped frames, `ui_ticks/s` of at least 100, `avg_render_ms` under 2, and the window at the screen's size. On a desktop compositor, the compositor's own listing shows the window as a normal window, neither fullscreen nor floating on a tiling compositor, with the app ID `io.github.marc0der.Shuriken`.
+- *Testing requirements:* on a real device, the session report must show, during 1080p playback: `hwdec=vaapi` (not `vaapi-copy`) where supported, 0 dropped frames, `ui_ticks/s` of at least 100, `avg_render_ms` under 2, and the window at the screen's size. On a desktop compositor, the compositor's own listing shows the window as a normal window, neither fullscreen nor floating on a tiling compositor, with the app ID `io.github.marc0der.Shuriken`. With Steam's dim time at its shortest, a video plays past it without the screen dimming, and a paused one dims.
 
 ## Related Rules
 
