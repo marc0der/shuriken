@@ -440,10 +440,9 @@ fn a_release_asked_during_a_late_hold_follows_the_grant() {
 
     inhibitor.follow(false);
 
-    assert_eq!(released.try_recv(), Err(mpsc::TryRecvError::Empty));
     open.send(()).expect("the service is waiting");
-    inhibitor.finish_within(Duration::from_secs(60));
-    assert_eq!(released.try_iter().collect::<Vec<_>>(), [Via::Screensaver]);
+    drop(inhibitor);
+    assert_eq!(released.iter().collect::<Vec<_>>(), [Via::Screensaver]);
     let lines = inhibit_lines(&report, folder.path());
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert!(

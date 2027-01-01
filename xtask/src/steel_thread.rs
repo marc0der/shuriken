@@ -1176,8 +1176,16 @@ pub(crate) mod tests {
     #[test]
     fn a_report_without_an_inhibit_off_line_fails() {
         let held = "22:32:11 UTC  inhibit: action=held via=screensaver\n";
+        let failed = "22:32:11 UTC  inhibit: action=failed via=none\n";
+        let off_via_a_service = "22:32:11 UTC  inhibit: action=off via=screensaver\n";
 
-        for report in ["", progress_lines().as_str(), held] {
+        for report in [
+            "",
+            progress_lines().as_str(),
+            held,
+            failed,
+            off_via_a_service,
+        ] {
             let failures = inhibit_failures(report);
 
             assert!(
