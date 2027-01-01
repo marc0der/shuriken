@@ -83,9 +83,12 @@ impl<S: Services> Holder<S> {
     }
 
     pub fn hold(&mut self) {
-        if self.services.hold(Via::Screensaver).is_ok() {
-            self.held = Some(Via::Screensaver);
-            self.record(Event::Held(Via::Screensaver));
+        for via in [Via::Screensaver, Via::Portal] {
+            if self.services.hold(via).is_ok() {
+                self.held = Some(via);
+                self.record(Event::Held(via));
+                return;
+            }
         }
     }
 
