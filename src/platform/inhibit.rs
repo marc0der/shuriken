@@ -136,7 +136,13 @@ enum Request {
 #[derive(Debug)]
 pub struct Inhibitor {
     wanted: bool,
-    requests: mpsc::Sender<Request>,
+    link: Link,
+}
+
+#[derive(Debug)]
+enum Link {
+    Worker(mpsc::Sender<Request>),
+    Off(Report),
 }
 
 impl Inhibitor {
@@ -166,7 +172,16 @@ impl Inhibitor {
         }
         Self {
             wanted: false,
-            requests,
+            link: Link::Worker(requests),
+        }
+    }
+
+    /// An inhibitor that asks no service and records `off` where a hold would have been asked for.
+    #[must_use]
+    pub fn off(report: Report) -> Self {
+        Self {
+            wanted: false,
+            link: Link::Off(report),
         }
     }
 
@@ -176,12 +191,21 @@ impl Inhibitor {
             return;
         }
         self.wanted = playing;
-        let request = if playing {
-            Request::Hold
-        } else {
-            Request::Release
-        };
-        let _ = self.requests.send(request);
+        match &self.link {
+            Link::Worker(requests) => {
+                let request = if playing {
+                    Request::Hold
+                } else {
+                    Request::Release
+                };
+                let _ = requests.send(request);
+            }
+            Link::Off(report) => {
+                if playing {
+                    report.line("inhibit", &Event::Off.fields());
+                }
+            }
+        }
     }
 
     /// Releases the hold and stops the thread, waiting up to 1 s for the release.
@@ -191,8 +215,11 @@ impl Inhibitor {
 
     fn finish_within(&mut self, limit: Duration) {
         self.wanted = false;
+        let Link::Worker(requests) = &self.link else {
+            return;
+        };
         let (done, finished) = mpsc::channel();
-        if self.requests.send(Request::Finish(done)).is_ok() {
+        if requests.send(Request::Finish(done)).is_ok() {
             let _ = finished.recv_timeout(limit);
         }
     }
