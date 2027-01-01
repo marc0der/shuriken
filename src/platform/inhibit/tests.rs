@@ -533,6 +533,20 @@ fn a_missing_session_bus_fails_the_hold() {
 }
 
 #[test]
+fn the_switch_chooses_the_link() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+
+    let unset = Inhibitor::from_switch(report.clone(), None);
+    let empty = Inhibitor::from_switch(report.clone(), Some(OsStr::new("")));
+    let set = Inhibitor::from_switch(report, Some(OsStr::new("1")));
+
+    assert!(matches!(unset.link, Link::Worker(_)), "{unset:?}");
+    assert!(matches!(empty.link, Link::Worker(_)), "{empty:?}");
+    assert!(matches!(set.link, Link::Off(_)), "{set:?}");
+}
+
+#[test]
 fn only_a_non_empty_value_switches_holds_off() {
     assert!(!switched_off(None));
     assert!(!switched_off(Some(OsStr::new(""))));

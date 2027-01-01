@@ -276,7 +276,13 @@ impl Inhibitor {
     /// Follows the session bus, or records `off` when `SHURIKEN_NO_INHIBIT` is set.
     #[must_use]
     pub fn start(report: Report) -> Self {
-        if switched_off(env::var_os("SHURIKEN_NO_INHIBIT").as_deref()) {
+        Self::from_switch(report, env::var_os("SHURIKEN_NO_INHIBIT").as_deref())
+    }
+
+    /// Records `off` when `shuriken_no_inhibit` switches holds off, else follows the session bus.
+    #[must_use]
+    fn from_switch(report: Report, shuriken_no_inhibit: Option<&OsStr>) -> Self {
+        if switched_off(shuriken_no_inhibit) {
             Self::off(report)
         } else {
             Self::with(&report, SessionBus::default())
