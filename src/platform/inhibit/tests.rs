@@ -246,3 +246,47 @@ fn each_hold_asks_the_screensaver_service_again() {
     );
     assert_eq!(holder.held, Some(Via::Screensaver));
 }
+
+/// A `Fake` that the worker thread and the test both see, and that sends each call on `calls`.
+#[derive(Debug)]
+struct Shared {
+    fake: Fake,
+    calls: mpsc::Sender<(&'static str, Via)>,
+}
+
+impl Services for Shared {
+    fn hold(&mut self, via: Via) -> Result<(), ServiceError> {
+        let _ = self.calls.send(("hold", via));
+        self.fake.hold(via)
+    }
+
+    fn release(&mut self, via: Via) -> Result<(), ServiceError> {
+        let _ = self.calls.send(("release", via));
+        self.fake.release(via)
+    }
+}
+
+#[test]
+fn a_hold_is_asked_once_while_playing() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    let (calls, received) = mpsc::channel();
+    let fake = Fake {
+        grants: vec![Via::Screensaver],
+        ..Fake::default()
+    };
+    let mut inhibitor = Inhibitor::with(&report, Shared { fake, calls });
+
+    inhibitor.follow(true);
+    inhibitor.follow(true);
+    assert!(inhibitor.wanted());
+    inhibitor.follow(false);
+    assert!(!inhibitor.wanted());
+    drop(inhibitor);
+
+    let calls: Vec<_> = received.iter().collect();
+    assert_eq!(
+        calls,
+        [("hold", Via::Screensaver), ("release", Via::Screensaver)]
+    );
+}

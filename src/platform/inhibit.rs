@@ -1,5 +1,8 @@
 //! Keeping the screen awake while a video plays (`specs/029-screen-awake.md`).
 
+use std::sync::mpsc;
+use std::thread;
+
 use thiserror::Error;
 
 use crate::diag::Report;
@@ -115,6 +118,66 @@ impl<S: Services> Holder<S> {
 
     fn record(&self, event: Event) {
         self.report.line("inhibit", &event.fields());
+    }
+}
+
+#[derive(Debug)]
+enum Request {
+    Hold,
+    Release,
+}
+
+/// Follows whether a video plays and asks for the hold on a thread of its own, so that a slow
+/// service never delays a frame or an input (`specs/029-screen-awake.md`, FR-4).
+#[derive(Debug)]
+pub struct Inhibitor {
+    wanted: bool,
+    requests: mpsc::Sender<Request>,
+}
+
+impl Inhibitor {
+    /// Starts the thread `inhibit`, which runs each request on one `Holder` over `services`.
+    #[must_use]
+    pub fn with(report: &Report, services: impl Services + Send + 'static) -> Self {
+        let (requests, received) = mpsc::channel();
+        let worker_report = report.clone();
+        let started = thread::Builder::new()
+            .name("inhibit".to_owned())
+            .spawn(move || {
+                let mut holder = Holder::new(services, worker_report);
+                for request in received {
+                    match request {
+                        Request::Hold => holder.hold(),
+                        Request::Release => holder.release(),
+                    }
+                }
+            });
+        if let Err(error) = started {
+            report.error(&format!("inhibit: worker thread: {error}"));
+        }
+        Self {
+            wanted: false,
+            requests,
+        }
+    }
+
+    /// Asks for a hold or a release when `playing` differs from the last call's.
+    pub fn follow(&mut self, playing: bool) {
+        if playing == self.wanted {
+            return;
+        }
+        self.wanted = playing;
+        let request = if playing {
+            Request::Hold
+        } else {
+            Request::Release
+        };
+        let _ = self.requests.send(request);
+    }
+
+    #[must_use]
+    pub fn wanted(&self) -> bool {
+        self.wanted
     }
 }
 
