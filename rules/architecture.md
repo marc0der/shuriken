@@ -30,7 +30,7 @@ How Shuriken's code is divided into modules, where application state lives, how 
   - `progress`: where each episode stopped and whether it counts as watched, kept in `progress.json`
   - `volume`: the player's volume level, kept in `player.json`
   - `video`: drawing mpv frames into the window
-  - `platform`: Gamescope detection, display connection, window sizing
+  - `platform`: Gamescope detection, display connection, window sizing, keeping the screen awake
   - `diag`: session report and metrics
   - `ui`: Slint bindings
 
