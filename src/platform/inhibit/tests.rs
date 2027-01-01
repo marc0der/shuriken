@@ -437,3 +437,32 @@ fn a_missing_session_bus_refuses_the_hold() {
 
     assert!(matches!(refusal, Err(ServiceError::Bus(_))), "{refusal:?}");
 }
+
+#[test]
+fn a_missing_session_bus_fails_the_hold() {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    let bus = SessionBus {
+        address: Some("unix:path=/nonexistent/shuriken-bus".to_owned()),
+        ..SessionBus::default()
+    };
+    let mut holder = Holder::new(bus, report.clone());
+
+    holder.hold();
+
+    assert_eq!(holder.held, None);
+    let lines = crate::diag::lines_after_flush(&report, folder.path());
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.ends_with("inhibit: action=failed via=none")),
+        "{lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("inhibit: screensaver: session bus:")
+                && line.contains("portal: session bus:")),
+        "{lines:?}"
+    );
+}
