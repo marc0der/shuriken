@@ -34,7 +34,8 @@ const LAST_PLAYED_KEY: &str = "\"last_played\"";
 /// The line Shuriken writes for each hold, release and failure of the screen-awake request
 /// (`specs/029-screen-awake.md`, FR-10).
 const INHIBIT_LABEL: &str = "inhibit";
-/// The fields of the `inhibit:` line of a run with `SHURIKEN_NO_INHIBIT` set (FR-8).
+/// The fields of the `inhibit:` line of a run with `SHURIKEN_NO_INHIBIT` set
+/// (`specs/029-screen-awake.md`, FR-8).
 const INHIBIT_OFF: [&str; 2] = ["action=off", "via=none"];
 
 #[derive(Debug, thiserror::Error)]
