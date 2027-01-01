@@ -1,5 +1,6 @@
 //! Keeping the screen awake while a video plays (`specs/029-screen-awake.md`).
 
+use std::collections::HashMap;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -128,6 +129,11 @@ const SCREENSAVER: &str = "org.freedesktop.ScreenSaver";
 const SCREENSAVER_PATH: &str = "/org/freedesktop/ScreenSaver";
 const APPLICATION_NAME: &str = "Shuriken";
 const REASON: &str = "Playing video";
+const PORTAL: &str = "org.freedesktop.portal.Desktop";
+const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
+const PORTAL_INHIBIT: &str = "org.freedesktop.portal.Inhibit";
+const PORTAL_REQUEST: &str = "org.freedesktop.portal.Request";
+const INHIBIT_IDLE: u32 = 8;
 
 /// The user's session bus, opened on first use and kept, with the hold each service granted on it.
 #[derive(Debug, Default)]
@@ -136,6 +142,7 @@ pub struct SessionBus {
     address: Option<String>,
     connection: Option<zbus::blocking::Connection>,
     cookie: Option<u32>,
+    request: Option<zbus::zvariant::OwnedObjectPath>,
 }
 
 impl SessionBus {
@@ -185,6 +192,60 @@ impl SessionBus {
             )
             .map_err(ServiceError::Call)?;
         Ok(())
+    }
+}
+
+impl SessionBus {
+    /// Asks the desktop portal to inhibit idleness and keeps the request it answers with.
+    pub fn hold_portal(&mut self) -> Result<(), ServiceError> {
+        let options = HashMap::from([("reason", zbus::zvariant::Value::from(REASON))]);
+        let reply = self
+            .connection()?
+            .call_method(
+                Some(PORTAL),
+                PORTAL_PATH,
+                Some(PORTAL_INHIBIT),
+                "Inhibit",
+                &("", INHIBIT_IDLE, options),
+            )
+            .map_err(ServiceError::Call)?;
+        let request = reply
+            .body()
+            .deserialize::<zbus::zvariant::OwnedObjectPath>()
+            .map_err(ServiceError::Call)?;
+        self.request = Some(request);
+        Ok(())
+    }
+
+    /// Closes the portal request of the hold.
+    pub fn release_portal(&mut self) -> Result<(), ServiceError> {
+        let request = self.request.take().ok_or(ServiceError::NotHeld)?;
+        self.connection()?
+            .call_method(
+                Some(PORTAL),
+                request.as_str(),
+                Some(PORTAL_REQUEST),
+                "Close",
+                &(),
+            )
+            .map_err(ServiceError::Call)?;
+        Ok(())
+    }
+}
+
+impl Services for SessionBus {
+    fn hold(&mut self, via: Via) -> Result<(), ServiceError> {
+        match via {
+            Via::Screensaver => self.hold_screensaver(),
+            Via::Portal => self.hold_portal(),
+        }
+    }
+
+    fn release(&mut self, via: Via) -> Result<(), ServiceError> {
+        match via {
+            Via::Screensaver => self.release_screensaver(),
+            Via::Portal => self.release_portal(),
+        }
     }
 }
 
