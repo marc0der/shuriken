@@ -6,4 +6,4 @@ src/diag.rs 809
 src/main.rs 887
 src/player.rs 909
 src/video.rs 536
-xtask/src/run.rs 1018
+xtask/src/run.rs 880
