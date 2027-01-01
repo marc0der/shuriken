@@ -260,7 +260,7 @@ fn each_hold_asks_both_services_again() {
     assert_eq!(holder.held, Some(Via::Portal));
 }
 
-/// A `Fake` that the worker thread and the test both see, and that sends each call on `calls`.
+/// A `Fake` that the worker thread owns, and that sends each call on `calls` for the test to read.
 #[derive(Debug)]
 struct Shared {
     fake: Fake,
