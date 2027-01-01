@@ -51,8 +51,7 @@ impl Services for Fake {
 
 #[test]
 fn the_screensaver_service_is_asked_first() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (folder, report) = test_report();
     let fake = Fake {
         grants: vec![Via::Screensaver, Via::Portal],
         ..Fake::default()
@@ -63,22 +62,17 @@ fn the_screensaver_service_is_asked_first() {
 
     assert_eq!(holder.services.calls, [("hold", Via::Screensaver)]);
     assert_eq!(holder.held, Some(Via::Screensaver));
-    let lines = crate::diag::lines_after_flush(&report, folder.path());
-    let inhibit: Vec<_> = lines
-        .iter()
-        .filter(|line| line.contains("inhibit:"))
-        .collect();
-    assert_eq!(inhibit.len(), 1, "{lines:?}");
+    let lines = inhibit_lines(&report, folder.path());
+    assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(
-        inhibit[0].ends_with("inhibit: action=held via=screensaver"),
-        "{inhibit:?}"
+        lines[0].ends_with("inhibit: action=held via=screensaver"),
+        "{lines:?}"
     );
 }
 
 #[test]
 fn the_portal_is_asked_after_a_refusal() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (folder, report) = test_report();
     let fake = Fake {
         grants: vec![Via::Portal],
         ..Fake::default()
@@ -92,22 +86,17 @@ fn the_portal_is_asked_after_a_refusal() {
         [("hold", Via::Screensaver), ("hold", Via::Portal)]
     );
     assert_eq!(holder.held, Some(Via::Portal));
-    let lines = crate::diag::lines_after_flush(&report, folder.path());
-    let inhibit: Vec<_> = lines
-        .iter()
-        .filter(|line| line.contains("inhibit:"))
-        .collect();
-    assert_eq!(inhibit.len(), 1, "{lines:?}");
+    let lines = inhibit_lines(&report, folder.path());
+    assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(
-        inhibit[0].ends_with("inhibit: action=held via=portal"),
-        "{inhibit:?}"
+        lines[0].ends_with("inhibit: action=held via=portal"),
+        "{lines:?}"
     );
 }
 
 #[test]
 fn a_hold_that_neither_grants_is_failed() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (folder, report) = test_report();
     let mut holder = Holder::new(Fake::default(), report.clone());
 
     holder.hold();
@@ -129,8 +118,7 @@ fn a_hold_that_neither_grants_is_failed() {
 
 #[test]
 fn a_second_hold_asks_no_service() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (folder, report) = test_report();
     let fake = Fake {
         grants: vec![Via::Screensaver],
         ..Fake::default()
@@ -141,12 +129,14 @@ fn a_second_hold_asks_no_service() {
     holder.hold();
 
     assert_eq!(holder.services.calls, [("hold", Via::Screensaver)]);
-    let lines = crate::diag::lines_after_flush(&report, folder.path());
-    let held = lines
-        .iter()
-        .filter(|line| line.contains("inhibit:"))
-        .count();
-    assert_eq!(held, 1, "{lines:?}");
+    let lines = inhibit_lines(&report, folder.path());
+    assert_eq!(lines.len(), 1, "{lines:?}");
+}
+
+fn test_report() -> (tempfile::TempDir, Report) {
+    let folder = tempfile::tempdir().expect("a report folder");
+    let report = Report::create(Some(folder.path()));
+    (folder, report)
 }
 
 fn inhibit_lines(report: &Report, folder: &std::path::Path) -> Vec<String> {
@@ -158,8 +148,7 @@ fn inhibit_lines(report: &Report, folder: &std::path::Path) -> Vec<String> {
 
 #[test]
 fn a_release_goes_to_the_service_that_holds() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (folder, report) = test_report();
     let fake = Fake {
         grants: vec![Via::Portal],
         ..Fake::default()
@@ -188,8 +177,7 @@ fn a_release_goes_to_the_service_that_holds() {
 
 #[test]
 fn a_failed_release_is_recorded_once() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (folder, report) = test_report();
     let fake = Fake {
         grants: vec![Via::Screensaver],
         release_fails: true,
@@ -224,8 +212,7 @@ fn a_failed_release_is_recorded_once() {
 
 #[test]
 fn each_hold_asks_the_screensaver_service_again() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (_folder, report) = test_report();
     let fake = Fake {
         grants: vec![Via::Screensaver, Via::Portal],
         ..Fake::default()
@@ -249,8 +236,7 @@ fn each_hold_asks_the_screensaver_service_again() {
 
 #[test]
 fn each_hold_asks_both_services_again() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (_folder, report) = test_report();
     let fake = Fake {
         grants: vec![Via::Portal],
         ..Fake::default()
@@ -295,8 +281,7 @@ impl Services for Shared {
 
 #[test]
 fn a_hold_is_asked_once_while_playing() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (_folder, report) = test_report();
     let (calls, received) = mpsc::channel();
     let fake = Fake {
         grants: vec![Via::Screensaver],
@@ -320,8 +305,7 @@ fn a_hold_is_asked_once_while_playing() {
 
 #[test]
 fn a_refused_hold_is_asked_once_while_playing() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (_folder, report) = test_report();
     let (calls, received) = mpsc::channel();
     let mut inhibitor = Inhibitor::with(
         &report,
@@ -341,8 +325,7 @@ fn a_refused_hold_is_asked_once_while_playing() {
 
 #[test]
 fn finish_releases_the_hold() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (folder, report) = test_report();
     let fake = Fake {
         grants: vec![Via::Screensaver],
         ..Fake::default()
@@ -384,8 +367,7 @@ impl Services for Late {
 
 #[test]
 fn finish_returns_while_a_service_never_answers() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (folder, report) = test_report();
     let (answer, waiting) = mpsc::channel();
     let mut inhibitor = Inhibitor::with(&report, Late { answer: waiting });
     inhibitor.follow(true);
@@ -422,8 +404,7 @@ impl Services for Gated {
 
 #[test]
 fn a_release_asked_during_a_late_hold_follows_the_grant() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (folder, report) = test_report();
     let (entered, entry) = mpsc::channel();
     let (open, gate) = mpsc::channel();
     let (releases, released) = mpsc::channel();
@@ -457,8 +438,7 @@ fn a_release_asked_during_a_late_hold_follows_the_grant() {
 
 #[test]
 fn an_inhibitor_that_is_off_records_each_start() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (folder, report) = test_report();
     let mut inhibitor = Inhibitor::off(report.clone());
 
     inhibitor.follow(true);
@@ -475,8 +455,7 @@ fn an_inhibitor_that_is_off_records_each_start() {
 
 #[test]
 fn an_off_inhibitor_records_one_line_per_start() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (folder, report) = test_report();
     let mut inhibitor = Inhibitor::off(report.clone());
 
     inhibitor.follow(true);
@@ -504,8 +483,7 @@ fn a_missing_session_bus_refuses_the_hold() {
 
 #[test]
 fn a_missing_session_bus_fails_the_hold() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (folder, report) = test_report();
     let bus = SessionBus {
         address: Some("unix:path=/nonexistent/shuriken-bus".to_owned()),
         ..SessionBus::default()
@@ -533,8 +511,7 @@ fn a_missing_session_bus_fails_the_hold() {
 
 #[test]
 fn the_switch_chooses_the_link() {
-    let folder = tempfile::tempdir().expect("a report folder");
-    let report = Report::create(Some(folder.path()));
+    let (_folder, report) = test_report();
 
     let unset = Inhibitor::from_switch(report.clone(), None);
     let empty = Inhibitor::from_switch(report.clone(), Some(OsStr::new("")));
