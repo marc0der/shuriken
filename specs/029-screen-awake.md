@@ -1,7 +1,7 @@
 ---
 id: "029"
 title: "Screen Awake"
-status: draft
+status: implemented
 created: 2026-12-28
 amends: ["009"]
 ---
